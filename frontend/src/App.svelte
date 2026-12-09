@@ -3,6 +3,7 @@
   import { Events } from "@wailsio/runtime";
   import { ide } from "./lib/state/ide.svelte";
   import TitleBar from "./lib/components/TitleBar.svelte";
+  import ProjectTabs from "./lib/components/ProjectTabs.svelte";
   import FileTree from "./lib/components/FileTree.svelte";
   import TabBar from "./lib/components/TabBar.svelte";
   import BottomPanel from "./lib/components/BottomPanel.svelte";
@@ -36,6 +37,15 @@
       case "close-tab":
         ide.closeActiveTab();
         break;
+      case "close-project":
+        ide.closeActiveProject();
+        break;
+      case "prev-project":
+        ide.prevProject();
+        break;
+      case "next-project":
+        ide.nextProject();
+        break;
       case "quick-open":
         void ide.openQuickOpen();
         break;
@@ -62,9 +72,18 @@
     } else if (key === "s") {
       e.preventDefault();
       void ide.saveActiveTab();
+    } else if (key === "w" && e.shiftKey) {
+      e.preventDefault();
+      ide.closeActiveProject();
     } else if (key === "w") {
       e.preventDefault();
       ide.closeActiveTab();
+    } else if (e.shiftKey && (e.code === "BracketLeft" || key === "[")) {
+      e.preventDefault();
+      ide.prevProject();
+    } else if (e.shiftKey && (e.code === "BracketRight" || key === "]")) {
+      e.preventDefault();
+      ide.nextProject();
     } else if (key === "b") {
       e.preventDefault();
       ide.sidebarVisible = !ide.sidebarVisible;
@@ -146,6 +165,7 @@
 
 <div class="shell" class:dragging={dragging !== null}>
   <TitleBar />
+  <ProjectTabs />
 
   <div class="workspace-body">
     <!-- JetBrains-style left tool rail -->

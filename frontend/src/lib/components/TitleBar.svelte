@@ -10,22 +10,21 @@
     </div>
 
     <button
-      class="workspace-pill"
+      type="button"
+      class="open-project-btn"
       onclick={() => ide.openFolderDialog()}
-      title={ide.workspace ? ide.workspace.root : "Open Workspace Folder (Cmd+O)"}
+      title="Open Project in New Tab (Cmd+O)"
     >
       <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
         <path d="M1.75 4.25A1.25 1.25 0 0 1 3 3h2.6l1.3 1.5H13a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 13H3a1.25 1.25 0 0 1-1.25-1.25v-7.5Z" />
       </svg>
-      <span>{ide.workspace ? ide.workspace.name : "Open Folder..."}</span>
-      {#if ide.workspace?.isGitRepo}
-        <span class="git-dot" title="Git repository detected">git</span>
-      {/if}
+      <span>Open Project</span>
     </button>
   </div>
 
   <div class="center">
     <button
+      type="button"
       class="search-trigger"
       disabled={!ide.workspace}
       onclick={() => ide.openQuickOpen()}
@@ -36,7 +35,7 @@
         <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
       </svg>
       <span class="search-label">
-        {ide.workspace ? `Search files in ${ide.workspace.name}...` : "Open a folder to search files"}
+        {ide.workspace ? `Search files in ${ide.workspace.name}...` : "Open a project to search files"}
       </span>
       <kbd>⌘P</kbd>
     </button>
@@ -44,6 +43,7 @@
 
   <div class="right">
     <button
+      type="button"
       class="icon-btn"
       class:active={ide.sidebarVisible}
       onclick={() => (ide.sidebarVisible = !ide.sidebarVisible)}
@@ -55,6 +55,7 @@
       </svg>
     </button>
     <button
+      type="button"
       class="icon-btn"
       class:active={ide.bottomVisible}
       onclick={() => (ide.bottomVisible = !ide.bottomVisible)}
@@ -74,7 +75,7 @@
     display: grid;
     grid-template-columns: 1fr minmax(220px, 420px) 1fr;
     align-items: center;
-    padding: 0 12px 0 78px; /* 78px reserves space for macOS traffic lights */
+    padding: 0 12px 0 78px; /* reserves space for macOS traffic lights */
     background: var(--bg-surface);
     border-bottom: 1px solid var(--border-subtle);
     --wails-draggable: drag;
@@ -112,7 +113,7 @@
     font-size: 11px;
   }
 
-  .workspace-pill {
+  .open-project-btn {
     --wails-draggable: no-drag;
     display: inline-flex;
     align-items: center;
@@ -126,20 +127,10 @@
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
 
-  .workspace-pill:hover {
+  .open-project-btn:hover {
     background: var(--bg-hover);
     border-color: var(--border-strong);
     color: var(--text-primary);
-  }
-
-  .git-dot {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    padding: 0 5px;
-    border-radius: 4px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    line-height: 1.5;
   }
 
   .search-trigger {

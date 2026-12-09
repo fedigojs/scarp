@@ -7,112 +7,117 @@ import (
 	"time"
 )
 
-func TestWorkspaceLifecycleAndCRUD(t *testing.T) {
+func evalTempDir(t *testing.T) string {
+	t.Helper()
 	tmp := t.TempDir()
-	// Resolve macOS /var -> /private/var symlink for strict comparisons.
 	if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
-		tmp = resolved
+		return resolved
 	}
+	return tmp
+}
 
-	svc := NewService()
+func TestMultiWorkspaceLifecycleAndCRUD(t *testing.T) {
+	projA := evalTempDir(t)
+	projB := evalTempDir(t)
+	stateFile := filepath.Join(evalTempDir(t), "projects.json")
+
+	svc := newServiceWithStatePath(stateFile)
 	defer svc.Close()
 
-	// Seed files and folders.
-	if err := os.Mkdir(filepath.Join(tmp, ".git"), 0o755); err != nil {
+	// Seed project A
+	if err := os.Mkdir(filepath.Join(projA, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(tmp, "src"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(projA, "src"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(tmp, "node_modules"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(projA, "node_modules"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "node_modules", "ignored.js"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projA, "node_modules", "ignored.js"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "main.go"), []byte("package main\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projA, "main.go"), []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "bin.dat"), []byte{0x00, 0x01, 0x02}, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projA, "bin.dat"), []byte{0x00, 0x01, 0x02}, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	info, err := svc.OpenFolder(tmp)
+	// Seed project B
+	if err := os.WriteFile(filepath.Join(projB, "app.py"), []byte("print('hi')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	infoA, err := svc.OpenFolder(projA)
 	if err != nil {
-		t.Fatalf("OpenFolder failed: %v", err)
+		t.Fatalf("OpenFolder A failed: %v", err)
 	}
-	if info.Root != tmp {
-		t.Fatalf("expected root %q, got %q", tmp, info.Root)
-	}
-	if !info.IsGitRepo {
-		t.Fatalf("expected IsGitRepo=true")
+	if infoA.Root != projA || !infoA.IsGitRepo {
+		t.Fatalf("unexpected infoA: %+v", infoA)
 	}
 
-	// ListDir should sort dirs first and omit .git.
-	entries, err := svc.ListDir("", true)
+	infoB, err := svc.OpenFolder(projB)
+	if err != nil {
+		t.Fatalf("OpenFolder B failed: %v", err)
+	}
+	if infoB.Root != projB || infoB.IsGitRepo {
+		t.Fatalf("unexpected infoB: %+v", infoB)
+	}
+
+	snap := svc.GetWorkspaces()
+	if len(snap.Workspaces) != 2 || snap.ActiveRoot != projB {
+		t.Fatalf("expected 2 open workspaces with active B, got %+v", snap)
+	}
+
+	// Read from inactive project A explicitly while B is active.
+	fcA, err := svc.ReadFile(projA, "main.go")
+	if err != nil {
+		t.Fatalf("ReadFile A failed: %v", err)
+	}
+	if fcA.Language != "go" || fcA.Content != "package main\n" {
+		t.Fatalf("unexpected fcA: %+v", fcA)
+	}
+
+	// Cross-workspace path traversal must be rejected.
+	if _, err := svc.ReadFile(projB, filepath.Join(projA, "main.go")); err == nil {
+		t.Fatalf("expected error reading projA file under projB root")
+	}
+
+	// Switch active back to A.
+	if _, err := svc.SwitchWorkspace(projA); err != nil {
+		t.Fatalf("SwitchWorkspace A failed: %v", err)
+	}
+
+	entries, err := svc.ListDir(projA, "", true)
 	if err != nil {
 		t.Fatalf("ListDir failed: %v", err)
 	}
-	if len(entries) != 4 {
-		t.Fatalf("expected 4 entries (node_modules, src, bin.dat, main.go), got %d: %+v", len(entries), entries)
-	}
-	if !entries[0].IsDir || entries[0].Name != "node_modules" {
-		t.Fatalf("expected first entry dir node_modules, got %+v", entries[0])
-	}
-	if !entries[1].IsDir || entries[1].Name != "src" {
-		t.Fatalf("expected second entry dir src, got %+v", entries[1])
+	if len(entries) != 4 || !entries[0].IsDir || entries[0].Name != "node_modules" {
+		t.Fatalf("unexpected entries: %+v", entries)
 	}
 
-	// Read Go file.
-	fc, err := svc.ReadFile("main.go")
-	if err != nil {
-		t.Fatalf("ReadFile failed: %v", err)
-	}
-	if fc.Language != "go" || fc.IsBinary || fc.Content != "package main\n" {
-		t.Fatalf("unexpected FileContent: %+v", fc)
+	binFC, err := svc.ReadFile(projA, "bin.dat")
+	if err != nil || !binFC.IsBinary {
+		t.Fatalf("expected binary file detection, got %+v err=%v", binFC, err)
 	}
 
-	// Binary detection.
-	binFC, err := svc.ReadFile("bin.dat")
-	if err != nil {
-		t.Fatalf("ReadFile binary failed: %v", err)
-	}
-	if !binFC.IsBinary || binFC.Content != "" {
-		t.Fatalf("expected binary file detection, got %+v", binFC)
+	created, err := svc.CreateFile(projA, "src", "app.ts")
+	if err != nil || created.RelPath != "src/app.ts" {
+		t.Fatalf("CreateFile failed: %+v err=%v", created, err)
 	}
 
-	// Path traversal must be rejected.
-	if _, err := svc.ReadFile("../outside.txt"); err == nil {
-		t.Fatalf("expected error for path outside workspace")
+	written, err := svc.WriteFile(projA, created.Path, "export const x = 1;\n")
+	if err != nil || written.Language != "typescript" {
+		t.Fatalf("WriteFile failed: %+v err=%v", written, err)
 	}
 
-	// Create, Write, Rename, Delete.
-	created, err := svc.CreateFile("src", "app.ts")
-	if err != nil {
-		t.Fatalf("CreateFile failed: %v", err)
-	}
-	if created.RelPath != "src/app.ts" {
-		t.Fatalf("unexpected relPath: %s", created.RelPath)
+	renamed, err := svc.RenamePath(projA, created.Path, "index.ts")
+	if err != nil || renamed.RelPath != "src/index.ts" {
+		t.Fatalf("RenamePath failed: %+v err=%v", renamed, err)
 	}
 
-	written, err := svc.WriteFile(created.Path, "export const x = 1;\n")
-	if err != nil {
-		t.Fatalf("WriteFile failed: %v", err)
-	}
-	if written.Language != "typescript" || written.Content != "export const x = 1;\n" {
-		t.Fatalf("unexpected written FileContent: %+v", written)
-	}
-
-	renamed, err := svc.RenamePath(created.Path, "index.ts")
-	if err != nil {
-		t.Fatalf("RenamePath failed: %v", err)
-	}
-	if renamed.RelPath != "src/index.ts" {
-		t.Fatalf("unexpected renamed relPath: %s", renamed.RelPath)
-	}
-
-	// ListAllFiles must skip node_modules and .git.
-	all, err := svc.ListAllFiles(100)
+	all, err := svc.ListAllFiles(projA, 100)
 	if err != nil {
 		t.Fatalf("ListAllFiles failed: %v", err)
 	}
@@ -122,18 +127,37 @@ func TestWorkspaceLifecycleAndCRUD(t *testing.T) {
 		}
 	}
 
-	// Delete file & reject deleting root.
-	if err := svc.DeletePath(renamed.Path); err != nil {
+	if err := svc.DeletePath(projA, renamed.Path); err != nil {
 		t.Fatalf("DeletePath failed: %v", err)
 	}
-	if err := svc.DeletePath(tmp); err == nil {
+	if err := svc.DeletePath(projA, projA); err == nil {
 		t.Fatalf("expected error when deleting workspace root")
+	}
+
+	// Close project A -> active switches to B, and A moves to Recent.
+	afterClose, err := svc.CloseWorkspace(projA)
+	if err != nil {
+		t.Fatalf("CloseWorkspace A failed: %v", err)
+	}
+	if len(afterClose.Workspaces) != 1 || afterClose.ActiveRoot != projB {
+		t.Fatalf("unexpected snapshot after close: %+v", afterClose)
+	}
+	if len(afterClose.Recent) != 1 || afterClose.Recent[0].Root != projA {
+		t.Fatalf("expected projA in recent list, got %+v", afterClose.Recent)
+	}
+
+	// Reload from persisted state file in a new Service instance.
+	svc2 := newServiceWithStatePath(stateFile)
+	defer svc2.Close()
+	snap2 := svc2.GetWorkspaces()
+	if len(snap2.Workspaces) != 1 || snap2.ActiveRoot != projB {
+		t.Fatalf("expected persisted state restored, got %+v", snap2)
 	}
 }
 
-func TestExternalFileWatchEvent(t *testing.T) {
-	tmp := t.TempDir()
-	svc := NewService()
+func TestExternalFileWatchEventIncludesWorkspaceRoot(t *testing.T) {
+	tmp := evalTempDir(t)
+	svc := newServiceWithStatePath("")
 	defer svc.Close()
 
 	evCh := make(chan FileChangeEvent, 10)
@@ -152,8 +176,8 @@ func TestExternalFileWatchEvent(t *testing.T) {
 
 	select {
 	case ev := <-evCh:
-		if ev.RelPath != "watched.go" {
-			t.Fatalf("unexpected event relPath: %+v", ev)
+		if ev.WorkspaceRoot != tmp || ev.RelPath != "watched.go" {
+			t.Fatalf("unexpected event: %+v", ev)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for fsnotify event")

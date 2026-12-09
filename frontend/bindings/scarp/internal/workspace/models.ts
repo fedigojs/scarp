@@ -5,6 +5,7 @@
  * FileChangeEvent is emitted to the frontend when watched paths change externally.
  */
 export interface FileChangeEvent {
+    "workspaceRoot": string;
     "path": string;
     "relPath": string;
     "op": string;
@@ -47,10 +48,19 @@ export interface QuickOpenEntry {
 }
 
 /**
- * WorkspaceInfo describes the currently open workspace folder.
+ * WorkspaceInfo describes an open workspace folder.
  */
 export interface WorkspaceInfo {
     "root": string;
     "name": string;
     "isGitRepo": boolean;
+}
+
+/**
+ * WorkspacesSnapshot is the full set of open project tabs and the active one.
+ */
+export interface WorkspacesSnapshot {
+    "workspaces": WorkspaceInfo[] | null;
+    "activeRoot": string;
+    "recent": WorkspaceInfo[] | null;
 }

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -43,11 +44,18 @@ var ignoredQuickOpenDirs = map[string]bool{
 	"bin":          true,
 }
 
-// WorkspaceInfo describes the currently open workspace folder.
+// WorkspaceInfo describes an open workspace folder.
 type WorkspaceInfo struct {
 	Root      string `json:"root"`
 	Name      string `json:"name"`
 	IsGitRepo bool   `json:"isGitRepo"`
+}
+
+// WorkspacesSnapshot is the full set of open project tabs and the active one.
+type WorkspacesSnapshot struct {
+	Workspaces []WorkspaceInfo `json:"workspaces"`
+	ActiveRoot string          `json:"activeRoot"`
+	Recent     []WorkspaceInfo `json:"recent"`
 }
 
 // FileEntry represents a single item inside a directory listing.
@@ -74,10 +82,11 @@ type FileContent struct {
 
 // FileChangeEvent is emitted to the frontend when watched paths change externally.
 type FileChangeEvent struct {
-	Path    string `json:"path"`
-	RelPath string `json:"relPath"`
-	Op      string `json:"op"`
-	IsDir   bool   `json:"isDir"`
+	WorkspaceRoot string `json:"workspaceRoot"`
+	Path          string `json:"path"`
+	RelPath       string `json:"relPath"`
+	Op            string `json:"op"`
+	IsDir         bool   `json:"isDir"`
 }
 
 // QuickOpenEntry is a compact file item used by Cmd+P Quick Open.
@@ -87,23 +96,52 @@ type QuickOpenEntry struct {
 	RelPath string `json:"relPath"`
 }
 
-// Service exposes workspace filesystem operations and file watching to Wails.
+type persistedProjects struct {
+	OpenRoots  []string `json:"openRoots"`
+	ActiveRoot string   `json:"activeRoot"`
+	Recent     []string `json:"recent"`
+}
+
+// Service exposes multi-workspace filesystem operations and file watching to Wails.
 type Service struct {
 	mu           sync.RWMutex
-	root         string
+	openOrder    []string
+	openSet      map[string]bool
+	activeRoot   string
+	recentRoots  []string
+	statePath    string
 	watcher      *fsnotify.Watcher
-	watchedDirs  map[string]bool
+	watchedDirs  map[string]string // dirPath -> workspaceRoot
 	stopCh       chan struct{}
 	recentWrites map[string]time.Time
 	emitFn       func(ev FileChangeEvent)
 }
 
-// NewService creates a WorkspaceService.
+// NewService creates a multi-workspace Service with persistent recent/open projects.
 func NewService() *Service {
-	return &Service{
-		watchedDirs:  make(map[string]bool),
+	s := &Service{
+		openSet:      make(map[string]bool),
+		watchedDirs:  make(map[string]string),
 		recentWrites: make(map[string]time.Time),
+		statePath:    defaultStatePath(),
 	}
+	s.ensureWatcherLocked()
+	s.loadPersistedState()
+	return s
+}
+
+func newServiceWithStatePath(statePath string) *Service {
+	s := &Service{
+		openSet:      make(map[string]bool),
+		watchedDirs:  make(map[string]string),
+		recentWrites: make(map[string]time.Time),
+		statePath:    statePath,
+	}
+	s.ensureWatcherLocked()
+	if statePath != "" {
+		s.loadPersistedState()
+	}
+	return s
 }
 
 // setEmitter overrides the event emitter (used in unit tests).
@@ -113,7 +151,7 @@ func (s *Service) setEmitter(fn func(ev FileChangeEvent)) {
 	s.emitFn = fn
 }
 
-// OpenFolderDialog opens the native OS directory picker and opens the chosen folder.
+// OpenFolderDialog opens the native OS directory picker and adds/activates the chosen project tab.
 func (s *Service) OpenFolderDialog() (*WorkspaceInfo, error) {
 	app := application.Get()
 	if app == nil {
@@ -121,13 +159,13 @@ func (s *Service) OpenFolderDialog() (*WorkspaceInfo, error) {
 	}
 
 	dlg := app.Dialog.OpenFile().
-		SetTitle("Open Workspace Folder").
+		SetTitle("Open Project Folder").
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		CanCreateDirectories(true)
 
 	s.mu.RLock()
-	currentRoot := s.root
+	currentRoot := s.activeRoot
 	s.mu.RUnlock()
 	if currentRoot != "" {
 		dlg.SetDirectory(filepath.Dir(currentRoot))
@@ -138,49 +176,129 @@ func (s *Service) OpenFolderDialog() (*WorkspaceInfo, error) {
 		return nil, err
 	}
 	if selected == "" {
-		// User cancelled dialog.
 		return s.GetWorkspace(), nil
 	}
 
 	return s.OpenFolder(selected)
 }
 
-// OpenFolder sets the active workspace root and starts watching it for external changes.
+// OpenFolder opens a project folder in a tab (or focuses it if already open) and starts watching it.
 func (s *Service) OpenFolder(path string) (*WorkspaceInfo, error) {
-	if strings.TrimSpace(path) == "" {
-		return nil, errors.New("folder path is empty")
+	absPath, err := normalizeDirPath(path)
+	if err != nil {
+		return nil, err
 	}
 
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return nil, fmt.Errorf("resolve path: %w", err)
+	s.mu.Lock()
+	s.ensureWatcherLocked()
+	if !s.openSet[absPath] {
+		s.openSet[absPath] = true
+		s.openOrder = append(s.openOrder, absPath)
 	}
+	s.activeRoot = absPath
+	s.addRecentLocked(absPath)
+	s.watchDirLocked(absPath, absPath)
+	s.savePersistedStateLocked()
+	info := makeWorkspaceInfo(absPath)
+	s.mu.Unlock()
+
+	return &info, nil
+}
+
+// SwitchWorkspace switches the active project tab to an already-open workspace root.
+func (s *Service) SwitchWorkspace(root string) (*WorkspaceInfo, error) {
+	absPath, err := normalizeDirPath(root)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.openSet[absPath] {
+		s.openSet[absPath] = true
+		s.openOrder = append(s.openOrder, absPath)
+		s.watchDirLocked(absPath, absPath)
+	}
+	s.activeRoot = absPath
+	s.addRecentLocked(absPath)
+	s.savePersistedStateLocked()
+	info := makeWorkspaceInfo(absPath)
+	return &info, nil
+}
+
+// CloseWorkspace closes a project tab and switches activeRoot to a neighboring open project if any.
+func (s *Service) CloseWorkspace(root string) (*WorkspacesSnapshot, error) {
+	absPath := filepath.Clean(root)
 	if resolved, err := filepath.EvalSymlinks(absPath); err == nil {
 		absPath = resolved
 	}
 
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("stat folder: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, errors.New("selected path is not a directory")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.openSet[absPath] {
+		snap := s.snapshotLocked()
+		return &snap, nil
 	}
 
-	s.resetWatcher(absPath)
+	idx := -1
+	nextOrder := make([]string, 0, len(s.openOrder)-1)
+	for i, r := range s.openOrder {
+		if r == absPath {
+			idx = i
+			continue
+		}
+		nextOrder = append(nextOrder, r)
+	}
+	delete(s.openSet, absPath)
+	s.openOrder = nextOrder
 
-	return s.workspaceInfoLocked(absPath), nil
+	// Unwatch directories owned by the closed workspace.
+	if s.watcher != nil {
+		for dir, owner := range s.watchedDirs {
+			if owner == absPath {
+				_ = s.watcher.Remove(dir)
+				delete(s.watchedDirs, dir)
+			}
+		}
+	}
+
+	if s.activeRoot == absPath {
+		if len(s.openOrder) == 0 {
+			s.activeRoot = ""
+		} else {
+			nextIdx := idx
+			if nextIdx >= len(s.openOrder) {
+				nextIdx = len(s.openOrder) - 1
+			}
+			s.activeRoot = s.openOrder[nextIdx]
+		}
+	}
+
+	s.savePersistedStateLocked()
+	snap := s.snapshotLocked()
+	return &snap, nil
+}
+
+// GetWorkspaces returns all open project tabs, the active root, and recent projects.
+func (s *Service) GetWorkspaces() *WorkspacesSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	snap := s.snapshotLocked()
+	return &snap
 }
 
 // GetWorkspace returns the active workspace, or nil if no folder is open.
 func (s *Service) GetWorkspace() *WorkspaceInfo {
 	s.mu.RLock()
-	root := s.root
+	root := s.activeRoot
 	s.mu.RUnlock()
 	if root == "" {
 		return nil
 	}
-	return s.workspaceInfoLocked(root)
+	info := makeWorkspaceInfo(root)
+	return &info
 }
 
 // GetDefaultFolder returns the current working directory if accessible.
@@ -192,20 +310,16 @@ func (s *Service) GetDefaultFolder() string {
 	return wd
 }
 
-// ListDir lists direct children of dirPath (or workspace root if dirPath is empty).
-func (s *Service) ListDir(dirPath string, showHidden bool) ([]FileEntry, error) {
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
-
-	if root == "" {
-		return nil, errors.New("no workspace open")
+// ListDir lists direct children of dirPath inside workspaceRoot (or active workspace if empty).
+func (s *Service) ListDir(workspaceRoot string, dirPath string, showHidden bool) ([]FileEntry, error) {
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
+	if err != nil {
+		return nil, err
 	}
 
 	target := root
 	if strings.TrimSpace(dirPath) != "" {
-		var err error
-		target, err = s.resolveInsideRoot(dirPath)
+		target, err = resolveInsideRoot(root, dirPath)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +330,7 @@ func (s *Service) ListDir(dirPath string, showHidden bool) ([]FileEntry, error) 
 		return nil, fmt.Errorf("read dir: %w", err)
 	}
 
-	s.watchDir(target)
+	s.watchDir(target, root)
 
 	result := make([]FileEntry, 0, len(entries))
 	for _, entry := range entries {
@@ -225,8 +339,6 @@ func (s *Service) ListDir(dirPath string, showHidden bool) ([]FileEntry, error) 
 			continue
 		}
 		if !showHidden && strings.HasPrefix(name, ".") {
-			// Keep common project dotfiles visible even when showHidden is false?
-			// Wait: if showHidden is true (our IDE default), all dotfiles except .git/.DS_Store are shown.
 			continue
 		}
 
@@ -268,9 +380,13 @@ func (s *Service) ListDir(dirPath string, showHidden bool) ([]FileEntry, error) 
 	return result, nil
 }
 
-// ReadFile reads a file within the workspace and returns its text content and metadata.
-func (s *Service) ReadFile(filePath string) (*FileContent, error) {
-	resolved, err := s.resolveInsideRoot(filePath)
+// ReadFile reads a file within workspaceRoot (or active workspace if empty).
+func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent, error) {
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := resolveInsideRoot(root, filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -291,9 +407,8 @@ func (s *Service) ReadFile(filePath string) (*FileContent, error) {
 		return nil, fmt.Errorf("read file: %w", err)
 	}
 
-	s.watchDir(filepath.Dir(resolved))
+	s.watchDir(filepath.Dir(resolved), root)
 
-	rel := s.relPath(resolved)
 	isBin := isBinaryData(raw)
 	content := ""
 	if !isBin {
@@ -302,7 +417,7 @@ func (s *Service) ReadFile(filePath string) (*FileContent, error) {
 
 	return &FileContent{
 		Path:     resolved,
-		RelPath:  rel,
+		RelPath:  relPathFrom(root, resolved),
 		Name:     filepath.Base(resolved),
 		Content:  content,
 		Size:     fi.Size(),
@@ -312,9 +427,13 @@ func (s *Service) ReadFile(filePath string) (*FileContent, error) {
 	}, nil
 }
 
-// WriteFile saves content to a file inside the workspace.
-func (s *Service) WriteFile(filePath string, content string) (*FileContent, error) {
-	resolved, err := s.resolveInsideRoot(filePath)
+// WriteFile saves content to a file inside workspaceRoot (or active workspace if empty).
+func (s *Service) WriteFile(workspaceRoot string, filePath string, content string) (*FileContent, error) {
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := resolveInsideRoot(root, filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +459,7 @@ func (s *Service) WriteFile(filePath string, content string) (*FileContent, erro
 
 	return &FileContent{
 		Path:     resolved,
-		RelPath:  s.relPath(resolved),
+		RelPath:  relPathFrom(root, resolved),
 		Name:     filepath.Base(resolved),
 		Content:  content,
 		Size:     fi.Size(),
@@ -350,14 +469,18 @@ func (s *Service) WriteFile(filePath string, content string) (*FileContent, erro
 	}, nil
 }
 
-// CreateFile creates an empty file inside parentDir (or workspace root if empty).
-func (s *Service) CreateFile(parentDir string, name string) (*FileEntry, error) {
+// CreateFile creates an empty file inside parentDir (or workspaceRoot if empty).
+func (s *Service) CreateFile(workspaceRoot string, parentDir string, name string) (*FileEntry, error) {
 	cleanName := strings.TrimSpace(name)
 	if cleanName == "" || strings.ContainsAny(cleanName, `/\`) {
 		return nil, errors.New("invalid file name")
 	}
 
-	dir, err := s.resolveParentDir(parentDir)
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := resolveParentDirIn(root, parentDir)
 	if err != nil {
 		return nil, err
 	}
@@ -380,21 +503,25 @@ func (s *Service) CreateFile(parentDir string, name string) (*FileEntry, error) 
 	return &FileEntry{
 		Name:    cleanName,
 		Path:    target,
-		RelPath: s.relPath(target),
+		RelPath: relPathFrom(root, target),
 		IsDir:   false,
 		Size:    fi.Size(),
 		ModTime: fi.ModTime().UnixMilli(),
 	}, nil
 }
 
-// CreateDir creates a subdirectory inside parentDir (or workspace root if empty).
-func (s *Service) CreateDir(parentDir string, name string) (*FileEntry, error) {
+// CreateDir creates a subdirectory inside parentDir (or workspaceRoot if empty).
+func (s *Service) CreateDir(workspaceRoot string, parentDir string, name string) (*FileEntry, error) {
 	cleanName := strings.TrimSpace(name)
 	if cleanName == "" || strings.ContainsAny(cleanName, `/\`) {
 		return nil, errors.New("invalid folder name")
 	}
 
-	dir, err := s.resolveParentDir(parentDir)
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := resolveParentDirIn(root, parentDir)
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +543,7 @@ func (s *Service) CreateDir(parentDir string, name string) (*FileEntry, error) {
 	return &FileEntry{
 		Name:    cleanName,
 		Path:    target,
-		RelPath: s.relPath(target),
+		RelPath: relPathFrom(root, target),
 		IsDir:   true,
 		Size:    fi.Size(),
 		ModTime: fi.ModTime().UnixMilli(),
@@ -424,20 +551,20 @@ func (s *Service) CreateDir(parentDir string, name string) (*FileEntry, error) {
 }
 
 // RenamePath renames a file or directory within its parent folder.
-func (s *Service) RenamePath(oldPath string, newName string) (*FileEntry, error) {
+func (s *Service) RenamePath(workspaceRoot string, oldPath string, newName string) (*FileEntry, error) {
 	cleanName := strings.TrimSpace(newName)
 	if cleanName == "" || strings.ContainsAny(cleanName, `/\`) {
 		return nil, errors.New("invalid new name")
 	}
 
-	resolvedOld, err := s.resolveInsideRoot(oldPath)
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
 	if err != nil {
 		return nil, err
 	}
-
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
+	resolvedOld, err := resolveInsideRoot(root, oldPath)
+	if err != nil {
+		return nil, err
+	}
 	if resolvedOld == root {
 		return nil, errors.New("cannot rename workspace root")
 	}
@@ -459,23 +586,23 @@ func (s *Service) RenamePath(oldPath string, newName string) (*FileEntry, error)
 	return &FileEntry{
 		Name:    cleanName,
 		Path:    newPath,
-		RelPath: s.relPath(newPath),
+		RelPath: relPathFrom(root, newPath),
 		IsDir:   fi.IsDir(),
 		Size:    fi.Size(),
 		ModTime: fi.ModTime().UnixMilli(),
 	}, nil
 }
 
-// DeletePath removes a file or directory strictly inside the workspace root.
-func (s *Service) DeletePath(targetPath string) error {
-	resolved, err := s.resolveInsideRoot(targetPath)
+// DeletePath removes a file or directory strictly inside workspaceRoot.
+func (s *Service) DeletePath(workspaceRoot string, targetPath string) error {
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
 	if err != nil {
 		return err
 	}
-
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
+	resolved, err := resolveInsideRoot(root, targetPath)
+	if err != nil {
+		return err
+	}
 	if resolved == root {
 		return errors.New("cannot delete workspace root")
 	}
@@ -483,14 +610,11 @@ func (s *Service) DeletePath(targetPath string) error {
 	return os.RemoveAll(resolved)
 }
 
-// ListAllFiles walks the workspace recursively for Quick Open (Cmd+P), skipping heavy build/vendor folders.
-func (s *Service) ListAllFiles(limit int) ([]QuickOpenEntry, error) {
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
-
-	if root == "" {
-		return nil, errors.New("no workspace open")
+// ListAllFiles walks workspaceRoot recursively for Quick Open (Cmd+P).
+func (s *Service) ListAllFiles(workspaceRoot string, limit int) ([]QuickOpenEntry, error) {
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
+	if err != nil {
+		return nil, err
 	}
 	if limit <= 0 {
 		limit = defaultQuickLimit
@@ -499,7 +623,7 @@ func (s *Service) ListAllFiles(limit int) ([]QuickOpenEntry, error) {
 	var results []QuickOpenEntry
 	errStop := errors.New("limit reached")
 
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -543,33 +667,6 @@ func (s *Service) ListAllFiles(limit int) ([]QuickOpenEntry, error) {
 func (s *Service) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.closeWatcherLocked()
-}
-
-func (s *Service) resetWatcher(newRoot string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.closeWatcherLocked()
-	s.root = newRoot
-	s.watchedDirs = make(map[string]bool)
-
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return
-	}
-	s.watcher = w
-	stopCh := make(chan struct{})
-	s.stopCh = stopCh
-
-	if err := w.Add(newRoot); err == nil {
-		s.watchedDirs[newRoot] = true
-	}
-
-	go s.watchLoop(w, stopCh)
-}
-
-func (s *Service) closeWatcherLocked() {
 	if s.stopCh != nil {
 		close(s.stopCh)
 		s.stopCh = nil
@@ -580,14 +677,35 @@ func (s *Service) closeWatcherLocked() {
 	}
 }
 
-func (s *Service) watchDir(dir string) {
+func (s *Service) ensureWatcherLocked() {
+	if s.watcher != nil {
+		return
+	}
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		return
+	}
+	s.watcher = w
+	stopCh := make(chan struct{})
+	s.stopCh = stopCh
+	go s.watchLoop(w, stopCh)
+}
+
+func (s *Service) watchDir(dir string, ownerRoot string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.watcher == nil || s.watchedDirs[dir] {
+	s.watchDirLocked(dir, ownerRoot)
+}
+
+func (s *Service) watchDirLocked(dir string, ownerRoot string) {
+	if s.watcher == nil {
+		return
+	}
+	if _, ok := s.watchedDirs[dir]; ok {
 		return
 	}
 	if err := s.watcher.Add(dir); err == nil {
-		s.watchedDirs[dir] = true
+		s.watchedDirs[dir] = ownerRoot
 	}
 }
 
@@ -634,16 +752,22 @@ func (s *Service) handleFSEvent(event fsnotify.Event) {
 		return
 	}
 
+	ownerRoot := s.ownerRootFor(cleanPath)
+	if ownerRoot == "" {
+		return
+	}
+
 	isDir := false
 	if fi, err := os.Stat(cleanPath); err == nil {
 		isDir = fi.IsDir()
 	}
 
 	ev := FileChangeEvent{
-		Path:    cleanPath,
-		RelPath: s.relPath(cleanPath),
-		Op:      op,
-		IsDir:   isDir,
+		WorkspaceRoot: ownerRoot,
+		Path:          cleanPath,
+		RelPath:       relPathFrom(ownerRoot, cleanPath),
+		Op:            op,
+		IsDir:         isDir,
 	}
 
 	s.mu.RLock()
@@ -658,6 +782,152 @@ func (s *Service) handleFSEvent(event fsnotify.Event) {
 	if app := application.Get(); app != nil {
 		app.Event.Emit(EventFSChange, ev)
 	}
+}
+
+func (s *Service) ownerRootFor(path string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if owner, ok := s.watchedDirs[filepath.Dir(path)]; ok && s.openSet[owner] {
+		return owner
+	}
+	best := ""
+	for _, root := range s.openOrder {
+		if path == root || strings.HasPrefix(path, root+string(filepath.Separator)) {
+			if len(root) > len(best) {
+				best = root
+			}
+		}
+	}
+	return best
+}
+
+func (s *Service) resolveWorkspaceRoot(requested string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if strings.TrimSpace(requested) == "" {
+		if s.activeRoot == "" {
+			return "", errors.New("no workspace open")
+		}
+		return s.activeRoot, nil
+	}
+
+	clean := filepath.Clean(requested)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = resolved
+	}
+	if !s.openSet[clean] {
+		return "", errors.New("workspace is not open")
+	}
+	return clean, nil
+}
+
+func (s *Service) snapshotLocked() WorkspacesSnapshot {
+	wsList := make([]WorkspaceInfo, 0, len(s.openOrder))
+	for _, root := range s.openOrder {
+		wsList = append(wsList, makeWorkspaceInfo(root))
+	}
+
+	recent := make([]WorkspaceInfo, 0, len(s.recentRoots))
+	for _, root := range s.recentRoots {
+		if s.openSet[root] {
+			continue
+		}
+		if fi, err := os.Stat(root); err == nil && fi.IsDir() {
+			recent = append(recent, makeWorkspaceInfo(root))
+		}
+	}
+
+	return WorkspacesSnapshot{
+		Workspaces: wsList,
+		ActiveRoot: s.activeRoot,
+		Recent:     recent,
+	}
+}
+
+func (s *Service) addRecentLocked(root string) {
+	next := []string{root}
+	for _, r := range s.recentRoots {
+		if r != root {
+			next = append(next, r)
+		}
+		if len(next) >= 12 {
+			break
+		}
+	}
+	s.recentRoots = next
+}
+
+func (s *Service) loadPersistedState() {
+	if s.statePath == "" {
+		return
+	}
+	raw, err := os.ReadFile(s.statePath)
+	if err != nil {
+		return
+	}
+	var st persistedProjects
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, r := range st.OpenRoots {
+		norm, err := normalizeDirPath(r)
+		if err != nil {
+			continue
+		}
+		if !s.openSet[norm] {
+			s.openSet[norm] = true
+			s.openOrder = append(s.openOrder, norm)
+			s.watchDirLocked(norm, norm)
+		}
+	}
+
+	for _, r := range st.Recent {
+		norm, err := normalizeDirPath(r)
+		if err != nil {
+			continue
+		}
+		s.recentRoots = append(s.recentRoots, norm)
+	}
+
+	if st.ActiveRoot != "" {
+		if norm, err := normalizeDirPath(st.ActiveRoot); err == nil && s.openSet[norm] {
+			s.activeRoot = norm
+		}
+	}
+	if s.activeRoot == "" && len(s.openOrder) > 0 {
+		s.activeRoot = s.openOrder[0]
+	}
+}
+
+func (s *Service) savePersistedStateLocked() {
+	if s.statePath == "" {
+		return
+	}
+	st := persistedProjects{
+		OpenRoots:  append([]string(nil), s.openOrder...),
+		ActiveRoot: s.activeRoot,
+		Recent:     append([]string(nil), s.recentRoots...),
+	}
+	raw, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(s.statePath), 0o755)
+	_ = os.WriteFile(s.statePath, raw, 0o644)
+}
+
+func defaultStatePath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "scarp", "projects.json")
 }
 
 func (s *Service) markSelfWrite(path string) {
@@ -680,18 +950,32 @@ func (s *Service) isRecentSelfWrite(path string) bool {
 	return false
 }
 
-func (s *Service) resolveParentDir(parentDir string) (string, error) {
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
-
-	if root == "" {
-		return "", errors.New("no workspace open")
+func normalizeDirPath(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("folder path is empty")
 	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve path: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(absPath); err == nil {
+		absPath = resolved
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return "", fmt.Errorf("stat folder: %w", err)
+	}
+	if !info.IsDir() {
+		return "", errors.New("selected path is not a directory")
+	}
+	return absPath, nil
+}
+
+func resolveParentDirIn(root string, parentDir string) (string, error) {
 	if strings.TrimSpace(parentDir) == "" {
 		return root, nil
 	}
-	resolved, err := s.resolveInsideRoot(parentDir)
+	resolved, err := resolveInsideRoot(root, parentDir)
 	if err != nil {
 		return "", err
 	}
@@ -705,15 +989,7 @@ func (s *Service) resolveParentDir(parentDir string) (string, error) {
 	return resolved, nil
 }
 
-func (s *Service) resolveInsideRoot(target string) (string, error) {
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
-
-	if root == "" {
-		return "", errors.New("no workspace open")
-	}
-
+func resolveInsideRoot(root string, target string) (string, error) {
 	clean := target
 	if !filepath.IsAbs(clean) {
 		clean = filepath.Join(root, clean)
@@ -723,7 +999,6 @@ func (s *Service) resolveInsideRoot(target string) (string, error) {
 		return "", fmt.Errorf("invalid path: %w", err)
 	}
 
-	// Resolve symlinks if the file already exists; otherwise resolve parent.
 	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = resolved
 	} else if parentResolved, perr := filepath.EvalSymlinks(filepath.Dir(abs)); perr == nil {
@@ -738,13 +1013,7 @@ func (s *Service) resolveInsideRoot(target string) (string, error) {
 	return abs, nil
 }
 
-func (s *Service) relPath(absPath string) string {
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
-	if root == "" {
-		return absPath
-	}
+func relPathFrom(root string, absPath string) string {
 	rel, err := filepath.Rel(root, absPath)
 	if err != nil {
 		return absPath
@@ -752,8 +1021,8 @@ func (s *Service) relPath(absPath string) string {
 	return filepath.ToSlash(rel)
 }
 
-func (s *Service) workspaceInfoLocked(root string) *WorkspaceInfo {
-	return &WorkspaceInfo{
+func makeWorkspaceInfo(root string) WorkspaceInfo {
+	return WorkspaceInfo{
 		Root:      root,
 		Name:      filepath.Base(root),
 		IsGitRepo: hasGitRepo(root),

@@ -19,26 +19,40 @@
       <p class="tagline">Fast Go + Svelte code editor built around JetBrains-grade Git.</p>
 
       <div class="actions">
-        <button class="btn primary" onclick={() => ide.openFolderDialog()}>
-          Open Folder...
+        <button type="button" class="btn primary" onclick={() => ide.openFolderDialog()}>
+          Open Project...
           <kbd>⌘O</kbd>
         </button>
 
         {#if ide.defaultFolder}
-          <button class="btn secondary" onclick={() => ide.openFolder(ide.defaultFolder)}>
+          <button type="button" class="btn secondary" onclick={() => ide.openFolder(ide.defaultFolder)}>
             Open Current Directory
             <span class="sub">{ide.defaultFolder.split("/").slice(-2).join("/")}</span>
           </button>
         {/if}
       </div>
+
+      {#if ide.recentProjects.length > 0}
+        <div class="recent">
+          <div class="recent-label">Recent Projects</div>
+          {#each ide.recentProjects.slice(0, 5) as proj (proj.root)}
+            <button type="button" class="recent-row" onclick={() => ide.openFolder(proj.root)}>
+              <span class="r-name">{proj.name}</span>
+              <span class="r-path">{proj.root}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
     {:else}
-      <p class="tagline">Workspace <strong>{ide.workspace?.name}</strong> is open. Pick a file from the sidebar or jump straight in.</p>
+      <p class="tagline">
+        Project <strong>{ide.workspace?.name}</strong> is open. Pick a file from the sidebar or jump straight in.
+      </p>
     {/if}
 
     <div class="shortcuts">
       <div class="row"><span>Quick Open File</span><kbd>⌘P</kbd></div>
-      <div class="row"><span>Open Folder</span><kbd>⌘O</kbd></div>
-      <div class="row"><span>New File</span><kbd>⌘N</kbd></div>
+      <div class="row"><span>Open Project Tab</span><kbd>⌘O</kbd></div>
+      <div class="row"><span>Switch Project</span><kbd>⇧⌘[ / ]</kbd></div>
       <div class="row"><span>Save File</span><kbd>⌘S</kbd></div>
       <div class="row"><span>Toggle Sidebar</span><kbd>⌘B</kbd></div>
       <div class="row"><span>Toggle Bottom Panel</span><kbd>⌘J</kbd></div>
@@ -58,7 +72,7 @@
 
   .card {
     width: 100%;
-    max-width: 420px;
+    max-width: 440px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -145,6 +159,56 @@
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--text-muted);
+  }
+
+  .recent {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .recent-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+
+  .recent-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .recent-row:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  .r-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    flex-shrink: 0;
+  }
+
+  .r-path {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .shortcuts {

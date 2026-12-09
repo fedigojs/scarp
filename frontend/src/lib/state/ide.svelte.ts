@@ -4,10 +4,11 @@ import type {
   FileEntry,
   QuickOpenEntry,
   WorkspaceInfo,
+  WorkspacesSnapshot,
 } from "../../../bindings/scarp/internal/workspace/models";
 
 export interface OpenTab {
-  id: string; // absolute file path
+  id: string; // absolute file path (unique across projects)
   name: string;
   relPath: string;
   content: string;
@@ -15,9 +16,20 @@ export interface OpenTab {
   language: string;
   isBinary: boolean;
   dirty: boolean;
-  version: number; // bumped on disk reload to reset CodeMirror state
+  version: number;
   externalChange: boolean;
   size: number;
+}
+
+export interface ProjectSession {
+  info: WorkspaceInfo;
+  treeMap: Record<string, FileEntry[]>;
+  expandedDirs: Record<string, boolean>;
+  selectedTreePath: string | null;
+  inlineCreate: { parentDir: string; kind: "file" | "dir" } | null;
+  tabs: OpenTab[];
+  activeTabId: string | null;
+  loaded: boolean;
 }
 
 export interface ActivityItem {
@@ -38,28 +50,31 @@ function parentDirOf(filePath: string): string {
 }
 
 function nowStamp(): string {
-  const d = new Date();
-  return d.toTimeString().slice(0, 8);
+  return new Date().toTimeString().slice(0, 8);
+}
+
+function createProjectSession(info: WorkspaceInfo): ProjectSession {
+  return {
+    info,
+    treeMap: {},
+    expandedDirs: { [info.root]: true },
+    selectedTreePath: info.root,
+    inlineCreate: null,
+    tabs: [],
+    activeTabId: null,
+    loaded: false,
+  };
 }
 
 class IDEStore {
-  workspace = $state<WorkspaceInfo | null>(null);
+  // Multi-project state
+  projects = $state<ProjectSession[]>([]);
+  activeProjectRoot = $state<string | null>(null);
+  recentProjects = $state<WorkspaceInfo[]>([]);
   defaultFolder = $state<string>("");
 
-  // File tree state
-  treeMap = $state<Record<string, FileEntry[]>>({});
-  expandedDirs = $state<Record<string, boolean>>({});
-  selectedTreePath = $state<string | null>(null);
+  // Shared UI preferences
   showHidden = $state<boolean>(true);
-
-  // Inline creation trigger from menu/toolbar
-  inlineCreate = $state<{ parentDir: string; kind: "file" | "dir" } | null>(null);
-
-  // Tabs & Editor
-  tabs = $state<OpenTab[]>([]);
-  activeTabId = $state<string | null>(null);
-
-  // Layout panels
   sidebarVisible = $state<boolean>(true);
   sidebarWidth = $state<number>(260);
   sidebarTool = $state<SidebarTool>("files");
@@ -67,7 +82,7 @@ class IDEStore {
   bottomHeight = $state<number>(220);
   bottomTab = $state<BottomTab>("git");
 
-  // Quick Open
+  // Quick Open (scoped to active project)
   quickOpenVisible = $state<boolean>(false);
   quickOpenFiles = $state<QuickOpenEntry[]>([]);
   quickOpenLoading = $state<boolean>(false);
@@ -78,11 +93,62 @@ class IDEStore {
   private nextActivityId = 1;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-  activeTab = $derived<OpenTab | null>(
-    this.tabs.find((t) => t.id === this.activeTabId) ?? null
+  // Derived views for the active project
+  activeProject = $derived<ProjectSession | null>(
+    this.projects.find((p) => p.info.root === this.activeProjectRoot) ?? null
   );
 
-  openTabIdSet = $derived<Set<string>>(new Set(this.tabs.map((t) => t.id)));
+  workspace = $derived<WorkspaceInfo | null>(this.activeProject?.info ?? null);
+  treeMap = $derived<Record<string, FileEntry[]>>(this.activeProject?.treeMap ?? {});
+  expandedDirs = $derived<Record<string, boolean>>(this.activeProject?.expandedDirs ?? {});
+  tabs = $derived<OpenTab[]>(this.activeProject?.tabs ?? []);
+  activeTab = $derived<OpenTab | null>(
+    this.activeProject?.tabs.find((t) => t.id === this.activeProject?.activeTabId) ?? null
+  );
+
+  // Keep CodeMirror EditorState cached across ALL open projects (not just active one)
+  // so switching project tabs preserves undo/redo history and scroll position!
+  openTabIdSet = $derived.by<Set<string>>(() => {
+    const ids = new Set<string>();
+    for (const p of this.projects) {
+      for (const t of p.tabs) {
+        ids.add(t.id);
+      }
+    }
+    return ids;
+  });
+
+  get activeTabId(): string | null {
+    return this.activeProject?.activeTabId ?? null;
+  }
+  set activeTabId(val: string | null) {
+    if (this.activeProject) {
+      this.activeProject.activeTabId = val;
+    }
+  }
+
+  get selectedTreePath(): string | null {
+    return this.activeProject?.selectedTreePath ?? null;
+  }
+  set selectedTreePath(val: string | null) {
+    if (this.activeProject) {
+      this.activeProject.selectedTreePath = val;
+    }
+  }
+
+  get inlineCreate(): { parentDir: string; kind: "file" | "dir" } | null {
+    return this.activeProject?.inlineCreate ?? null;
+  }
+  set inlineCreate(val: { parentDir: string; kind: "file" | "dir" } | null) {
+    if (this.activeProject) {
+      this.activeProject.inlineCreate = val;
+    }
+  }
+
+  hasDirtyTabs(root: string): boolean {
+    const p = this.projects.find((item) => item.info.root === root);
+    return p ? p.tabs.some((t) => t.dirty) : false;
+  }
 
   log(kind: ActivityItem["kind"], message: string) {
     this.activity = [
@@ -101,25 +167,57 @@ class IDEStore {
 
   async init() {
     try {
-      const [ws, defDir] = await Promise.all([
-        WorkspaceService.GetWorkspace(),
+      const [snap, defDir] = await Promise.all([
+        WorkspaceService.GetWorkspaces(),
         WorkspaceService.GetDefaultFolder(),
       ]);
       this.defaultFolder = defDir || "";
-      if (ws) {
-        await this.applyWorkspace(ws);
+      if (snap) {
+        await this.syncSnapshot(snap);
       }
     } catch (err) {
       this.log("error", `Init error: ${String(err)}`);
     }
   }
 
+  private async syncSnapshot(snap: WorkspacesSnapshot) {
+    const existingByRoot = new Map(this.projects.map((p) => [p.info.root, p]));
+    const nextProjects: ProjectSession[] = [];
+
+    for (const wsInfo of snap.workspaces ?? []) {
+      const prev = existingByRoot.get(wsInfo.root);
+      if (prev) {
+        prev.info = wsInfo;
+        nextProjects.push(prev);
+      } else {
+        nextProjects.push(createProjectSession(wsInfo));
+      }
+    }
+
+    this.projects = nextProjects;
+    this.recentProjects = snap.recent ?? [];
+    this.activeProjectRoot = snap.activeRoot || nextProjects[0]?.info.root || null;
+
+    if (this.activeProject && !this.activeProject.loaded) {
+      await this.ensureProjectLoaded(this.activeProject);
+    }
+  }
+
+  private async ensureProjectLoaded(project: ProjectSession) {
+    project.loaded = true;
+    await this.loadDirFor(project, project.info.root);
+  }
+
   async openFolderDialog() {
     try {
       const ws = await WorkspaceService.OpenFolderDialog();
-      if (ws && ws.root !== this.workspace?.root) {
-        await this.applyWorkspace(ws);
+      if (!ws) return;
+      const snap = await WorkspaceService.GetWorkspaces();
+      if (snap) {
+        await this.syncSnapshot(snap);
       }
+      this.log("info", `Opened project: ${ws.name} (${ws.root})`);
+      this.notify(`Opened ${ws.name}`);
     } catch (err) {
       this.notify(`Could not open folder: ${String(err)}`);
       this.log("error", `OpenFolderDialog: ${String(err)}`);
@@ -129,34 +227,81 @@ class IDEStore {
   async openFolder(path: string) {
     try {
       const ws = await WorkspaceService.OpenFolder(path);
-      if (ws) {
-        await this.applyWorkspace(ws);
+      if (!ws) return;
+      const snap = await WorkspaceService.GetWorkspaces();
+      if (snap) {
+        await this.syncSnapshot(snap);
       }
+      this.log("info", `Opened project: ${ws.name}`);
+      this.notify(`Opened ${ws.name}`);
     } catch (err) {
       this.notify(`Could not open folder: ${String(err)}`);
       this.log("error", `OpenFolder: ${String(err)}`);
     }
   }
 
-  private async applyWorkspace(ws: WorkspaceInfo) {
-    this.workspace = ws;
-    this.treeMap = {};
-    this.expandedDirs = { [ws.root]: true };
-    this.tabs = [];
-    this.activeTabId = null;
-    this.selectedTreePath = ws.root;
-    this.inlineCreate = null;
-    await this.loadDir(ws.root);
-    this.log("info", `Opened workspace: ${ws.root}${ws.isGitRepo ? " (Git repo)" : ""}`);
-    this.notify(`Opened ${ws.name}`);
+  async switchProject(root: string) {
+    if (this.activeProjectRoot === root) return;
+    const target = this.projects.find((p) => p.info.root === root);
+    if (!target) {
+      await this.openFolder(root);
+      return;
+    }
+
+    this.activeProjectRoot = root;
+    this.quickOpenVisible = false;
+    try {
+      await WorkspaceService.SwitchWorkspace(root);
+    } catch (err) {
+      this.log("error", `SwitchWorkspace: ${String(err)}`);
+    }
+
+    if (!target.loaded) {
+      await this.ensureProjectLoaded(target);
+    }
+  }
+
+  nextProject() {
+    if (this.projects.length <= 1 || !this.activeProjectRoot) return;
+    const idx = this.projects.findIndex((p) => p.info.root === this.activeProjectRoot);
+    const next = this.projects[(idx + 1) % this.projects.length];
+    if (next) void this.switchProject(next.info.root);
+  }
+
+  prevProject() {
+    if (this.projects.length <= 1 || !this.activeProjectRoot) return;
+    const idx = this.projects.findIndex((p) => p.info.root === this.activeProjectRoot);
+    const prev = this.projects[(idx - 1 + this.projects.length) % this.projects.length];
+    if (prev) void this.switchProject(prev.info.root);
+  }
+
+  async closeProject(root: string) {
+    try {
+      const snap = await WorkspaceService.CloseWorkspace(root);
+      if (snap) {
+        await this.syncSnapshot(snap);
+      }
+    } catch (err) {
+      this.log("error", `CloseWorkspace: ${String(err)}`);
+    }
+  }
+
+  closeActiveProject() {
+    if (this.activeProjectRoot) {
+      void this.closeProject(this.activeProjectRoot);
+    }
   }
 
   async loadDir(dirPath: string) {
-    if (!this.workspace) return;
+    if (!this.activeProject) return;
+    await this.loadDirFor(this.activeProject, dirPath);
+  }
+
+  private async loadDirFor(project: ProjectSession, dirPath: string) {
     try {
-      const entries = await WorkspaceService.ListDir(dirPath, this.showHidden);
-      this.treeMap = {
-        ...this.treeMap,
+      const entries = await WorkspaceService.ListDir(project.info.root, dirPath, this.showHidden);
+      project.treeMap = {
+        ...project.treeMap,
         [dirPath]: entries ?? [],
       };
     } catch (err) {
@@ -165,41 +310,48 @@ class IDEStore {
   }
 
   async toggleDir(dirPath: string) {
-    const currentlyOpen = !!this.expandedDirs[dirPath];
+    const project = this.activeProject;
+    if (!project) return;
+    const currentlyOpen = !!project.expandedDirs[dirPath];
     if (currentlyOpen) {
-      const next = { ...this.expandedDirs };
+      const next = { ...project.expandedDirs };
       delete next[dirPath];
-      this.expandedDirs = next;
+      project.expandedDirs = next;
     } else {
-      this.expandedDirs = { ...this.expandedDirs, [dirPath]: true };
-      await this.loadDir(dirPath);
+      project.expandedDirs = { ...project.expandedDirs, [dirPath]: true };
+      await this.loadDirFor(project, dirPath);
     }
   }
 
   collapseAll() {
-    if (!this.workspace) return;
-    this.expandedDirs = { [this.workspace.root]: true };
+    const project = this.activeProject;
+    if (!project) return;
+    project.expandedDirs = { [project.info.root]: true };
   }
 
   async refreshTree() {
-    if (!this.workspace) return;
-    const dirs = Object.keys(this.expandedDirs);
-    if (!dirs.includes(this.workspace.root)) {
-      dirs.unshift(this.workspace.root);
+    const project = this.activeProject;
+    if (!project) return;
+    const dirs = Object.keys(project.expandedDirs);
+    if (!dirs.includes(project.info.root)) {
+      dirs.unshift(project.info.root);
     }
-    await Promise.all(dirs.map((d) => this.loadDir(d)));
+    await Promise.all(dirs.map((d) => this.loadDirFor(project, d)));
   }
 
   async openFile(filePath: string) {
-    const existing = this.tabs.find((t) => t.id === filePath);
+    const project = this.activeProject;
+    if (!project) return;
+
+    const existing = project.tabs.find((t) => t.id === filePath);
     if (existing) {
-      this.activeTabId = existing.id;
-      this.selectedTreePath = filePath;
+      project.activeTabId = existing.id;
+      project.selectedTreePath = filePath;
       return;
     }
 
     try {
-      const fc = await WorkspaceService.ReadFile(filePath);
+      const fc = await WorkspaceService.ReadFile(project.info.root, filePath);
       if (!fc) return;
 
       const tab: OpenTab = {
@@ -216,9 +368,9 @@ class IDEStore {
         size: fc.size,
       };
 
-      this.tabs = [...this.tabs, tab];
-      this.activeTabId = tab.id;
-      this.selectedTreePath = tab.id;
+      project.tabs = [...project.tabs, tab];
+      project.activeTabId = tab.id;
+      project.selectedTreePath = tab.id;
     } catch (err) {
       this.notify(`Cannot open file: ${String(err)}`);
       this.log("error", `ReadFile(${filePath}): ${String(err)}`);
@@ -226,30 +378,32 @@ class IDEStore {
   }
 
   updateTabContent(tabId: string, nextContent: string) {
-    const idx = this.tabs.findIndex((t) => t.id === tabId);
-    if (idx === -1) return;
-    const tab = this.tabs[idx];
+    const project = this.activeProject;
+    if (!project) return;
+    const tab = project.tabs.find((t) => t.id === tabId);
+    if (!tab) return;
     tab.content = nextContent;
     tab.dirty = nextContent !== tab.savedContent;
   }
 
   async saveActiveTab() {
-    if (!this.activeTabId) return;
-    await this.saveTab(this.activeTabId);
+    const project = this.activeProject;
+    if (!project || !project.activeTabId) return;
+    await this.saveTab(project, project.activeTabId);
   }
 
-  async saveTab(tabId: string) {
-    const tab = this.tabs.find((t) => t.id === tabId);
+  private async saveTab(project: ProjectSession, tabId: string) {
+    const tab = project.tabs.find((t) => t.id === tabId);
     if (!tab || tab.isBinary) return;
 
     try {
-      const saved = await WorkspaceService.WriteFile(tab.id, tab.content);
+      const saved = await WorkspaceService.WriteFile(project.info.root, tab.id, tab.content);
       if (!saved) return;
       tab.savedContent = saved.content;
       tab.dirty = false;
       tab.externalChange = false;
       tab.size = saved.size;
-      this.log("save", `Saved ${tab.relPath}`);
+      this.log("save", `[${project.info.name}] Saved ${tab.relPath}`);
       this.notify(`Saved ${tab.name}`);
     } catch (err) {
       this.notify(`Save failed: ${String(err)}`);
@@ -258,10 +412,16 @@ class IDEStore {
   }
 
   async reloadTab(tabId: string) {
-    const tab = this.tabs.find((t) => t.id === tabId);
+    const project = this.activeProject;
+    if (!project) return;
+    await this.reloadTabFor(project, tabId);
+  }
+
+  private async reloadTabFor(project: ProjectSession, tabId: string) {
+    const tab = project.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     try {
-      const fc = await WorkspaceService.ReadFile(tab.id);
+      const fc = await WorkspaceService.ReadFile(project.info.root, tab.id);
       if (!fc) return;
       tab.content = fc.content;
       tab.savedContent = fc.content;
@@ -269,73 +429,81 @@ class IDEStore {
       tab.externalChange = false;
       tab.size = fc.size;
       tab.version += 1;
-      this.log("fs", `Reloaded ${tab.relPath}`);
+      this.log("fs", `[${project.info.name}] Reloaded ${tab.relPath}`);
     } catch (err) {
       this.log("error", `Reload(${tab.relPath}): ${String(err)}`);
     }
   }
 
   closeTab(tabId: string) {
-    const idx = this.tabs.findIndex((t) => t.id === tabId);
-    if (idx === -1) return;
-    const nextTabs = this.tabs.filter((t) => t.id !== tabId);
-    this.tabs = nextTabs;
+    const project = this.activeProject;
+    if (!project) return;
+    this.closeTabFor(project, tabId);
+  }
 
-    if (this.activeTabId === tabId) {
+  private closeTabFor(project: ProjectSession, tabId: string) {
+    const idx = project.tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const nextTabs = project.tabs.filter((t) => t.id !== tabId);
+    project.tabs = nextTabs;
+
+    if (project.activeTabId === tabId) {
       if (nextTabs.length === 0) {
-        this.activeTabId = null;
+        project.activeTabId = null;
       } else {
         const nextIdx = Math.min(idx, nextTabs.length - 1);
-        this.activeTabId = nextTabs[nextIdx].id;
+        project.activeTabId = nextTabs[nextIdx].id;
       }
     }
   }
 
   closeActiveTab() {
-    if (this.activeTabId) {
-      this.closeTab(this.activeTabId);
+    if (this.activeProject?.activeTabId) {
+      this.closeTabFor(this.activeProject, this.activeProject.activeTabId);
     }
   }
 
   startInlineCreate(kind: "file" | "dir", parentDir?: string) {
-    if (!this.workspace) return;
-    let targetDir = parentDir || this.workspace.root;
-    if (!parentDir && this.selectedTreePath) {
-      // If selected node is an expanded/listed dir, create inside it; else its parent.
-      if (this.treeMap[this.selectedTreePath] || this.selectedTreePath === this.workspace.root) {
-        targetDir = this.selectedTreePath;
+    const project = this.activeProject;
+    if (!project) return;
+    let targetDir = parentDir || project.info.root;
+    if (!parentDir && project.selectedTreePath) {
+      if (project.treeMap[project.selectedTreePath] || project.selectedTreePath === project.info.root) {
+        targetDir = project.selectedTreePath;
       } else {
-        targetDir = parentDirOf(this.selectedTreePath);
+        targetDir = parentDirOf(project.selectedTreePath);
       }
     }
     this.sidebarVisible = true;
     this.sidebarTool = "files";
-    this.expandedDirs = { ...this.expandedDirs, [targetDir]: true };
-    void this.loadDir(targetDir);
-    this.inlineCreate = { parentDir: targetDir, kind };
+    project.expandedDirs = { ...project.expandedDirs, [targetDir]: true };
+    void this.loadDirFor(project, targetDir);
+    project.inlineCreate = { parentDir: targetDir, kind };
   }
 
   async commitInlineCreate(name: string) {
-    const req = this.inlineCreate;
-    this.inlineCreate = null;
+    const project = this.activeProject;
+    if (!project) return;
+    const req = project.inlineCreate;
+    project.inlineCreate = null;
     const trimmed = name.trim();
     if (!req || !trimmed) return;
 
     try {
       if (req.kind === "file") {
-        const entry = await WorkspaceService.CreateFile(req.parentDir, trimmed);
-        await this.loadDir(req.parentDir);
+        const entry = await WorkspaceService.CreateFile(project.info.root, req.parentDir, trimmed);
+        await this.loadDirFor(project, req.parentDir);
         if (entry) {
-          this.log("fs", `Created file ${entry.relPath}`);
+          this.log("fs", `[${project.info.name}] Created file ${entry.relPath}`);
           await this.openFile(entry.path);
         }
       } else {
-        const entry = await WorkspaceService.CreateDir(req.parentDir, trimmed);
-        await this.loadDir(req.parentDir);
+        const entry = await WorkspaceService.CreateDir(project.info.root, req.parentDir, trimmed);
+        await this.loadDirFor(project, req.parentDir);
         if (entry) {
-          this.expandedDirs = { ...this.expandedDirs, [entry.path]: true };
-          await this.loadDir(entry.path);
-          this.log("fs", `Created folder ${entry.relPath}`);
+          project.expandedDirs = { ...project.expandedDirs, [entry.path]: true };
+          await this.loadDirFor(project, entry.path);
+          this.log("fs", `[${project.info.name}] Created folder ${entry.relPath}`);
         }
       }
     } catch (err) {
@@ -345,52 +513,55 @@ class IDEStore {
   }
 
   async renameEntry(oldPath: string, newName: string) {
+    const project = this.activeProject;
+    if (!project) return;
     const trimmed = newName.trim();
     if (!trimmed) return;
     try {
-      const updated = await WorkspaceService.RenamePath(oldPath, trimmed);
+      const updated = await WorkspaceService.RenamePath(project.info.root, oldPath, trimmed);
       if (!updated) return;
-      await this.loadDir(parentDirOf(oldPath));
+      await this.loadDirFor(project, parentDirOf(oldPath));
 
-      // Update any open tab matching oldPath.
-      const tab = this.tabs.find((t) => t.id === oldPath);
+      const tab = project.tabs.find((t) => t.id === oldPath);
       if (tab) {
         tab.id = updated.path;
         tab.name = updated.name;
         tab.relPath = updated.relPath;
-        if (this.activeTabId === oldPath) {
-          this.activeTabId = updated.path;
+        if (project.activeTabId === oldPath) {
+          project.activeTabId = updated.path;
         }
       }
-      this.log("fs", `Renamed to ${updated.relPath}`);
+      this.log("fs", `[${project.info.name}] Renamed to ${updated.relPath}`);
     } catch (err) {
       this.notify(`Rename failed: ${String(err)}`);
     }
   }
 
   async deleteEntry(targetPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
     try {
-      await WorkspaceService.DeletePath(targetPath);
-      await this.loadDir(parentDirOf(targetPath));
+      await WorkspaceService.DeletePath(project.info.root, targetPath);
+      await this.loadDirFor(project, parentDirOf(targetPath));
 
-      // Close deleted tabs (exact match or inside deleted folder).
       const prefix = targetPath + "/";
-      const toClose = this.tabs.filter((t) => t.id === targetPath || t.id.startsWith(prefix));
+      const toClose = project.tabs.filter((t) => t.id === targetPath || t.id.startsWith(prefix));
       for (const t of toClose) {
-        this.closeTab(t.id);
+        this.closeTabFor(project, t.id);
       }
-      this.log("fs", `Deleted ${targetPath.split("/").pop()}`);
+      this.log("fs", `[${project.info.name}] Deleted ${targetPath.split("/").pop()}`);
     } catch (err) {
       this.notify(`Delete failed: ${String(err)}`);
     }
   }
 
   async openQuickOpen() {
-    if (!this.workspace) return;
+    const project = this.activeProject;
+    if (!project) return;
     this.quickOpenVisible = true;
     this.quickOpenLoading = true;
     try {
-      const files = await WorkspaceService.ListAllFiles(5000);
+      const files = await WorkspaceService.ListAllFiles(project.info.root, 5000);
       this.quickOpenFiles = files ?? [];
     } catch (err) {
       this.log("error", `ListAllFiles: ${String(err)}`);
@@ -405,20 +576,22 @@ class IDEStore {
   }
 
   async handleFSChange(ev: FileChangeEvent) {
-    if (!this.workspace) return;
-    this.log("fs", `External ${ev.op}: ${ev.relPath}`);
+    const project = this.projects.find((p) => p.info.root === ev.workspaceRoot);
+    if (!project) return;
+
+    this.log("fs", `[${project.info.name}] External ${ev.op}: ${ev.relPath}`);
 
     const parent = parentDirOf(ev.path);
-    if (this.expandedDirs[parent] || parent === this.workspace.root) {
-      await this.loadDir(parent);
+    if (project.expandedDirs[parent] || parent === project.info.root) {
+      await this.loadDirFor(project, parent);
     }
 
-    const tab = this.tabs.find((t) => t.id === ev.path);
+    const tab = project.tabs.find((t) => t.id === ev.path);
     if (!tab) return;
 
     if (ev.op === "write") {
       if (!tab.dirty) {
-        await this.reloadTab(tab.id);
+        await this.reloadTabFor(project, tab.id);
       } else {
         tab.externalChange = true;
       }

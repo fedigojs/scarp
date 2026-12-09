@@ -19,6 +19,11 @@ includes:
   android: ./build/android/Taskfile.yml
 
 tasks:
+  default:
+    summary: Runs scarp in development mode with live reload
+    cmds:
+      - task: dev
+
   build:
     summary: Builds the application
     cmds:
@@ -35,9 +40,27 @@ tasks:
       - task: "{{.GOOS}}:run"
 
   dev:
-    summary: Runs the application in development mode
+    summary: Runs scarp in development mode (Vite HMR + Go live rebuild)
+    env:
+      SCARP_OPEN_DIR: '{{.DIR | default "."}}'
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  bindings:
+    summary: Regenerates TypeScript bindings for Go services
+    cmds:
+      - wails3 generate bindings -clean=true -ts -i
+
+  check:
+    summary: Runs svelte-check and Go tests
+    cmds:
+      - task: test
+      - npm --prefix frontend run check
+
+  test:
+    summary: Runs Go unit tests
+    cmds:
+      - go test -v ./internal/...
 
   install:msix:tools:
     summary: Installs tools required for Windows MSIX packaging

@@ -11,5 +11,6 @@ export type {
     FileContent,
     FileEntry,
     QuickOpenEntry,
-    WorkspaceInfo
+    WorkspaceInfo,
+    WorkspacesSnapshot
 } from "./models.js";
