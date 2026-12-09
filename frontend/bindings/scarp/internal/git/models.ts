@@ -197,14 +197,17 @@ export interface GraphEdge {
 }
 
 /**
- * PushPreview describes outgoing commits ready to be pushed for a branch.
+ * PushPreview describes outgoing commits and aggregated changed files ready to be pushed for a branch.
  */
 export interface PushPreview {
     "branch": string;
     "remote": string;
+    "targetBranch": string;
     "upstream": string;
     "hasUpstream": boolean;
+    "baseRef": string;
     "commits": CommitEntry[] | null;
+    "files": CommitFileChange[] | null;
 }
 
 /**

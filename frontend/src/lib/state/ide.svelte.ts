@@ -1733,12 +1733,25 @@ class IDEStore {
     this.pushDialog = null;
   }
 
-  async executePush(branch: string, remote: string, forceWithLease = false) {
+  async executePush(
+    branch: string,
+    remote: string,
+    targetBranch = "",
+    forceWithLease = false,
+    pushTags = ""
+  ) {
     const project = this.activeProject;
     if (!project) return;
     this.gitBusy = true;
     try {
-      const msg = await GitService.PushBranch(project.info.root, branch, remote, forceWithLease);
+      const msg = await GitService.PushBranch(
+        project.info.root,
+        branch,
+        remote,
+        targetBranch || branch,
+        forceWithLease,
+        pushTags
+      );
       this.pushDialog = null;
       this.log("git", `[${project.info.name}] ${msg}`);
       this.notify(forceWithLease ? `Force-pushed ${branch}` : `Pushed ${branch}`);
@@ -1748,6 +1761,26 @@ class IDEStore {
       this.log("error", `Git push: ${String(err)}`);
     } finally {
       this.gitBusy = false;
+    }
+  }
+
+  async openRangeFileDiff(baseRef: string, headRef: string, relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.activeConflict = null;
+    try {
+      const diff = await GitService.GetRangeFileDiff(project.info.root, baseRef, headRef, relPath);
+      if (!diff) return;
+      project.activeDiff = {
+        kind: "commit",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        commitHash: headRef,
+        diff,
+      };
+    } catch (err) {
+      this.notify(`Diff error: ${String(err)}`);
     }
   }
 

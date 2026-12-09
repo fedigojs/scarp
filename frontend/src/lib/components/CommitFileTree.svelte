@@ -14,12 +14,29 @@
     node: FileTreeGroup;
     depth?: number;
     activePath?: string | null;
+    expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
     onSelectFile: (relPath: string) => void;
+    onDoubleClickFile?: (relPath: string) => void;
   }
 
-  let { node, depth = 0, activePath = null, onSelectFile }: Props = $props();
+  let {
+    node,
+    depth = 0,
+    activePath = null,
+    expandSignal = null,
+    onSelectFile,
+    onDoubleClickFile,
+  }: Props = $props();
 
   let collapsed = $state(false);
+
+  $effect(() => {
+    if (expandSignal) {
+      // Keep the synthetic root node expanded on collapse-all if depth === 0 and root has a label?
+      // Actually in PyCharm collapse-all collapses subdirs under root, or all dirs:
+      collapsed = expandSignal.mode === "collapse" && depth > 0;
+    }
+  });
 
   function statusColor(st: string): string {
     switch (st) {
@@ -63,7 +80,9 @@
       node={sub}
       depth={node.name === "" ? depth : depth + 1}
       {activePath}
+      {expandSignal}
       {onSelectFile}
+      {onDoubleClickFile}
     />
   {/each}
 
@@ -75,6 +94,7 @@
       style:padding-left={`${(node.name === "" ? 8 : 20) + depth * 12}px`}
       title={f.path}
       onclick={() => onSelectFile(f.path)}
+      ondblclick={() => onDoubleClickFile?.(f.path)}
     >
       <span class="fst" style:color={statusColor(f.status)}>{f.status}</span>
       <span class="fname" style:color={statusColor(f.status)}>{baseName(f.path)}</span>

@@ -12,13 +12,16 @@ import (
 	"scarp/internal/workspace"
 )
 
-// PushPreview describes outgoing commits ready to be pushed for a branch.
+// PushPreview describes outgoing commits and aggregated changed files ready to be pushed for a branch.
 type PushPreview struct {
-	Branch      string        `json:"branch"`
-	Remote      string        `json:"remote"`
-	Upstream    string        `json:"upstream"`
-	HasUpstream bool          `json:"hasUpstream"`
-	Commits     []CommitEntry `json:"commits"`
+	Branch       string             `json:"branch"`
+	Remote       string             `json:"remote"`
+	TargetBranch string             `json:"targetBranch"`
+	Upstream     string             `json:"upstream"`
+	HasUpstream  bool               `json:"hasUpstream"`
+	BaseRef      string             `json:"baseRef"`
+	Commits      []CommitEntry      `json:"commits"`
+	Files        []CommitFileChange `json:"files"`
 }
 
 // GetTags lists repository tags sorted by creation/committer date descending.
@@ -163,9 +166,11 @@ func (s *Service) GetPushPreview(repoRoot string, branch string) (*PushPreview, 
 	}
 
 	preview := &PushPreview{
-		Branch:  branch,
-		Remote:  "origin",
-		Commits: []CommitEntry{},
+		Branch:       branch,
+		Remote:       "origin",
+		TargetBranch: branch,
+		Commits:      []CommitEntry{},
+		Files:        []CommitFileChange{},
 	}
 
 	// Detect configured remote and upstream
@@ -182,6 +187,13 @@ func (s *Service) GetPushPreview(repoRoot string, branch string) (*PushPreview, 
 	if upOut, _, err := runGit(root, "", "rev-parse", "--abbrev-ref", branch+"@{upstream}"); err == nil && strings.TrimSpace(upOut) != "" {
 		preview.Upstream = strings.TrimSpace(upOut)
 		preview.HasUpstream = true
+		if strings.HasPrefix(preview.Upstream, preview.Remote+"/") {
+			preview.TargetBranch = strings.TrimPrefix(preview.Upstream, preview.Remote+"/")
+		} else if idx := strings.Index(preview.Upstream, "/"); idx != -1 {
+			preview.Remote = preview.Upstream[:idx]
+			preview.TargetBranch = preview.Upstream[idx+1:]
+		}
+		preview.BaseRef = preview.Upstream
 		revRange = preview.Upstream + ".." + branch
 	} else {
 		preview.Upstream = preview.Remote + "/" + branch
@@ -226,11 +238,117 @@ func (s *Service) GetPushPreview(repoRoot string, branch string) (*PushPreview, 
 		}
 	}
 
+	// Compute aggregated file changes across all outgoing commits.
+	if len(preview.Commits) > 0 {
+		baseRef := preview.BaseRef
+		if baseRef == "" {
+			oldest := preview.Commits[len(preview.Commits)-1].Hash
+			if pOut, _, err := runGit(root, "", "rev-parse", oldest+"^"); err == nil && strings.TrimSpace(pOut) != "" {
+				baseRef = strings.TrimSpace(pOut)
+			} else {
+				// Git's well-known empty tree hash (for repos where outgoing commits include the root commit).
+				baseRef = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+			}
+			preview.BaseRef = baseRef
+		}
+		if files, err := diffFilesBetweenRefs(root, baseRef, branch); err == nil && files != nil {
+			preview.Files = files
+		}
+	}
+
 	return preview, nil
 }
 
-// PushBranch pushes a specific branch (setting upstream if needed, with optional --force-with-lease).
-func (s *Service) PushBranch(repoRoot string, branch string, remote string, forceWithLease bool) (string, error) {
+// GetRangeFileDiff returns a Side-by-Side FileDiff comparing baseRef:relPath against headRef:relPath.
+func (s *Service) GetRangeFileDiff(repoRoot string, baseRef string, headRef string, relPath string) (*FileDiff, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return nil, errors.New("not a git repository")
+	}
+	const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	var oldBytes []byte
+	if baseRef != "" && baseRef != emptyTree {
+		oldBytes = readGitObject(root, baseRef+":"+relPath)
+	}
+	newBytes := readGitObject(root, headRef+":"+relPath)
+	diffOut, _, _ := runGit(root, "", "diff", "--no-color", "--unified=3", baseRef, headRef, "--", relPath)
+
+	isBin := hasNullByte(oldBytes) || hasNullByte(newBytes)
+	oldStr, newStr := "", ""
+	if !isBin {
+		oldStr = string(oldBytes)
+		newStr = string(newBytes)
+	}
+
+	shortLabel := func(r string) string {
+		if r == "" || r == emptyTree {
+			return "Empty"
+		}
+		if len(r) == 40 && isHexString(r) {
+			return r[:7]
+		}
+		return r
+	}
+
+	return &FileDiff{
+		Path:       relPath,
+		Staged:     false,
+		Language:   workspace.DetectLanguage(relPath),
+		IsBinary:   isBin,
+		OldContent: oldStr,
+		NewContent: newStr,
+		OldLabel:   shortLabel(baseRef),
+		NewLabel:   shortLabel(headRef),
+		Hunks:      parseUnifiedDiffHunks(diffOut),
+	}, nil
+}
+
+func diffFilesBetweenRefs(root string, baseRef string, headRef string) ([]CommitFileChange, error) {
+	statusOut, err := runGitOK(root, "diff", "--name-status", baseRef, headRef)
+	if err != nil {
+		return nil, err
+	}
+	numOut, _ := runGitOK(root, "diff", "--numstat", baseRef, headRef)
+	numMap := make(map[string][2]int)
+	for _, line := range strings.Split(strings.TrimRight(numOut, "\n"), "\n") {
+		cols := strings.Split(line, "\t")
+		if len(cols) >= 3 {
+			a, _ := strconv.Atoi(cols[0])
+			d, _ := strconv.Atoi(cols[1])
+			numMap[cols[2]] = [2]int{a, d}
+		}
+	}
+
+	files := []CommitFileChange{}
+	for _, line := range strings.Split(strings.TrimRight(statusOut, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		cols := strings.Split(line, "\t")
+		if len(cols) < 2 {
+			continue
+		}
+		code := cols[0][:1]
+		p := cols[1]
+		orig := ""
+		if (code == "R" || code == "C") && len(cols) >= 3 {
+			orig = cols[1]
+			p = cols[2]
+		}
+		ns := numMap[p]
+		files = append(files, CommitFileChange{
+			Path:      p,
+			OrigPath:  orig,
+			Status:    code,
+			Additions: ns[0],
+			Deletions: ns[1],
+		})
+	}
+	return files, nil
+}
+
+// PushBranch pushes a specific branch (setting upstream if needed, with optional target branch, --force-with-lease, and tag pushing).
+func (s *Service) PushBranch(repoRoot string, branch string, remote string, targetBranch string, forceWithLease bool, pushTags string) (string, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
@@ -242,8 +360,20 @@ func (s *Service) PushBranch(repoRoot string, branch string, remote string, forc
 	if forceWithLease {
 		args = append(args, "--force-with-lease")
 	}
-	if strings.TrimSpace(branch) != "" {
-		args = append(args, remote, branch)
+	switch pushTags {
+	case "all":
+		args = append(args, "--tags")
+	case "current":
+		args = append(args, "--follow-tags")
+	}
+	b := strings.TrimSpace(branch)
+	tb := strings.TrimSpace(targetBranch)
+	if b != "" {
+		if tb != "" && tb != b {
+			args = append(args, remote, fmt.Sprintf("%s:refs/heads/%s", b, tb))
+		} else {
+			args = append(args, remote, b)
+		}
 	}
 	out, errOut, err := runGit(root, "", args...)
 	if err != nil {
@@ -251,7 +381,11 @@ func (s *Service) PushBranch(repoRoot string, branch string, remote string, forc
 	}
 	combined := strings.TrimSpace(out + "\n" + errOut)
 	if combined == "" {
-		combined = fmt.Sprintf("Pushed %s to %s", branch, remote)
+		dest := b
+		if tb != "" {
+			dest = tb
+		}
+		combined = fmt.Sprintf("Pushed %s to %s/%s", b, remote, dest)
 	}
 	return combined, nil
 }

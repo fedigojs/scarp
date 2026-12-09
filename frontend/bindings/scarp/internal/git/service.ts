@@ -191,6 +191,13 @@ export function GetPushPreview(repoRoot: string, branch: string): $CancellablePr
 }
 
 /**
+ * GetRangeFileDiff returns a Side-by-Side FileDiff comparing baseRef:relPath against headRef:relPath.
+ */
+export function GetRangeFileDiff(repoRoot: string, baseRef: string, headRef: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
+    return $Call.ByID(3447080292, repoRoot, baseRef, headRef, relPath);
+}
+
+/**
  * GetRebaseTodo returns commits in chronological order (oldest -> newest) from ontoHash..HEAD.
  */
 export function GetRebaseTodo(repoRoot: string, ontoHash: string): $CancellablePromise<$models.RebaseTodoItem[] | null> {
@@ -248,10 +255,10 @@ export function Push(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
- * PushBranch pushes a specific branch (setting upstream if needed, with optional --force-with-lease).
+ * PushBranch pushes a specific branch (setting upstream if needed, with optional target branch, --force-with-lease, and tag pushing).
  */
-export function PushBranch(repoRoot: string, branch: string, remote: string, forceWithLease: boolean): $CancellablePromise<string> {
-    return $Call.ByID(1896111860, repoRoot, branch, remote, forceWithLease);
+export function PushBranch(repoRoot: string, branch: string, remote: string, targetBranch: string, forceWithLease: boolean, pushTags: string): $CancellablePromise<string> {
+    return $Call.ByID(1896111860, repoRoot, branch, remote, targetBranch, forceWithLease, pushTags);
 }
 
 /**

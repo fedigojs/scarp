@@ -31,7 +31,7 @@ func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 	if _, err := svc.Commit(repo, "c1 pushed", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.PushBranch(repo, "main", "origin", false); err != nil {
+	if _, err := svc.PushBranch(repo, "main", "origin", "main", false, ""); err != nil {
 		t.Fatalf("PushBranch failed: %v", err)
 	}
 
@@ -85,10 +85,17 @@ func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 		t.Fatalf("unexpected unpushed flags: c3=%v c2=%v c1=%v", entries[0].Unpushed, entries[1].Unpushed, entries[2].Unpushed)
 	}
 
-	// Verify PushPreview shows 2 outgoing commits
+	// Verify PushPreview shows 2 outgoing commits and aggregated changed files
 	preview, err := svc.GetPushPreview(repo, "main")
 	if err != nil || len(preview.Commits) != 2 {
 		t.Fatalf("expected 2 outgoing commits in preview, got %+v err=%v", preview, err)
+	}
+	if preview.TargetBranch != "main" || len(preview.Files) != 1 || preview.Files[0].Path != "app.txt" {
+		t.Fatalf("unexpected PushPreview files/target: %+v", preview)
+	}
+	rangeDiff, err := svc.GetRangeFileDiff(repo, preview.BaseRef, preview.Branch, "app.txt")
+	if err != nil || rangeDiff.OldContent != "v1\n" || rangeDiff.NewContent != "v3\n" {
+		t.Fatalf("unexpected GetRangeFileDiff: %+v err=%v", rangeDiff, err)
 	}
 
 	// Push ONLY up to c2! Then c2 becomes pushed, c3 stays unpushed!
