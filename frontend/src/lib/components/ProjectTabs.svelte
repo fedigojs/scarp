@@ -152,7 +152,7 @@
 
 <style>
   .project-bar {
-    height: 28px;
+    height: 26px;
     background: #101216;
     border-bottom: 1px solid var(--border-subtle);
     display: flex;
