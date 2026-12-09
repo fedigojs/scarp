@@ -1,0 +1,100 @@
+@font-face {
+  font-family: "Inter";
+  src: url("/Inter-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg-editor: #111216;
+  --bg-surface: #16181e;
+  --bg-elevated: #1b1e26;
+  --bg-hover: #212530;
+  --bg-active: #272c3a;
+  --bg-selection: rgba(76, 139, 245, 0.22);
+
+  --border-subtle: #222630;
+  --border-strong: #2e3442;
+
+  --text-primary: #e2e6f0;
+  --text-secondary: #98a2b8;
+  --text-muted: #626c82;
+
+  --accent: #e09145;
+  --accent-soft: rgba(224, 145, 69, 0.16);
+  --blue: #5894f6;
+  --green: #5dc284;
+  --red: #e56b73;
+  --yellow: #e5c07b;
+
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  --titlebar-h: 38px;
+  --statusbar-h: 24px;
+  --rail-w: 40px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-editor);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button,
+input {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(130, 143, 172, 0.2);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(130, 143, 172, 0.36);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
