@@ -13,6 +13,12 @@
     ide.activeTab ? getLanguageMeta(ide.activeTab.language) : null
   );
   let changesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
+  let errCount = $derived(
+    ide.activeTabDiagnostics.filter((d) => d.severity === "error").length
+  );
+  let warnCount = $derived(
+    ide.activeTabDiagnostics.filter((d) => d.severity === "warning").length
+  );
 </script>
 
 <footer class="statusbar">
@@ -49,6 +55,14 @@
       {/if}
     </button>
 
+    {#if errCount > 0 || warnCount > 0}
+      <span class="sep"></span>
+      <span class="status-item mono">
+        {#if errCount > 0}<span class="err">✕ {errCount}</span>{/if}
+        {#if warnCount > 0}<span class="warn">▲ {warnCount}</span>{/if}
+      </span>
+    {/if}
+
     {#if ide.toast}
       <span class="sep"></span>
       <span class="toast-inline">{ide.toast}</span>
@@ -56,9 +70,26 @@
   </div>
 
   <div class="right">
-    {#if ide.activeDiff}
+    {#if ide.activeConflict}
+      <span class="status-item mono err">3-WAY MERGE · {ide.activeConflict.relPath}</span>
+    {:else if ide.activeDiff}
       <span class="status-item mono">DIFF · {ide.activeDiff.diff.path}</span>
     {:else if ide.activeTab && !ide.activeTab.isBinary}
+      {#if ide.activeTabLSPStatus}
+        <span
+          class="status-item mono"
+          class:lsp-on={ide.activeTabLSPStatus.running}
+          class:muted={!ide.activeTabLSPStatus.running}
+          title={ide.activeTabLSPStatus.running
+            ? `LSP active: ${ide.activeTabLSPStatus.serverName}`
+            : `Install ${ide.activeTabLSPStatus.serverName}: ${ide.activeTabLSPStatus.installHint}`}
+        >
+          LSP: {ide.activeTabLSPStatus.running
+            ? ide.activeTabLSPStatus.serverName
+            : `${ide.activeTabLSPStatus.serverName} (off)`}
+        </span>
+        <span class="sep"></span>
+      {/if}
       <span class="status-item mono">
         Ln {cursor.line}, Col {cursor.col}
         {#if cursor.selectedChars > 0}
@@ -75,7 +106,7 @@
       <span class="sep"></span>
       <span class="status-item">LF</span>
     {:else}
-      <span class="status-item muted mono">scarp 0.2</span>
+      <span class="status-item muted mono">scarp 0.4</span>
     {/if}
   </div>
 </footer>
@@ -129,6 +160,18 @@
 
   .chg {
     color: var(--dirty);
+  }
+
+  .err {
+    color: var(--red);
+  }
+
+  .warn {
+    color: var(--yellow);
+  }
+
+  .lsp-on {
+    color: var(--green);
   }
 
   .toast-inline {

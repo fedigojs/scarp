@@ -6,6 +6,9 @@ import (
 	"os"
 
 	"scarp/internal/git"
+	"scarp/internal/history"
+	"scarp/internal/lsp"
+	"scarp/internal/terminal"
 	"scarp/internal/workspace"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -19,11 +22,17 @@ const eventMenuCommand = "menu:command"
 func init() {
 	application.RegisterEvent[workspace.FileChangeEvent](workspace.EventFSChange)
 	application.RegisterEvent[string](eventMenuCommand)
+	application.RegisterEvent[terminal.DataEvent](terminal.EventData)
+	application.RegisterEvent[terminal.ExitEvent](terminal.EventExit)
+	application.RegisterEvent[lsp.DiagnosticsEvent](lsp.EventDiagnostics)
 }
 
 func main() {
-	wsService := workspace.NewService()
+	historyService := history.NewService()
+	wsService := workspace.NewService(historyService)
 	gitService := git.NewService()
+	termService := terminal.NewService()
+	lspService := lsp.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev`).
 	initialDir := ""
@@ -44,6 +53,9 @@ func main() {
 		Services: []application.Service{
 			application.NewService(wsService),
 			application.NewService(gitService),
+			application.NewService(historyService),
+			application.NewService(termService),
+			application.NewService(lspService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -55,6 +67,8 @@ func main() {
 
 	app.OnShutdown(func() {
 		wsService.Close()
+		termService.CloseAll()
+		lspService.CloseAll()
 	})
 
 	app.Menu.SetApplicationMenu(buildMenu(app))
@@ -108,6 +122,9 @@ func buildMenu(app *application.App) *application.Menu {
 	viewMenu.Add("Quick Open...").SetAccelerator("CmdOrCtrl+P").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "quick-open")
 	})
+	viewMenu.Add("Find in Project...").SetAccelerator("CmdOrCtrl+Shift+F").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "find-in-project")
+	})
 	viewMenu.AddSeparator()
 	viewMenu.Add("Previous Project Tab").SetAccelerator("CmdOrCtrl+Shift+[").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "prev-project")
@@ -121,6 +138,9 @@ func buildMenu(app *application.App) *application.Menu {
 	})
 	viewMenu.Add("Toggle Bottom Panel").SetAccelerator("CmdOrCtrl+J").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "toggle-bottom")
+	})
+	viewMenu.Add("Toggle Terminal").SetAccelerator("CmdOrCtrl+`").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "toggle-terminal")
 	})
 	viewMenu.AddSeparator()
 	viewMenu.AddRole(application.ToggleFullscreen)

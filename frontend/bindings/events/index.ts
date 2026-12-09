@@ -9,9 +9,24 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "lsp:diagnostics".
+ */
+export const LspDiagnostics = "lsp:diagnostics";
+
+/**
  * Name of the custom event "menu:command".
  */
 export const MenuCommand = "menu:command";
+
+/**
+ * Name of the custom event "terminal:data".
+ */
+export const TerminalData = "terminal:data";
+
+/**
+ * Name of the custom event "terminal:exit".
+ */
+export const TerminalExit = "terminal:exit";
 
 /**
  * Name of the custom event "workspace:fs-change".

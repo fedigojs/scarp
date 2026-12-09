@@ -48,6 +48,44 @@ export interface QuickOpenEntry {
 }
 
 /**
+ * ReplaceResult reports how many files and occurrences were replaced.
+ */
+export interface ReplaceResult {
+    "filesChanged": number;
+    "replacements": number;
+}
+
+/**
+ * SearchFileResult groups all matches for one file.
+ */
+export interface SearchFileResult {
+    "path": string;
+    "relPath": string;
+    "name": string;
+    "matches": SearchMatch[] | null;
+}
+
+/**
+ * SearchMatch represents a single matching line inside a file.
+ */
+export interface SearchMatch {
+    "line": number;
+    "col": number;
+    "lineText": string;
+    "matchStart": number;
+    "matchEnd": number;
+}
+
+/**
+ * SearchResponse summarizes a project-wide search.
+ */
+export interface SearchResponse {
+    "files": SearchFileResult[] | null;
+    "totalMatches": number;
+    "truncated": boolean;
+}
+
+/**
  * WorkspaceInfo describes an open workspace folder.
  */
 export interface WorkspaceInfo {

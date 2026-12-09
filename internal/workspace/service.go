@@ -102,6 +102,11 @@ type persistedProjects struct {
 	Recent     []string `json:"recent"`
 }
 
+// SnapshotRecorder receives saved file contents for Local History tracking.
+type SnapshotRecorder interface {
+	RecordSnapshot(workspaceRoot string, relPath string, content string, label string) error
+}
+
 // Service exposes multi-workspace filesystem operations and file watching to Wails.
 type Service struct {
 	mu           sync.RWMutex
@@ -115,15 +120,17 @@ type Service struct {
 	stopCh       chan struct{}
 	recentWrites map[string]time.Time
 	emitFn       func(ev FileChangeEvent)
+	recorder     SnapshotRecorder
 }
 
 // NewService creates a multi-workspace Service with persistent recent/open projects.
-func NewService() *Service {
+func NewService(recorder SnapshotRecorder) *Service {
 	s := &Service{
 		openSet:      make(map[string]bool),
 		watchedDirs:  make(map[string]string),
 		recentWrites: make(map[string]time.Time),
 		statePath:    defaultStatePath(),
+		recorder:     recorder,
 	}
 	s.ensureWatcherLocked()
 	s.loadPersistedState()
@@ -457,9 +464,14 @@ func (s *Service) WriteFile(workspaceRoot string, filePath string, content strin
 		return nil, fmt.Errorf("stat saved file: %w", err)
 	}
 
+	rel := relPathFrom(root, resolved)
+	if s.recorder != nil {
+		_ = s.recorder.RecordSnapshot(root, rel, content, "Saved")
+	}
+
 	return &FileContent{
 		Path:     resolved,
-		RelPath:  relPathFrom(root, resolved),
+		RelPath:  rel,
 		Name:     filepath.Base(resolved),
 		Content:  content,
 		Size:     fi.Size(),

@@ -1,5 +1,6 @@
 bin/
 .task/
+.idea/
 frontend/dist/
 frontend/node_modules/
 .DS_Store

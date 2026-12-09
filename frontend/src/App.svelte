@@ -15,6 +15,7 @@
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
+  import type { DiagnosticsEvent } from "../bindings/scarp/internal/lsp/models";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
@@ -40,6 +41,20 @@
       ide.bottomVisible = true;
       void ide.refreshGitLog();
     }
+  }
+
+  function toggleTerminal() {
+    if (ide.bottomVisible && ide.bottomTab === "terminal") {
+      ide.bottomVisible = false;
+    } else {
+      ide.bottomTab = "terminal";
+      ide.bottomVisible = true;
+    }
+  }
+
+  function openSearchPanel() {
+    ide.sidebarTool = "search";
+    ide.sidebarVisible = true;
   }
 
   function handleMenuCommand(cmd: string) {
@@ -68,11 +83,17 @@
       case "quick-open":
         void ide.openQuickOpen();
         break;
+      case "find-in-project":
+        openSearchPanel();
+        break;
       case "toggle-sidebar":
         ide.sidebarVisible = !ide.sidebarVisible;
         break;
       case "toggle-bottom":
         ide.bottomVisible = !ide.bottomVisible;
+        break;
+      case "toggle-terminal":
+        toggleTerminal();
         break;
       case "git-commit":
         openCommitPanel();
@@ -138,6 +159,12 @@
     } else if (key === "n") {
       e.preventDefault();
       ide.startInlineCreate("file");
+    } else if (key === "f" && e.shiftKey) {
+      e.preventDefault();
+      openSearchPanel();
+    } else if (key === "`" || e.code === "Backquote") {
+      e.preventDefault();
+      toggleTerminal();
     } else if (key === "k" && e.shiftKey) {
       e.preventDefault();
       void ide.pushRepo();
@@ -210,6 +237,14 @@
       })
     );
 
+    unsubs.push(
+      Events.On("lsp:diagnostics", (ev: { data?: DiagnosticsEvent }) => {
+        if (ev?.data) {
+          ide.handleLSPDiagnostics(ev.data);
+        }
+      })
+    );
+
     window.addEventListener("keydown", handleGlobalKeydown);
   });
 
@@ -247,6 +282,25 @@
       <button
         type="button"
         class="rail-btn"
+        class:active={ide.sidebarVisible && ide.sidebarTool === "search"}
+        title="Search in Project (Cmd+Shift+F)"
+        onclick={() => {
+          if (ide.sidebarVisible && ide.sidebarTool === "search") {
+            ide.sidebarVisible = false;
+          } else {
+            openSearchPanel();
+          }
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45">
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="rail-btn"
         class:active={ide.sidebarVisible && ide.sidebarTool === "git"}
         title="Commit / Git Changes (Cmd+K)"
         onclick={() => {
@@ -269,6 +323,18 @@
       </button>
 
       <div class="rail-spacer"></div>
+
+      <button
+        type="button"
+        class="rail-btn"
+        class:active={ide.bottomVisible && ide.bottomTab === "terminal"}
+        title="Terminal (Cmd+`)"
+        onclick={toggleTerminal}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M2.5 4.5 6.25 8 2.5 11.5M7.5 11.5h6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
 
       <button
         type="button"
@@ -341,7 +407,12 @@
                 version={ide.activeTab.version}
                 blameLines={ide.activeTabBlame}
                 blameEnabled={ide.blameEnabled}
+                diagnostics={ide.activeTabDiagnostics}
+                pendingJump={ide.pendingJump}
                 onBlameClick={(hash) => void ide.jumpToCommit(hash)}
+                onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
+                onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
+                onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
                 onChange={(id, next) => ide.updateTabContent(id, next)}
                 onCursorChange={(info) => (cursor = info)}
                 onSave={() => void ide.saveActiveTab()}

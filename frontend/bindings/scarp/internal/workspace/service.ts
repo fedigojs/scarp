@@ -113,6 +113,20 @@ export function RenamePath(workspaceRoot: string, oldPath: string, newName: stri
 }
 
 /**
+ * ReplaceInWorkspace replaces all matches of query with replacement across targetRelPaths.
+ */
+export function ReplaceInWorkspace(workspaceRoot: string, query: string, replacement: string, isRegex: boolean, caseSensitive: boolean, targetRelPaths: string[] | null): $CancellablePromise<$models.ReplaceResult | null> {
+    return $Call.ByID(3838223055, workspaceRoot, query, replacement, isRegex, caseSensitive, targetRelPaths);
+}
+
+/**
+ * SearchInWorkspace runs a fast concurrent text/regex search across workspaceRoot.
+ */
+export function SearchInWorkspace(workspaceRoot: string, query: string, isRegex: boolean, caseSensitive: boolean, includeGlob: string, maxResults: number): $CancellablePromise<$models.SearchResponse | null> {
+    return $Call.ByID(3994848733, workspaceRoot, query, isRegex, caseSensitive, includeGlob, maxResults);
+}
+
+/**
  * SwitchWorkspace switches the active project tab to an already-open workspace root.
  */
 export function SwitchWorkspace(root: string): $CancellablePromise<$models.WorkspaceInfo | null> {

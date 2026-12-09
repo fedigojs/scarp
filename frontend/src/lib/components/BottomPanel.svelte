@@ -1,6 +1,16 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
   import GitLogPanel from "./GitLogPanel.svelte";
+  import TerminalPanel from "./TerminalPanel.svelte";
+
+  let historyMode = $state<"git" | "local">("git");
+  let terminalMounted = $state(false);
+
+  $effect(() => {
+    if (ide.bottomVisible && ide.bottomTab === "terminal") {
+      terminalMounted = true;
+    }
+  });
 </script>
 
 <section class="bottom-panel">
@@ -20,10 +30,18 @@
       <button
         type="button"
         class="tab"
+        class:active={ide.bottomTab === "terminal"}
+        onclick={() => (ide.bottomTab = "terminal")}
+      >
+        Terminal
+      </button>
+      <button
+        type="button"
+        class="tab"
         class:active={ide.bottomTab === "history"}
         onclick={() => (ide.bottomTab = "history")}
       >
-        File History
+        History
         {#if ide.fileHistoryPath}
           <span class="pill">{ide.fileHistoryPath.split("/").pop()}</span>
         {/if}
@@ -51,57 +69,114 @@
     </button>
   </div>
 
-  <div class="body" class:padded={ide.bottomTab === "activity"}>
+  <div class="body">
+    <!-- Keep Terminal mounted once opened so running shell persists across tab switches -->
+    {#if terminalMounted}
+      <div class="tab-pane" class:hidden={ide.bottomTab !== "terminal"}>
+        <TerminalPanel />
+      </div>
+    {/if}
+
     {#if ide.bottomTab === "git"}
-      <GitLogPanel />
+      <div class="tab-pane">
+        <GitLogPanel />
+      </div>
     {:else if ide.bottomTab === "history"}
       <div class="history-view">
+        <div class="hist-hdr">
+          <div class="h-seg">
+            <button type="button" class:active={historyMode === "git"} onclick={() => (historyMode = "git")}>
+              Git History ({ide.fileHistoryEntries.length})
+            </button>
+            <button type="button" class:active={historyMode === "local"} onclick={() => (historyMode = "local")}>
+              Local History ({ide.localHistorySnapshots.length})
+            </button>
+          </div>
+          {#if ide.fileHistoryPath}
+            <span class="h-path"><code>{ide.fileHistoryPath}</code></span>
+          {/if}
+        </div>
+
         {#if !ide.fileHistoryPath}
-          <div class="empty">Open a file and click <strong>History</strong> in the breadcrumb bar to view its Git history.</div>
-        {:else if ide.fileHistoryEntries.length === 0}
-          <div class="empty">No commit history found for <code>{ide.fileHistoryPath}</code>.</div>
+          <div class="empty">Open a file and click <strong>History</strong> in the breadcrumb bar to inspect Git &amp; Local History.</div>
+        {:else if historyMode === "git"}
+          {#if ide.fileHistoryEntries.length === 0}
+            <div class="empty">No Git commits found for <code>{ide.fileHistoryPath}</code>.</div>
+          {:else}
+            <div class="hist-list">
+              {#each ide.fileHistoryEntries as entry (entry.hash)}
+                <button
+                  type="button"
+                  class="hist-row"
+                  onclick={() => void ide.openCommitDiff(entry.hash, ide.fileHistoryPath!)}
+                  title="Open Side-by-Side Diff for this revision"
+                >
+                  <span class="h-hash">{entry.shortHash}</span>
+                  <span class="h-sub">{entry.subject}</span>
+                  <span class="h-auth">{entry.author}</span>
+                  <span class="h-date">{entry.relDate}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
         {:else}
-          <div class="hist-hdr">
-            <span>History for <code>{ide.fileHistoryPath}</code> ({ide.fileHistoryEntries.length} revisions)</span>
-          </div>
-          <div class="hist-list">
-            {#each ide.fileHistoryEntries as entry (entry.hash)}
-              <button
-                type="button"
-                class="hist-row"
-                onclick={() => void ide.openCommitDiff(entry.hash, ide.fileHistoryPath!)}
-                title="Open Side-by-Side Diff for this revision"
-              >
-                <span class="h-hash">{entry.shortHash}</span>
-                <span class="h-sub">{entry.subject}</span>
-                <span class="h-auth">{entry.author}</span>
-                <span class="h-date">{entry.relDate}</span>
-              </button>
-            {/each}
-          </div>
+          {#if ide.localHistorySnapshots.length === 0}
+            <div class="empty">No Local History snapshots yet. Every <code>Cmd+S</code> save automatically records a snapshot here.</div>
+          {:else}
+            <div class="hist-list">
+              {#each ide.localHistorySnapshots as snap (snap.id)}
+                <div
+                  class="hist-row"
+                  role="button"
+                  tabindex="0"
+                  onclick={() => void ide.openLocalSnapshotDiff(ide.fileHistoryPath!, snap.id)}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") void ide.openLocalSnapshotDiff(ide.fileHistoryPath!, snap.id);
+                  }}
+                >
+                  <span class="h-hash">{snap.timeLabel}</span>
+                  <span class="h-sub">{snap.label}</span>
+                  <span class="h-auth">{(snap.size / 1024).toFixed(1)} KB · {snap.relTime}</span>
+                  <button
+                    type="button"
+                    class="restore-btn"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void ide.restoreLocalSnapshot(ide.fileHistoryPath!, snap.id);
+                    }}
+                  >
+                    Restore
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
         {/if}
       </div>
-    {:else}
-      <div class="log-list">
-        {#if ide.activity.length === 0}
-          <div class="empty">No workspace activity yet.</div>
-        {:else}
-          {#each ide.activity as item (item.id)}
-            <div class="log-row">
-              <span class="time">{item.time}</span>
-              <span
-                class="kind"
-                class:save={item.kind === "save"}
-                class:fs={item.kind === "fs"}
-                class:git={item.kind === "git"}
-                class:error={item.kind === "error"}
-              >
-                {item.kind}
-              </span>
-              <span class="msg">{item.message}</span>
-            </div>
-          {/each}
-        {/if}
+    {:else if ide.bottomTab === "activity"}
+      <div class="activity-scroll">
+        <div class="log-list">
+          {#if ide.activity.length === 0}
+            <div class="empty">No workspace activity yet.</div>
+          {:else}
+            {#each ide.activity as item (item.id)}
+              <div class="log-row">
+                <span class="time">{item.time}</span>
+                <span
+                  class="kind"
+                  class:save={item.kind === "save"}
+                  class:fs={item.kind === "fs"}
+                  class:git={item.kind === "git"}
+                  class:lsp={item.kind === "lsp"}
+                  class:error={item.kind === "error"}
+                >
+                  {item.kind}
+                </span>
+                <span class="msg">{item.message}</span>
+              </div>
+            {/each}
+          {/if}
+        </div>
       </div>
     {/if}
   </div>
@@ -190,9 +265,21 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
+    position: relative;
   }
 
-  .body.padded {
+  .tab-pane {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .tab-pane.hidden {
+    display: none;
+  }
+
+  .activity-scroll {
+    height: 100%;
     overflow: auto;
     padding: 8px 12px;
   }
@@ -205,10 +292,11 @@
   }
 
   .hist-hdr {
-    height: 26px;
+    height: 28px;
     padding: 0 10px;
     display: flex;
     align-items: center;
+    gap: 12px;
     background: var(--bg-surface);
     border-bottom: 1px solid var(--border-subtle);
     font-size: 11px;
@@ -216,9 +304,33 @@
     flex-shrink: 0;
   }
 
-  .hist-hdr code {
-    font-family: var(--font-mono);
+  .h-seg {
+    display: inline-flex;
+    border: 1px solid var(--border-subtle);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .h-seg button {
+    height: 20px;
+    padding: 0 8px;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    background: var(--bg-editor);
+  }
+
+  .h-seg button + button {
+    border-left: 1px solid var(--border-subtle);
+  }
+
+  .h-seg button.active {
+    background: var(--bg-active);
     color: var(--text-primary);
+  }
+
+  .h-path code {
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
   }
 
   .hist-list {
@@ -235,6 +347,7 @@
     gap: 10px;
     text-align: left;
     border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+    cursor: pointer;
   }
 
   .hist-row:hover {
@@ -243,9 +356,9 @@
 
   .h-hash {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--accent);
-    width: 60px;
+    min-width: 60px;
     flex-shrink: 0;
   }
 
@@ -262,9 +375,6 @@
   .h-auth {
     font-size: 11px;
     color: var(--text-muted);
-    width: 120px;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -273,6 +383,22 @@
     color: var(--text-muted);
     width: 90px;
     text-align: right;
+  }
+
+  .restore-btn {
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 2px;
+    font-size: 10.5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .restore-btn:hover {
+    background: var(--accent);
+    color: #0b0e14;
+    border-color: transparent;
   }
 
   .log-list {
@@ -310,6 +436,10 @@
 
   .kind.git {
     color: var(--purple);
+  }
+
+  .kind.lsp {
+    color: #5cb9c9;
   }
 
   .kind.error {

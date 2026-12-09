@@ -3,6 +3,7 @@
   import { ide } from "../state/ide.svelte";
   import FileTreeNode from "./FileTreeNode.svelte";
   import GitCommitPanel from "./GitCommitPanel.svelte";
+  import SearchPanel from "./SearchPanel.svelte";
 
   let rootEntries = $derived(
     ide.workspace ? (ide.treeMap[ide.workspace.root] ?? []) : []
@@ -107,6 +108,8 @@
         {/each}
       </div>
     {/if}
+  {:else if ide.sidebarTool === "search"}
+    <SearchPanel />
   {:else}
     <GitCommitPanel />
   {/if}

@@ -67,7 +67,15 @@
 <div class="diff-shell">
   <div class="diff-header">
     <div class="left">
-      <span class="badge">{activeDiff.kind === "commit" ? "COMMIT DIFF" : activeDiff.staged ? "STAGED" : "WORKING"}</span>
+      <span class="badge">
+        {activeDiff.kind === "commit"
+          ? "COMMIT DIFF"
+          : activeDiff.kind === "local"
+            ? "LOCAL HISTORY"
+            : activeDiff.staged
+              ? "STAGED"
+              : "WORKING"}
+      </span>
       <span class="path">{activeDiff.diff.path}</span>
       <span class="sides">{activeDiff.diff.oldLabel} → {activeDiff.diff.newLabel}</span>
     </div>
@@ -108,6 +116,16 @@
             Stage File
           </button>
         {/if}
+      {/if}
+
+      {#if activeDiff.kind === "local" && activeDiff.snapshotId}
+        <button
+          type="button"
+          class="act primary"
+          onclick={() => void ide.restoreLocalSnapshot(activeDiff.relPath, activeDiff.snapshotId!)}
+        >
+          Restore Snapshot
+        </button>
       {/if}
 
       <button

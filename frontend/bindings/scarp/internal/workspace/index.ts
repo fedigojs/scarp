@@ -11,6 +11,10 @@ export type {
     FileContent,
     FileEntry,
     QuickOpenEntry,
+    ReplaceResult,
+    SearchFileResult,
+    SearchMatch,
+    SearchResponse,
     WorkspaceInfo,
     WorkspacesSnapshot
 } from "./models.js";

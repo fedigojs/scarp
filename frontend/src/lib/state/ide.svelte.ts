@@ -1,9 +1,12 @@
 import * as WorkspaceService from "../../../bindings/scarp/internal/workspace/service";
 import * as GitService from "../../../bindings/scarp/internal/git/service";
+import * as HistoryService from "../../../bindings/scarp/internal/history/service";
+import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import type {
   FileChangeEvent,
   FileEntry,
   QuickOpenEntry,
+  SearchResponse,
   WorkspaceInfo,
   WorkspacesSnapshot,
 } from "../../../bindings/scarp/internal/workspace/models";
@@ -19,6 +22,13 @@ import type {
   RepoStatus,
   StashEntry,
 } from "../../../bindings/scarp/internal/git/models";
+import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
+import type {
+  CompletionItem,
+  Diagnostic,
+  DiagnosticsEvent,
+  ServerStatus,
+} from "../../../bindings/scarp/internal/lsp/models";
 
 export interface OpenTab {
   id: string; // absolute file path
@@ -30,16 +40,18 @@ export interface OpenTab {
   isBinary: boolean;
   dirty: boolean;
   version: number;
+  docRev: number;
   externalChange: boolean;
   size: number;
 }
 
 export interface ActiveDiffTab {
-  kind: "working" | "commit";
+  kind: "working" | "commit" | "local";
   repoRoot: string;
   relPath: string;
   staged: boolean;
   commitHash?: string;
+  snapshotId?: string;
   diff: FileDiff;
 }
 
@@ -54,6 +66,13 @@ export interface RebaseDialogState {
   ontoHash: string;
   ontoLabel: string;
   items: RebaseTodoItem[];
+}
+
+export interface EditorJump {
+  filePath: string;
+  line: number;
+  col: number;
+  seq: number;
 }
 
 export interface ProjectSession {
@@ -80,22 +99,35 @@ export interface ProjectSession {
   activeDiff: ActiveDiffTab | null;
   activeConflict: ActiveConflictTab | null;
 
-  // File History & Inline Blame (Stage 3)
+  // Blame, Git File History & Local History
   blameEnabled: boolean;
   blameByRelPath: Record<string, BlameLine[]>;
   fileHistoryPath: string | null;
   fileHistoryEntries: CommitEntry[];
+  localHistorySnapshots: SnapshotEntry[];
+
+  // Project-wide search state
+  searchQuery: string;
+  searchReplace: string;
+  searchRegex: boolean;
+  searchCase: boolean;
+  searchGlob: string;
+  searchResults: SearchResponse | null;
+
+  // LSP state
+  lspStatuses: Record<string, ServerStatus>;
+  diagnosticsByFile: Record<string, Diagnostic[]>;
 }
 
 export interface ActivityItem {
   id: number;
   time: string;
-  kind: "info" | "save" | "fs" | "git" | "error";
+  kind: "info" | "save" | "fs" | "git" | "lsp" | "error";
   message: string;
 }
 
-export type SidebarTool = "files" | "git";
-export type BottomTab = "git" | "history" | "activity";
+export type SidebarTool = "files" | "search" | "git";
+export type BottomTab = "git" | "history" | "terminal" | "activity";
 
 function parentDirOf(filePath: string): string {
   const normalized = filePath.replace(/\/+$/, "");
@@ -136,6 +168,17 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     blameByRelPath: {},
     fileHistoryPath: null,
     fileHistoryEntries: [],
+    localHistorySnapshots: [],
+
+    searchQuery: "",
+    searchReplace: "",
+    searchRegex: false,
+    searchCase: false,
+    searchGlob: "",
+    searchResults: null,
+
+    lspStatuses: {},
+    diagnosticsByFile: {},
   };
 }
 
@@ -154,13 +197,18 @@ class IDEStore {
   bottomHeight = $state<number>(290);
   bottomTab = $state<BottomTab>("git");
 
-  // Quick Open & Rebase modal
+  // Overlays
   quickOpenVisible = $state<boolean>(false);
   quickOpenFiles = $state<QuickOpenEntry[]>([]);
   quickOpenLoading = $state<boolean>(false);
   rebaseDialog = $state<RebaseDialogState | null>(null);
 
+  // Navigation jump trigger for CodeEditor
+  pendingJump = $state<EditorJump | null>(null);
+  private jumpSeq = 1;
+
   gitBusy = $state<boolean>(false);
+  searchBusy = $state<boolean>(false);
 
   // Status & logs
   toast = $state<string | null>(null);
@@ -168,6 +216,7 @@ class IDEStore {
   private nextActivityId = 1;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private gitRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private lspChangeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   // Derived views for active project
   activeProject = $derived<ProjectSession | null>(
@@ -198,6 +247,19 @@ class IDEStore {
 
   fileHistoryPath = $derived<string | null>(this.activeProject?.fileHistoryPath ?? null);
   fileHistoryEntries = $derived<CommitEntry[]>(this.activeProject?.fileHistoryEntries ?? []);
+  localHistorySnapshots = $derived<SnapshotEntry[]>(this.activeProject?.localHistorySnapshots ?? []);
+
+  activeTabDiagnostics = $derived<Diagnostic[]>(
+    this.activeProject && this.activeTab
+      ? (this.activeProject.diagnosticsByFile[this.activeTab.id] ?? [])
+      : []
+  );
+
+  activeTabLSPStatus = $derived<ServerStatus | null>(
+    this.activeProject && this.activeTab
+      ? (this.activeProject.lspStatuses[this.activeTab.language] ?? null)
+      : null
+  );
 
   gitStatusByRelPath = $derived.by<Record<string, FileChange>>(() => {
     const map: Record<string, FileChange> = {};
@@ -226,9 +288,12 @@ class IDEStore {
       if (val !== null) {
         this.activeProject.activeDiff = null;
         this.activeProject.activeConflict = null;
-        if (this.activeProject.blameEnabled) {
-          const t = this.activeProject.tabs.find((tab) => tab.id === val);
-          if (t) void this.loadBlameFor(this.activeProject, t.relPath);
+        const t = this.activeProject.tabs.find((tab) => tab.id === val);
+        if (t && !t.isBinary) {
+          if (this.activeProject.blameEnabled) {
+            void this.loadBlameFor(this.activeProject, t.relPath);
+          }
+          void this.syncLSPForTab(this.activeProject, t);
         }
       }
     }
@@ -238,18 +303,14 @@ class IDEStore {
     return this.activeProject?.selectedTreePath ?? null;
   }
   set selectedTreePath(val: string | null) {
-    if (this.activeProject) {
-      this.activeProject.selectedTreePath = val;
-    }
+    if (this.activeProject) this.activeProject.selectedTreePath = val;
   }
 
   get inlineCreate(): { parentDir: string; kind: "file" | "dir" } | null {
     return this.activeProject?.inlineCreate ?? null;
   }
   set inlineCreate(val: { parentDir: string; kind: "file" | "dir" } | null) {
-    if (this.activeProject) {
-      this.activeProject.inlineCreate = val;
-    }
+    if (this.activeProject) this.activeProject.inlineCreate = val;
   }
 
   hasDirtyTabs(root: string): boolean {
@@ -279,9 +340,7 @@ class IDEStore {
         WorkspaceService.GetDefaultFolder(),
       ]);
       this.defaultFolder = defDir || "";
-      if (snap) {
-        await this.syncSnapshot(snap);
-      }
+      if (snap) await this.syncSnapshot(snap);
     } catch (err) {
       this.log("error", `Init error: ${String(err)}`);
     }
@@ -463,6 +522,7 @@ class IDEStore {
       project.activeTabId = existing.id;
       project.selectedTreePath = filePath;
       if (project.blameEnabled) void this.loadBlameFor(project, existing.relPath);
+      if (!existing.isBinary) void this.syncLSPForTab(project, existing);
       return;
     }
 
@@ -480,6 +540,7 @@ class IDEStore {
         isBinary: fc.isBinary,
         dirty: false,
         version: 1,
+        docRev: 1,
         externalChange: false,
         size: fc.size,
       };
@@ -487,13 +548,24 @@ class IDEStore {
       project.tabs = [...project.tabs, tab];
       project.activeTabId = tab.id;
       project.selectedTreePath = tab.id;
-      if (project.blameEnabled && !tab.isBinary) {
-        void this.loadBlameFor(project, tab.relPath);
+      if (!tab.isBinary) {
+        if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
+        void this.syncLSPForTab(project, tab);
       }
     } catch (err) {
       this.notify(`Cannot open file: ${String(err)}`);
       this.log("error", `ReadFile(${filePath}): ${String(err)}`);
     }
+  }
+
+  async openFileAt(filePath: string, line: number, col = 1) {
+    await this.openFile(filePath);
+    this.pendingJump = {
+      filePath,
+      line: Math.max(1, line),
+      col: Math.max(1, col),
+      seq: this.jumpSeq++,
+    };
   }
 
   async openRelFile(relPath: string) {
@@ -509,6 +581,8 @@ class IDEStore {
     if (!tab) return;
     tab.content = nextContent;
     tab.dirty = nextContent !== tab.savedContent;
+    tab.docRev += 1;
+    this.scheduleLSPDidChange(project, tab);
   }
 
   async saveActiveTab() {
@@ -532,6 +606,10 @@ class IDEStore {
       this.notify(`Saved ${tab.name}`);
       this.scheduleGitRefresh(project);
       if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
+      if (project.fileHistoryPath === tab.relPath) {
+        void this.loadLocalHistoryFor(project, tab.relPath);
+      }
+      void LSPService.DidSave(project.info.root, tab.language, tab.id);
     } catch (err) {
       this.notify(`Save failed: ${String(err)}`);
       this.log("error", `WriteFile(${tab.relPath}): ${String(err)}`);
@@ -556,6 +634,7 @@ class IDEStore {
       tab.externalChange = false;
       tab.size = fc.size;
       tab.version += 1;
+      tab.docRev += 1;
       this.log("fs", `[${project.info.name}] Reloaded ${tab.relPath}`);
     } catch (err) {
       this.log("error", `Reload(${tab.relPath}): ${String(err)}`);
@@ -711,6 +790,216 @@ class IDEStore {
     this.quickOpenVisible = false;
   }
 
+  // ===================== Global Project Search & Replace =====================
+
+  async runProjectSearch() {
+    const project = this.activeProject;
+    if (!project) return;
+    if (!project.searchQuery.trim()) {
+      project.searchResults = null;
+      return;
+    }
+    this.searchBusy = true;
+    try {
+      const resp = await WorkspaceService.SearchInWorkspace(
+        project.info.root,
+        project.searchQuery,
+        project.searchRegex,
+        project.searchCase,
+        project.searchGlob,
+        1500
+      );
+      project.searchResults = resp;
+    } catch (err) {
+      this.notify(`Search error: ${String(err)}`);
+      project.searchResults = null;
+    } finally {
+      this.searchBusy = false;
+    }
+  }
+
+  async replaceInProject(targetRelPaths?: string[]) {
+    const project = this.activeProject;
+    if (!project || !project.searchQuery.trim()) return;
+    const files =
+      targetRelPaths ?? (project.searchResults?.files ?? []).map((f) => f.relPath);
+    if (files.length === 0) return;
+
+    this.searchBusy = true;
+    try {
+      const res = await WorkspaceService.ReplaceInWorkspace(
+        project.info.root,
+        project.searchQuery,
+        project.searchReplace,
+        project.searchRegex,
+        project.searchCase,
+        files
+      );
+      if (res) {
+        this.notify(`Replaced ${res.replacements} occurrence(s) in ${res.filesChanged} file(s)`);
+        this.log("info", `[${project.info.name}] Replaced ${res.replacements} in ${res.filesChanged} files`);
+      }
+      // Reload any open affected tabs
+      for (const rel of files) {
+        const abs = `${project.info.root}/${rel}`;
+        const tab = project.tabs.find((t) => t.id === abs);
+        if (tab) await this.reloadTabFor(project, tab.id);
+      }
+      await this.runProjectSearch();
+      this.scheduleGitRefresh(project);
+    } catch (err) {
+      this.notify(`Replace failed: ${String(err)}`);
+    } finally {
+      this.searchBusy = false;
+    }
+  }
+
+  // ===================== LSP Integration =====================
+
+  private async syncLSPForTab(project: ProjectSession, tab: OpenTab) {
+    const lang = tab.language;
+    if (!["go", "typescript", "tsx", "javascript", "jsx", "svelte", "python", "rust"].includes(lang)) {
+      return;
+    }
+    try {
+      let status: ServerStatus | null = project.lspStatuses[lang] ?? null;
+      if (!status || (!status.running && status.installed)) {
+        status = await LSPService.EnsureServer(project.info.root, lang);
+        if (status) {
+          project.lspStatuses = { ...project.lspStatuses, [lang]: status };
+          if (status.running) {
+            this.log("lsp", `[${project.info.name}] Started ${status.serverName} (${lang})`);
+          }
+        }
+      }
+      if (status?.running) {
+        await LSPService.DidOpen(project.info.root, lang, tab.id, tab.content);
+      }
+    } catch (err) {
+      this.log("error", `LSP(${lang}): ${String(err)}`);
+    }
+  }
+
+  private scheduleLSPDidChange(project: ProjectSession, tab: OpenTab) {
+    const status = project.lspStatuses[tab.language];
+    if (!status?.running) return;
+    const key = tab.id;
+    const prev = this.lspChangeTimers.get(key);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      this.lspChangeTimers.delete(key);
+      void LSPService.DidChange(project.info.root, tab.language, tab.id, tab.docRev, tab.content);
+    }, 180);
+    this.lspChangeTimers.set(key, timer);
+  }
+
+  handleLSPDiagnostics(ev: DiagnosticsEvent) {
+    const project = this.projects.find((p) => p.info.root === ev.workspaceRoot);
+    if (!project) return;
+    project.diagnosticsByFile = {
+      ...project.diagnosticsByFile,
+      [ev.filePath]: ev.diagnostics ?? [],
+    };
+  }
+
+  async lspComplete(filePath: string, language: string, line0: number, char0: number): Promise<CompletionItem[]> {
+    const project = this.activeProject;
+    if (!project || !project.lspStatuses[language]?.running) return [];
+    try {
+      return (await LSPService.Complete(project.info.root, language, filePath, line0, char0)) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async lspHover(filePath: string, language: string, line0: number, char0: number): Promise<string> {
+    const project = this.activeProject;
+    if (!project || !project.lspStatuses[language]?.running) return "";
+    try {
+      const res = await LSPService.Hover(project.info.root, language, filePath, line0, char0);
+      return res?.contents ?? "";
+    } catch {
+      return "";
+    }
+  }
+
+  async lspGotoDefinition(filePath: string, language: string, line0: number, char0: number) {
+    const project = this.activeProject;
+    if (!project || !project.lspStatuses[language]?.running) return;
+    try {
+      const loc = await LSPService.Definition(project.info.root, language, filePath, line0, char0);
+      if (loc && loc.filePath) {
+        await this.openFileAt(loc.filePath, loc.line, loc.col);
+      } else {
+        this.notify("No definition found");
+      }
+    } catch (err) {
+      this.log("error", `LSP Definition: ${String(err)}`);
+    }
+  }
+
+  // ===================== Local History =====================
+
+  private async loadLocalHistoryFor(project: ProjectSession, relPath: string) {
+    try {
+      const snaps = await HistoryService.ListSnapshots(project.info.root, relPath);
+      project.localHistorySnapshots = snaps ?? [];
+    } catch (err) {
+      this.log("error", `LocalHistory(${relPath}): ${String(err)}`);
+      project.localHistorySnapshots = [];
+    }
+  }
+
+  async openLocalSnapshotDiff(relPath: string, snapshotId: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.activeConflict = null;
+    try {
+      const sdiff = await HistoryService.GetSnapshotDiff(project.info.root, relPath, snapshotId);
+      if (!sdiff) return;
+      project.activeDiff = {
+        kind: "local",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        snapshotId,
+        diff: {
+          path: relPath,
+          staged: false,
+          language: sdiff.language,
+          isBinary: false,
+          oldContent: sdiff.snapshotContent,
+          newContent: sdiff.currentContent,
+          oldLabel: sdiff.snapshotLabel,
+          newLabel: "Current on Disk",
+          hunks: [],
+        },
+      };
+    } catch (err) {
+      this.notify(`Local snapshot diff failed: ${String(err)}`);
+    }
+  }
+
+  async restoreLocalSnapshot(relPath: string, snapshotId: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await HistoryService.RestoreSnapshot(project.info.root, relPath, snapshotId);
+      const abs = `${project.info.root}/${relPath}`;
+      const tab = project.tabs.find((t) => t.id === abs);
+      if (tab) await this.reloadTabFor(project, tab.id);
+      if (project.activeDiff?.kind === "local") project.activeDiff = null;
+      await this.loadLocalHistoryFor(project, relPath);
+      this.scheduleGitRefresh(project);
+      this.log("info", `[${project.info.name}] Restored Local History snapshot for ${relPath}`);
+      this.notify(`Restored ${relPath}`);
+    } catch (err) {
+      this.notify(`Restore failed: ${String(err)}`);
+    }
+  }
+
+  // ===================== External FS Watcher =====================
+
   async handleFSChange(ev: FileChangeEvent) {
     const project = this.projects.find((p) => p.info.root === ev.workspaceRoot);
     if (!project) return;
@@ -738,7 +1027,7 @@ class IDEStore {
     }
   }
 
-  // ===================== Git Core & Advanced Operations =====================
+  // ===================== Git Operations =====================
 
   private scheduleGitRefresh(project: ProjectSession) {
     const key = project.info.root;
@@ -859,13 +1148,7 @@ class IDEStore {
     try {
       const diff = await GitService.GetFileDiff(project.info.root, relPath, staged);
       if (!diff) return;
-      project.activeDiff = {
-        kind: "working",
-        repoRoot: project.info.root,
-        relPath,
-        staged,
-        diff,
-      };
+      project.activeDiff = { kind: "working", repoRoot: project.info.root, relPath, staged, diff };
     } catch (err) {
       this.notify(`Diff error: ${String(err)}`);
     }
@@ -878,26 +1161,15 @@ class IDEStore {
     try {
       const diff = await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
       if (!diff) return;
-      project.activeDiff = {
-        kind: "commit",
-        repoRoot: project.info.root,
-        relPath,
-        staged: false,
-        commitHash: hash,
-        diff,
-      };
+      project.activeDiff = { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: hash, diff };
     } catch (err) {
       this.notify(`Commit diff error: ${String(err)}`);
     }
   }
 
   closeDiff() {
-    if (this.activeProject) {
-      this.activeProject.activeDiff = null;
-    }
+    if (this.activeProject) this.activeProject.activeDiff = null;
   }
-
-  // ---- 3-Way Merge Conflicts ----
 
   async openConflictMerge(relPath: string) {
     const project = this.activeProject;
@@ -906,20 +1178,14 @@ class IDEStore {
     try {
       const conflict = await GitService.GetConflictFile(project.info.root, relPath);
       if (!conflict) return;
-      project.activeConflict = {
-        repoRoot: project.info.root,
-        relPath,
-        conflict,
-      };
+      project.activeConflict = { repoRoot: project.info.root, relPath, conflict };
     } catch (err) {
       this.notify(`Cannot open 3-way merge: ${String(err)}`);
     }
   }
 
   closeConflict() {
-    if (this.activeProject) {
-      this.activeProject.activeConflict = null;
-    }
+    if (this.activeProject) this.activeProject.activeConflict = null;
   }
 
   async resolveConflict(relPath: string, resolvedContent: string, stageAfter = true) {
@@ -932,7 +1198,6 @@ class IDEStore {
       this.log("git", `[${project.info.name}] Resolved conflict in ${relPath}`);
       this.notify(`Resolved ${relPath}`);
       await this.refreshGitFor(project);
-      // Reload tab if open
       const abs = `${project.info.root}/${relPath}`;
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
@@ -953,8 +1218,7 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.log("git", `[${project.info.name}] Merge ${targetBranch}: conflicts detected`);
-        this.notify(`Merge conflicts — click conflicted file for 3-Way Merge`);
+        this.notify("Merge conflicts — resolve in 3-Way Merge");
         const firstConflict = project.gitStatus?.changes?.find((c) => c.conflicted);
         if (firstConflict) await this.openConflictMerge(firstConflict.path);
       } else {
@@ -964,7 +1228,6 @@ class IDEStore {
       }
     } catch (err) {
       this.notify(`Merge failed: ${String(err)}`);
-      this.log("error", `Merge ${targetBranch}: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
@@ -977,7 +1240,6 @@ class IDEStore {
     try {
       await GitService.AbortMerge(project.info.root);
       project.activeConflict = null;
-      this.log("git", `[${project.info.name}] Aborted merge`);
       this.notify("Merge aborted");
       await this.refreshGitFor(project);
     } catch (err) {
@@ -986,8 +1248,6 @@ class IDEStore {
       this.gitBusy = false;
     }
   }
-
-  // ---- Commit History Actions (Cherry-Pick, Revert, Reset) ----
 
   async cherryPickCommit(hash: string) {
     const project = this.activeProject;
@@ -999,9 +1259,8 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Cherry-pick has conflicts — open 3-Way Merge");
+        this.notify("Cherry-pick has conflicts");
       } else {
-        this.log("git", `[${project.info.name}] Cherry-picked ${hash.slice(0, 7)}`);
         this.notify(`Cherry-picked ${hash.slice(0, 7)}`);
       }
     } catch (err) {
@@ -1021,9 +1280,8 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Revert has conflicts — open 3-Way Merge");
+        this.notify("Revert has conflicts");
       } else {
-        this.log("git", `[${project.info.name}] Reverted ${hash.slice(0, 7)}`);
         this.notify(`Reverted ${hash.slice(0, 7)}`);
       }
     } catch (err) {
@@ -1039,7 +1297,6 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await GitService.ResetBranch(project.info.root, hash, mode);
-      this.log("git", `[${project.info.name}] Reset (${mode}) to ${hash.slice(0, 7)}`);
       this.notify(`Reset (${mode}) to ${hash.slice(0, 7)}`);
       await this.refreshGitFor(project);
       if (mode === "hard") {
@@ -1052,8 +1309,6 @@ class IDEStore {
     }
   }
 
-  // ---- Interactive Rebase ----
-
   async openInteractiveRebase(ontoHash: string, ontoLabel: string) {
     const project = this.activeProject;
     if (!project) return;
@@ -1063,12 +1318,7 @@ class IDEStore {
         this.notify("No commits above selected base to rebase");
         return;
       }
-      this.rebaseDialog = {
-        repoRoot: project.info.root,
-        ontoHash,
-        ontoLabel,
-        items,
-      };
+      this.rebaseDialog = { repoRoot: project.info.root, ontoHash, ontoLabel, items };
     } catch (err) {
       this.notify(`Cannot prepare rebase: ${String(err)}`);
     }
@@ -1089,16 +1339,14 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Rebase paused on conflicts — resolve via 3-Way Merge, then Continue");
+        this.notify("Rebase paused on conflicts");
         const firstConflict = project.gitStatus?.changes?.find((c) => c.conflicted);
         if (firstConflict) await this.openConflictMerge(firstConflict.path);
       } else {
-        this.log("git", `[${project.info.name}] Interactive rebase complete`);
         this.notify("Interactive rebase complete");
       }
     } catch (err) {
       this.notify(`Rebase failed: ${String(err)}`);
-      this.log("error", `Interactive rebase: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
@@ -1111,7 +1359,6 @@ class IDEStore {
     try {
       await GitService.AbortRebase(project.info.root);
       project.activeConflict = null;
-      this.log("git", `[${project.info.name}] Rebase aborted`);
       this.notify("Rebase aborted");
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1132,7 +1379,6 @@ class IDEStore {
         this.notify("More conflicts to resolve");
       } else {
         project.activeConflict = null;
-        this.log("git", `[${project.info.name}] Rebase continued & completed`);
         this.notify("Rebase completed");
       }
     } catch (err) {
@@ -1141,8 +1387,6 @@ class IDEStore {
       this.gitBusy = false;
     }
   }
-
-  // ---- Inline Blame (Annotate) & File History ----
 
   async toggleBlame() {
     const project = this.activeProject;
@@ -1157,10 +1401,7 @@ class IDEStore {
     if (!project.gitStatus?.isRepo) return;
     try {
       const lines = await GitService.GetBlame(project.info.root, relPath);
-      project.blameByRelPath = {
-        ...project.blameByRelPath,
-        [relPath]: lines ?? [],
-      };
+      project.blameByRelPath = { ...project.blameByRelPath, [relPath]: lines ?? [] };
     } catch (err) {
       this.log("error", `Blame(${relPath}): ${String(err)}`);
     }
@@ -1172,16 +1413,22 @@ class IDEStore {
     project.fileHistoryPath = relPath;
     this.bottomTab = "history";
     this.bottomVisible = true;
-    try {
-      const entries = await GitService.GetFileHistory(project.info.root, relPath, 150);
-      project.fileHistoryEntries = entries ?? [];
-    } catch (err) {
-      this.log("error", `FileHistory(${relPath}): ${String(err)}`);
-      project.fileHistoryEntries = [];
-    }
+    await Promise.all([
+      (async () => {
+        if (!project.gitStatus?.isRepo) {
+          project.fileHistoryEntries = [];
+          return;
+        }
+        try {
+          const entries = await GitService.GetFileHistory(project.info.root, relPath, 150);
+          project.fileHistoryEntries = entries ?? [];
+        } catch {
+          project.fileHistoryEntries = [];
+        }
+      })(),
+      this.loadLocalHistoryFor(project, relPath),
+    ]);
   }
-
-  // ---- Staging, Commit, Branches, Remote, Stash ----
 
   async stageFiles(paths: string[]) {
     const project = this.activeProject;
@@ -1238,7 +1485,6 @@ class IDEStore {
         const tab = project.tabs.find((t) => t.id === abs);
         if (tab) await this.reloadTabFor(project, tab.id);
       }
-      this.log("git", `[${project.info.name}] Discarded ${paths.length} file(s)`);
       this.notify(`Discarded ${paths.length} file(s)`);
     } catch (err) {
       this.notify(`Discard failed: ${String(err)}`);
@@ -1295,20 +1541,15 @@ class IDEStore {
       await GitService.Commit(project.info.root, msg, project.commitAmend);
       project.commitMessage = "";
       project.commitAmend = false;
-      this.log("git", `[${project.info.name}] Committed: ${msg || "(amend)"}`);
       this.notify("Committed");
-
       if (andPush) {
-        const pushOut = await GitService.Push(project.info.root);
-        this.log("git", `[${project.info.name}] ${pushOut}`);
+        await GitService.Push(project.info.root);
         this.notify("Committed & pushed");
       }
-
       if (project.activeDiff?.kind === "working") project.activeDiff = null;
       await this.refreshGitFor(project);
     } catch (err) {
       this.notify(`Commit failed: ${String(err)}`);
-      this.log("error", `Git commit: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
@@ -1320,13 +1561,11 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await GitService.CheckoutBranch(project.info.root, name);
-      this.log("git", `[${project.info.name}] Checked out ${name}`);
       this.notify(`Switched to ${name}`);
       await this.refreshGitFor(project);
       await this.refreshTree();
     } catch (err) {
       this.notify(`Checkout failed: ${String(err)}`);
-      this.log("error", `Git checkout: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
@@ -1338,7 +1577,6 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await GitService.CreateBranch(project.info.root, name, "", checkout);
-      this.log("git", `[${project.info.name}] Created branch ${name}`);
       this.notify(`Created branch ${name}`);
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1354,7 +1592,6 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await GitService.DeleteBranch(project.info.root, name, force);
-      this.log("git", `[${project.info.name}] Deleted branch ${name}`);
       this.notify(`Deleted ${name}`);
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1369,8 +1606,7 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      const msg = await GitService.Fetch(project.info.root);
-      this.log("git", `[${project.info.name}] ${msg}`);
+      await GitService.Fetch(project.info.root);
       this.notify("Fetched all remotes");
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1385,8 +1621,7 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      const msg = await GitService.Pull(project.info.root);
-      this.log("git", `[${project.info.name}] ${msg}`);
+      await GitService.Pull(project.info.root);
       this.notify("Pulled latest changes");
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -1402,8 +1637,7 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      const msg = await GitService.Push(project.info.root);
-      this.log("git", `[${project.info.name}] ${msg}`);
+      await GitService.Push(project.info.root);
       this.notify("Pushed to remote");
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1419,7 +1653,6 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await GitService.StashSave(project.info.root, message, includeUntracked);
-      this.log("git", `[${project.info.name}] Stashed changes`);
       this.notify("Stashed changes");
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1435,7 +1668,6 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await GitService.StashPop(project.info.root, ref);
-      this.log("git", `[${project.info.name}] Popped ${ref}`);
       this.notify(`Popped ${ref}`);
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1451,7 +1683,6 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await GitService.StashDrop(project.info.root, ref);
-      this.log("git", `[${project.info.name}] Dropped ${ref}`);
       this.notify(`Dropped ${ref}`);
       await this.refreshGitStatusFor(project);
     } catch (err) {

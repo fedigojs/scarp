@@ -1,0 +1,234 @@
+package terminal
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"sync"
+	"sync/atomic"
+
+	"github.com/creack/pty"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	EventData = "terminal:data"
+	EventExit = "terminal:exit"
+)
+
+// DataEvent carries raw ANSI/UTF-8 terminal output bytes for a PTY session.
+type DataEvent struct {
+	SessionID string `json:"sessionId"`
+	Data      string `json:"data"`
+}
+
+// ExitEvent notifies the frontend that a PTY session has terminated.
+type ExitEvent struct {
+	SessionID string `json:"sessionId"`
+}
+
+// SessionInfo describes a running embedded terminal session.
+type SessionInfo struct {
+	ID    string `json:"id"`
+	Cwd   string `json:"cwd"`
+	Shell string `json:"shell"`
+}
+
+type ptySession struct {
+	info SessionInfo
+	ptmx *os.File
+	cmd  *exec.Cmd
+}
+
+// Service manages embedded PTY shell sessions.
+type Service struct {
+	mu       sync.Mutex
+	sessions map[string]*ptySession
+	seq      atomic.Int64
+	emitData func(DataEvent)
+	emitExit func(ExitEvent)
+}
+
+// NewService creates a Terminal Service.
+func NewService() *Service {
+	return &Service{
+		sessions: make(map[string]*ptySession),
+	}
+}
+
+func (s *Service) setEmitters(onData func(DataEvent), onExit func(ExitEvent)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emitData = onData
+	s.emitExit = onExit
+}
+
+// CreateSession spawns an interactive shell inside cwd with the given initial cols/rows.
+func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, error) {
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/zsh"
+	}
+
+	if cwd == "" {
+		cwd, _ = os.UserHomeDir()
+	}
+	if cols <= 0 {
+		cols = 100
+	}
+	if rows <= 0 {
+		rows = 24
+	}
+
+	cmd := exec.Command(shell, "-l")
+	cmd.Dir = cwd
+	cmd.Env = append(os.Environ(),
+		"TERM=xterm-256color",
+		"COLORTERM=truecolor",
+		"TERM_PROGRAM=scarp",
+	)
+
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{
+		Rows: uint16(rows),
+		Cols: uint16(cols),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start pty: %w", err)
+	}
+
+	id := fmt.Sprintf("term-%d", s.seq.Add(1))
+	info := SessionInfo{
+		ID:    id,
+		Cwd:   cwd,
+		Shell: shell,
+	}
+
+	sess := &ptySession{
+		info: info,
+		ptmx: ptmx,
+		cmd:  cmd,
+	}
+
+	s.mu.Lock()
+	s.sessions[id] = sess
+	s.mu.Unlock()
+
+	go s.readLoop(sess)
+
+	return &info, nil
+}
+
+// Write sends user keystrokes/input into an active PTY session.
+func (s *Service) Write(sessionID string, data string) error {
+	s.mu.Lock()
+	sess, ok := s.sessions[sessionID]
+	s.mu.Unlock()
+	if !ok {
+		return errors.New("terminal session not found")
+	}
+	_, err := io.WriteString(sess.ptmx, data)
+	return err
+}
+
+// Resize updates the PTY window dimensions (called by xterm FitAddon).
+func (s *Service) Resize(sessionID string, cols int, rows int) error {
+	if cols <= 0 || rows <= 0 {
+		return nil
+	}
+	s.mu.Lock()
+	sess, ok := s.sessions[sessionID]
+	s.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return pty.Setsize(sess.ptmx, &pty.Winsize{
+		Rows: uint16(rows),
+		Cols: uint16(cols),
+	})
+}
+
+// CloseSession terminates a single PTY session cleanly.
+func (s *Service) CloseSession(sessionID string) {
+	s.mu.Lock()
+	sess, ok := s.sessions[sessionID]
+	if ok {
+		delete(s.sessions, sessionID)
+	}
+	s.mu.Unlock()
+
+	if ok {
+		_ = sess.ptmx.Close()
+		if sess.cmd.Process != nil {
+			_ = sess.cmd.Process.Kill()
+		}
+	}
+}
+
+// CloseAll terminates all running PTY sessions on app shutdown.
+func (s *Service) CloseAll() {
+	s.mu.Lock()
+	all := make([]*ptySession, 0, len(s.sessions))
+	for id, sess := range s.sessions {
+		all = append(all, sess)
+		delete(s.sessions, id)
+	}
+	s.mu.Unlock()
+
+	for _, sess := range all {
+		_ = sess.ptmx.Close()
+		if sess.cmd.Process != nil {
+			_ = sess.cmd.Process.Kill()
+		}
+	}
+}
+
+func (s *Service) readLoop(sess *ptySession) {
+	buf := make([]byte, 8192)
+	for {
+		n, err := sess.ptmx.Read(buf)
+		if n > 0 {
+			chunk := string(buf[:n])
+			s.sendData(DataEvent{SessionID: sess.info.ID, Data: chunk})
+		}
+		if err != nil {
+			break
+		}
+	}
+
+	_ = sess.cmd.Wait()
+	_ = sess.ptmx.Close()
+
+	s.mu.Lock()
+	delete(s.sessions, sess.info.ID)
+	s.mu.Unlock()
+
+	s.sendExit(ExitEvent{SessionID: sess.info.ID})
+}
+
+func (s *Service) sendData(ev DataEvent) {
+	s.mu.Lock()
+	fn := s.emitData
+	s.mu.Unlock()
+	if fn != nil {
+		fn(ev)
+		return
+	}
+	if app := application.Get(); app != nil {
+		app.Event.Emit(EventData, ev)
+	}
+}
+
+func (s *Service) sendExit(ev ExitEvent) {
+	s.mu.Lock()
+	fn := s.emitExit
+	s.mu.Unlock()
+	if fn != nil {
+		fn(ev)
+		return
+	}
+	if app := application.Get(); app != nil {
+		app.Event.Emit(EventExit, ev)
+	}
+}
