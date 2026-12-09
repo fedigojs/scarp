@@ -206,3 +206,58 @@ func TestRebaseOntoAndCheckoutAndRebase(t *testing.T) {
 		t.Fatalf("unexpected rebased commit order: %+v", logEntries)
 	}
 }
+
+func TestGetRebaseTodoFromCommitAndMultiSquash(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+
+	writeAndCommit := func(file, content, msg string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.StageAll(repo); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Commit(repo, msg, false); err != nil {
+			t.Fatal(err)
+		}
+		h, err := runGitOK(repo, "rev-parse", "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(h)
+	}
+
+	writeAndCommit("a.txt", "a\n", "c1 base")
+	c2 := writeAndCommit("b.txt", "b\n", "c2 start here")
+	writeAndCommit("c.txt", "c\n", "c3 middle")
+	writeAndCommit("d.txt", "d\n", "c4 top")
+
+	// GetRebaseTodoFromCommit(c2) must INCLUDE c2, c3, c4 (3 commits)!
+	plan, err := svc.GetRebaseTodoFromCommit(repo, c2)
+	if err != nil {
+		t.Fatalf("GetRebaseTodoFromCommit failed: %v", err)
+	}
+	if len(plan.Items) != 3 || plan.Items[0].Subject != "c2 start here" || plan.Items[2].Subject != "c4 top" {
+		t.Fatalf("unexpected plan items: %+v", plan)
+	}
+
+	// Squash c3 and c4 into c2 with one combined message!
+	plan.Items[1].Action = "squash"
+	plan.Items[2].Action = "squash"
+	plan.Items[2].NewMessage = "combined c2+c3+c4"
+
+	res, err := svc.ExecuteInteractiveRebase(repo, plan.OntoHash, plan.Items)
+	if err != nil || res != "ok" {
+		t.Fatalf("ExecuteInteractiveRebase multi-squash failed: res=%q err=%v", res, err)
+	}
+
+	entries, err := svc.GetLog(repo, "main", "", false, false, 10)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("expected 2 commits after 3-way squash, got %d err=%v", len(entries), err)
+	}
+	if entries[0].Subject != "combined c2+c3+c4" || entries[1].Subject != "c1 base" {
+		t.Fatalf("unexpected log after squash: %+v", entries)
+	}
+}

@@ -51,10 +51,18 @@ type RebaseTodoItem struct {
 	Hash       string `json:"hash"`
 	ShortHash  string `json:"shortHash"`
 	Subject    string `json:"subject"`
+	Body       string `json:"body"`
 	Author     string `json:"author"`
 	RelDate    string `json:"relDate"`
 	Action     string `json:"action"` // "pick" | "reword" | "squash" | "fixup" | "drop"
 	NewMessage string `json:"newMessage"`
+}
+
+// RebasePlan describes an interactive rebase session prepared from a selected commit up to HEAD.
+type RebasePlan struct {
+	OntoHash string           `json:"ontoHash"`
+	FromHash string           `json:"fromHash"`
+	Items    []RebaseTodoItem `json:"items"`
 }
 
 // GetConflictFile reads :1 (base), :2 (ours), :3 (theirs), and working tree content for a conflicted file.
@@ -356,6 +364,57 @@ func (s *Service) GetBlame(repoRoot string, relPath string) ([]BlameLine, error)
 	return result, nil
 }
 
+// AcceptConflictSide resolves a conflicted file directly using "ours" (yours/local) or "theirs" (incoming) and stages it.
+func (s *Service) AcceptConflictSide(repoRoot string, relPath string, side string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	flag := "--ours"
+	switch strings.ToLower(strings.TrimSpace(side)) {
+	case "ours", "yours", "local":
+		flag = "--ours"
+	case "theirs", "incoming":
+		flag = "--theirs"
+	default:
+		return fmt.Errorf("invalid conflict side: %s", side)
+	}
+	if _, _, err := runGit(root, "", "checkout", flag, "--", relPath); err != nil {
+		// Handle modify/delete conflict where the chosen side deleted the file.
+		if _, errRm := runGitOK(root, "rm", "-f", "--", relPath); errRm != nil {
+			return err
+		}
+		return nil
+	}
+	_, err := runGitOK(root, "add", "--", relPath)
+	return err
+}
+
+// GetRebaseTodoFromCommit prepares an interactive rebase starting AT commitHash (inclusive, like PyCharm's "Interactively Rebase from Here...").
+func (s *Service) GetRebaseTodoFromCommit(repoRoot string, commitHash string) (*RebasePlan, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return nil, errors.New("not a git repository")
+	}
+	h := strings.TrimSpace(commitHash)
+	if h == "" {
+		return nil, errors.New("commit hash is empty")
+	}
+	onto := "--root"
+	if pOut, _, err := runGit(root, "", "rev-parse", h+"^"); err == nil && strings.TrimSpace(pOut) != "" {
+		onto = strings.TrimSpace(pOut)
+	}
+	items, err := s.GetRebaseTodo(root, onto)
+	if err != nil {
+		return nil, err
+	}
+	return &RebasePlan{
+		OntoHash: onto,
+		FromHash: h,
+		Items:    items,
+	}, nil
+}
+
 // GetRebaseTodo returns commits in chronological order (oldest -> newest) from ontoHash..HEAD.
 func (s *Service) GetRebaseTodo(repoRoot string, ontoHash string) ([]RebaseTodoItem, error) {
 	root, ok := resolveGitRoot(repoRoot)
@@ -365,7 +424,7 @@ func (s *Service) GetRebaseTodo(repoRoot string, ontoHash string) ([]RebaseTodoI
 
 	const fieldSep = "\x1f"
 	const recSep = "\x1e"
-	format := strings.Join([]string{"%H", "%h", "%s", "%an", "%ar"}, fieldSep) + recSep
+	format := strings.Join([]string{"%H", "%h", "%s", "%B", "%an", "%ar"}, fieldSep) + recSep
 
 	revRange := ontoHash + "..HEAD"
 	if strings.TrimSpace(ontoHash) == "" || ontoHash == "--root" {
@@ -384,24 +443,29 @@ func (s *Service) GetRebaseTodo(repoRoot string, ontoHash string) ([]RebaseTodoI
 			continue
 		}
 		parts := strings.Split(rec, fieldSep)
-		if len(parts) < 5 {
+		if len(parts) < 6 {
 			continue
+		}
+		fullMsg := strings.TrimSpace(parts[3])
+		if fullMsg == "" {
+			fullMsg = parts[2]
 		}
 		items = append(items, RebaseTodoItem{
 			Hash:       parts[0],
 			ShortHash:  parts[1],
 			Subject:    parts[2],
-			Author:     parts[3],
-			RelDate:    parts[4],
+			Body:       fullMsg,
+			Author:     parts[4],
+			RelDate:    parts[5],
 			Action:     "pick",
-			NewMessage: parts[2],
+			NewMessage: fullMsg,
 		})
 	}
 	return items, nil
 }
 
-// ExecuteInteractiveRebase performs a non-interactive `git rebase -i` using the caller's exact todo list.
-// Supports pick, reword, squash, fixup, drop, and commit reordering!
+// ExecuteInteractiveRebase performs a non-interactive `git rebase -i --autostash` using the caller's exact todo list.
+// Supports pick, reword, squash (single or multi-commit chains), fixup, drop, and commit reordering!
 func (s *Service) ExecuteInteractiveRebase(repoRoot string, ontoHash string, items []RebaseTodoItem) (string, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
@@ -409,6 +473,19 @@ func (s *Service) ExecuteInteractiveRebase(repoRoot string, ontoHash string, ite
 	}
 	if len(items) == 0 {
 		return "", errors.New("rebase todo list is empty")
+	}
+
+	// Normalize actions & validate.
+	normalized := make([]RebaseTodoItem, len(items))
+	for i, it := range items {
+		act := strings.ToLower(strings.TrimSpace(it.Action))
+		switch act {
+		case "pick", "reword", "squash", "fixup", "drop":
+		default:
+			return "", fmt.Errorf("unsupported rebase action: %s", it.Action)
+		}
+		it.Action = act
+		normalized[i] = it
 	}
 
 	tmpDir, err := os.MkdirTemp("", "scarp-rebase-*")
@@ -419,27 +496,101 @@ func (s *Service) ExecuteInteractiveRebase(repoRoot string, ontoHash string, ite
 
 	var todoBuf strings.Builder
 	var msgFiles []string
+	msgIdx := 0
 
-	for i, it := range items {
-		action := strings.ToLower(strings.TrimSpace(it.Action))
-		switch action {
-		case "pick", "reword", "squash", "fixup", "drop":
-		default:
-			return "", fmt.Errorf("unsupported rebase action: %s", it.Action)
+	enqueueMsg := func(msg string) error {
+		m := strings.TrimSpace(msg)
+		if m == "" {
+			m = "rebased commit"
 		}
-		todoBuf.WriteString(fmt.Sprintf("%s %s %s\n", action, it.Hash, it.Subject))
+		msgFile := filepath.Join(tmpDir, fmt.Sprintf("msg_%03d.txt", msgIdx))
+		msgIdx++
+		if err := os.WriteFile(msgFile, []byte(m+"\n"), 0o644); err != nil {
+			return err
+		}
+		msgFiles = append(msgFiles, msgFile)
+		return nil
+	}
 
-		if action == "reword" || action == "squash" {
-			msg := strings.TrimSpace(it.NewMessage)
-			if msg == "" {
-				msg = it.Subject
-			}
-			msgFile := filepath.Join(tmpDir, fmt.Sprintf("msg_%03d.txt", i))
-			if err := os.WriteFile(msgFile, []byte(msg+"\n"), 0o644); err != nil {
-				return "", err
-			}
-			msgFiles = append(msgFiles, msgFile)
+	// Emit todo lines with exact 1-to-1 GIT_EDITOR alignment for contiguous squash/fixup chains.
+	// In git rebase -i, a chain like `pick A; squash B; squash C` invokes GIT_EDITOR ONCE at the end of the chain.
+	// By emitting intermediate squashes as `fixup` and the final squash as `squash` with the combined message,
+	// we guarantee GIT_EDITOR is invoked exactly once per squash group with the user's exact edited message.
+	i := 0
+	for i < len(normalized) {
+		it := normalized[i]
+		if it.Action == "drop" {
+			todoBuf.WriteString(fmt.Sprintf("drop %s %s\n", it.Hash, it.Subject))
+			i++
+			continue
 		}
+
+		// Look ahead for any following squash/fixup (allowing dropped items in between).
+		j := i + 1
+		lastSquash := -1
+		for j < len(normalized) {
+			a := normalized[j].Action
+			if a == "squash" {
+				lastSquash = j
+				j++
+			} else if a == "fixup" || a == "drop" {
+				j++
+			} else {
+				break
+			}
+		}
+
+		if lastSquash == -1 {
+			// No squash in this group (only optional fixups/drops).
+			todoBuf.WriteString(fmt.Sprintf("%s %s %s\n", it.Action, it.Hash, it.Subject))
+			if it.Action == "reword" {
+				msg := strings.TrimSpace(it.NewMessage)
+				if msg == "" {
+					msg = it.Subject
+				}
+				if err := enqueueMsg(msg); err != nil {
+					return "", err
+				}
+			}
+			for k := i + 1; k < j; k++ {
+				todoBuf.WriteString(fmt.Sprintf("%s %s %s\n", normalized[k].Action, normalized[k].Hash, normalized[k].Subject))
+			}
+		} else {
+			// Group has at least one squash -> base commit is picked (no separate reword prompt),
+			// intermediate squashes become fixup, and lastSquash stays `squash` with the combined message.
+			todoBuf.WriteString(fmt.Sprintf("pick %s %s\n", it.Hash, it.Subject))
+			var defaultCombined []string
+			if b := strings.TrimSpace(it.NewMessage); b != "" {
+				defaultCombined = append(defaultCombined, b)
+			} else if s := strings.TrimSpace(it.Subject); s != "" {
+				defaultCombined = append(defaultCombined, s)
+			}
+
+			for k := i + 1; k < j; k++ {
+				cur := normalized[k]
+				if cur.Action == "drop" {
+					todoBuf.WriteString(fmt.Sprintf("drop %s %s\n", cur.Hash, cur.Subject))
+				} else if cur.Action == "fixup" {
+					todoBuf.WriteString(fmt.Sprintf("fixup %s %s\n", cur.Hash, cur.Subject))
+				} else if k < lastSquash {
+					todoBuf.WriteString(fmt.Sprintf("fixup %s %s\n", cur.Hash, cur.Subject))
+					if s := strings.TrimSpace(cur.NewMessage); s != "" {
+						defaultCombined = append(defaultCombined, s)
+					}
+				} else {
+					// k == lastSquash
+					todoBuf.WriteString(fmt.Sprintf("squash %s %s\n", cur.Hash, cur.Subject))
+					finalMsg := strings.TrimSpace(cur.NewMessage)
+					if finalMsg == "" {
+						finalMsg = strings.Join(defaultCombined, "\n\n")
+					}
+					if err := enqueueMsg(finalMsg); err != nil {
+						return "", err
+					}
+				}
+			}
+		}
+		i = j
 	}
 
 	todoFile := filepath.Join(tmpDir, "todo.txt")
@@ -471,7 +622,7 @@ fi
 		return "", err
 	}
 
-	args := []string{"-C", root, "rebase", "-i"}
+	args := []string{"-C", root, "rebase", "-i", "--autostash"}
 	if strings.TrimSpace(ontoHash) == "" || ontoHash == "--root" {
 		args = append(args, "--root")
 	} else {

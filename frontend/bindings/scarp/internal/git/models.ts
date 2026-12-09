@@ -211,12 +211,22 @@ export interface PushPreview {
 }
 
 /**
+ * RebasePlan describes an interactive rebase session prepared from a selected commit up to HEAD.
+ */
+export interface RebasePlan {
+    "ontoHash": string;
+    "fromHash": string;
+    "items": RebaseTodoItem[] | null;
+}
+
+/**
  * RebaseTodoItem represents a single commit instruction in Interactive Rebase.
  */
 export interface RebaseTodoItem {
     "hash": string;
     "shortHash": string;
     "subject": string;
+    "body": string;
     "author": string;
     "relDate": string;
 

@@ -20,6 +20,7 @@ export type {
     FileDiff,
     GraphEdge,
     PushPreview,
+    RebasePlan,
     RebaseTodoItem,
     RepoStatus,
     StashEntry,

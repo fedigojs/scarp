@@ -115,13 +115,22 @@
     {#if status.state === "merging"}
       <div class="state-banner">
         <span>MERGE IN PROGRESS</span>
-        <button type="button" class="sb-btn danger" onclick={() => void ide.abortMerge()}>Abort</button>
+        <div class="sb-acts">
+          {#if conflictedFiles.length > 0}
+            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>Resolve...</button>
+          {/if}
+          <button type="button" class="sb-btn danger" onclick={() => void ide.abortMerge()}>Abort</button>
+        </div>
       </div>
     {:else if status.state === "rebasing"}
       <div class="state-banner">
         <span>REBASE IN PROGRESS</span>
         <div class="sb-acts">
-          <button type="button" class="sb-btn primary" onclick={() => void ide.continueRebase()}>Continue</button>
+          {#if conflictedFiles.length > 0}
+            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>Resolve...</button>
+          {:else}
+            <button type="button" class="sb-btn primary" onclick={() => void ide.continueRebase()}>Continue</button>
+          {/if}
           <button type="button" class="sb-btn" onclick={() => void ide.skipRebase()}>Skip</button>
           <button type="button" class="sb-btn danger" onclick={() => void ide.abortRebase()}>Abort</button>
         </div>

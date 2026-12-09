@@ -214,6 +214,7 @@ class IDEStore {
   quickOpenLoading = $state<boolean>(false);
   rebaseDialog = $state<RebaseDialogState | null>(null);
   pushDialog = $state<PushPreview | null>(null);
+  conflictsDialogOpen = $state<boolean>(false);
 
   // Navigation jump trigger for CodeEditor
   pendingJump = $state<EditorJump | null>(null);
@@ -1228,11 +1229,45 @@ class IDEStore {
       const abs = `${project.info.root}/${relPath}`;
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
+      const st = project.gitStatus?.state;
+      if (st === "rebasing" || st === "merging" || st === "cherry-picking") {
+        this.conflictsDialogOpen = true;
+      }
     } catch (err) {
       this.notify(`Resolve failed: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
+  }
+
+  async acceptConflictSide(relPath: string, side: "ours" | "theirs") {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.AcceptConflictSide(project.info.root, relPath, side);
+      if (project.activeConflict?.relPath === relPath) {
+        project.activeConflict = null;
+      }
+      this.log("git", `[${project.info.name}] Accepted ${side} for ${relPath}`);
+      this.notify(`Accepted ${side === "ours" ? "yours" : "theirs"} for ${relPath}`);
+      await this.refreshGitFor(project);
+      const abs = `${project.info.root}/${relPath}`;
+      const tab = project.tabs.find((t) => t.id === abs);
+      if (tab) await this.reloadTabFor(project, tab.id);
+    } catch (err) {
+      this.notify(`Accept ${side} failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  openConflictsDialog() {
+    this.conflictsDialogOpen = true;
+  }
+
+  closeConflictsDialog() {
+    this.conflictsDialogOpen = false;
   }
 
   async mergeBranch(targetBranch: string) {
@@ -1245,9 +1280,8 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Merge conflicts — resolve in 3-Way Merge");
-        const firstConflict = project.gitStatus?.changes?.find((c) => c.conflicted);
-        if (firstConflict) await this.openConflictMerge(firstConflict.path);
+        this.conflictsDialogOpen = true;
+        this.notify("Merge conflicts — resolve in Conflicts window");
       } else {
         this.log("git", `[${project.info.name}] Merged ${targetBranch}`);
         this.notify(`Merged ${targetBranch}`);
@@ -1267,6 +1301,7 @@ class IDEStore {
     try {
       await GitService.AbortMerge(project.info.root);
       project.activeConflict = null;
+      this.conflictsDialogOpen = false;
       this.notify("Merge aborted");
       await this.refreshGitFor(project);
     } catch (err) {
@@ -1336,16 +1371,21 @@ class IDEStore {
     }
   }
 
-  async openInteractiveRebase(ontoHash: string, ontoLabel: string) {
+  async openInteractiveRebase(commitHash: string, commitLabel: string) {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const items = await GitService.GetRebaseTodo(project.info.root, ontoHash);
-      if (!items || items.length === 0) {
-        this.notify("No commits above selected base to rebase");
+      const plan = await GitService.GetRebaseTodoFromCommit(project.info.root, commitHash);
+      if (!plan || !plan.items || plan.items.length === 0) {
+        this.notify("No commits from selected commit to HEAD");
         return;
       }
-      this.rebaseDialog = { repoRoot: project.info.root, ontoHash, ontoLabel, items };
+      this.rebaseDialog = {
+        repoRoot: project.info.root,
+        ontoHash: plan.ontoHash,
+        ontoLabel: commitLabel,
+        items: plan.items,
+      };
     } catch (err) {
       this.notify(`Cannot prepare rebase: ${String(err)}`);
     }
@@ -1363,12 +1403,12 @@ class IDEStore {
       const res = await GitService.ExecuteInteractiveRebase(project.info.root, ontoHash, items);
       this.rebaseDialog = null;
       await this.refreshGitFor(project);
+      await this.refreshTree();
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Rebase paused on conflicts");
-        const firstConflict = project.gitStatus?.changes?.find((c) => c.conflicted);
-        if (firstConflict) await this.openConflictMerge(firstConflict.path);
+        this.conflictsDialogOpen = true;
+        this.notify("Rebase paused on conflicts — resolve in Conflicts window");
       } else {
         this.notify("Interactive rebase complete");
       }
@@ -1386,8 +1426,10 @@ class IDEStore {
     try {
       await GitService.AbortRebase(project.info.root);
       project.activeConflict = null;
+      this.conflictsDialogOpen = false;
       this.notify("Rebase aborted");
       await this.refreshGitFor(project);
+      await this.refreshTree();
     } catch (err) {
       this.notify(`Abort rebase failed: ${String(err)}`);
     } finally {
@@ -1402,10 +1444,13 @@ class IDEStore {
     try {
       const res = await GitService.ContinueRebase(project.info.root);
       await this.refreshGitFor(project);
+      await this.refreshTree();
       if (res === "conflicts") {
-        this.notify("More conflicts to resolve");
+        this.conflictsDialogOpen = true;
+        this.notify("Next commit has conflicts to resolve");
       } else {
         project.activeConflict = null;
+        this.conflictsDialogOpen = false;
         this.notify("Rebase completed");
       }
     } catch (err) {
@@ -1887,8 +1932,9 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
+        this.conflictsDialogOpen = true;
         this.log("git", `[${project.info.name}] Pull --rebase paused on conflicts`);
-        this.notify("Rebase conflicts — resolve in 3-Way Merge, then Continue");
+        this.notify("Rebase conflicts — resolve in Conflicts window");
       } else {
         this.log("git", `[${project.info.name}] Pull --rebase: ${res}`);
         this.notify(remoteBranch ? `Rebased onto ${remoteBranch}` : "Updated project (rebase)");
@@ -1913,8 +1959,9 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
+        this.conflictsDialogOpen = true;
         this.log("git", `[${project.info.name}] Rebase '${cur}' onto '${target}' paused on conflicts`);
-        this.notify("Rebase conflicts — resolve in 3-Way Merge, then Continue");
+        this.notify("Rebase conflicts — resolve in Conflicts window");
       } else {
         this.log("git", `[${project.info.name}] Rebased '${cur}' onto '${target}'`);
         this.notify(`Rebased '${cur}' onto '${target}'`);
@@ -1938,8 +1985,9 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
+        this.conflictsDialogOpen = true;
         this.log("git", `[${project.info.name}] Checkout '${branch}' & rebase onto '${onto}' paused on conflicts`);
-        this.notify("Rebase conflicts — resolve in 3-Way Merge, then Continue");
+        this.notify("Rebase conflicts — resolve in Conflicts window");
       } else {
         this.log("git", `[${project.info.name}] Checked out '${branch}' and rebased onto '${onto}'`);
         this.notify(`Rebased '${branch}' onto '${onto}'`);
@@ -1961,8 +2009,10 @@ class IDEStore {
       await this.refreshGitFor(project);
       await this.refreshTree();
       if (res === "conflicts") {
+        this.conflictsDialogOpen = true;
         this.notify("Next commit also has conflicts");
       } else {
+        this.conflictsDialogOpen = false;
         this.notify("Skipped commit — rebase completed");
       }
     } catch (err) {

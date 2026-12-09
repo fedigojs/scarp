@@ -1,0 +1,415 @@
+<script lang="ts">
+  import { ide } from "../state/ide.svelte";
+  import type { FileChange } from "../../../bindings/scarp/internal/git/models";
+
+  let status = $derived(ide.gitStatus);
+  let repoState = $derived(status?.state ?? "normal");
+  let conflictedFiles = $derived<FileChange[]>(
+    (status?.changes ?? []).filter((c) => c.conflicted)
+  );
+  let selectedPath = $state<string | null>(null);
+
+  $effect(() => {
+    if (ide.conflictsDialogOpen) {
+      if (!selectedPath || !conflictedFiles.some((f) => f.path === selectedPath)) {
+        selectedPath = conflictedFiles[0]?.path ?? null;
+      }
+    }
+  });
+
+  function titleText(): string {
+    if (repoState === "rebasing") return "Conflicts — Rebase in Progress";
+    if (repoState === "merging") return "Conflicts — Merge in Progress";
+    if (repoState === "cherry-picking") return "Conflicts — Cherry-Pick in Progress";
+    return "Merge Conflicts";
+  }
+
+  async function openThreeWay(path: string) {
+    ide.closeConflictsDialog();
+    await ide.openConflictMerge(path);
+  }
+</script>
+
+{#if ide.conflictsDialogOpen && status?.isRepo}
+  <div
+    class="backdrop"
+    role="presentation"
+    onclick={() => ide.closeConflictsDialog()}
+  >
+    <div
+      class="modal"
+      role="dialog"
+      aria-label={titleText()}
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => {
+        if (e.key === "Escape") ide.closeConflictsDialog();
+      }}
+    >
+      <div class="header">
+        <div class="hdr-spacer"></div>
+        <h3>{titleText()}</h3>
+        <button
+          type="button"
+          class="close"
+          title="Minimize (conflicts stay in Commit panel)"
+          onclick={() => ide.closeConflictsDialog()}
+        >
+          ×
+        </button>
+      </div>
+
+      <div class="subbar">
+        {#if conflictedFiles.length > 0}
+          <span>
+            {conflictedFiles.length} conflicted file{conflictedFiles.length === 1 ? "" : "s"} remaining.
+            Resolve each file via <strong>Merge...</strong> (3-Way Merge), <strong>Accept Yours</strong>, or <strong>Accept Theirs</strong>.
+          </span>
+        {:else}
+          <span class="all-done">
+            ✓ All conflicts resolved.
+            {#if repoState === "rebasing"}
+              Click <strong>Continue Rebase</strong> to proceed to the next commit.
+            {:else if repoState === "merging"}
+              You can now commit the merge in the Commit panel.
+            {/if}
+          </span>
+        {/if}
+      </div>
+
+      <div class="list">
+        {#if conflictedFiles.length === 0}
+          <div class="empty">No remaining conflicted files.</div>
+        {:else}
+          {#each conflictedFiles as f (f.path)}
+            <div
+              class="row"
+              class:selected={selectedPath === f.path}
+              role="button"
+              tabindex="0"
+              onclick={() => (selectedPath = f.path)}
+              ondblclick={() => void openThreeWay(f.path)}
+              onkeydown={(e) => {
+                if (e.key === "Enter") void openThreeWay(f.path);
+              }}
+            >
+              <span class="badge">U</span>
+              <span class="path" title={f.path}>{f.path}</span>
+              <div class="row-acts">
+                <button
+                  type="button"
+                  class="act-btn"
+                  disabled={ide.gitBusy}
+                  title="Keep current branch (HEAD / ours) version"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void ide.acceptConflictSide(f.path, "ours");
+                  }}
+                >
+                  Accept Yours
+                </button>
+                <button
+                  type="button"
+                  class="act-btn"
+                  disabled={ide.gitBusy}
+                  title="Keep incoming (theirs) version"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void ide.acceptConflictSide(f.path, "theirs");
+                  }}
+                >
+                  Accept Theirs
+                </button>
+                <button
+                  type="button"
+                  class="act-btn merge"
+                  disabled={ide.gitBusy}
+                  title="Open 3-Way Merge Tool"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void openThreeWay(f.path);
+                  }}
+                >
+                  Merge...
+                </button>
+              </div>
+            </div>
+          {/each}
+        {/if}
+      </div>
+
+      <div class="footer">
+        <div class="foot-left">
+          {#if repoState === "rebasing"}
+            <button
+              type="button"
+              class="btn danger"
+              disabled={ide.gitBusy}
+              onclick={() => void ide.abortRebase()}
+            >
+              Abort Rebase
+            </button>
+            <button
+              type="button"
+              class="btn"
+              disabled={ide.gitBusy}
+              onclick={() => void ide.skipRebase()}
+            >
+              Skip Commit
+            </button>
+          {:else if repoState === "merging"}
+            <button
+              type="button"
+              class="btn danger"
+              disabled={ide.gitBusy}
+              onclick={() => void ide.abortMerge()}
+            >
+              Abort Merge
+            </button>
+          {/if}
+        </div>
+
+        <div class="foot-right">
+          <button type="button" class="btn" onclick={() => ide.closeConflictsDialog()}>
+            Close
+          </button>
+          {#if repoState === "rebasing"}
+            <button
+              type="button"
+              class="btn primary"
+              disabled={conflictedFiles.length > 0 || ide.gitBusy}
+              onclick={() => void ide.continueRebase()}
+            >
+              {ide.gitBusy ? "Continuing..." : "Continue Rebase"}
+            </button>
+          {/if}
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 6, 10, 0.58);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 160;
+  }
+
+  .modal {
+    width: min(720px, 90vw);
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+    background: #1e2025;
+    border: 1px solid #383e4c;
+    border-radius: 8px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+    overflow: hidden;
+  }
+
+  .header {
+    height: 32px;
+    padding: 0 10px;
+    display: grid;
+    grid-template-columns: 24px 1fr 24px;
+    align-items: center;
+    background: #24272e;
+    border-bottom: 1px solid #303540;
+    flex-shrink: 0;
+  }
+
+  .header h3 {
+    margin: 0;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .close {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    font-size: 15px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+  }
+
+  .subbar {
+    padding: 9px 14px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    background: #1b1d22;
+    border-bottom: 1px solid #2a2e38;
+  }
+
+  .all-done {
+    color: var(--green);
+  }
+
+  .list {
+    flex: 1;
+    min-height: 150px;
+    overflow-y: auto;
+    background: #181a1f;
+    padding: 4px 0;
+  }
+
+  .empty {
+    padding: 36px 14px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .row {
+    height: 32px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.025);
+  }
+
+  .row:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .row.selected {
+    background: #283650;
+  }
+
+  .badge {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    background: rgba(222, 93, 104, 0.2);
+    color: #f07b85;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: #e4a6a6;
+  }
+
+  .row-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .act-btn {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    background: #282c36;
+    border: 1px solid #3c4252;
+    color: var(--text-primary);
+  }
+
+  .act-btn:hover:not(:disabled) {
+    background: #333846;
+  }
+
+  .act-btn.merge {
+    background: #2f55a4;
+    border-color: #4672cf;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .act-btn.merge:hover:not(:disabled) {
+    background: #3a65bf;
+  }
+
+  .act-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .footer {
+    height: 44px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #23262d;
+    border-top: 1px solid #303540;
+    flex-shrink: 0;
+  }
+
+  .foot-left,
+  .foot-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn {
+    height: 27px;
+    padding: 0 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    background: #2b2f38;
+    border: 1px solid #3e4554;
+    color: var(--text-primary);
+  }
+
+  .btn:hover:not(:disabled) {
+    background: #343945;
+  }
+
+  .btn.primary {
+    background: #366bd6;
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .btn.primary:hover:not(:disabled) {
+    background: #4278e6;
+  }
+
+  .btn.danger {
+    color: #f08992;
+    border-color: rgba(222, 93, 104, 0.45);
+  }
+
+  .btn.danger:hover:not(:disabled) {
+    background: rgba(222, 93, 104, 0.18);
+  }
+
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+</style>

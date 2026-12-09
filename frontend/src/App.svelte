@@ -12,6 +12,7 @@
   import QuickOpen from "./lib/components/QuickOpen.svelte";
   import InteractiveRebaseModal from "./lib/components/InteractiveRebaseModal.svelte";
   import PushModal from "./lib/components/PushModal.svelte";
+  import ConflictsModal from "./lib/components/ConflictsModal.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
@@ -115,7 +116,13 @@
   }
 
   function handleGlobalKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && !ide.quickOpenVisible && !ide.rebaseDialog) {
+    if (
+      e.key === "Escape" &&
+      !ide.quickOpenVisible &&
+      !ide.rebaseDialog &&
+      !ide.pushDialog &&
+      !ide.conflictsDialogOpen
+    ) {
       if (ide.activeConflict) {
         ide.closeConflict();
         return;
@@ -443,6 +450,7 @@
   <QuickOpen />
   <InteractiveRebaseModal />
   <PushModal />
+  <ConflictsModal />
 </div>
 
 <style>

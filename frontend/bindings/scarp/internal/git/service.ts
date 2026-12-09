@@ -29,6 +29,13 @@ export function AbortRebase(repoRoot: string): $CancellablePromise<void> {
 }
 
 /**
+ * AcceptConflictSide resolves a conflicted file directly using "ours" (yours/local) or "theirs" (incoming) and stages it.
+ */
+export function AcceptConflictSide(repoRoot: string, relPath: string, side: string): $CancellablePromise<void> {
+    return $Call.ByID(278735361, repoRoot, relPath, side);
+}
+
+/**
  * CheckoutAndRebase checks out branch and rebases it onto ontoRef (PyCharm's "Checkout and Rebase onto '<current>'").
  */
 export function CheckoutAndRebase(repoRoot: string, branch: string, ontoRef: string): $CancellablePromise<string> {
@@ -120,8 +127,8 @@ export function DropCommit(repoRoot: string, hash: string): $CancellablePromise<
 }
 
 /**
- * ExecuteInteractiveRebase performs a non-interactive `git rebase -i` using the caller's exact todo list.
- * Supports pick, reword, squash, fixup, drop, and commit reordering!
+ * ExecuteInteractiveRebase performs a non-interactive `git rebase -i --autostash` using the caller's exact todo list.
+ * Supports pick, reword, squash (single or multi-commit chains), fixup, drop, and commit reordering!
  */
 export function ExecuteInteractiveRebase(repoRoot: string, ontoHash: string, items: $models.RebaseTodoItem[] | null): $CancellablePromise<string> {
     return $Call.ByID(3519115921, repoRoot, ontoHash, items);
@@ -209,6 +216,13 @@ export function GetRangeFileDiff(repoRoot: string, baseRef: string, headRef: str
  */
 export function GetRebaseTodo(repoRoot: string, ontoHash: string): $CancellablePromise<$models.RebaseTodoItem[] | null> {
     return $Call.ByID(1508816384, repoRoot, ontoHash);
+}
+
+/**
+ * GetRebaseTodoFromCommit prepares an interactive rebase starting AT commitHash (inclusive, like PyCharm's "Interactively Rebase from Here...").
+ */
+export function GetRebaseTodoFromCommit(repoRoot: string, commitHash: string): $CancellablePromise<$models.RebasePlan | null> {
+    return $Call.ByID(1812054573, repoRoot, commitHash);
 }
 
 /**
