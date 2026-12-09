@@ -29,6 +29,14 @@ export function ListSnapshots(workspaceRoot: string, relPath: string): $Cancella
 }
 
 /**
+ * PutLabel records a named Local History checkpoint for relPath (like PyCharm's "Put Label..."),
+ * even if the file content matches the previous snapshot.
+ */
+export function PutLabel(workspaceRoot: string, relPath: string, label: string): $CancellablePromise<void> {
+    return $Call.ByID(997562557, workspaceRoot, relPath, label);
+}
+
+/**
  * RecordSnapshot saves a deduplicated snapshot of content for (workspaceRoot, relPath).
  */
 export function RecordSnapshot(workspaceRoot: string, relPath: string, content: string, label: string): $CancellablePromise<void> {

@@ -15,7 +15,22 @@ export interface AppSettings {
     "wordWrap": boolean;
     "showLineNumbers": boolean;
     "trimTrailingWhitespace": boolean;
-    "autoSave": boolean;
+
+    /**
+     * Autosave (PyCharm-style)
+     * save on app blur / minimize / tab or terminal switch
+     */
+    "autoSaveOnFocusChange": boolean;
+
+    /**
+     * save after idle delay without stealing focus
+     */
+    "autoSaveOnIdle": boolean;
+
+    /**
+     * 1..60 seconds (default 2)
+     */
+    "autoSaveIdleSeconds": number;
 
     /**
      * Git

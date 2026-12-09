@@ -4,6 +4,7 @@
   import { getFileBadgeColor } from "../editor/languages";
   import type { FileEntry } from "../../../bindings/scarp/internal/workspace/models";
   import FileTreeNode from "./FileTreeNode.svelte";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
   interface Props {
     entry: FileEntry;
@@ -39,6 +40,63 @@
   let createValue = $state("");
   let createInputEl: HTMLInputElement | undefined = $state();
   let confirmDelete = $state(false);
+  let nodeCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
+
+  function openNodeMenu(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    ide.selectedTreePath = entry.path;
+    const items: ContextMenuItem[] = [];
+    if (!entry.isDir) {
+      items.push(
+        {
+          label: "Local History (Show & Revert)...",
+          action: () => void ide.openFileHistory(entry.relPath, "local"),
+        },
+        {
+          label: "Git File History",
+          disabled: !ide.gitStatus?.isRepo,
+          action: () => void ide.openFileHistory(entry.relPath, "git"),
+        },
+        { divider: true }
+      );
+    } else {
+      items.push(
+        {
+          label: "New File...",
+          action: () => {
+            ide.selectedTreePath = entry.path;
+            ide.startInlineCreate("file");
+          },
+        },
+        {
+          label: "New Folder...",
+          action: () => {
+            ide.selectedTreePath = entry.path;
+            ide.startInlineCreate("dir");
+          },
+        },
+        { divider: true }
+      );
+    }
+    items.push(
+      {
+        label: "Rename...",
+        action: () => {
+          confirmDelete = false;
+          renameValue = entry.name;
+          renaming = true;
+          tick().then(() => renameInputEl?.focus());
+        },
+      },
+      {
+        label: "Delete",
+        danger: true,
+        action: () => void ide.deleteEntry(entry.path),
+      }
+    );
+    nodeCtx = { x: e.clientX, y: e.clientY, items };
+  }
 
   $effect(() => {
     if (showInlineHere) {
@@ -102,6 +160,7 @@
     aria-selected={isSelected}
     tabindex="0"
     onclick={handleClick}
+    oncontextmenu={openNodeMenu}
     onkeydown={(e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -202,6 +261,15 @@
     </div>
   {/if}
 </div>
+
+{#if nodeCtx}
+  <ContextMenu
+    x={nodeCtx.x}
+    y={nodeCtx.y}
+    items={nodeCtx.items}
+    onClose={() => (nodeCtx = null)}
+  />
+{/if}
 
 <style>
   .row {

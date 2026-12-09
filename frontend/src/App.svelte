@@ -50,6 +50,7 @@
     if (ide.bottomVisible && ide.bottomTab === "terminal") {
       ide.bottomVisible = false;
     } else {
+      void ide.handleFocusLossAutoSave();
       ide.bottomTab = "terminal";
       ide.bottomVisible = true;
     }
@@ -233,6 +234,21 @@
 
   onMount(() => {
     void ide.init();
+
+    const onWindowBlur = () => {
+      void ide.handleFocusLossAutoSave();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        void ide.handleFocusLossAutoSave();
+      }
+    };
+    window.addEventListener("blur", onWindowBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    unsubs.push(
+      () => window.removeEventListener("blur", onWindowBlur),
+      () => document.removeEventListener("visibilitychange", onVisibilityChange)
+    );
 
     unsubs.push(
       Events.On("workspace:fs-change", (ev: { data?: FileChangeEvent }) => {

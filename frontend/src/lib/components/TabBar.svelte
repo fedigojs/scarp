@@ -1,11 +1,46 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
   import { getFileBadgeColor } from "../editor/languages";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
   let breadcrumbs = $derived(
     ide.activeTab ? ide.activeTab.relPath.split("/") : []
   );
   let showingEditor = $derived(!!ide.activeTab && !ide.activeDiff && !ide.activeConflict);
+  let tabCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
+
+  function openTabMenu(e: MouseEvent, tabId: string, relPath: string) {
+    e.preventDefault();
+    tabCtx = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        {
+          label: "Local History (Show & Revert)...",
+          action: () => void ide.openFileHistory(relPath, "local"),
+        },
+        {
+          label: "Git File History",
+          disabled: !ide.gitStatus?.isRepo,
+          action: () => void ide.openFileHistory(relPath, "git"),
+        },
+        { divider: true },
+        {
+          label: "Close Tab",
+          shortcut: "⌘W",
+          action: () => ide.closeTab(tabId),
+        },
+        {
+          label: "Close Other Tabs",
+          action: () => {
+            for (const t of [...ide.tabs]) {
+              if (t.id !== tabId) ide.closeTab(t.id);
+            }
+          },
+        },
+      ],
+    };
+  }
 </script>
 
 {#if ide.tabs.length > 0}
@@ -21,9 +56,13 @@
           tabindex="0"
           title={tab.relPath}
           onclick={() => {
+            if (ide.activeTabId !== tab.id) {
+              void ide.handleFocusLossAutoSave();
+            }
             ide.activeTabId = tab.id;
             ide.selectedTreePath = tab.id;
           }}
+          oncontextmenu={(e) => openTabMenu(e, tab.id, tab.relPath)}
           onauxclick={(e) => {
             if (e.button === 1) {
               e.preventDefault();
@@ -64,21 +103,23 @@
         {/each}
 
         <div class="crumb-actions">
-          {#if ide.gitStatus?.isRepo && !ide.activeTab.isBinary}
+          {#if !ide.activeTab.isBinary}
+            {#if ide.gitStatus?.isRepo}
+              <button
+                type="button"
+                class="crumb-btn"
+                class:active={ide.blameEnabled}
+                title="Toggle Inline Git Blame (Annotate)"
+                onclick={() => void ide.toggleBlame()}
+              >
+                Annotate
+              </button>
+            {/if}
             <button
               type="button"
               class="crumb-btn"
-              class:active={ide.blameEnabled}
-              title="Toggle Inline Git Blame (Annotate)"
-              onclick={() => void ide.toggleBlame()}
-            >
-              Annotate
-            </button>
-            <button
-              type="button"
-              class="crumb-btn"
-              title="Show Git File History"
-              onclick={() => void ide.openFileHistory(ide.activeTab!.relPath)}
+              title="Show Local History & Git File History"
+              onclick={() => void ide.openFileHistory(ide.activeTab!.relPath, "local")}
             >
               History
             </button>
@@ -103,6 +144,15 @@
       {/if}
     {/if}
   </div>
+{/if}
+
+{#if tabCtx}
+  <ContextMenu
+    x={tabCtx.x}
+    y={tabCtx.y}
+    items={tabCtx.items}
+    onClose={() => (tabCtx = null)}
+  />
 {/if}
 
 <style>

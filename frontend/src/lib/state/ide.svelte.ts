@@ -218,6 +218,7 @@ class IDEStore {
   pushDialog = $state<PushPreview | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
   conflictContext = $state<ConflictContext | null>(null);
+  historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
   settings = $state<AppSettings>({
     editorFontSize: 13,
@@ -227,7 +228,9 @@ class IDEStore {
     wordWrap: false,
     showLineNumbers: true,
     trimTrailingWhitespace: false,
-    autoSave: false,
+    autoSaveOnFocusChange: true,
+    autoSaveOnIdle: true,
+    autoSaveIdleSeconds: 2,
     gitUpdateStrategy: "rebase",
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
@@ -693,27 +696,44 @@ class IDEStore {
     tab.dirty = nextContent !== tab.savedContent;
     tab.docRev += 1;
     this.scheduleLSPDidChange(project, tab);
-    if (this.settings.autoSave && tab.dirty) {
+    if (this.settings.autoSaveOnIdle && tab.dirty) {
       if (this.autoSaveTimer) clearTimeout(this.autoSaveTimer);
       const targetTabId = tab.id;
+      const delayMs = Math.max(1, this.settings.autoSaveIdleSeconds || 2) * 1000;
       this.autoSaveTimer = setTimeout(() => {
-        void this.saveTab(project, targetTabId);
-      }, 900);
+        void this.saveTab(project, targetTabId, true);
+      }, delayMs);
+    }
+  }
+
+  async handleFocusLossAutoSave() {
+    if (!this.settings.autoSaveOnFocusChange) return;
+    await this.saveAllDirtyTabs(true);
+  }
+
+  async saveAllDirtyTabs(silent = true) {
+    for (const p of this.projects) {
+      for (const tab of p.tabs) {
+        if (tab.dirty && !tab.isBinary) {
+          await this.saveTab(p, tab.id, silent);
+        }
+      }
     }
   }
 
   async saveActiveTab() {
     const project = this.activeProject;
     if (!project || !project.activeTabId) return;
-    await this.saveTab(project, project.activeTabId);
+    await this.saveTab(project, project.activeTabId, false);
   }
 
-  private async saveTab(project: ProjectSession, tabId: string) {
+  private async saveTab(project: ProjectSession, tabId: string, silent = false) {
     const tab = project.tabs.find((t) => t.id === tabId);
     if (!tab || tab.isBinary) return;
 
     let toWrite = tab.content;
-    if (this.settings.trimTrailingWhitespace) {
+    // Never mutate editor buffer mid-typing during silent auto-save (keeps cursor & focus 100% stable!)
+    if (!silent && this.settings.trimTrailingWhitespace) {
       const trimmed = toWrite.replace(/[ \t]+$/gm, "");
       if (trimmed !== toWrite) {
         toWrite = trimmed;
@@ -726,11 +746,13 @@ class IDEStore {
       const saved = await WorkspaceService.WriteFile(project.info.root, tab.id, toWrite);
       if (!saved) return;
       tab.savedContent = saved.content;
-      tab.dirty = false;
+      tab.dirty = tab.content !== tab.savedContent;
       tab.externalChange = false;
       tab.size = saved.size;
-      this.log("save", `[${project.info.name}] Saved ${tab.relPath}`);
-      this.notify(`Saved ${tab.name}`);
+      if (!silent) {
+        this.log("save", `[${project.info.name}] Saved ${tab.relPath}`);
+        this.notify(`Saved ${tab.name}`);
+      }
       this.scheduleGitRefresh(project);
       if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
       if (project.fileHistoryPath === tab.relPath) {
@@ -738,7 +760,9 @@ class IDEStore {
       }
       void LSPService.DidSave(project.info.root, tab.language, tab.id);
     } catch (err) {
-      this.notify(`Save failed: ${String(err)}`);
+      if (!silent) {
+        this.notify(`Save failed: ${String(err)}`);
+      }
       this.log("error", `WriteFile(${tab.relPath}): ${String(err)}`);
     }
   }
@@ -1635,10 +1659,11 @@ class IDEStore {
     }
   }
 
-  async openFileHistory(relPath: string) {
+  async openFileHistory(relPath: string, mode: "local" | "git" = "local") {
     const project = this.activeProject;
     if (!project) return;
     project.fileHistoryPath = relPath;
+    this.historyMode = mode;
     this.bottomTab = "history";
     this.bottomVisible = true;
     await Promise.all([
@@ -1656,6 +1681,23 @@ class IDEStore {
       })(),
       this.loadLocalHistoryFor(project, relPath),
     ]);
+  }
+
+  async putLocalHistoryLabel(relPath: string, label: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    // Save any unsaved edits first so the checkpoint captures the latest code!
+    const tab = project.tabs.find((t) => t.relPath === relPath);
+    if (tab?.dirty) {
+      await this.saveTab(project, tab.id, true);
+    }
+    try {
+      await HistoryService.PutLabel(project.info.root, relPath, label);
+      await this.loadLocalHistoryFor(project, relPath);
+      this.notify(`Saved checkpoint "${label}"`);
+    } catch (err) {
+      this.notify(`Put Label failed: ${String(err)}`);
+    }
   }
 
   async stageFiles(paths: string[]) {

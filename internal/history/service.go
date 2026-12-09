@@ -16,7 +16,7 @@ import (
 	"scarp/internal/workspace"
 )
 
-const maxSnapshotsPerFile = 50
+const maxSnapshotsPerFile = 100
 
 // SnapshotEntry describes a saved Local History revision of a file.
 type SnapshotEntry struct {
@@ -68,8 +68,30 @@ func newServiceWithDir(dir string) *Service {
 	return &Service{baseDir: dir}
 }
 
+// PutLabel records a named Local History checkpoint for relPath (like PyCharm's "Put Label..."),
+// even if the file content matches the previous snapshot.
+func (s *Service) PutLabel(workspaceRoot string, relPath string, label string) error {
+	if strings.TrimSpace(workspaceRoot) == "" || strings.TrimSpace(relPath) == "" {
+		return errors.New("workspace or path is empty")
+	}
+	cleanLabel := strings.TrimSpace(label)
+	if cleanLabel == "" {
+		cleanLabel = "Checkpoint"
+	}
+	absPath := filepath.Join(workspaceRoot, filepath.FromSlash(relPath))
+	data, err := os.ReadFile(absPath)
+	if err != nil {
+		return err
+	}
+	return s.recordSnapshotInternal(workspaceRoot, relPath, string(data), "★ "+cleanLabel, true)
+}
+
 // RecordSnapshot saves a deduplicated snapshot of content for (workspaceRoot, relPath).
 func (s *Service) RecordSnapshot(workspaceRoot string, relPath string, content string, label string) error {
+	return s.recordSnapshotInternal(workspaceRoot, relPath, content, label, false)
+}
+
+func (s *Service) recordSnapshotInternal(workspaceRoot string, relPath string, content string, label string, force bool) error {
 	if strings.TrimSpace(workspaceRoot) == "" || strings.TrimSpace(relPath) == "" {
 		return nil
 	}
@@ -86,7 +108,7 @@ func (s *Service) RecordSnapshot(workspaceRoot string, relPath string, content s
 	contentHash := hex.EncodeToString(sum[:8])
 
 	existing := s.readMetaLocked(bucket)
-	if len(existing) > 0 && existing[0].Hash == contentHash {
+	if !force && len(existing) > 0 && existing[0].Hash == contentHash {
 		// Content unchanged since latest snapshot; skip duplicate.
 		return nil
 	}

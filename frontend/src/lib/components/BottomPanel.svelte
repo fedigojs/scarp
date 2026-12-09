@@ -3,14 +3,31 @@
   import GitLogPanel from "./GitLogPanel.svelte";
   import TerminalPanel from "./TerminalPanel.svelte";
 
-  let historyMode = $state<"git" | "local">("git");
   let terminalMounted = $state(false);
+  let labelOpen = $state(false);
+  let labelText = $state("");
 
   $effect(() => {
     if (ide.bottomVisible && ide.bottomTab === "terminal") {
       terminalMounted = true;
     }
   });
+
+  function openHistoryTab() {
+    ide.bottomTab = "history";
+    if (!ide.fileHistoryPath && ide.activeTab && !ide.activeTab.isBinary) {
+      void ide.openFileHistory(ide.activeTab.relPath, "local");
+    }
+  }
+
+  async function submitLabel() {
+    const txt = labelText.trim();
+    labelOpen = false;
+    labelText = "";
+    if (txt && ide.fileHistoryPath) {
+      await ide.putLocalHistoryLabel(ide.fileHistoryPath, txt);
+    }
+  }
 </script>
 
 <section class="bottom-panel">
@@ -31,7 +48,10 @@
         type="button"
         class="tab"
         class:active={ide.bottomTab === "terminal"}
-        onclick={() => (ide.bottomTab = "terminal")}
+        onclick={() => {
+          ide.bottomTab = "terminal";
+          void ide.handleFocusLossAutoSave();
+        }}
       >
         Terminal
       </button>
@@ -39,7 +59,7 @@
         type="button"
         class="tab"
         class:active={ide.bottomTab === "history"}
-        onclick={() => (ide.bottomTab = "history")}
+        onclick={openHistoryTab}
       >
         History
         {#if ide.fileHistoryPath}
@@ -85,21 +105,54 @@
       <div class="history-view">
         <div class="hist-hdr">
           <div class="h-seg">
-            <button type="button" class:active={historyMode === "git"} onclick={() => (historyMode = "git")}>
-              Git History ({ide.fileHistoryEntries.length})
-            </button>
-            <button type="button" class:active={historyMode === "local"} onclick={() => (historyMode = "local")}>
+            <button
+              type="button"
+              class:active={ide.historyMode === "local"}
+              onclick={() => (ide.historyMode = "local")}
+            >
               Local History ({ide.localHistorySnapshots.length})
+            </button>
+            <button
+              type="button"
+              class:active={ide.historyMode === "git"}
+              onclick={() => (ide.historyMode = "git")}
+            >
+              Git History ({ide.fileHistoryEntries.length})
             </button>
           </div>
           {#if ide.fileHistoryPath}
             <span class="h-path"><code>{ide.fileHistoryPath}</code></span>
+            {#if ide.historyMode === "local"}
+              {#if labelOpen}
+                <div class="lbl-form">
+                  <input
+                    class="lbl-input"
+                    bind:value={labelText}
+                    placeholder="Checkpoint label (e.g. before refactor)..."
+                    onkeydown={(e) => {
+                      if (e.key === "Enter") void submitLabel();
+                      if (e.key === "Escape") labelOpen = false;
+                    }}
+                  />
+                  <button type="button" class="restore-btn" onclick={() => void submitLabel()}>Save</button>
+                </div>
+              {:else}
+                <button
+                  type="button"
+                  class="lbl-btn"
+                  title="Save a named Local History checkpoint you can revert to later"
+                  onclick={() => (labelOpen = true)}
+                >
+                  + Put Label...
+                </button>
+              {/if}
+            {/if}
           {/if}
         </div>
 
         {#if !ide.fileHistoryPath}
-          <div class="empty">Open a file and click <strong>History</strong> in the breadcrumb bar to inspect Git &amp; Local History.</div>
-        {:else if historyMode === "git"}
+          <div class="empty">Open a file (or right-click any file → <strong>Local History</strong>) to compare and revert changes.</div>
+        {:else if ide.historyMode === "git"}
           {#if ide.fileHistoryEntries.length === 0}
             <div class="empty">No Git commits found for <code>{ide.fileHistoryPath}</code>.</div>
           {:else}
@@ -121,7 +174,7 @@
           {/if}
         {:else}
           {#if ide.localHistorySnapshots.length === 0}
-            <div class="empty">No Local History snapshots yet. Every <code>Cmd+S</code> save automatically records a snapshot here.</div>
+            <div class="empty">No Local History snapshots yet. Every save or auto-save automatically records a snapshot you can diff &amp; revert.</div>
           {:else}
             <div class="hist-list">
               {#each ide.localHistorySnapshots as snap (snap.id)}
@@ -145,7 +198,7 @@
                       void ide.restoreLocalSnapshot(ide.fileHistoryPath!, snap.id);
                     }}
                   >
-                    Restore
+                    Revert
                   </button>
                 </div>
               {/each}
@@ -460,5 +513,42 @@
   .empty code {
     font-family: var(--font-mono);
     color: var(--text-primary);
+  }
+
+  .lbl-btn {
+    margin-left: auto;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .lbl-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .lbl-form {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .lbl-input {
+    height: 21px;
+    width: 210px;
+    padding: 0 7px;
+    border-radius: 3px;
+    background: var(--bg-editor);
+    border: 1px solid var(--accent);
+    color: var(--text-primary);
+    font-size: 11px;
+    outline: none;
+    user-select: text;
   }
 </style>

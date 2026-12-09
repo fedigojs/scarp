@@ -307,20 +307,55 @@
               />
             </div>
 
+            <div class="sub-hdr">Autosave (PyCharm-style)</div>
+
             <div class="row">
               <div class="r-info">
-                <div class="r-lbl">Auto-Save Files</div>
-                <div class="r-desc">Automatically save modified files after a short pause (like PyCharm).</div>
+                <div class="r-lbl">Save files when switching apps, minimizing, or opening Terminal</div>
+                <div class="r-desc">Silently saves dirty files on window blur / tab switch without stealing focus.</div>
               </div>
               <input
                 type="checkbox"
                 class="ctrl-check"
-                checked={s.autoSave}
+                checked={s.autoSaveOnFocusChange}
                 onchange={(e) =>
                   void ide.saveSettings({
-                    autoSave: (e.currentTarget as HTMLInputElement).checked,
+                    autoSaveOnFocusChange: (e.currentTarget as HTMLInputElement).checked,
                   })}
               />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Save files when idle</div>
+                <div class="r-desc">Silently saves modified files after typing pauses (records Local History automatically).</div>
+              </div>
+              <div class="num-wrap">
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.autoSaveOnIdle}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      autoSaveOnIdle: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+                <select
+                  class="ctrl-select"
+                  disabled={!s.autoSaveOnIdle}
+                  value={String(s.autoSaveIdleSeconds)}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      autoSaveIdleSeconds: Number((e.currentTarget as HTMLSelectElement).value),
+                    })}
+                >
+                  <option value="1">after 1 sec</option>
+                  <option value="2">after 2 sec</option>
+                  <option value="5">after 5 sec</option>
+                  <option value="10">after 10 sec</option>
+                  <option value="15">after 15 sec</option>
+                </select>
+              </div>
             </div>
           {:else if activeSection === "interface"}
             <div class="sec-title">Files &amp; Interface</div>

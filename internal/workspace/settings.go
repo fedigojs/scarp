@@ -15,8 +15,12 @@ type AppSettings struct {
 	InsertSpaces           bool   `json:"insertSpaces"`
 	WordWrap               bool   `json:"wordWrap"`
 	ShowLineNumbers        bool   `json:"showLineNumbers"`
-	TrimTrailingWhitespace bool   `json:"trimTrailingWhitespace"`
-	AutoSave               bool   `json:"autoSave"`
+	TrimTrailingWhitespace bool `json:"trimTrailingWhitespace"`
+
+	// Autosave (PyCharm-style)
+	AutoSaveOnFocusChange bool `json:"autoSaveOnFocusChange"` // save on app blur / minimize / tab or terminal switch
+	AutoSaveOnIdle        bool `json:"autoSaveOnIdle"`        // save after idle delay without stealing focus
+	AutoSaveIdleSeconds   int  `json:"autoSaveIdleSeconds"`   // 1..60 seconds (default 2)
 
 	// Git
 	GitUpdateStrategy   string `json:"gitUpdateStrategy"`   // "rebase" | "merge"
@@ -40,7 +44,9 @@ func DefaultSettings() AppSettings {
 		WordWrap:               false,
 		ShowLineNumbers:        true,
 		TrimTrailingWhitespace: false,
-		AutoSave:               false,
+		AutoSaveOnFocusChange:  true,
+		AutoSaveOnIdle:         true,
+		AutoSaveIdleSeconds:    2,
 
 		GitUpdateStrategy:   "rebase",
 		GitAutoStash:        true,
@@ -75,6 +81,9 @@ func (cfg *AppSettings) normalize() {
 	}
 	if cfg.TerminalFontSize < 10 || cfg.TerminalFontSize > 24 {
 		cfg.TerminalFontSize = def.TerminalFontSize
+	}
+	if cfg.AutoSaveIdleSeconds < 1 || cfg.AutoSaveIdleSeconds > 60 {
+		cfg.AutoSaveIdleSeconds = def.AutoSaveIdleSeconds
 	}
 }
 
