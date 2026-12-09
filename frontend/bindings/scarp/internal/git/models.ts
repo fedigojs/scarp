@@ -116,6 +116,22 @@ export interface ConflictChunk {
 }
 
 /**
+ * ConflictContext describes the active rebase/merge/cherry-pick state and human-readable side labels (like PyCharm).
+ */
+export interface ConflictContext {
+    /**
+     * "rebasing" | "merging" | "cherry-picking" | "normal"
+     */
+    "state": string;
+    "oursLabel": string;
+    "theirsLabel": string;
+    "rebaseStep": number;
+    "rebaseTotal": number;
+    "commitHash": string;
+    "commitSubject": string;
+}
+
+/**
  * ConflictFile holds all 3 Git stages plus parsed conflict chunks for the 3-Way Merge Tool.
  */
 export interface ConflictFile {
@@ -126,6 +142,7 @@ export interface ConflictFile {
     "theirsContent": string;
     "workingContent": string;
     "chunks": ConflictChunk[] | null;
+    "context": ConflictContext;
 }
 
 /**

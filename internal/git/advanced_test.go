@@ -261,3 +261,67 @@ func TestGetRebaseTodoFromCommitAndMultiSquash(t *testing.T) {
 		t.Fatalf("unexpected log after squash: %+v", entries)
 	}
 }
+
+func TestRebaseConflictSafetyGateAndContext(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+
+	writeAndCommit := func(file, content, msg string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.StageAll(repo); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Commit(repo, msg, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeAndCommit("shared.txt", "line1\n", "base")
+	if err := svc.CreateBranch(repo, "feat", "", true); err != nil {
+		t.Fatal(err)
+	}
+	writeAndCommit("shared.txt", "feat-version\n", "feat edit")
+
+	if err := svc.CheckoutBranch(repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	writeAndCommit("shared.txt", "main-version\n", "main edit")
+
+	// Switch back to feat and rebase onto main -> must pause on conflict!
+	if err := svc.CheckoutBranch(repo, "feat"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.RebaseOnto(repo, "main")
+	if err != nil || res != "conflicts" {
+		t.Fatalf("expected conflicts from RebaseOnto, got res=%q err=%v", res, err)
+	}
+
+	cf, err := svc.GetConflictFile(repo, "shared.txt")
+	if err != nil {
+		t.Fatalf("GetConflictFile failed: %v", err)
+	}
+	if cf.Context.State != "rebasing" || cf.Context.RebaseStep != 1 || cf.Context.RebaseTotal != 1 || cf.Context.CommitSubject != "feat edit" {
+		t.Fatalf("unexpected conflict context: %+v", cf.Context)
+	}
+
+	// Safety gate: ResolveConflict MUST refuse content that still has conflict markers!
+	if err := svc.ResolveConflict(repo, "shared.txt", cf.WorkingContent, true); err == nil {
+		t.Fatalf("expected ResolveConflict to reject unresolved conflict markers")
+	}
+
+	// Clean resolution succeeds and ContinueRebase completes rebase!
+	if err := svc.ResolveConflict(repo, "shared.txt", "main-version\nfeat-version\n", true); err != nil {
+		t.Fatalf("ResolveConflict with clean content failed: %v", err)
+	}
+	contRes, err := svc.ContinueRebase(repo)
+	if err != nil || contRes != "ok" {
+		t.Fatalf("ContinueRebase failed: res=%q err=%v", contRes, err)
+	}
+	status, _ := svc.GetStatus(repo)
+	if status.State != "normal" {
+		t.Fatalf("expected normal state after ContinueRebase, got %q", status.State)
+	}
+}

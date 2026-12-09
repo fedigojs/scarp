@@ -4,27 +4,58 @@
 
   let status = $derived(ide.gitStatus);
   let repoState = $derived(status?.state ?? "normal");
+  let ctx = $derived(ide.conflictContext);
   let conflictedFiles = $derived<FileChange[]>(
     (status?.changes ?? []).filter((c) => c.conflicted)
   );
   let selectedPath = $state<string | null>(null);
+  let confirmClose = $state(false);
 
   $effect(() => {
     if (ide.conflictsDialogOpen) {
+      confirmClose = false;
       if (!selectedPath || !conflictedFiles.some((f) => f.path === selectedPath)) {
         selectedPath = conflictedFiles[0]?.path ?? null;
       }
     }
   });
 
+  let oursBtnLabel = $derived(repoState === "rebasing" ? "Accept Target" : "Accept Yours");
+  let theirsBtnLabel = $derived(repoState === "rebasing" ? "Accept Commit" : "Accept Theirs");
+
   function titleText(): string {
-    if (repoState === "rebasing") return "Conflicts — Rebase in Progress";
+    if (repoState === "rebasing") {
+      if (ctx && ctx.rebaseTotal > 0) {
+        return `Conflicts — Rebasing Commit ${ctx.rebaseStep} of ${ctx.rebaseTotal}`;
+      }
+      return "Conflicts — Rebase in Progress";
+    }
     if (repoState === "merging") return "Conflicts — Merge in Progress";
     if (repoState === "cherry-picking") return "Conflicts — Cherry-Pick in Progress";
     return "Merge Conflicts";
   }
 
+  function requestClose() {
+    if (conflictedFiles.length > 0 && (repoState === "rebasing" || repoState === "merging" || repoState === "cherry-picking")) {
+      confirmClose = true;
+    } else {
+      ide.closeConflictsDialog();
+    }
+  }
+
+  async function abortOperation() {
+    confirmClose = false;
+    if (repoState === "rebasing") {
+      await ide.abortRebase();
+    } else if (repoState === "merging") {
+      await ide.abortMerge();
+    } else if (repoState === "cherry-picking") {
+      await ide.abortCherryPick();
+    }
+  }
+
   async function openThreeWay(path: string) {
+    confirmClose = false;
     ide.closeConflictsDialog();
     await ide.openConflictMerge(path);
   }
@@ -34,7 +65,7 @@
   <div
     class="backdrop"
     role="presentation"
-    onclick={() => ide.closeConflictsDialog()}
+    onclick={requestClose}
   >
     <div
       class="modal"
@@ -43,7 +74,14 @@
       tabindex="-1"
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => {
-        if (e.key === "Escape") ide.closeConflictsDialog();
+        if (e.key === "Escape") {
+          if (confirmClose) confirmClose = false;
+          else requestClose();
+        } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && conflictedFiles.length === 0) {
+          e.preventDefault();
+          if (repoState === "rebasing") void ide.continueRebase();
+          else if (repoState === "merging") void ide.completeMerge();
+        }
       }}
     >
       <div class="header">
@@ -52,30 +90,59 @@
         <button
           type="button"
           class="close"
-          title="Minimize (conflicts stay in Commit panel)"
-          onclick={() => ide.closeConflictsDialog()}
+          title="Close (Esc)"
+          onclick={requestClose}
         >
           ×
         </button>
       </div>
 
+      <!-- Commit context & safety gate banner -->
       <div class="subbar">
+        {#if ctx?.commitSubject}
+          <div class="commit-ctx">
+            <span class="ctx-hash">{ctx.commitHash}</span>
+            <span class="ctx-sub">{ctx.commitSubject}</span>
+          </div>
+        {/if}
+
         {#if conflictedFiles.length > 0}
-          <span>
+          <span class="gate-note">
             {conflictedFiles.length} conflicted file{conflictedFiles.length === 1 ? "" : "s"} remaining.
-            Resolve each file via <strong>Merge...</strong> (3-Way Merge), <strong>Accept Yours</strong>, or <strong>Accept Theirs</strong>.
+            Nothing is committed or finalized until every file is resolved cleanly.
           </span>
         {:else}
           <span class="all-done">
-            ✓ All conflicts resolved.
+            ✓ All conflicts resolved cleanly.
             {#if repoState === "rebasing"}
-              Click <strong>Continue Rebase</strong> to proceed to the next commit.
+              Click <strong>Continue Rebase</strong> to apply this commit and continue.
             {:else if repoState === "merging"}
-              You can now commit the merge in the Commit panel.
+              Click <strong>Complete Merge Commit</strong> to finalize the merge.
             {/if}
           </span>
         {/if}
       </div>
+
+      <!-- PyCharm-style Cancel Guard when unresolved conflicts remain -->
+      {#if confirmClose}
+        <div class="guard-bar">
+          <div class="guard-text">
+            <strong>Unresolved conflicts remain.</strong>
+            Do you want to abort and revert everything cleanly, or leave the operation paused?
+          </div>
+          <div class="guard-acts">
+            <button type="button" class="gbtn danger" disabled={ide.gitBusy} onclick={() => void abortOperation()}>
+              Abort &amp; Revert All
+            </button>
+            <button type="button" class="gbtn" onclick={() => ide.closeConflictsDialog()}>
+              Leave Paused
+            </button>
+            <button type="button" class="gbtn primary" onclick={() => (confirmClose = false)}>
+              Keep Resolving
+            </button>
+          </div>
+        </div>
+      {/if}
 
       <div class="list">
         {#if conflictedFiles.length === 0}
@@ -100,31 +167,31 @@
                   type="button"
                   class="act-btn"
                   disabled={ide.gitBusy}
-                  title="Keep current branch (HEAD / ours) version"
+                  title={ctx ? `Keep ${ctx.oursLabel}` : "Keep local (ours) version"}
                   onclick={(e) => {
                     e.stopPropagation();
                     void ide.acceptConflictSide(f.path, "ours");
                   }}
                 >
-                  Accept Yours
+                  {oursBtnLabel}
                 </button>
                 <button
                   type="button"
                   class="act-btn"
                   disabled={ide.gitBusy}
-                  title="Keep incoming (theirs) version"
+                  title={ctx ? `Keep ${ctx.theirsLabel}` : "Keep incoming (theirs) version"}
                   onclick={(e) => {
                     e.stopPropagation();
                     void ide.acceptConflictSide(f.path, "theirs");
                   }}
                 >
-                  Accept Theirs
+                  {theirsBtnLabel}
                 </button>
                 <button
                   type="button"
                   class="act-btn merge"
                   disabled={ide.gitBusy}
-                  title="Open 3-Way Merge Tool"
+                  title="Open 3-Way Merge Tool (in-memory buffer until Apply)"
                   onclick={(e) => {
                     e.stopPropagation();
                     void openThreeWay(f.path);
@@ -166,21 +233,40 @@
             >
               Abort Merge
             </button>
+          {:else if repoState === "cherry-picking"}
+            <button
+              type="button"
+              class="btn danger"
+              disabled={ide.gitBusy}
+              onclick={() => void ide.abortCherryPick()}
+            >
+              Abort Cherry-Pick
+            </button>
           {/if}
         </div>
 
         <div class="foot-right">
-          <button type="button" class="btn" onclick={() => ide.closeConflictsDialog()}>
-            Close
+          <button type="button" class="btn" onclick={requestClose}>
+            {conflictedFiles.length > 0 ? "Cancel" : "Close"}
           </button>
           {#if repoState === "rebasing"}
             <button
               type="button"
               class="btn primary"
               disabled={conflictedFiles.length > 0 || ide.gitBusy}
+              title={conflictedFiles.length > 0 ? "Resolve all conflicts first" : "Continue Rebase (⌘Enter)"}
               onclick={() => void ide.continueRebase()}
             >
               {ide.gitBusy ? "Continuing..." : "Continue Rebase"}
+            </button>
+          {:else if repoState === "merging"}
+            <button
+              type="button"
+              class="btn primary"
+              disabled={conflictedFiles.length > 0 || ide.gitBusy}
+              onclick={() => void ide.completeMerge()}
+            >
+              Complete Merge Commit
             </button>
           {/if}
         </div>
@@ -201,8 +287,8 @@
   }
 
   .modal {
-    width: min(720px, 90vw);
-    max-height: 70vh;
+    width: min(760px, 92vw);
+    max-height: 74vh;
     display: flex;
     flex-direction: column;
     background: #1e2025;
@@ -249,14 +335,87 @@
 
   .subbar {
     padding: 9px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     font-size: 11.5px;
     color: var(--text-secondary);
     background: #1b1d22;
     border-bottom: 1px solid #2a2e38;
   }
 
+  .commit-ctx {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .ctx-hash {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #6b9eff;
+    flex-shrink: 0;
+  }
+
+  .ctx-sub {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gate-note {
+    color: var(--text-muted);
+  }
+
   .all-done {
     color: var(--green);
+  }
+
+  .guard-bar {
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: rgba(222, 93, 104, 0.12);
+    border-bottom: 1px solid rgba(222, 93, 104, 0.35);
+    font-size: 11.5px;
+    color: #f3c4c8;
+  }
+
+  .guard-acts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .gbtn {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 3px;
+    font-size: 11px;
+    background: #2b2f38;
+    border: 1px solid #444b5c;
+    color: var(--text-primary);
+  }
+
+  .gbtn.danger {
+    background: #b83a46;
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .gbtn.primary {
+    background: #366bd6;
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 500;
   }
 
   .list {

@@ -14,6 +14,7 @@ export type {
     CommitFileChange,
     CommitRef,
     ConflictChunk,
+    ConflictContext,
     ConflictFile,
     DiffHunk,
     FileChange,

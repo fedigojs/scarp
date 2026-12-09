@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AbortCherryPick aborts an in-progress cherry-pick.
+ */
+export function AbortCherryPick(repoRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(3744164606, repoRoot);
+}
+
+/**
  * AbortMerge aborts an in-progress merge.
  */
 export function AbortMerge(repoRoot: string): $CancellablePromise<void> {
@@ -75,6 +82,13 @@ export function Commit(repoRoot: string, message: string, amend: boolean): $Canc
  */
 export function CompareRefWithLocal(repoRoot: string, ref: string): $CancellablePromise<$models.CommitFileChange[] | null> {
     return $Call.ByID(70859211, repoRoot, ref);
+}
+
+/**
+ * CompleteMerge creates the merge commit after all merge conflicts have been resolved.
+ */
+export function CompleteMerge(repoRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(2858287573, repoRoot);
 }
 
 /**
@@ -167,6 +181,13 @@ export function GetCommitDetail(repoRoot: string, hash: string): $CancellablePro
  */
 export function GetCommitFileDiff(repoRoot: string, hash: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
     return $Call.ByID(3425640924, repoRoot, hash, relPath);
+}
+
+/**
+ * GetConflictContext returns rich rebase/merge step info and clear side labels (matching PyCharm).
+ */
+export function GetConflictContext(repoRoot: string): $CancellablePromise<$models.ConflictContext | null> {
+    return $Call.ByID(1733628665, repoRoot);
 }
 
 /**
@@ -320,6 +341,7 @@ export function ResetBranch(repoRoot: string, targetHash: string, mode: string):
 
 /**
  * ResolveConflict writes the resolved file contents and optionally stages the file to mark conflict resolved.
+ * Refuses to write or stage if unresolved conflict markers (<<<<<<</=======/>>>>>>>) are still present!
  */
 export function ResolveConflict(repoRoot: string, relPath: string, resolvedContent: string, stageAfter: boolean): $CancellablePromise<void> {
     return $Call.ByID(2648590686, repoRoot, relPath, resolvedContent, stageAfter);

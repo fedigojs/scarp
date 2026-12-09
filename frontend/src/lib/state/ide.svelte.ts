@@ -16,6 +16,7 @@ import type {
   CommitDetail,
   CommitEntry,
   CommitFileChange,
+  ConflictContext,
   ConflictFile,
   FileChange,
   FileDiff,
@@ -215,6 +216,7 @@ class IDEStore {
   rebaseDialog = $state<RebaseDialogState | null>(null);
   pushDialog = $state<PushPreview | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
+  conflictContext = $state<ConflictContext | null>(null);
 
   // Navigation jump trigger for CodeEditor
   pendingJump = $state<EditorJump | null>(null);
@@ -1072,18 +1074,25 @@ class IDEStore {
       const status = await GitService.GetStatus(project.info.root);
       project.gitStatus = status;
       if (status?.isRepo) {
-        const [branches, tags, stashes] = await Promise.all([
+        const [branches, tags, stashes, cctx] = await Promise.all([
           GitService.GetBranches(project.info.root),
           GitService.GetTags(project.info.root),
           GitService.GetStashList(project.info.root),
+          status.state !== "normal" ? GitService.GetConflictContext(project.info.root) : Promise.resolve(null),
         ]);
         project.gitBranches = branches ?? [];
         project.gitTags = tags ?? [];
         project.gitStashes = stashes ?? [];
+        if (project.info.root === this.activeProjectRoot) {
+          this.conflictContext = cctx ?? null;
+        }
       } else {
         project.gitBranches = [];
         project.gitTags = [];
         project.gitStashes = [];
+        if (project.info.root === this.activeProjectRoot) {
+          this.conflictContext = null;
+        }
       }
 
       if (project.activeDiff?.kind === "working") {
@@ -1212,8 +1221,14 @@ class IDEStore {
     }
   }
 
-  closeConflict() {
-    if (this.activeProject) this.activeProject.activeConflict = null;
+  closeConflict(reopenDialog = true) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.activeConflict = null;
+    const st = project.gitStatus?.state;
+    if (reopenDialog && (st === "rebasing" || st === "merging" || st === "cherry-picking")) {
+      this.conflictsDialogOpen = true;
+    }
   }
 
   async resolveConflict(relPath: string, resolvedContent: string, stageAfter = true) {
@@ -1304,8 +1319,46 @@ class IDEStore {
       this.conflictsDialogOpen = false;
       this.notify("Merge aborted");
       await this.refreshGitFor(project);
+      await this.refreshTree();
     } catch (err) {
       this.notify(`Abort merge failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async completeMerge() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.CompleteMerge(project.info.root);
+      project.activeConflict = null;
+      this.conflictsDialogOpen = false;
+      this.log("git", `[${project.info.name}] Completed merge commit`);
+      this.notify("Merge completed");
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+    } catch (err) {
+      this.notify(`Complete merge failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async abortCherryPick() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.AbortCherryPick(project.info.root);
+      project.activeConflict = null;
+      this.conflictsDialogOpen = false;
+      this.notify("Cherry-pick aborted");
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+    } catch (err) {
+      this.notify(`Abort cherry-pick failed: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
@@ -1321,7 +1374,8 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Cherry-pick has conflicts");
+        this.conflictsDialogOpen = true;
+        this.notify("Cherry-pick has conflicts — resolve in Conflicts window");
       } else {
         this.notify(`Cherry-picked ${hash.slice(0, 7)}`);
       }
@@ -1342,7 +1396,8 @@ class IDEStore {
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Revert has conflicts");
+        this.conflictsDialogOpen = true;
+        this.notify("Revert has conflicts — resolve in Conflicts window");
       } else {
         this.notify(`Reverted ${hash.slice(0, 7)}`);
       }

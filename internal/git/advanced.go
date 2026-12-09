@@ -24,6 +24,17 @@ type ConflictChunk struct {
 	TheirsText string `json:"theirsText"`
 }
 
+// ConflictContext describes the active rebase/merge/cherry-pick state and human-readable side labels (like PyCharm).
+type ConflictContext struct {
+	State         string `json:"state"` // "rebasing" | "merging" | "cherry-picking" | "normal"
+	OursLabel     string `json:"oursLabel"`
+	TheirsLabel   string `json:"theirsLabel"`
+	RebaseStep    int    `json:"rebaseStep"`
+	RebaseTotal   int    `json:"rebaseTotal"`
+	CommitHash    string `json:"commitHash"`
+	CommitSubject string `json:"commitSubject"`
+}
+
 // ConflictFile holds all 3 Git stages plus parsed conflict chunks for the 3-Way Merge Tool.
 type ConflictFile struct {
 	Path           string          `json:"path"`
@@ -33,6 +44,7 @@ type ConflictFile struct {
 	TheirsContent  string          `json:"theirsContent"`
 	WorkingContent string          `json:"workingContent"`
 	Chunks         []ConflictChunk `json:"chunks"`
+	Context        ConflictContext `json:"context"`
 }
 
 // BlameLine represents per-line git blame metadata for inline Annotate.
@@ -65,6 +77,119 @@ type RebasePlan struct {
 	Items    []RebaseTodoItem `json:"items"`
 }
 
+// GetConflictContext returns rich rebase/merge step info and clear side labels (matching PyCharm).
+func (s *Service) GetConflictContext(repoRoot string) (*ConflictContext, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return &ConflictContext{State: "normal", OursLabel: "Local (Ours)", TheirsLabel: "Incoming (Theirs)"}, nil
+	}
+	ctx := readConflictContext(root)
+	return &ctx, nil
+}
+
+func readConflictContext(root string) ConflictContext {
+	state := detectRepoState(root)
+	ctx := ConflictContext{
+		State:       state,
+		OursLabel:   "Local (Ours)",
+		TheirsLabel: "Incoming (Theirs)",
+	}
+
+	gitDir := filepath.Join(root, ".git")
+	if out, _, err := runGit(root, "", "rev-parse", "--git-dir"); err == nil && strings.TrimSpace(out) != "" {
+		gd := strings.TrimSpace(out)
+		if !filepath.IsAbs(gd) {
+			gd = filepath.Join(root, gd)
+		}
+		gitDir = gd
+	}
+
+	readTrim := func(p string) string {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+
+	if state == "rebasing" {
+		rebaseDir := filepath.Join(gitDir, "rebase-merge")
+		if _, err := os.Stat(rebaseDir); err != nil {
+			rebaseDir = filepath.Join(gitDir, "rebase-apply")
+		}
+		if n, err := strconv.Atoi(readTrim(filepath.Join(rebaseDir, "msgnum"))); err == nil {
+			ctx.RebaseStep = n
+		}
+		if n, err := strconv.Atoi(readTrim(filepath.Join(rebaseDir, "end"))); err == nil {
+			ctx.RebaseTotal = n
+		}
+		headName := strings.TrimPrefix(readTrim(filepath.Join(rebaseDir, "head-name")), "refs/heads/")
+		stopped := readTrim(filepath.Join(rebaseDir, "stopped-sha"))
+		if stopped == "" {
+			if out, _, err := runGit(root, "", "rev-parse", "REBASE_HEAD"); err == nil {
+				stopped = strings.TrimSpace(out)
+			}
+		}
+		if stopped != "" {
+			if len(stopped) > 7 {
+				ctx.CommitHash = stopped[:7]
+			} else {
+				ctx.CommitHash = stopped
+			}
+			if sub, _, err := runGit(root, "", "log", "-1", "--format=%s", stopped); err == nil {
+				ctx.CommitSubject = strings.TrimSpace(sub)
+			}
+		}
+		// During git rebase: stage :2: (ours) is the target/base branch we are rebasing onto,
+		// and stage :3: (theirs) is the commit being replayed!
+		ctx.OursLabel = "Target (Current Base)"
+		if headName != "" {
+			ctx.TheirsLabel = fmt.Sprintf("Rebasing '%s'", headName)
+		} else {
+			ctx.TheirsLabel = "Rebasing Commit"
+		}
+		if ctx.CommitHash != "" {
+			ctx.TheirsLabel = fmt.Sprintf("Commit %s", ctx.CommitHash)
+		}
+	} else if state == "merging" {
+		curBranch := ""
+		if out, _, err := runGit(root, "", "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+			curBranch = strings.TrimSpace(out)
+		}
+		ctx.OursLabel = "Local (Yours)"
+		if curBranch != "" && curBranch != "HEAD" {
+			ctx.OursLabel = fmt.Sprintf("Local (%s)", curBranch)
+		}
+		mergeHead := readTrim(filepath.Join(gitDir, "MERGE_HEAD"))
+		if mergeHead != "" {
+			if len(mergeHead) > 7 {
+				ctx.CommitHash = mergeHead[:7]
+			} else {
+				ctx.CommitHash = mergeHead
+			}
+			if sub, _, err := runGit(root, "", "log", "-1", "--format=%s", mergeHead); err == nil {
+				ctx.CommitSubject = strings.TrimSpace(sub)
+			}
+			ctx.TheirsLabel = fmt.Sprintf("Incoming (%s)", ctx.CommitHash)
+		}
+	} else if state == "cherry-picking" {
+		cpHead := readTrim(filepath.Join(gitDir, "CHERRY_PICK_HEAD"))
+		if cpHead != "" {
+			if len(cpHead) > 7 {
+				ctx.CommitHash = cpHead[:7]
+			} else {
+				ctx.CommitHash = cpHead
+			}
+			if sub, _, err := runGit(root, "", "log", "-1", "--format=%s", cpHead); err == nil {
+				ctx.CommitSubject = strings.TrimSpace(sub)
+			}
+			ctx.TheirsLabel = fmt.Sprintf("Cherry-pick (%s)", ctx.CommitHash)
+		}
+	}
+
+	return ctx
+}
+
 // GetConflictFile reads :1 (base), :2 (ours), :3 (theirs), and working tree content for a conflicted file.
 func (s *Service) GetConflictFile(repoRoot string, relPath string) (*ConflictFile, error) {
 	root, ok := resolveGitRoot(repoRoot)
@@ -78,11 +203,13 @@ func (s *Service) GetConflictFile(repoRoot string, relPath string) (*ConflictFil
 
 	abs := filepath.Join(root, filepath.FromSlash(relPath))
 	workingBytes, err := os.ReadFile(abs)
-	if err != nil {
+	workingStr := ""
+	if err == nil {
+		workingStr = string(workingBytes)
+	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read conflicted file: %w", err)
 	}
 
-	workingStr := string(workingBytes)
 	return &ConflictFile{
 		Path:           relPath,
 		Language:       workspace.DetectLanguage(relPath),
@@ -91,14 +218,31 @@ func (s *Service) GetConflictFile(repoRoot string, relPath string) (*ConflictFil
 		TheirsContent:  string(theirsBytes),
 		WorkingContent: workingStr,
 		Chunks:         parseConflictChunks(workingStr),
+		Context:        readConflictContext(root),
 	}, nil
 }
 
+func hasUnresolvedConflictMarkers(content string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(line, "<<<<<<< ") || line == "<<<<<<<" ||
+			line == "=======" ||
+			strings.HasPrefix(line, ">>>>>>> ") || line == ">>>>>>>" {
+			return true
+		}
+	}
+	return false
+}
+
 // ResolveConflict writes the resolved file contents and optionally stages the file to mark conflict resolved.
+// Refuses to write or stage if unresolved conflict markers (<<<<<<</=======/>>>>>>>) are still present!
 func (s *Service) ResolveConflict(repoRoot string, relPath string, resolvedContent string, stageAfter bool) error {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return errors.New("not a git repository")
+	}
+
+	if hasUnresolvedConflictMarkers(resolvedContent) {
+		return errors.New("cannot apply resolution: file still contains unresolved conflict markers")
 	}
 
 	abs := filepath.Join(root, filepath.FromSlash(relPath))
@@ -112,6 +256,26 @@ func (s *Service) ResolveConflict(repoRoot string, relPath string, resolvedConte
 		}
 	}
 	return nil
+}
+
+// CompleteMerge creates the merge commit after all merge conflicts have been resolved.
+func (s *Service) CompleteMerge(repoRoot string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	_, err := runGitOK(root, "commit", "--no-edit")
+	return err
+}
+
+// AbortCherryPick aborts an in-progress cherry-pick.
+func (s *Service) AbortCherryPick(repoRoot string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	_, err := runGitOK(root, "cherry-pick", "--abort")
+	return err
 }
 
 // MergeBranch merges targetBranch into the currently checked-out branch.
