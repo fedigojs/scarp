@@ -325,3 +325,72 @@ func TestRebaseConflictSafetyGateAndContext(t *testing.T) {
 		t.Fatalf("expected normal state after ContinueRebase, got %q", status.State)
 	}
 }
+
+func TestAbortMidResolutionRestoresEverything(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+
+	writeAndCommit := func(files map[string]string, msg string) {
+		t.Helper()
+		for name, content := range files {
+			if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := svc.StageAll(repo); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Commit(repo, msg, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeAndCommit(map[string]string{"f1.txt": "base1\n", "f2.txt": "base2\n"}, "base")
+	if err := svc.CreateBranch(repo, "feat", "", true); err != nil {
+		t.Fatal(err)
+	}
+	writeAndCommit(map[string]string{"f1.txt": "feat1\n", "f2.txt": "feat2\n"}, "feat change")
+	origFeatHead, _ := runGitOK(repo, "rev-parse", "HEAD")
+
+	if err := svc.CheckoutBranch(repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	writeAndCommit(map[string]string{"f1.txt": "main1\n", "f2.txt": "main2\n"}, "main change")
+
+	// Start rebasing feat onto main -> 2 conflicted files (f1.txt and f2.txt)
+	if err := svc.CheckoutBranch(repo, "feat"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.RebaseOnto(repo, "main")
+	if err != nil || res != "conflicts" {
+		t.Fatalf("expected conflicts, got res=%q err=%v", res, err)
+	}
+
+	// Simulate user starting resolution: resolves and stages f1.txt, then decides to ABORT the whole rebase!
+	if err := svc.ResolveConflict(repo, "f1.txt", "manually-merged-f1\n", true); err != nil {
+		t.Fatalf("ResolveConflict(f1) failed: %v", err)
+	}
+
+	msg, err := svc.AbortOperation(repo)
+	if err != nil {
+		t.Fatalf("AbortOperation failed: %v", err)
+	}
+	if msg == "" {
+		t.Fatalf("expected non-empty abort message")
+	}
+
+	// Verify everything is back to exact pre-rebase state: branch=feat, HEAD=origFeatHead, state=normal, both files restored!
+	status, _ := svc.GetStatus(repo)
+	if status.State != "normal" || status.Branch != "feat" {
+		t.Fatalf("expected normal state on feat after abort, got %+v", status)
+	}
+	afterHead, _ := runGitOK(repo, "rev-parse", "HEAD")
+	if strings.TrimSpace(afterHead) != strings.TrimSpace(origFeatHead) {
+		t.Fatalf("HEAD not restored: want %q got %q", origFeatHead, afterHead)
+	}
+	b1, _ := os.ReadFile(filepath.Join(repo, "f1.txt"))
+	b2, _ := os.ReadFile(filepath.Join(repo, "f2.txt"))
+	if string(b1) != "feat1\n" || string(b2) != "feat2\n" {
+		t.Fatalf("files not restored after abort: f1=%q f2=%q", string(b1), string(b2))
+	}
+}

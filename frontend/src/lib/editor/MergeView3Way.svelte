@@ -451,6 +451,24 @@
         Cancel
       </button>
 
+      {#if ctx?.state && ctx.state !== "normal"}
+        <button
+          type="button"
+          class="mbtn danger"
+          disabled={ide.gitBusy}
+          title="Abort the entire rebase/merge and restore all files to before it started"
+          onclick={() => void ide.abortCurrentOperation()}
+        >
+          Abort {ctx.state === "rebasing"
+            ? "Rebase"
+            : ctx.state === "merging"
+              ? "Merge"
+              : ctx.state === "cherry-picking"
+                ? "Cherry-Pick"
+                : "Revert"}
+        </button>
+      {/if}
+
       <button
         type="button"
         class="mbtn primary"
@@ -593,6 +611,16 @@
 
   .mbtn.primary:hover:not(:disabled) {
     background: #4278e6;
+  }
+
+  .mbtn.danger {
+    color: #f08992;
+    border-color: rgba(222, 93, 104, 0.5);
+  }
+
+  .mbtn.danger:hover:not(:disabled) {
+    background: rgba(222, 93, 104, 0.2);
+    color: #ffffff;
   }
 
   .mbtn:disabled {

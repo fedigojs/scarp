@@ -29,6 +29,15 @@ export function AbortMerge(repoRoot: string): $CancellablePromise<void> {
 }
 
 /**
+ * AbortOperation cleanly aborts whatever Git conflict operation is currently in progress
+ * (rebase, merge, cherry-pick, or revert) — even if the user already partially resolved/staged some files —
+ * restoring the branch, HEAD, and all working tree files back to their state before the operation started.
+ */
+export function AbortOperation(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(3888280911, repoRoot);
+}
+
+/**
  * AbortRebase aborts an in-progress rebase.
  */
 export function AbortRebase(repoRoot: string): $CancellablePromise<void> {

@@ -1336,7 +1336,10 @@ class IDEStore {
     if (!project) return;
     project.activeConflict = null;
     const st = project.gitStatus?.state;
-    if (reopenDialog && (st === "rebasing" || st === "merging" || st === "cherry-picking")) {
+    if (
+      reopenDialog &&
+      (st === "rebasing" || st === "merging" || st === "cherry-picking" || st === "reverting")
+    ) {
       this.conflictsDialogOpen = true;
     }
   }
@@ -1355,7 +1358,7 @@ class IDEStore {
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
       const st = project.gitStatus?.state;
-      if (st === "rebasing" || st === "merging" || st === "cherry-picking") {
+      if (st === "rebasing" || st === "merging" || st === "cherry-picking" || st === "reverting") {
         this.conflictsDialogOpen = true;
       }
     } catch (err) {
@@ -1419,22 +1422,37 @@ class IDEStore {
     }
   }
 
-  async abortMerge() {
+  private async reloadAllTabsFor(project: ProjectSession) {
+    for (const tab of project.tabs) {
+      await this.reloadTabFor(project, tab.id);
+    }
+  }
+
+  async abortCurrentOperation() {
     const project = this.activeProject;
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.AbortMerge(project.info.root);
+      const msg = await GitService.AbortOperation(project.info.root);
       project.activeConflict = null;
+      if (project.activeDiff?.kind === "working") project.activeDiff = null;
       this.conflictsDialogOpen = false;
-      this.notify("Merge aborted");
+      this.conflictContext = null;
+      this.log("git", `[${project.info.name}] ${msg}`);
+      this.notify(msg);
       await this.refreshGitFor(project);
       await this.refreshTree();
+      await this.reloadAllTabsFor(project);
     } catch (err) {
-      this.notify(`Abort merge failed: ${String(err)}`);
+      this.notify(`Abort failed: ${String(err)}`);
+      this.log("error", `Git abort: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
+  }
+
+  async abortMerge() {
+    await this.abortCurrentOperation();
   }
 
   async completeMerge() {
@@ -1449,6 +1467,7 @@ class IDEStore {
       this.notify("Merge completed");
       await this.refreshGitFor(project);
       await this.refreshTree();
+      await this.reloadAllTabsFor(project);
     } catch (err) {
       this.notify(`Complete merge failed: ${String(err)}`);
     } finally {
@@ -1457,21 +1476,7 @@ class IDEStore {
   }
 
   async abortCherryPick() {
-    const project = this.activeProject;
-    if (!project) return;
-    this.gitBusy = true;
-    try {
-      await GitService.AbortCherryPick(project.info.root);
-      project.activeConflict = null;
-      this.conflictsDialogOpen = false;
-      this.notify("Cherry-pick aborted");
-      await this.refreshGitFor(project);
-      await this.refreshTree();
-    } catch (err) {
-      this.notify(`Abort cherry-pick failed: ${String(err)}`);
-    } finally {
-      this.gitBusy = false;
-    }
+    await this.abortCurrentOperation();
   }
 
   async cherryPickCommit(hash: string) {
@@ -1585,21 +1590,7 @@ class IDEStore {
   }
 
   async abortRebase() {
-    const project = this.activeProject;
-    if (!project) return;
-    this.gitBusy = true;
-    try {
-      await GitService.AbortRebase(project.info.root);
-      project.activeConflict = null;
-      this.conflictsDialogOpen = false;
-      this.notify("Rebase aborted");
-      await this.refreshGitFor(project);
-      await this.refreshTree();
-    } catch (err) {
-      this.notify(`Abort rebase failed: ${String(err)}`);
-    } finally {
-      this.gitBusy = false;
-    }
+    await this.abortCurrentOperation();
   }
 
   async continueRebase() {

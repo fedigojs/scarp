@@ -32,11 +32,18 @@
     }
     if (repoState === "merging") return "Conflicts — Merge in Progress";
     if (repoState === "cherry-picking") return "Conflicts — Cherry-Pick in Progress";
+    if (repoState === "reverting") return "Conflicts — Revert in Progress";
     return "Merge Conflicts";
   }
 
   function requestClose() {
-    if (conflictedFiles.length > 0 && (repoState === "rebasing" || repoState === "merging" || repoState === "cherry-picking")) {
+    if (
+      conflictedFiles.length > 0 &&
+      (repoState === "rebasing" ||
+        repoState === "merging" ||
+        repoState === "cherry-picking" ||
+        repoState === "reverting")
+    ) {
       confirmClose = true;
     } else {
       ide.closeConflictsDialog();
@@ -45,13 +52,7 @@
 
   async function abortOperation() {
     confirmClose = false;
-    if (repoState === "rebasing") {
-      await ide.abortRebase();
-    } else if (repoState === "merging") {
-      await ide.abortMerge();
-    } else if (repoState === "cherry-picking") {
-      await ide.abortCherryPick();
-    }
+    await ide.abortCurrentOperation();
   }
 
   async function openThreeWay(path: string) {
@@ -238,9 +239,18 @@
               type="button"
               class="btn danger"
               disabled={ide.gitBusy}
-              onclick={() => void ide.abortCherryPick()}
+              onclick={() => void ide.abortCurrentOperation()}
             >
               Abort Cherry-Pick
+            </button>
+          {:else if repoState === "reverting"}
+            <button
+              type="button"
+              class="btn danger"
+              disabled={ide.gitBusy}
+              onclick={() => void ide.abortCurrentOperation()}
+            >
+              Abort Revert
             </button>
           {/if}
         </div>

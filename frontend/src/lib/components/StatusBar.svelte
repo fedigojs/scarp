@@ -55,6 +55,24 @@
       {/if}
     </button>
 
+    {#if ide.gitStatus?.isRepo && ide.gitStatus.state && ide.gitStatus.state !== "normal"}
+      <span class="sep"></span>
+      <span class="op-pill">
+        <span class="op-lbl">{ide.gitStatus.state.toUpperCase()}</span>
+        <button type="button" class="op-act" onclick={() => ide.openConflictsDialog()}>
+          Conflicts
+        </button>
+        <button
+          type="button"
+          class="op-act danger"
+          disabled={ide.gitBusy}
+          onclick={() => void ide.abortCurrentOperation()}
+        >
+          Abort
+        </button>
+      </span>
+    {/if}
+
     {#if errCount > 0 || warnCount > 0}
       <span class="sep"></span>
       <span class="status-item mono">
@@ -193,5 +211,45 @@
 
   .muted {
     color: var(--text-muted);
+  }
+
+  .op-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 5px;
+    height: 17px;
+    border-radius: 3px;
+    background: rgba(222, 93, 104, 0.16);
+    border: 1px solid rgba(222, 93, 104, 0.4);
+  }
+
+  .op-lbl {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #f08992;
+  }
+
+  .op-act {
+    font-size: 10px;
+    color: var(--text-primary);
+    padding: 0 4px;
+    height: 14px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .op-act:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .op-act.danger {
+    color: #ffb0b7;
+  }
+
+  .op-act.danger:hover:not(:disabled) {
+    background: #b83a46;
+    color: #ffffff;
   }
 </style>

@@ -119,7 +119,7 @@
           {#if conflictedFiles.length > 0}
             <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>Resolve...</button>
           {/if}
-          <button type="button" class="sb-btn danger" onclick={() => void ide.abortMerge()}>Abort</button>
+          <button type="button" class="sb-btn danger" onclick={() => void ide.abortCurrentOperation()}>Abort</button>
         </div>
       </div>
     {:else if status.state === "rebasing"}
@@ -132,7 +132,17 @@
             <button type="button" class="sb-btn primary" onclick={() => void ide.continueRebase()}>Continue</button>
           {/if}
           <button type="button" class="sb-btn" onclick={() => void ide.skipRebase()}>Skip</button>
-          <button type="button" class="sb-btn danger" onclick={() => void ide.abortRebase()}>Abort</button>
+          <button type="button" class="sb-btn danger" onclick={() => void ide.abortCurrentOperation()}>Abort</button>
+        </div>
+      </div>
+    {:else if status.state === "cherry-picking" || status.state === "reverting"}
+      <div class="state-banner">
+        <span>{status.state === "cherry-picking" ? "CHERRY-PICK" : "REVERT"} IN PROGRESS</span>
+        <div class="sb-acts">
+          {#if conflictedFiles.length > 0}
+            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>Resolve...</button>
+          {/if}
+          <button type="button" class="sb-btn danger" onclick={() => void ide.abortCurrentOperation()}>Abort</button>
         </div>
       </div>
     {/if}

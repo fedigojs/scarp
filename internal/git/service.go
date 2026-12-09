@@ -83,6 +83,12 @@ func detectRepoState(gitRoot string) string {
 	if _, err := os.Stat(filepath.Join(gitDir, "rebase-apply")); err == nil {
 		return "rebasing"
 	}
+	if _, err := os.Stat(filepath.Join(gitDir, "CHERRY_PICK_HEAD")); err == nil {
+		return "cherry-picking"
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, "REVERT_HEAD")); err == nil {
+		return "reverting"
+	}
 	return "normal"
 }
 

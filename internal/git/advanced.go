@@ -278,6 +278,43 @@ func (s *Service) AbortCherryPick(repoRoot string) error {
 	return err
 }
 
+// AbortOperation cleanly aborts whatever Git conflict operation is currently in progress
+// (rebase, merge, cherry-pick, or revert) — even if the user already partially resolved/staged some files —
+// restoring the branch, HEAD, and all working tree files back to their state before the operation started.
+func (s *Service) AbortOperation(repoRoot string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	state := detectRepoState(root)
+	switch state {
+	case "rebasing":
+		if _, err := runGitOK(root, "rebase", "--abort"); err != nil {
+			return "", err
+		}
+		return "Rebase aborted — restored original branch and files", nil
+	case "merging":
+		if _, err := runGitOK(root, "merge", "--abort"); err != nil {
+			if _, err2 := runGitOK(root, "reset", "--merge"); err2 != nil {
+				return "", err
+			}
+		}
+		return "Merge aborted — restored original files", nil
+	case "cherry-picking":
+		if _, err := runGitOK(root, "cherry-pick", "--abort"); err != nil {
+			return "", err
+		}
+		return "Cherry-pick aborted — restored original files", nil
+	case "reverting":
+		if _, err := runGitOK(root, "revert", "--abort"); err != nil {
+			return "", err
+		}
+		return "Revert aborted — restored original files", nil
+	default:
+		return "No operation in progress", nil
+	}
+}
+
 // MergeBranch merges targetBranch into the currently checked-out branch.
 // Returns a status string ("merged" or "conflicts") so UI can open 3-way merge when needed.
 func (s *Service) MergeBranch(repoRoot string, targetBranch string) (string, error) {
