@@ -33,6 +33,8 @@
   let selectedHash = $derived(ide.activeProject?.selectedCommitHash ?? null);
 
   let searchInput = $state("");
+  let searchRegex = $state(false);
+  let searchCase = $state(false);
   let fileTreeMode = $state<"tree" | "flat">("tree");
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -82,8 +84,18 @@
   function onSearchInput() {
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
-      void ide.setGitLogFilter(activeFilter, searchInput);
+      void ide.setGitLogFilter(activeFilter, searchInput, searchRegex, searchCase);
     }, 200);
+  }
+
+  function toggleRegex() {
+    searchRegex = !searchRegex;
+    void ide.setGitLogFilter(activeFilter, searchInput, searchRegex, searchCase);
+  }
+
+  function toggleCase() {
+    searchCase = !searchCase;
+    void ide.setGitLogFilter(activeFilter, searchInput, searchRegex, searchCase);
   }
 
   function laneX(lane: number): number {
@@ -518,12 +530,36 @@
     <!-- Pane 2: Commit Graph & List (with PyCharm Unpushed Tint & ПКМ) -->
     <div class="graph-pane">
       <div class="graph-toolbar">
-        <input
-          bind:value={searchInput}
-          oninput={onSearchInput}
-          placeholder="Text or hash..."
-          class="log-search"
-        />
+        <div class="log-search-box">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
+          </svg>
+          <input
+            bind:value={searchInput}
+            oninput={onSearchInput}
+            placeholder="Text or hash"
+            class="log-search"
+          />
+          <button
+            type="button"
+            class="sflag"
+            class:active={searchRegex}
+            title="Regex"
+            onclick={toggleRegex}
+          >
+            .*
+          </button>
+          <button
+            type="button"
+            class="sflag"
+            class:active={searchCase}
+            title="Match Case"
+            onclick={toggleCase}
+          >
+            Cc
+          </button>
+        </div>
         <span class="filter-pill">{activeFilter === "ALL" ? "All" : activeFilter}</span>
         <button
           type="button"
@@ -565,38 +601,57 @@
                   {#if edge.fromLane === edge.toLane}
                     <line
                       x1={x1}
-                      y1={0}
+                      y1={edge.fromLane === commit.lane ? yMid : 0}
                       x2={x2}
                       y2={ROW_H}
                       stroke={laneColor(edge.colorIdx)}
-                      stroke-width="1.6"
+                      stroke-width="1.7"
                     />
                   {:else}
                     <path
                       d={`M ${x1} ${yMid} C ${x1} ${ROW_H}, ${x2} ${yMid}, ${x2} ${ROW_H}`}
                       fill="none"
                       stroke={laneColor(edge.colorIdx)}
-                      stroke-width="1.6"
+                      stroke-width="1.7"
                     />
                   {/if}
                 {/each}
-                <line
-                  x1={laneX(commit.lane)}
-                  y1={0}
-                  x2={laneX(commit.lane)}
-                  y2={ROW_H / 2}
-                  stroke={laneColor(commit.colorIdx)}
-                  stroke-width="1.6"
-                  opacity="0.55"
-                />
-                <circle
-                  cx={laneX(commit.lane)}
-                  cy={ROW_H / 2}
-                  r="3.3"
-                  fill={laneColor(commit.colorIdx)}
-                  stroke="#0e1013"
-                  stroke-width="1.2"
-                />
+                {#if commit.hasIncoming}
+                  <line
+                    x1={laneX(commit.lane)}
+                    y1={0}
+                    x2={laneX(commit.lane)}
+                    y2={ROW_H / 2}
+                    stroke={laneColor(commit.colorIdx)}
+                    stroke-width="1.7"
+                  />
+                {/if}
+                {#if commit.isHead}
+                  <!-- PyCharm bullseye double-ring node for HEAD commit -->
+                  <circle
+                    cx={laneX(commit.lane)}
+                    cy={ROW_H / 2}
+                    r="5.2"
+                    fill="#14161a"
+                    stroke={laneColor(commit.colorIdx)}
+                    stroke-width="1.6"
+                  />
+                  <circle
+                    cx={laneX(commit.lane)}
+                    cy={ROW_H / 2}
+                    r="2.4"
+                    fill={laneColor(commit.colorIdx)}
+                  />
+                {:else}
+                  <circle
+                    cx={laneX(commit.lane)}
+                    cy={ROW_H / 2}
+                    r="3.4"
+                    fill={laneColor(commit.colorIdx)}
+                    stroke="#0e1013"
+                    stroke-width="1.1"
+                  />
+                {/if}
               </svg>
 
               <span class="c-subject">{commit.subject}</span>
@@ -972,13 +1027,30 @@
     color: var(--text-primary);
   }
 
-  .log-search {
+  .log-search-box {
     flex: 1;
-    height: 20px;
-    padding: 0 6px;
+    height: 21px;
+    padding: 0 4px 0 6px;
     background: var(--bg-editor);
     border: 1px solid var(--border-subtle);
-    border-radius: 2px;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-muted);
+  }
+
+  .log-search-box:focus-within {
+    border-color: var(--accent);
+  }
+
+  .log-search {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    background: transparent;
+    border: none;
     font-size: 11.5px;
     text-transform: none;
     letter-spacing: normal;
@@ -988,8 +1060,25 @@
     user-select: text;
   }
 
-  .log-search:focus {
-    border-color: var(--accent);
+  .sflag {
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 2px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text-muted);
+  }
+
+  .sflag:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .sflag.active {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
   .filter-pill {
@@ -1013,10 +1102,9 @@
     border-left: 2px solid transparent;
   }
 
-  /* PyCharm-style subtle highlight for UNPUSHED local commits */
+  /* PyCharm-style dark steel-blue highlight for unpushed commits */
   .commit-row.unpushed {
-    background: rgba(78, 142, 247, 0.085);
-    border-left-color: rgba(79, 184, 120, 0.65);
+    background: #1c2433;
   }
 
   .commit-row:hover {
@@ -1024,11 +1112,11 @@
   }
 
   .commit-row.unpushed:hover {
-    background: rgba(78, 142, 247, 0.15);
+    background: #232d40;
   }
 
   .commit-row.selected {
-    background: var(--bg-active);
+    background: #293954;
   }
 
   .graph-svg {

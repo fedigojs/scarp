@@ -99,11 +99,13 @@ type CommitEntry struct {
 	RelDate   string      `json:"relDate"`
 	Subject   string      `json:"subject"`
 	Refs      []CommitRef `json:"refs"`
-	Lane      int         `json:"lane"`
-	ColorIdx  int         `json:"colorIdx"`
-	MaxLanes  int         `json:"maxLanes"`
-	Unpushed  bool        `json:"unpushed"`
-	Edges     []GraphEdge `json:"edges"`
+	Lane        int         `json:"lane"`
+	ColorIdx    int         `json:"colorIdx"`
+	MaxLanes    int         `json:"maxLanes"`
+	HasIncoming bool        `json:"hasIncoming"`
+	IsHead      bool        `json:"isHead"`
+	Unpushed    bool        `json:"unpushed"`
+	Edges       []GraphEdge `json:"edges"`
 }
 
 // CommitFileChange summarizes a single file touched by a commit.

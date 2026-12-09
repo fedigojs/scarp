@@ -96,6 +96,8 @@ export interface ProjectSession {
   gitStashes: StashEntry[];
   gitLogBranchFilter: string;
   gitLogSearch: string;
+  gitLogRegex: boolean;
+  gitLogCase: boolean;
   selectedCommitHash: string | null;
   selectedCommitDetail: CommitDetail | null;
   compareView: { ref: string; label: string; files: CommitFileChange[] } | null;
@@ -163,6 +165,8 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     gitStashes: [],
     gitLogBranchFilter: "ALL",
     gitLogSearch: "",
+    gitLogRegex: false,
+    gitLogCase: false,
     selectedCommitHash: null,
     selectedCommitDetail: null,
     compareView: null,
@@ -1103,6 +1107,8 @@ class IDEStore {
         project.info.root,
         project.gitLogBranchFilter,
         project.gitLogSearch,
+        project.gitLogRegex,
+        project.gitLogCase,
         250
       );
       project.gitLog = entries ?? [];
@@ -1121,11 +1127,18 @@ class IDEStore {
     }
   }
 
-  async setGitLogFilter(branchFilter: string, searchQuery?: string) {
+  async setGitLogFilter(
+    branchFilter: string,
+    searchQuery?: string,
+    isRegex?: boolean,
+    caseSensitive?: boolean
+  ) {
     const project = this.activeProject;
     if (!project) return;
     project.gitLogBranchFilter = branchFilter;
     if (searchQuery !== undefined) project.gitLogSearch = searchQuery;
+    if (isRegex !== undefined) project.gitLogRegex = isRegex;
+    if (caseSensitive !== undefined) project.gitLogCase = caseSensitive;
     await this.refreshGitLogFor(project);
   }
 

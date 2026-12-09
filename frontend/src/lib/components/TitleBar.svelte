@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+  import BranchPopup from "./BranchPopup.svelte";
 
   const AVATAR_PALETTE = [
     { bg: "#20523c", fg: "#7de0a8" },
@@ -25,6 +26,9 @@
   }
 
   let projectMenuOpen = $state(false);
+  let branchPopupOpen = $state(false);
+  let branchBtnEl: HTMLButtonElement | undefined = $state();
+  let branchPopupLeft = $state(180);
   let activeAvatar = $derived(
     ide.workspace ? projectAvatar(ide.workspace.name) : null
   );
@@ -125,17 +129,21 @@
       {/if}
     </div>
 
-    <!-- PyCharm-style borderless Branch widget + Git actions -->
+    <!-- PyCharm-style borderless Branch widget -> opens BranchPopup -->
     {#if ide.gitStatus?.isRepo}
       <button
+        bind:this={branchBtnEl}
         type="button"
         class="widget-btn branch-btn"
+        class:open={branchPopupOpen}
         onclick={() => {
-          ide.bottomTab = "git";
-          ide.bottomVisible = true;
-          void ide.refreshGitLog();
+          projectMenuOpen = false;
+          if (!branchPopupOpen && branchBtnEl) {
+            branchPopupLeft = Math.round(branchBtnEl.getBoundingClientRect().left);
+          }
+          branchPopupOpen = !branchPopupOpen;
         }}
-        title="Open Git Log & Branches (Cmd+9)"
+        title="Git Branches & Actions"
       >
         <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
           <circle cx="4.5" cy="3.5" r="1.6" />
@@ -155,16 +163,24 @@
         </svg>
       </button>
 
+      {#if branchPopupOpen}
+        <BranchPopup left={branchPopupLeft} onClose={() => (branchPopupOpen = false)} />
+      {/if}
+
       <div class="git-icons">
         <button
           type="button"
           class="icon-btn"
-          disabled={ide.gitBusy}
-          onclick={() => void ide.fetchRepo()}
-          title="Git Fetch All"
+          onclick={() => {
+            ide.sidebarTool = "git";
+            ide.sidebarVisible = true;
+            void ide.refreshGit();
+          }}
+          title="Commit... (Cmd+K)"
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
-            <path d="M13 8a5 5 0 1 1-1.35-3.42M13 3v2.5h-2.5" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="8" cy="8" r="2.75" />
+            <path d="M1.5 8h3.75M10.75 8h3.75" stroke-linecap="round" />
           </svg>
         </button>
         <button
@@ -172,7 +188,7 @@
           class="icon-btn"
           disabled={ide.gitBusy}
           onclick={() => void ide.pullRepo()}
-          title="Git Pull (Cmd+T)"
+          title="Update Project / Pull (Cmd+T)"
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
             <path d="M8 2.5v9M4.75 8.5 8 11.75 11.25 8.5M3 13.5h10" stroke-linecap="round" stroke-linejoin="round" />

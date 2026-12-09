@@ -418,11 +418,7 @@ func countCommitsAhead(root string, base string, target string) int {
 func getUnpushedCommitSet(root string) map[string]bool {
 	res := make(map[string]bool)
 	// Commits reachable from local branches that are NOT reachable from any remote-tracking ref.
-	// If the repo has no remotes configured at all, don't flag every single commit as unpushed.
-	remOut, _, err := runGit(root, "", "remote")
-	if err != nil || strings.TrimSpace(remOut) == "" {
-		return res
-	}
+	// Even when no remote is configured yet, local commits are unpushed (matches PyCharm's log highlight).
 	out, _, err := runGit(root, "", "rev-list", "--branches", "--not", "--remotes")
 	if err != nil {
 		return res

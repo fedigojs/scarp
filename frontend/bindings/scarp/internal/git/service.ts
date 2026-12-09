@@ -179,8 +179,8 @@ export function GetFileHistory(repoRoot: string, relPath: string, limit: number)
 /**
  * GetLog returns topological commit history with computed SVG graph lanes.
  */
-export function GetLog(repoRoot: string, branchFilter: string, searchQuery: string, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
-    return $Call.ByID(746239926, repoRoot, branchFilter, searchQuery, limit);
+export function GetLog(repoRoot: string, branchFilter: string, searchQuery: string, isRegex: boolean, caseSensitive: boolean, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
+    return $Call.ByID(746239926, repoRoot, branchFilter, searchQuery, isRegex, caseSensitive, limit);
 }
 
 /**

@@ -65,6 +65,8 @@ export interface CommitEntry {
     "lane": number;
     "colorIdx": number;
     "maxLanes": number;
+    "hasIncoming": boolean;
+    "isHead": boolean;
     "unpushed": boolean;
     "edges": GraphEdge[] | null;
 }

@@ -148,7 +148,7 @@ func TestBlameHistoryAndInteractiveRebase(t *testing.T) {
 		t.Fatalf("ExecuteInteractiveRebase failed: res=%q err=%v", res, err)
 	}
 
-	afterLog, err := svc.GetLog(repo, "main", "", 20)
+	afterLog, err := svc.GetLog(repo, "main", "", false, false, 20)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -566,7 +566,7 @@ func (s *Service) Fetch(repoRoot string) (string, error) {
 }
 
 // GetLog returns topological commit history with computed SVG graph lanes.
-func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery string, limit int) ([]CommitEntry, error) {
+func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery string, isRegex bool, caseSensitive bool, limit int) ([]CommitEntry, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return []CommitEntry{}, nil
@@ -597,7 +597,14 @@ func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery strin
 	}
 
 	if q := strings.TrimSpace(searchQuery); q != "" {
-		args = append(args, "--regexp-ignore-case", "--grep="+q)
+		if !caseSensitive {
+			args = append(args, "--regexp-ignore-case")
+		}
+		if isRegex {
+			args = append(args, "--extended-regexp", "--grep="+q)
+		} else {
+			args = append(args, "--fixed-strings", "--grep="+q)
+		}
 	}
 
 	bf := strings.TrimSpace(branchFilter)
@@ -617,6 +624,10 @@ func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery strin
 	}
 
 	unpushedSet := getUnpushedCommitSet(root)
+	headHash := ""
+	if hOut, _, err := runGit(root, "", "rev-parse", "HEAD"); err == nil {
+		headHash = strings.TrimSpace(hOut)
+	}
 
 	var commits []CommitEntry
 	for _, rec := range strings.Split(out, recSep) {
@@ -644,6 +655,7 @@ func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery strin
 			RelDate:   parts[6],
 			Subject:   parts[7],
 			Refs:      parseDecorations(parts[8]),
+			IsHead:    headHash != "" && parts[0] == headHash,
 			Unpushed:  unpushedSet[parts[0]],
 			Edges:     []GraphEdge{},
 		})

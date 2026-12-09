@@ -40,9 +40,11 @@ func computeGraphLanes(commits []CommitEntry) {
 
 		commitColor := 0
 		if commitLane == -1 {
+			c.HasIncoming = false
 			commitColor = allocColor()
 			commitLane = findEmptyOrAppend(laneSlot{hash: c.Hash, colorIdx: commitColor})
 		} else {
+			c.HasIncoming = true
 			commitColor = lanes[commitLane].colorIdx
 		}
 
