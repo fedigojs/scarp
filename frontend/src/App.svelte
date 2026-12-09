@@ -384,57 +384,59 @@
       </button>
     </nav>
 
-    {#if ide.sidebarVisible}
-      <div class="sidebar-slot" style:width={`${ide.sidebarWidth}px`}>
-        <FileTree />
-      </div>
-      <button
-        type="button"
-        class="v-resizer"
-        aria-label="Resize sidebar"
-        onmousedown={startSidebarResize}
-      ></button>
-    {/if}
-
     <div class="main-column">
-      <div class="editor-area">
-        <TabBar />
-
-        {#if ide.activeConflict}
-          <MergeView3Way activeConflict={ide.activeConflict} />
-        {:else if ide.activeDiff}
-          <DiffView activeDiff={ide.activeDiff} />
-        {:else if ide.activeTab}
-          {#if ide.activeTab.isBinary}
-            <div class="binary-notice">
-              <h3>Binary file</h3>
-              <p><code>{ide.activeTab.relPath}</code> ({(ide.activeTab.size / 1024).toFixed(1)} KB) cannot be displayed as text.</p>
-            </div>
-          {:else}
-            <div class="editor-container">
-              <CodeEditor
-                bind:this={editorRef}
-                tabId={ide.activeTab.id}
-                content={ide.activeTab.content}
-                language={ide.activeTab.language}
-                version={ide.activeTab.version}
-                blameLines={ide.activeTabBlame}
-                blameEnabled={ide.blameEnabled}
-                diagnostics={ide.activeTabDiagnostics}
-                pendingJump={ide.pendingJump}
-                onBlameClick={(hash) => void ide.jumpToCommit(hash)}
-                onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
-                onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
-                onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
-                onChange={(id, next) => ide.updateTabContent(id, next)}
-                onCursorChange={(info) => (cursor = info)}
-                onSave={() => void ide.saveActiveTab()}
-              />
-            </div>
-          {/if}
-        {:else}
-          <WelcomeView hasWorkspace={!!ide.workspace} />
+      <div class="top-split">
+        {#if ide.sidebarVisible}
+          <div class="sidebar-slot" style:width={`${ide.sidebarWidth}px`}>
+            <FileTree />
+          </div>
+          <button
+            type="button"
+            class="v-resizer"
+            aria-label="Resize sidebar"
+            onmousedown={startSidebarResize}
+          ></button>
         {/if}
+
+        <div class="editor-area">
+          <TabBar />
+
+          {#if ide.activeConflict}
+            <MergeView3Way activeConflict={ide.activeConflict} />
+          {:else if ide.activeDiff}
+            <DiffView activeDiff={ide.activeDiff} />
+          {:else if ide.activeTab}
+            {#if ide.activeTab.isBinary}
+              <div class="binary-notice">
+                <h3>Binary file</h3>
+                <p><code>{ide.activeTab.relPath}</code> ({(ide.activeTab.size / 1024).toFixed(1)} KB) cannot be displayed as text.</p>
+              </div>
+            {:else}
+              <div class="editor-container">
+                <CodeEditor
+                  bind:this={editorRef}
+                  tabId={ide.activeTab.id}
+                  content={ide.activeTab.content}
+                  language={ide.activeTab.language}
+                  version={ide.activeTab.version}
+                  blameLines={ide.activeTabBlame}
+                  blameEnabled={ide.blameEnabled}
+                  diagnostics={ide.activeTabDiagnostics}
+                  pendingJump={ide.pendingJump}
+                  onBlameClick={(hash) => void ide.jumpToCommit(hash)}
+                  onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
+                  onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
+                  onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
+                  onChange={(id, next) => ide.updateTabContent(id, next)}
+                  onCursorChange={(info) => (cursor = info)}
+                  onSave={() => void ide.saveActiveTab()}
+                />
+              </div>
+            {/if}
+          {:else}
+            <WelcomeView hasWorkspace={!!ide.workspace} />
+          {/if}
+        </div>
       </div>
 
       {#if ide.bottomVisible}
@@ -561,8 +563,16 @@
     overflow: hidden;
   }
 
+  .top-split {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
   .editor-area {
     flex: 1;
+    min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
