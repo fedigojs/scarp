@@ -7,33 +7,39 @@
 }
 
 :root {
-  --bg-editor: #111216;
-  --bg-surface: #16181e;
-  --bg-elevated: #1b1e26;
-  --bg-hover: #212530;
-  --bg-active: #272c3a;
-  --bg-selection: rgba(76, 139, 245, 0.22);
+  --bg-editor: #0e1013;
+  --bg-surface: #14161a;
+  --bg-bar: #111317;
+  --bg-elevated: #1a1d23;
+  --bg-hover: #20242c;
+  --bg-active: #252a35;
+  --bg-selection: rgba(78, 142, 247, 0.22);
 
-  --border-subtle: #222630;
-  --border-strong: #2e3442;
+  --border-subtle: #21252d;
+  --border-strong: #303644;
 
-  --text-primary: #e2e6f0;
-  --text-secondary: #98a2b8;
-  --text-muted: #626c82;
+  --text-primary: #d8dde8;
+  --text-secondary: #929bad;
+  --text-muted: #5c6578;
 
-  --accent: #e09145;
-  --accent-soft: rgba(224, 145, 69, 0.16);
+  /* Strict steel-blue primary accent; amber strictly for dirty/warnings */
+  --accent: #4e8ef7;
+  --accent-soft: rgba(78, 142, 247, 0.14);
+  --dirty: #d89a4a;
   --blue: #5894f6;
-  --green: #5dc284;
-  --red: #e56b73;
-  --yellow: #e5c07b;
+  --green: #4fb878;
+  --red: #de5d68;
+  --yellow: #d8ad5e;
+  --purple: #a77ef2;
 
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
 
-  --titlebar-h: 38px;
-  --statusbar-h: 24px;
-  --rail-w: 40px;
+  --titlebar-h: 36px;
+  --statusbar-h: 22px;
+  --rail-w: 36px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
 }
 
 *,
@@ -53,14 +59,15 @@ body,
   background: var(--bg-editor);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
 button,
-input {
+input,
+textarea {
   font-family: inherit;
   color: inherit;
 }
@@ -72,10 +79,10 @@ button {
   cursor: pointer;
 }
 
-/* Custom subtle scrollbars */
+/* Minimal technical scrollbars */
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -83,16 +90,12 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(130, 143, 172, 0.2);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
+  background: rgba(130, 143, 172, 0.18);
+  border-radius: 0;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(130, 143, 172, 0.36);
-  border: 2px solid transparent;
-  background-clip: padding-box;
+  background: rgba(130, 143, 172, 0.34);
 }
 
 ::-webkit-scrollbar-corner {

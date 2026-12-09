@@ -1,4 +1,5 @@
 import * as WorkspaceService from "../../../bindings/scarp/internal/workspace/service";
+import * as GitService from "../../../bindings/scarp/internal/git/service";
 import type {
   FileChangeEvent,
   FileEntry,
@@ -6,9 +7,18 @@ import type {
   WorkspaceInfo,
   WorkspacesSnapshot,
 } from "../../../bindings/scarp/internal/workspace/models";
+import type {
+  BranchInfo,
+  CommitDetail,
+  CommitEntry,
+  FileChange,
+  FileDiff,
+  RepoStatus,
+  StashEntry,
+} from "../../../bindings/scarp/internal/git/models";
 
 export interface OpenTab {
-  id: string; // absolute file path (unique across projects)
+  id: string; // absolute file path
   name: string;
   relPath: string;
   content: string;
@@ -21,6 +31,15 @@ export interface OpenTab {
   size: number;
 }
 
+export interface ActiveDiffTab {
+  kind: "working" | "commit";
+  repoRoot: string;
+  relPath: string;
+  staged: boolean;
+  commitHash?: string;
+  diff: FileDiff;
+}
+
 export interface ProjectSession {
   info: WorkspaceInfo;
   treeMap: Record<string, FileEntry[]>;
@@ -30,12 +49,25 @@ export interface ProjectSession {
   tabs: OpenTab[];
   activeTabId: string | null;
   loaded: boolean;
+
+  // Per-project Git state (JetBrains-style isolation)
+  gitStatus: RepoStatus | null;
+  gitBranches: BranchInfo[];
+  gitLog: CommitEntry[];
+  gitStashes: StashEntry[];
+  gitLogBranchFilter: string;
+  gitLogSearch: string;
+  selectedCommitHash: string | null;
+  selectedCommitDetail: CommitDetail | null;
+  commitMessage: string;
+  commitAmend: boolean;
+  activeDiff: ActiveDiffTab | null;
 }
 
 export interface ActivityItem {
   id: number;
   time: string;
-  kind: "info" | "save" | "fs" | "error";
+  kind: "info" | "save" | "fs" | "git" | "error";
   message: string;
 }
 
@@ -63,11 +95,22 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     tabs: [],
     activeTabId: null,
     loaded: false,
+
+    gitStatus: null,
+    gitBranches: [],
+    gitLog: [],
+    gitStashes: [],
+    gitLogBranchFilter: "ALL",
+    gitLogSearch: "",
+    selectedCommitHash: null,
+    selectedCommitDetail: null,
+    commitMessage: "",
+    commitAmend: false,
+    activeDiff: null,
   };
 }
 
 class IDEStore {
-  // Multi-project state
   projects = $state<ProjectSession[]>([]);
   activeProjectRoot = $state<string | null>(null);
   recentProjects = $state<WorkspaceInfo[]>([]);
@@ -76,24 +119,28 @@ class IDEStore {
   // Shared UI preferences
   showHidden = $state<boolean>(true);
   sidebarVisible = $state<boolean>(true);
-  sidebarWidth = $state<number>(260);
+  sidebarWidth = $state<number>(270);
   sidebarTool = $state<SidebarTool>("files");
   bottomVisible = $state<boolean>(false);
-  bottomHeight = $state<number>(220);
+  bottomHeight = $state<number>(280);
   bottomTab = $state<BottomTab>("git");
 
-  // Quick Open (scoped to active project)
+  // Quick Open
   quickOpenVisible = $state<boolean>(false);
   quickOpenFiles = $state<QuickOpenEntry[]>([]);
   quickOpenLoading = $state<boolean>(false);
+
+  // Git async busy indicator
+  gitBusy = $state<boolean>(false);
 
   // Status & logs
   toast = $state<string | null>(null);
   activity = $state<ActivityItem[]>([]);
   private nextActivityId = 1;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private gitRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  // Derived views for the active project
+  // Derived views for active project
   activeProject = $derived<ProjectSession | null>(
     this.projects.find((p) => p.info.root === this.activeProjectRoot) ?? null
   );
@@ -106,8 +153,20 @@ class IDEStore {
     this.activeProject?.tabs.find((t) => t.id === this.activeProject?.activeTabId) ?? null
   );
 
-  // Keep CodeMirror EditorState cached across ALL open projects (not just active one)
-  // so switching project tabs preserves undo/redo history and scroll position!
+  gitStatus = $derived<RepoStatus | null>(this.activeProject?.gitStatus ?? null);
+  gitBranches = $derived<BranchInfo[]>(this.activeProject?.gitBranches ?? []);
+  gitLog = $derived<CommitEntry[]>(this.activeProject?.gitLog ?? []);
+  gitStashes = $derived<StashEntry[]>(this.activeProject?.gitStashes ?? []);
+  activeDiff = $derived<ActiveDiffTab | null>(this.activeProject?.activeDiff ?? null);
+
+  gitStatusByRelPath = $derived.by<Record<string, FileChange>>(() => {
+    const map: Record<string, FileChange> = {};
+    for (const ch of this.activeProject?.gitStatus?.changes ?? []) {
+      map[ch.path] = ch;
+    }
+    return map;
+  });
+
   openTabIdSet = $derived.by<Set<string>>(() => {
     const ids = new Set<string>();
     for (const p of this.projects) {
@@ -124,6 +183,9 @@ class IDEStore {
   set activeTabId(val: string | null) {
     if (this.activeProject) {
       this.activeProject.activeTabId = val;
+      if (val !== null) {
+        this.activeProject.activeDiff = null;
+      }
     }
   }
 
@@ -162,7 +224,7 @@ class IDEStore {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       this.toast = null;
-    }, 3000);
+    }, 3200);
   }
 
   async init() {
@@ -198,6 +260,13 @@ class IDEStore {
     this.recentProjects = snap.recent ?? [];
     this.activeProjectRoot = snap.activeRoot || nextProjects[0]?.info.root || null;
 
+    // Fetch lightweight Git status for all open project tabs so branch/change badges show immediately.
+    for (const p of this.projects) {
+      if (!p.gitStatus && p.info.isGitRepo) {
+        void this.refreshGitStatusFor(p);
+      }
+    }
+
     if (this.activeProject && !this.activeProject.loaded) {
       await this.ensureProjectLoaded(this.activeProject);
     }
@@ -205,7 +274,10 @@ class IDEStore {
 
   private async ensureProjectLoaded(project: ProjectSession) {
     project.loaded = true;
-    await this.loadDirFor(project, project.info.root);
+    await Promise.all([
+      this.loadDirFor(project, project.info.root),
+      this.refreshGitFor(project),
+    ]);
   }
 
   async openFolderDialog() {
@@ -258,6 +330,11 @@ class IDEStore {
 
     if (!target.loaded) {
       await this.ensureProjectLoaded(target);
+    } else {
+      void this.refreshGitStatusFor(target);
+      if (this.bottomVisible && this.bottomTab === "git") {
+        void this.refreshGitLogFor(target);
+      }
     }
   }
 
@@ -337,11 +414,14 @@ class IDEStore {
       dirs.unshift(project.info.root);
     }
     await Promise.all(dirs.map((d) => this.loadDirFor(project, d)));
+    await this.refreshGitStatusFor(project);
   }
 
   async openFile(filePath: string) {
     const project = this.activeProject;
     if (!project) return;
+
+    project.activeDiff = null;
 
     const existing = project.tabs.find((t) => t.id === filePath);
     if (existing) {
@@ -377,6 +457,12 @@ class IDEStore {
     }
   }
 
+  async openRelFile(relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    await this.openFile(`${project.info.root}/${relPath}`);
+  }
+
   updateTabContent(tabId: string, nextContent: string) {
     const project = this.activeProject;
     if (!project) return;
@@ -405,6 +491,7 @@ class IDEStore {
       tab.size = saved.size;
       this.log("save", `[${project.info.name}] Saved ${tab.relPath}`);
       this.notify(`Saved ${tab.name}`);
+      this.scheduleGitRefresh(project);
     } catch (err) {
       this.notify(`Save failed: ${String(err)}`);
       this.log("error", `WriteFile(${tab.relPath}): ${String(err)}`);
@@ -458,8 +545,14 @@ class IDEStore {
   }
 
   closeActiveTab() {
-    if (this.activeProject?.activeTabId) {
-      this.closeTabFor(this.activeProject, this.activeProject.activeTabId);
+    const project = this.activeProject;
+    if (!project) return;
+    if (project.activeDiff) {
+      project.activeDiff = null;
+      return;
+    }
+    if (project.activeTabId) {
+      this.closeTabFor(project, project.activeTabId);
     }
   }
 
@@ -496,6 +589,7 @@ class IDEStore {
         if (entry) {
           this.log("fs", `[${project.info.name}] Created file ${entry.relPath}`);
           await this.openFile(entry.path);
+          this.scheduleGitRefresh(project);
         }
       } else {
         const entry = await WorkspaceService.CreateDir(project.info.root, req.parentDir, trimmed);
@@ -532,6 +626,7 @@ class IDEStore {
         }
       }
       this.log("fs", `[${project.info.name}] Renamed to ${updated.relPath}`);
+      this.scheduleGitRefresh(project);
     } catch (err) {
       this.notify(`Rename failed: ${String(err)}`);
     }
@@ -550,6 +645,7 @@ class IDEStore {
         this.closeTabFor(project, t.id);
       }
       this.log("fs", `[${project.info.name}] Deleted ${targetPath.split("/").pop()}`);
+      this.scheduleGitRefresh(project);
     } catch (err) {
       this.notify(`Delete failed: ${String(err)}`);
     }
@@ -586,6 +682,8 @@ class IDEStore {
       await this.loadDirFor(project, parent);
     }
 
+    this.scheduleGitRefresh(project);
+
     const tab = project.tabs.find((t) => t.id === ev.path);
     if (!tab) return;
 
@@ -597,6 +695,441 @@ class IDEStore {
       }
     } else if (ev.op === "remove") {
       tab.externalChange = true;
+    }
+  }
+
+  // ===================== Git Operations =====================
+
+  private scheduleGitRefresh(project: ProjectSession) {
+    const key = project.info.root;
+    const prev = this.gitRefreshTimers.get(key);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      this.gitRefreshTimers.delete(key);
+      void this.refreshGitStatusFor(project);
+    }, 250);
+    this.gitRefreshTimers.set(key, timer);
+  }
+
+  async refreshGit() {
+    if (!this.activeProject) return;
+    await this.refreshGitFor(this.activeProject);
+  }
+
+  private async refreshGitFor(project: ProjectSession) {
+    await Promise.all([
+      this.refreshGitStatusFor(project),
+      this.refreshGitLogFor(project),
+    ]);
+  }
+
+  private async refreshGitStatusFor(project: ProjectSession) {
+    try {
+      const status = await GitService.GetStatus(project.info.root);
+      project.gitStatus = status;
+      if (status?.isRepo) {
+        const [branches, stashes] = await Promise.all([
+          GitService.GetBranches(project.info.root),
+          GitService.GetStashList(project.info.root),
+        ]);
+        project.gitBranches = branches ?? [];
+        project.gitStashes = stashes ?? [];
+      } else {
+        project.gitBranches = [];
+        project.gitStashes = [];
+      }
+
+      // If a working diff is currently open, keep it fresh.
+      if (project.activeDiff?.kind === "working") {
+        const cur = project.activeDiff;
+        const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
+        if (fresh) {
+          project.activeDiff = { ...cur, diff: fresh };
+        }
+      }
+    } catch (err) {
+      this.log("error", `Git status: ${String(err)}`);
+    }
+  }
+
+  async refreshGitLog() {
+    if (!this.activeProject) return;
+    await this.refreshGitLogFor(this.activeProject);
+  }
+
+  private async refreshGitLogFor(project: ProjectSession) {
+    if (!project.info.isGitRepo && !project.gitStatus?.isRepo) return;
+    try {
+      const entries = await GitService.GetLog(
+        project.info.root,
+        project.gitLogBranchFilter,
+        project.gitLogSearch,
+        250
+      );
+      project.gitLog = entries ?? [];
+      if (
+        project.selectedCommitHash &&
+        !project.gitLog.some((c) => c.hash === project.selectedCommitHash)
+      ) {
+        project.selectedCommitHash = null;
+        project.selectedCommitDetail = null;
+      }
+      if (!project.selectedCommitHash && project.gitLog.length > 0) {
+        void this.selectCommitFor(project, project.gitLog[0].hash);
+      }
+    } catch (err) {
+      this.log("error", `Git log: ${String(err)}`);
+    }
+  }
+
+  async setGitLogFilter(branchFilter: string, searchQuery?: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.gitLogBranchFilter = branchFilter;
+    if (searchQuery !== undefined) {
+      project.gitLogSearch = searchQuery;
+    }
+    await this.refreshGitLogFor(project);
+  }
+
+  async selectCommit(hash: string) {
+    if (!this.activeProject) return;
+    await this.selectCommitFor(this.activeProject, hash);
+  }
+
+  private async selectCommitFor(project: ProjectSession, hash: string) {
+    project.selectedCommitHash = hash;
+    try {
+      const detail = await GitService.GetCommitDetail(project.info.root, hash);
+      if (project.selectedCommitHash === hash) {
+        project.selectedCommitDetail = detail;
+      }
+    } catch (err) {
+      this.log("error", `GetCommitDetail: ${String(err)}`);
+    }
+  }
+
+  async openWorkingDiff(relPath: string, staged: boolean) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const diff = await GitService.GetFileDiff(project.info.root, relPath, staged);
+      if (!diff) return;
+      project.activeDiff = {
+        kind: "working",
+        repoRoot: project.info.root,
+        relPath,
+        staged,
+        diff,
+      };
+    } catch (err) {
+      this.notify(`Diff error: ${String(err)}`);
+    }
+  }
+
+  async openCommitDiff(hash: string, relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const diff = await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
+      if (!diff) return;
+      project.activeDiff = {
+        kind: "commit",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        commitHash: hash,
+        diff,
+      };
+    } catch (err) {
+      this.notify(`Commit diff error: ${String(err)}`);
+    }
+  }
+
+  closeDiff() {
+    if (this.activeProject) {
+      this.activeProject.activeDiff = null;
+    }
+  }
+
+  async stageFiles(paths: string[]) {
+    const project = this.activeProject;
+    if (!project || paths.length === 0) return;
+    try {
+      await GitService.StageFiles(project.info.root, paths);
+      await this.refreshGitStatusFor(project);
+    } catch (err) {
+      this.notify(`Stage failed: ${String(err)}`);
+    }
+  }
+
+  async unstageFiles(paths: string[]) {
+    const project = this.activeProject;
+    if (!project || paths.length === 0) return;
+    try {
+      await GitService.UnstageFiles(project.info.root, paths);
+      await this.refreshGitStatusFor(project);
+    } catch (err) {
+      this.notify(`Unstage failed: ${String(err)}`);
+    }
+  }
+
+  async stageAll() {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.StageAll(project.info.root);
+      await this.refreshGitStatusFor(project);
+    } catch (err) {
+      this.notify(`Stage all failed: ${String(err)}`);
+    }
+  }
+
+  async unstageAll() {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.UnstageAll(project.info.root);
+      await this.refreshGitStatusFor(project);
+    } catch (err) {
+      this.notify(`Unstage all failed: ${String(err)}`);
+    }
+  }
+
+  async discardFiles(paths: string[]) {
+    const project = this.activeProject;
+    if (!project || paths.length === 0) return;
+    try {
+      await GitService.DiscardFiles(project.info.root, paths);
+      await this.refreshGitStatusFor(project);
+      // Reload any open tab whose file was discarded.
+      for (const rel of paths) {
+        const abs = `${project.info.root}/${rel}`;
+        const tab = project.tabs.find((t) => t.id === abs);
+        if (tab) await this.reloadTabFor(project, tab.id);
+      }
+      this.log("git", `[${project.info.name}] Discarded ${paths.length} file(s)`);
+      this.notify(`Discarded ${paths.length} file(s)`);
+    } catch (err) {
+      this.notify(`Discard failed: ${String(err)}`);
+    }
+  }
+
+  async stageHunk(patch: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.StageHunk(project.info.root, patch);
+      await this.refreshGitStatusFor(project);
+      this.notify("Staged hunk");
+    } catch (err) {
+      this.notify(`Stage hunk failed: ${String(err)}`);
+    }
+  }
+
+  async unstageHunk(patch: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.UnstageHunk(project.info.root, patch);
+      await this.refreshGitStatusFor(project);
+      this.notify("Unstaged hunk");
+    } catch (err) {
+      this.notify(`Unstage hunk failed: ${String(err)}`);
+    }
+  }
+
+  async discardHunk(patch: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.DiscardHunk(project.info.root, patch);
+      await this.refreshGitStatusFor(project);
+      this.notify("Reverted hunk");
+    } catch (err) {
+      this.notify(`Revert hunk failed: ${String(err)}`);
+    }
+  }
+
+  async commitChanges(andPush = false) {
+    const project = this.activeProject;
+    if (!project) return;
+    const msg = project.commitMessage.trim();
+    if (!msg && !project.commitAmend) {
+      this.notify("Enter a commit message");
+      return;
+    }
+
+    this.gitBusy = true;
+    try {
+      await GitService.Commit(project.info.root, msg, project.commitAmend);
+      project.commitMessage = "";
+      project.commitAmend = false;
+      this.log("git", `[${project.info.name}] Committed: ${msg || "(amend)"}`);
+      this.notify("Committed");
+
+      if (andPush) {
+        const pushOut = await GitService.Push(project.info.root);
+        this.log("git", `[${project.info.name}] ${pushOut}`);
+        this.notify("Committed & pushed");
+      }
+
+      if (project.activeDiff?.kind === "working") {
+        project.activeDiff = null;
+      }
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Commit failed: ${String(err)}`);
+      this.log("error", `Git commit: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async checkoutBranch(name: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.CheckoutBranch(project.info.root, name);
+      this.log("git", `[${project.info.name}] Checked out ${name}`);
+      this.notify(`Switched to ${name}`);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+    } catch (err) {
+      this.notify(`Checkout failed: ${String(err)}`);
+      this.log("error", `Git checkout: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async createBranch(name: string, checkout = true) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.CreateBranch(project.info.root, name, "", checkout);
+      this.log("git", `[${project.info.name}] Created branch ${name}`);
+      this.notify(`Created branch ${name}`);
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Create branch failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async deleteBranch(name: string, force = false) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.DeleteBranch(project.info.root, name, force);
+      this.log("git", `[${project.info.name}] Deleted branch ${name}`);
+      this.notify(`Deleted ${name}`);
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Delete branch failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async fetchRepo() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await GitService.Fetch(project.info.root);
+      this.log("git", `[${project.info.name}] ${msg}`);
+      this.notify("Fetched all remotes");
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Fetch failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async pullRepo() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await GitService.Pull(project.info.root);
+      this.log("git", `[${project.info.name}] ${msg}`);
+      this.notify("Pulled latest changes");
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+    } catch (err) {
+      this.notify(`Pull failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async pushRepo() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await GitService.Push(project.info.root);
+      this.log("git", `[${project.info.name}] ${msg}`);
+      this.notify("Pushed to remote");
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Push failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async stashSave(message = "", includeUntracked = true) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.StashSave(project.info.root, message, includeUntracked);
+      this.log("git", `[${project.info.name}] Stashed changes`);
+      this.notify("Stashed changes");
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Stash failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async stashPop(ref: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.StashPop(project.info.root, ref);
+      this.log("git", `[${project.info.name}] Popped ${ref}`);
+      this.notify(`Popped ${ref}`);
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Stash pop failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async stashDrop(ref: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.StashDrop(project.info.root, ref);
+      this.log("git", `[${project.info.name}] Dropped ${ref}`);
+      this.notify(`Dropped ${ref}`);
+      await this.refreshGitStatusFor(project);
+    } catch (err) {
+      this.notify(`Stash drop failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
     }
   }
 }

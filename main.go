@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 
+	"scarp/internal/git"
 	"scarp/internal/workspace"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -22,6 +23,7 @@ func init() {
 
 func main() {
 	wsService := workspace.NewService()
+	gitService := git.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev`).
 	initialDir := ""
@@ -41,6 +43,7 @@ func main() {
 		Description: "Fast Go + Svelte code editor with JetBrains-grade Git",
 		Services: []application.Service{
 			application.NewService(wsService),
+			application.NewService(gitService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -58,16 +61,16 @@ func main() {
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "scarp",
-		Width:     1360,
-		Height:    860,
-		MinWidth:  900,
-		MinHeight: 560,
+		Width:     1400,
+		Height:    880,
+		MinWidth:  920,
+		MinHeight: 580,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 38,
+			InvisibleTitleBarHeight: 36,
 			Backdrop:                application.MacBackdropNormal,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
-		BackgroundColour: application.NewRGB(17, 18, 22),
+		BackgroundColour: application.NewRGB(14, 15, 18),
 		URL:              "/",
 	})
 
@@ -79,10 +82,8 @@ func main() {
 func buildMenu(app *application.App) *application.Menu {
 	menu := app.Menu.New()
 
-	// App menu (macOS standard: About, Hide, Quit)
 	menu.AddRole(application.AppMenu)
 
-	// File menu
 	fileMenu := menu.AddSubmenu("File")
 	fileMenu.Add("Open Project...").SetAccelerator("CmdOrCtrl+O").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "open-folder")
@@ -101,10 +102,8 @@ func buildMenu(app *application.App) *application.Menu {
 		app.Event.Emit(eventMenuCommand, "close-project")
 	})
 
-	// Standard Edit menu (enables native macOS Cut/Copy/Paste/Undo/Redo/Select All in WKWebView)
 	menu.AddRole(application.EditMenu)
 
-	// View menu
 	viewMenu := menu.AddSubmenu("View")
 	viewMenu.Add("Quick Open...").SetAccelerator("CmdOrCtrl+P").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "quick-open")
@@ -126,7 +125,24 @@ func buildMenu(app *application.App) *application.Menu {
 	viewMenu.AddSeparator()
 	viewMenu.AddRole(application.ToggleFullscreen)
 
-	// Window menu
+	gitMenu := menu.AddSubmenu("Git")
+	gitMenu.Add("Commit...").SetAccelerator("CmdOrCtrl+K").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "git-commit")
+	})
+	gitMenu.Add("Git Log").SetAccelerator("CmdOrCtrl+9").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "git-log")
+	})
+	gitMenu.AddSeparator()
+	gitMenu.Add("Fetch All").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "git-fetch")
+	})
+	gitMenu.Add("Pull").SetAccelerator("CmdOrCtrl+T").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "git-pull")
+	})
+	gitMenu.Add("Push").SetAccelerator("CmdOrCtrl+Shift+K").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "git-push")
+	})
+
 	menu.AddRole(application.WindowMenu)
 
 	return menu

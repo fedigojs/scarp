@@ -11,12 +11,14 @@
 <div class="welcome">
   <div class="card">
     <div class="logo-row">
-      <span class="glyph">◆</span>
+      <svg viewBox="0 0 16 16" width="18" height="18" fill="none" aria-hidden="true">
+        <path d="M2.5 12.5 8 2.5l5.5 10h-2.4L8 6.8l-3.1 5.7H2.5Z" fill="currentColor" />
+      </svg>
       <h1>scarp</h1>
     </div>
 
     {#if !hasWorkspace}
-      <p class="tagline">Fast Go + Svelte code editor built around JetBrains-grade Git.</p>
+      <p class="tagline">Go + Svelte code editor with JetBrains-style Git.</p>
 
       <div class="actions">
         <button type="button" class="btn primary" onclick={() => ide.openFolderDialog()}>
@@ -45,17 +47,20 @@
       {/if}
     {:else}
       <p class="tagline">
-        Project <strong>{ide.workspace?.name}</strong> is open. Pick a file from the sidebar or jump straight in.
+        <strong>{ide.workspace?.name}</strong>
+        {#if ide.gitStatus?.isRepo}
+          <span class="branch-inline">on {ide.gitStatus.branch}</span>
+        {/if}
       </p>
     {/if}
 
     <div class="shortcuts">
-      <div class="row"><span>Quick Open File</span><kbd>⌘P</kbd></div>
-      <div class="row"><span>Open Project Tab</span><kbd>⌘O</kbd></div>
+      <div class="row"><span>Quick Open</span><kbd>⌘P</kbd></div>
+      <div class="row"><span>Commit Panel</span><kbd>⌘K</kbd></div>
+      <div class="row"><span>Git Log</span><kbd>⌘9</kbd></div>
+      <div class="row"><span>Open Project</span><kbd>⌘O</kbd></div>
       <div class="row"><span>Switch Project</span><kbd>⇧⌘[ / ]</kbd></div>
       <div class="row"><span>Save File</span><kbd>⌘S</kbd></div>
-      <div class="row"><span>Toggle Sidebar</span><kbd>⌘B</kbd></div>
-      <div class="row"><span>Toggle Bottom Panel</span><kbd>⌘J</kbd></div>
     </div>
   </div>
 </div>
@@ -72,49 +77,54 @@
 
   .card {
     width: 100%;
-    max-width: 440px;
+    max-width: 410px;
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    gap: 18px;
+    gap: 16px;
   }
 
   .logo-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    color: var(--text-primary);
   }
 
-  .glyph {
-    font-size: 24px;
+  .logo-row svg {
     color: var(--accent);
   }
 
   h1 {
     margin: 0;
-    font-size: 28px;
+    font-size: 22px;
     font-weight: 600;
-    letter-spacing: -0.02em;
-    color: var(--text-primary);
+    letter-spacing: 0.02em;
   }
 
   .tagline {
     margin: 0;
-    color: var(--text-secondary);
-    font-size: 13px;
-    line-height: 1.5;
+    color: var(--text-muted);
+    font-size: 12.5px;
   }
 
   .tagline strong {
     color: var(--text-primary);
   }
 
+  .branch-inline {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--accent);
+    margin-left: 6px;
+  }
+
   .actions {
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
 
   .btn {
@@ -122,25 +132,24 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 14px;
-    border-radius: 8px;
-    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
     font-weight: 500;
-    transition: background 0.14s, border-color 0.14s;
   }
 
   .btn.primary {
     background: var(--accent);
-    color: #111216;
+    color: #0b0e14;
   }
 
   .btn.primary:hover {
-    background: #eb9d52;
+    background: #619bf9;
   }
 
   .btn.primary kbd {
-    background: rgba(17, 18, 22, 0.18);
-    color: #111216;
+    background: rgba(0, 0, 0, 0.16);
+    color: #0b0e14;
     border: none;
   }
 
@@ -166,14 +175,14 @@
     text-align: left;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
   }
 
   .recent-label {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--text-muted);
     margin-bottom: 2px;
   }
@@ -183,9 +192,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 6px 10px;
-    border-radius: 6px;
+    gap: 10px;
+    padding: 5px 9px;
+    border-radius: var(--radius-sm);
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
   }
@@ -196,14 +205,14 @@
   }
 
   .r-name {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-primary);
     flex-shrink: 0;
   }
 
   .r-path {
-    font-size: 11px;
+    font-size: 10.5px;
     font-family: var(--font-mono);
     color: var(--text-muted);
     overflow: hidden;
@@ -213,28 +222,28 @@
 
   .shortcuts {
     width: 100%;
-    margin-top: 6px;
-    padding-top: 16px;
+    margin-top: 4px;
+    padding-top: 14px;
     border-top: 1px solid var(--border-subtle);
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px 18px;
+    gap: 7px 16px;
   }
 
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--text-muted);
   }
 
   kbd {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: var(--bg-elevated);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 2px;
+    background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
   }

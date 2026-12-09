@@ -1,0 +1,125 @@
+package git
+
+// RepoStatus summarizes repository HEAD, branch tracking, and working tree changes.
+type RepoStatus struct {
+	IsRepo   bool         `json:"isRepo"`
+	Root     string       `json:"root"`
+	Branch   string       `json:"branch"`
+	Upstream string       `json:"upstream"`
+	HeadHash string       `json:"headHash"`
+	Ahead    int          `json:"ahead"`
+	Behind   int          `json:"behind"`
+	Detached bool         `json:"detached"`
+	State    string       `json:"state"` // "normal" | "merging" | "rebasing"
+	Changes  []FileChange `json:"changes"`
+}
+
+// FileChange represents a single changed/untracked/conflicted path in git status.
+type FileChange struct {
+	Path        string `json:"path"`
+	OrigPath    string `json:"origPath"`
+	IndexStatus string `json:"indexStatus"` // M, A, D, R, C, U, ?, ""
+	WorkStatus  string `json:"workStatus"`  // M, D, U, ?, ""
+	Staged      string `json:"staged"`      // "none" | "partial" | "full"
+	Untracked   bool   `json:"untracked"`
+	Conflicted  bool   `json:"conflicted"`
+}
+
+// BranchInfo describes a local or remote Git branch.
+type BranchInfo struct {
+	Name      string `json:"name"`
+	FullName  string `json:"fullName"`
+	IsCurrent bool   `json:"isCurrent"`
+	IsRemote  bool   `json:"isRemote"`
+	Upstream  string `json:"upstream"`
+	Hash      string `json:"hash"`
+	Subject   string `json:"subject"`
+}
+
+// DiffHunk is a structured hunk from a unified diff with a ready-to-apply patch.
+type DiffHunk struct {
+	Index    int      `json:"index"`
+	Header   string   `json:"header"`
+	OldStart int      `json:"oldStart"`
+	OldCount int      `json:"oldCount"`
+	NewStart int      `json:"newStart"`
+	NewCount int      `json:"newCount"`
+	Patch    string   `json:"patch"`
+	Lines    []string `json:"lines"`
+}
+
+// FileDiff holds full before/after file content for side-by-side MergeView plus structured hunks.
+type FileDiff struct {
+	Path       string     `json:"path"`
+	Staged     bool       `json:"staged"`
+	Language   string     `json:"language"`
+	IsBinary   bool       `json:"isBinary"`
+	OldContent string     `json:"oldContent"`
+	NewContent string     `json:"newContent"`
+	OldLabel   string     `json:"oldLabel"`
+	NewLabel   string     `json:"newLabel"`
+	Hunks      []DiffHunk `json:"hunks"`
+}
+
+// CommitRef is a branch or tag decoration attached to a commit.
+type CommitRef struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"` // "head" | "local" | "remote" | "tag"
+}
+
+// GraphEdge describes a rail segment connecting row i to row i+1 in the commit graph.
+type GraphEdge struct {
+	FromLane int    `json:"fromLane"`
+	ToLane   int    `json:"toLane"`
+	ColorIdx int    `json:"colorIdx"`
+	Kind     string `json:"kind"` // "straight" | "merge" | "branch"
+}
+
+// CommitEntry represents one row in the Git Log with computed SVG graph geometry.
+type CommitEntry struct {
+	Hash      string      `json:"hash"`
+	ShortHash string      `json:"shortHash"`
+	Parents   []string    `json:"parents"`
+	Author    string      `json:"author"`
+	Email     string      `json:"email"`
+	DateISO   string      `json:"dateISO"`
+	RelDate   string      `json:"relDate"`
+	Subject   string      `json:"subject"`
+	Refs      []CommitRef `json:"refs"`
+	Lane      int         `json:"lane"`
+	ColorIdx  int         `json:"colorIdx"`
+	MaxLanes  int         `json:"maxLanes"`
+	Edges     []GraphEdge `json:"edges"`
+}
+
+// CommitFileChange summarizes a single file touched by a commit.
+type CommitFileChange struct {
+	Path      string `json:"path"`
+	OrigPath  string `json:"origPath"`
+	Status    string `json:"status"` // M, A, D, R, C
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+// CommitDetail holds full commit metadata and its changed files list.
+type CommitDetail struct {
+	Hash      string             `json:"hash"`
+	ShortHash string             `json:"shortHash"`
+	Parents   []string           `json:"parents"`
+	Author    string             `json:"author"`
+	Email     string             `json:"email"`
+	DateISO   string             `json:"dateISO"`
+	RelDate   string             `json:"relDate"`
+	Subject   string             `json:"subject"`
+	Body      string             `json:"body"`
+	Refs      []CommitRef        `json:"refs"`
+	Files     []CommitFileChange `json:"files"`
+}
+
+// StashEntry represents one entry in `git stash list`.
+type StashEntry struct {
+	Index   int    `json:"index"`
+	Ref     string `json:"ref"`
+	Message string `json:"message"`
+	RelDate string `json:"relDate"`
+}

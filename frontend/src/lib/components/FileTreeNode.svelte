@@ -13,12 +13,22 @@
   let { entry, depth }: Props = $props();
 
   let isExpanded = $derived(entry.isDir && !!ide.expandedDirs[entry.path]);
-  let isActive = $derived(ide.activeTabId === entry.path);
+  let isActive = $derived(!ide.activeDiff && ide.activeTabId === entry.path);
   let isSelected = $derived(ide.selectedTreePath === entry.path);
   let children = $derived(entry.isDir ? (ide.treeMap[entry.path] ?? []) : []);
   let isDirty = $derived(
     !entry.isDir && ide.tabs.some((t) => t.id === entry.path && t.dirty)
   );
+  let gitChange = $derived(!entry.isDir ? ide.gitStatusByRelPath[entry.relPath] : undefined);
+
+  let gitColor = $derived.by<string | undefined>(() => {
+    if (!gitChange) return undefined;
+    if (gitChange.conflicted) return "var(--red)";
+    if (gitChange.untracked || gitChange.indexStatus === "A") return "var(--green)";
+    if (gitChange.indexStatus === "D" || gitChange.workStatus === "D") return "var(--red)";
+    return "var(--blue)";
+  });
+
   let showInlineHere = $derived(
     entry.isDir && ide.inlineCreate?.parentDir === entry.path
   );
@@ -87,7 +97,7 @@
     class="row"
     class:active={isActive}
     class:selected={isSelected && !isActive}
-    style:padding-left={`${10 + depth * 14}px`}
+    style:padding-left={`${8 + depth * 13}px`}
     role="treeitem"
     aria-selected={isSelected}
     tabindex="0"
@@ -102,12 +112,12 @@
   >
     {#if entry.isDir}
       <span class="chevron" class:open={isExpanded}>
-        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6">
+        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M4.25 2.5 7.75 6l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
-      <svg class="folder-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35">
-        <path d="M1.75 4.25A1.25 1.25 0 0 1 3 3h2.6l1.3 1.5H13a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 13H3a1.25 1.25 0 0 1-1.25-1.25v-7.5Z" />
+      <svg class="folder-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+        <path d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z" />
       </svg>
     {:else}
       <span class="chevron spacer"></span>
@@ -127,7 +137,11 @@
         }}
       />
     {:else}
-      <span class="name" class:muted={entry.name.startsWith(".") || entry.name === "node_modules"}>
+      <span
+        class="name"
+        class:muted={!gitColor && (entry.name.startsWith(".") || entry.name === "node_modules")}
+        style:color={gitColor}
+      >
         {entry.name}
       </span>
       {#if isDirty}
@@ -139,6 +153,7 @@
       <div class="row-actions">
         {#if entry.isDir}
           <button
+            type="button"
             class="act-btn"
             title="New File inside folder"
             onclick={(e) => {
@@ -149,8 +164,9 @@
             +
           </button>
         {/if}
-        <button class="act-btn" title="Rename" onclick={startRename}>✎</button>
+        <button type="button" class="act-btn" title="Rename" onclick={startRename}>✎</button>
         <button
+          type="button"
           class="act-btn"
           class:danger={confirmDelete}
           title={confirmDelete ? "Click again to permanently delete" : "Delete"}
@@ -165,7 +181,7 @@
   {#if isExpanded}
     <div class="children" role="group">
       {#if showInlineHere}
-        <div class="inline-create-row" style:padding-left={`${24 + (depth + 1) * 14}px`}>
+        <div class="inline-create-row" style:padding-left={`${22 + (depth + 1) * 13}px`}>
           <input
             bind:this={createInputEl}
             bind:value={createValue}
@@ -189,15 +205,13 @@
 
 <style>
   .row {
-    height: 25px;
+    height: 23px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     padding-right: 6px;
     cursor: pointer;
     color: var(--text-secondary);
-    border-radius: 5px;
-    margin: 0 5px;
     position: relative;
   }
 
@@ -207,7 +221,7 @@
   }
 
   .row.selected {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.04);
     color: var(--text-primary);
   }
 
@@ -217,13 +231,13 @@
   }
 
   .chevron {
-    width: 12px;
-    height: 12px;
+    width: 11px;
+    height: 11px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--text-muted);
-    transition: transform 0.12s;
+    transition: transform 0.1s;
     flex-shrink: 0;
   }
 
@@ -232,17 +246,17 @@
   }
 
   .chevron.spacer {
-    width: 12px;
+    width: 11px;
   }
 
   .folder-icon {
-    color: #8b96b0;
+    color: #79839a;
     flex-shrink: 0;
   }
 
   .file-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     flex-shrink: 0;
     margin: 0 3px;
@@ -254,7 +268,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .name.muted {
@@ -262,10 +276,10 @@
   }
 
   .dirty-dot {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--dirty);
     flex-shrink: 0;
   }
 
@@ -281,9 +295,9 @@
   }
 
   .act-btn {
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
+    width: 17px;
+    height: 17px;
+    border-radius: 2px;
     font-size: 11px;
     color: var(--text-muted);
     display: inline-flex;
@@ -297,19 +311,19 @@
   }
 
   .act-btn.danger {
-    background: rgba(229, 107, 115, 0.2);
+    background: rgba(222, 93, 104, 0.22);
     color: var(--red);
   }
 
   .inline-create-row {
-    padding: 2px 8px 2px 24px;
+    padding: 2px 8px 2px 22px;
   }
 
   .inline-input {
     width: 100%;
-    height: 22px;
-    padding: 0 6px;
-    border-radius: 4px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 2px;
     border: 1px solid var(--accent);
     background: var(--bg-editor);
     color: var(--text-primary);

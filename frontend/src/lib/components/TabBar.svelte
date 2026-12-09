@@ -11,11 +11,12 @@
   <div class="tabbar-wrap">
     <div class="tabs" role="tablist">
       {#each ide.tabs as tab (tab.id)}
+        {@const active = !ide.activeDiff && tab.id === ide.activeTabId}
         <div
           class="tab"
-          class:active={tab.id === ide.activeTabId}
+          class:active
           role="tab"
-          aria-selected={tab.id === ide.activeTabId}
+          aria-selected={active}
           tabindex="0"
           title={tab.relPath}
           onclick={() => {
@@ -38,6 +39,7 @@
             <span class="dirty" title="Unsaved changes"></span>
           {/if}
           <button
+            type="button"
             class="close"
             title="Close (Cmd+W)"
             onclick={(e) => {
@@ -51,7 +53,7 @@
       {/each}
     </div>
 
-    {#if ide.activeTab}
+    {#if ide.activeTab && !ide.activeDiff}
       <div class="breadcrumbs">
         {#each breadcrumbs as part, i}
           {#if i > 0}
@@ -60,7 +62,7 @@
           <span class="crumb" class:leaf={i === breadcrumbs.length - 1}>{part}</span>
         {/each}
         {#if ide.activeTab.dirty}
-          <button class="save-chip" onclick={() => ide.saveActiveTab()}>
+          <button type="button" class="save-chip" onclick={() => ide.saveActiveTab()}>
             Save ⌘S
           </button>
         {/if}
@@ -68,10 +70,10 @@
 
       {#if ide.activeTab.externalChange}
         <div class="external-banner">
-          <span>This file changed on disk while you had unsaved edits.</span>
+          <span>File changed on disk while you had unsaved edits.</span>
           <div class="banner-actions">
-            <button onclick={() => ide.reloadTab(ide.activeTab!.id)}>Reload from Disk</button>
-            <button class="primary" onclick={() => ide.saveActiveTab()}>Overwrite with Mine</button>
+            <button type="button" onclick={() => ide.reloadTab(ide.activeTab!.id)}>Reload</button>
+            <button type="button" class="primary" onclick={() => ide.saveActiveTab()}>Overwrite</button>
           </div>
         </div>
       {/if}
@@ -82,12 +84,12 @@
 <style>
   .tabbar-wrap {
     flex-shrink: 0;
-    background: var(--bg-surface);
+    background: var(--bg-bar);
     border-bottom: 1px solid var(--border-subtle);
   }
 
   .tabs {
-    height: 34px;
+    height: 31px;
     display: flex;
     align-items: stretch;
     overflow-x: auto;
@@ -101,21 +103,20 @@
   .tab {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 0 10px 0 12px;
-    min-width: 96px;
-    max-width: 210px;
+    gap: 6px;
+    padding: 0 8px 0 10px;
+    min-width: 90px;
+    max-width: 200px;
     border-right: 1px solid var(--border-subtle);
     color: var(--text-muted);
-    font-size: 12.5px;
+    font-size: 12px;
     cursor: pointer;
     position: relative;
-    transition: background 0.1s, color 0.1s;
     flex-shrink: 0;
   }
 
   .tab:hover {
-    background: var(--bg-hover);
+    background: var(--bg-surface);
     color: var(--text-secondary);
   }
 
@@ -135,8 +136,8 @@
   }
 
   .dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     flex-shrink: 0;
   }
@@ -149,24 +150,23 @@
   }
 
   .dirty {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--dirty);
     flex-shrink: 0;
   }
 
   .close {
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
+    width: 16px;
+    height: 16px;
+    border-radius: 2px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
+    font-size: 13px;
     color: var(--text-muted);
     opacity: 0;
-    transition: opacity 0.1s, background 0.1s, color 0.1s;
   }
 
   .tab:hover .close,
@@ -175,24 +175,25 @@
   }
 
   .close:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--text-primary);
   }
 
   .breadcrumbs {
-    height: 24px;
-    padding: 0 14px;
+    height: 22px;
+    padding: 0 12px;
     display: flex;
     align-items: center;
     gap: 5px;
     background: var(--bg-editor);
     border-top: 1px solid var(--border-subtle);
-    font-size: 11.5px;
+    font-size: 11px;
+    font-family: var(--font-mono);
     color: var(--text-muted);
   }
 
   .crumb-sep {
-    opacity: 0.45;
+    opacity: 0.4;
   }
 
   .crumb.leaf {
@@ -201,44 +202,42 @@
 
   .save-chip {
     margin-left: auto;
-    font-size: 11px;
-    padding: 1px 7px;
-    border-radius: 4px;
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    padding: 0 6px;
+    height: 17px;
+    border-radius: 2px;
     background: var(--accent-soft);
     color: var(--accent);
   }
 
-  .save-chip:hover {
-    background: rgba(224, 145, 69, 0.28);
-  }
-
   .external-banner {
-    padding: 6px 14px;
-    background: rgba(224, 145, 69, 0.12);
-    border-top: 1px solid rgba(224, 145, 69, 0.35);
+    padding: 5px 12px;
+    background: rgba(216, 154, 74, 0.12);
+    border-top: 1px solid rgba(216, 154, 74, 0.35);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--text-primary);
   }
 
   .banner-actions {
     display: flex;
-    gap: 8px;
+    gap: 6px;
   }
 
   .banner-actions button {
-    padding: 3px 9px;
-    border-radius: 5px;
-    font-size: 11.5px;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-size: 11px;
     background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
   }
 
   .banner-actions button.primary {
     background: var(--accent);
-    color: #111216;
+    color: #0b0e14;
     border-color: transparent;
     font-weight: 500;
   }

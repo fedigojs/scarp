@@ -11,17 +11,34 @@
   import WelcomeView from "./lib/components/WelcomeView.svelte";
   import QuickOpen from "./lib/components/QuickOpen.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
+  import DiffView from "./lib/editor/DiffView.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
+  let gitChangesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
 
   let unsubs: Array<() => void> = [];
 
-  // Prune CodeMirror state cache whenever tabs close.
   $effect(() => {
     editorRef?.pruneCache(ide.openTabIdSet);
   });
+
+  function openCommitPanel() {
+    ide.sidebarTool = "git";
+    ide.sidebarVisible = true;
+    void ide.refreshGit();
+  }
+
+  function toggleGitLog() {
+    if (ide.bottomVisible && ide.bottomTab === "git") {
+      ide.bottomVisible = false;
+    } else {
+      ide.bottomTab = "git";
+      ide.bottomVisible = true;
+      void ide.refreshGitLog();
+    }
+  }
 
   function handleMenuCommand(cmd: string) {
     switch (cmd) {
@@ -55,10 +72,30 @@
       case "toggle-bottom":
         ide.bottomVisible = !ide.bottomVisible;
         break;
+      case "git-commit":
+        openCommitPanel();
+        break;
+      case "git-log":
+        toggleGitLog();
+        break;
+      case "git-fetch":
+        void ide.fetchRepo();
+        break;
+      case "git-pull":
+        void ide.pullRepo();
+        break;
+      case "git-push":
+        void ide.pushRepo();
+        break;
     }
   }
 
   function handleGlobalKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && ide.activeDiff && !ide.quickOpenVisible) {
+      ide.closeDiff();
+      return;
+    }
+
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
     const key = e.key.toLowerCase();
@@ -93,10 +130,21 @@
     } else if (key === "n") {
       e.preventDefault();
       ide.startInlineCreate("file");
+    } else if (key === "k" && e.shiftKey) {
+      e.preventDefault();
+      void ide.pushRepo();
+    } else if (key === "k") {
+      e.preventDefault();
+      openCommitPanel();
+    } else if (key === "9") {
+      e.preventDefault();
+      toggleGitLog();
+    } else if (key === "t") {
+      e.preventDefault();
+      void ide.pullRepo();
     }
   }
 
-  // Drag resizing for sidebar and bottom panel
   let dragging = $state<"sidebar" | "bottom" | null>(null);
 
   function startSidebarResize(e: MouseEvent) {
@@ -106,7 +154,7 @@
     const startW = ide.sidebarWidth;
 
     const onMove = (ev: MouseEvent) => {
-      ide.sidebarWidth = Math.max(180, Math.min(520, startW + (ev.clientX - startX)));
+      ide.sidebarWidth = Math.max(190, Math.min(540, startW + (ev.clientX - startX)));
     };
     const onUp = () => {
       dragging = null;
@@ -124,7 +172,7 @@
     const startH = ide.bottomHeight;
 
     const onMove = (ev: MouseEvent) => {
-      ide.bottomHeight = Math.max(120, Math.min(520, startH - (ev.clientY - startY)));
+      ide.bottomHeight = Math.max(150, Math.min(580, startH - (ev.clientY - startY)));
     };
     const onUp = () => {
       dragging = null;
@@ -168,9 +216,9 @@
   <ProjectTabs />
 
   <div class="workspace-body">
-    <!-- JetBrains-style left tool rail -->
     <nav class="rail" aria-label="Tool Windows">
       <button
+        type="button"
         class="rail-btn"
         class:active={ide.sidebarVisible && ide.sidebarTool === "files"}
         title="Project Files (Cmd+B)"
@@ -183,44 +231,67 @@
           }
         }}
       >
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M1.75 4.25A1.25 1.25 0 0 1 3 3h2.6l1.3 1.5H13a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 13H3a1.25 1.25 0 0 1-1.25-1.25v-7.5Z" />
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z" />
         </svg>
       </button>
 
       <button
+        type="button"
         class="rail-btn"
         class:active={ide.sidebarVisible && ide.sidebarTool === "git"}
-        title="Git Commit (Stage 2)"
+        title="Commit / Git Changes (Cmd+K)"
         onclick={() => {
           if (ide.sidebarVisible && ide.sidebarTool === "git") {
             ide.sidebarVisible = false;
           } else {
-            ide.sidebarTool = "git";
-            ide.sidebarVisible = true;
+            openCommitPanel();
           }
         }}
       >
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4">
-          <circle cx="4.5" cy="3.5" r="1.75" />
-          <circle cx="4.5" cy="12.5" r="1.75" />
-          <circle cx="11.5" cy="6.5" r="1.75" />
-          <path d="M4.5 5.25v5.5M4.5 5.5c0 2 7 0 7 2.5" />
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4">
+          <circle cx="4.5" cy="3.5" r="1.6" />
+          <circle cx="4.5" cy="12.5" r="1.6" />
+          <circle cx="11.5" cy="6.5" r="1.6" />
+          <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
         </svg>
+        {#if gitChangesCount > 0}
+          <span class="rail-badge">{gitChangesCount > 99 ? "99" : gitChangesCount}</span>
+        {/if}
       </button>
 
       <div class="rail-spacer"></div>
 
       <button
+        type="button"
         class="rail-btn"
-        class:active={ide.bottomVisible && ide.bottomTab === "activity"}
-        title="Activity Log (Cmd+J)"
-        onclick={() => {
-          ide.bottomTab = "activity";
-          ide.bottomVisible = !ide.bottomVisible;
-        }}
+        class:active={ide.bottomVisible && ide.bottomTab === "git"}
+        title="Git Log & Graph (Cmd+9)"
+        onclick={toggleGitLog}
       >
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4">
+          <circle cx="4.5" cy="4" r="1.5" />
+          <circle cx="4.5" cy="12" r="1.5" />
+          <circle cx="11.5" cy="8" r="1.5" />
+          <path d="M4.5 5.5v5M5.8 4.8 10.2 7.2M10.2 8.8 5.8 11.2" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="rail-btn"
+        class:active={ide.bottomVisible && ide.bottomTab === "activity"}
+        title="Activity Log"
+        onclick={() => {
+          if (ide.bottomVisible && ide.bottomTab === "activity") {
+            ide.bottomVisible = false;
+          } else {
+            ide.bottomTab = "activity";
+            ide.bottomVisible = true;
+          }
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
           <polyline points="2 9 5 9 7 4 9.5 12 11.5 8 14 8" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
@@ -242,7 +313,9 @@
       <div class="editor-area">
         <TabBar />
 
-        {#if ide.activeTab}
+        {#if ide.activeDiff}
+          <DiffView activeDiff={ide.activeDiff} />
+        {:else if ide.activeTab}
           {#if ide.activeTab.isBinary}
             <div class="binary-notice">
               <h3>Binary file</h3>
@@ -308,25 +381,25 @@
 
   .rail {
     width: var(--rail-w);
-    background: var(--bg-surface);
+    background: var(--bg-bar);
     border-right: 1px solid var(--border-subtle);
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 8px 0;
-    gap: 6px;
+    padding: 6px 0;
+    gap: 4px;
     flex-shrink: 0;
   }
 
   .rail-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--text-muted);
-    transition: background 0.12s, color 0.12s;
+    position: relative;
   }
 
   .rail-btn:hover {
@@ -335,8 +408,25 @@
   }
 
   .rail-btn.active {
-    background: var(--accent-soft);
+    background: var(--bg-active);
     color: var(--accent);
+  }
+
+  .rail-badge {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    color: #0b0e14;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
   }
 
   .rail-spacer {
@@ -345,17 +435,17 @@
 
   .sidebar-slot {
     flex-shrink: 0;
-    min-width: 180px;
+    min-width: 190px;
     height: 100%;
     overflow: hidden;
   }
 
   .v-resizer {
-    width: 3px;
+    width: 2px;
     cursor: col-resize;
     background: var(--border-subtle);
     flex-shrink: 0;
-    transition: background 0.12s;
+    transition: background 0.1s;
   }
 
   .v-resizer:hover {
@@ -385,11 +475,11 @@
   }
 
   .h-resizer {
-    height: 3px;
+    height: 2px;
     cursor: row-resize;
     background: var(--border-subtle);
     flex-shrink: 0;
-    transition: background 0.12s;
+    transition: background 0.1s;
   }
 
   .h-resizer:hover {
@@ -414,12 +504,12 @@
   .binary-notice h3 {
     margin: 0;
     color: var(--text-primary);
-    font-size: 15px;
+    font-size: 14px;
   }
 
   .binary-notice p {
     margin: 0;
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .binary-notice code {

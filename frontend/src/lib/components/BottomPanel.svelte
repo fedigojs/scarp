@@ -1,18 +1,24 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+  import GitLogPanel from "./GitLogPanel.svelte";
 </script>
 
 <section class="bottom-panel">
   <div class="header">
     <div class="tabs">
       <button
+        type="button"
         class="tab"
         class:active={ide.bottomTab === "git"}
-        onclick={() => (ide.bottomTab = "git")}
+        onclick={() => {
+          ide.bottomTab = "git";
+          void ide.refreshGitLog();
+        }}
       >
         Git Log
       </button>
       <button
+        type="button"
         class="tab"
         class:active={ide.bottomTab === "activity"}
         onclick={() => (ide.bottomTab = "activity")}
@@ -25,6 +31,7 @@
     </div>
 
     <button
+      type="button"
       class="close-btn"
       title="Hide Bottom Panel (Cmd+J)"
       onclick={() => (ide.bottomVisible = false)}
@@ -33,15 +40,9 @@
     </button>
   </div>
 
-  <div class="body">
+  <div class="body" class:padded={ide.bottomTab === "activity"}>
     {#if ide.bottomTab === "git"}
-      <div class="git-stage-info">
-        <span class="chip">Next Up · Stage 2</span>
-        <p>
-          <strong>Git Log &amp; Branch Graph</strong> will dock right here — JetBrains-style 3-pane layout:
-          Branch filter on the left, SVG commit graph in the center, and commit file list + side-by-side diff on the right.
-        </p>
-      </div>
+      <GitLogPanel />
     {:else}
       <div class="log-list">
         {#if ide.activity.length === 0}
@@ -50,7 +51,13 @@
           {#each ide.activity as item (item.id)}
             <div class="log-row">
               <span class="time">{item.time}</span>
-              <span class="kind" class:save={item.kind === "save"} class:fs={item.kind === "fs"} class:error={item.kind === "error"}>
+              <span
+                class="kind"
+                class:save={item.kind === "save"}
+                class:fs={item.kind === "fs"}
+                class:git={item.kind === "git"}
+                class:error={item.kind === "error"}
+              >
                 {item.kind}
               </span>
               <span class="msg">{item.message}</span>
@@ -73,56 +80,66 @@
   }
 
   .header {
-    height: 30px;
-    padding: 0 10px;
+    height: 28px;
+    padding: 0 8px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-bar);
     flex-shrink: 0;
   }
 
   .tabs {
     display: flex;
-    align-items: center;
-    gap: 4px;
+    align-items: stretch;
+    height: 100%;
+    gap: 2px;
   }
 
   .tab {
-    height: 22px;
-    padding: 0 8px;
-    border-radius: 5px;
-    font-size: 12px;
+    height: 100%;
+    padding: 0 10px;
+    font-size: 11.5px;
     color: var(--text-muted);
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    position: relative;
   }
 
   .tab:hover {
     color: var(--text-secondary);
-    background: var(--bg-hover);
   }
 
   .tab.active {
     color: var(--text-primary);
-    background: var(--bg-active);
+  }
+
+  .tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--accent);
   }
 
   .pill {
     font-size: 10px;
     font-family: var(--font-mono);
-    padding: 0 5px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--text-secondary);
+    padding: 0 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-muted);
   }
 
   .close-btn {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    font-size: 15px;
+    width: 20px;
+    height: 20px;
+    border-radius: 2px;
+    font-size: 14px;
     color: var(--text-muted);
   }
 
@@ -133,44 +150,21 @@
 
   .body {
     flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .body.padded {
     overflow: auto;
-    padding: 10px 14px;
-  }
-
-  .git-stage-info {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    color: var(--text-secondary);
-    font-size: 12.5px;
-    max-width: 660px;
-  }
-
-  .git-stage-info p {
-    margin: 0;
-    line-height: 1.5;
-  }
-
-  .git-stage-info strong {
-    color: var(--text-primary);
-  }
-
-  .chip {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 8px;
-    border-radius: 4px;
-    background: var(--accent-soft);
-    color: var(--accent);
+    padding: 8px 12px;
   }
 
   .log-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: 11px;
   }
 
   .log-row {
@@ -184,9 +178,9 @@
   }
 
   .kind {
-    width: 42px;
+    width: 38px;
     text-transform: uppercase;
-    font-size: 10px;
+    font-size: 9.5px;
     color: var(--blue);
   }
 
@@ -195,7 +189,11 @@
   }
 
   .kind.fs {
-    color: var(--accent);
+    color: var(--dirty);
+  }
+
+  .kind.git {
+    color: var(--purple);
   }
 
   .kind.error {

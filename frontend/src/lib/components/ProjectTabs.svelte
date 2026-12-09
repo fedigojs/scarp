@@ -1,14 +1,14 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
 
+  // Restrained low-saturation architectural palette for project monograms
   const AVATAR_PALETTE = [
-    { bg: "rgba(224, 145, 69, 0.22)", fg: "#e8a05a" }, // copper
-    { bg: "rgba(88, 148, 246, 0.22)", fg: "#78adff" }, // cobalt
-    { bg: "rgba(93, 194, 132, 0.22)", fg: "#6ed395" }, // emerald
-    { bg: "rgba(186, 128, 245, 0.22)", fg: "#cc9eff" }, // violet
-    { bg: "rgba(94, 196, 212, 0.22)", fg: "#75d4e3" }, // teal
-    { bg: "rgba(229, 107, 115, 0.22)", fg: "#f0848b" }, // rose
-    { bg: "rgba(229, 192, 123, 0.22)", fg: "#ebd08f" }, // gold
+    { bg: "#1f2633", fg: "#8ab4f8" },
+    { bg: "#212926", fg: "#7cc99a" },
+    { bg: "#29232d", fg: "#be9cf2" },
+    { bg: "#2a251f", fg: "#d8ad6a" },
+    { bg: "#1e292c", fg: "#76c4d1" },
+    { bg: "#2c2224", fg: "#e0878f" },
   ];
 
   function projectAvatar(name: string) {
@@ -35,6 +35,7 @@
         {@const active = project.info.root === ide.activeProjectRoot}
         {@const avatar = projectAvatar(project.info.name)}
         {@const dirty = ide.hasDirtyTabs(project.info.root)}
+        {@const changesCount = project.gitStatus?.changes?.length ?? 0}
         <div
           class="project-tab"
           class:active
@@ -65,12 +66,16 @@
           </span>
           <span class="name">{project.info.name}</span>
 
-          {#if project.info.isGitRepo}
-            <span class="git-badge" title="Git repository">git</span>
+          {#if project.gitStatus?.isRepo && project.gitStatus.branch}
+            <span class="branch-tag">{project.gitStatus.branch}</span>
+          {/if}
+
+          {#if changesCount > 0}
+            <span class="chg-count" title={`${changesCount} Git changes`}>{changesCount}</span>
           {/if}
 
           {#if dirty}
-            <span class="dirty-dot" title="Unsaved files in this project"></span>
+            <span class="dirty-dot" title="Unsaved files"></span>
           {/if}
 
           <button
@@ -147,20 +152,17 @@
 
 <style>
   .project-bar {
-    height: 31px;
-    background: #13151b;
+    height: 28px;
+    background: #101216;
     border-bottom: 1px solid var(--border-subtle);
     display: flex;
     align-items: stretch;
-    padding: 0 8px;
     flex-shrink: 0;
-    position: relative;
   }
 
   .project-tabs {
     display: flex;
-    align-items: center;
-    gap: 4px;
+    align-items: stretch;
     flex: 1;
     min-width: 0;
     overflow-x: auto;
@@ -172,51 +174,58 @@
   }
 
   .project-tab {
-    height: 25px;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 0 7px 0 6px;
-    border-radius: 6px;
-    background: transparent;
-    border: 1px solid transparent;
+    gap: 6px;
+    padding: 0 8px 0 9px;
+    border-right: 1px solid var(--border-subtle);
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: 11.5px;
     cursor: pointer;
     flex-shrink: 0;
-    max-width: 220px;
-    transition: background 0.12s, color 0.12s, border-color 0.12s;
+    max-width: 240px;
+    position: relative;
+    transition: background 0.1s, color 0.1s;
   }
 
   .project-tab:hover {
-    background: var(--bg-hover);
+    background: #171a20;
     color: var(--text-secondary);
   }
 
   .project-tab.active {
-    background: var(--bg-elevated);
-    border-color: var(--border-strong);
+    background: var(--bg-surface);
     color: var(--text-primary);
-    box-shadow: inset 0 -1.5px 0 var(--accent);
+  }
+
+  .project-tab.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    background: var(--accent);
   }
 
   .avatar {
-    width: 17px;
-    height: 17px;
-    border-radius: 4px;
-    font-size: 9.5px;
+    width: 15px;
+    height: 15px;
+    border-radius: 2px;
+    font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.02em;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.06);
   }
 
   .avatar.small {
-    width: 20px;
-    height: 20px;
-    font-size: 10px;
+    width: 18px;
+    height: 18px;
+    font-size: 9.5px;
   }
 
   .name {
@@ -226,40 +235,44 @@
     font-weight: 500;
   }
 
-  .git-badge {
-    font-size: 9.5px;
+  .branch-tag {
+    font-size: 10px;
     font-family: var(--font-mono);
-    padding: 0 4px;
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.06);
     color: var(--text-muted);
-    line-height: 1.5;
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .project-tab.active .git-badge {
-    background: var(--accent-soft);
+  .chg-count {
+    font-size: 10px;
+    font-family: var(--font-mono);
     color: var(--accent);
+    background: var(--accent-soft);
+    padding: 0 4px;
+    border-radius: 2px;
+    line-height: 1.45;
   }
 
   .dirty-dot {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--dirty);
     flex-shrink: 0;
   }
 
   .close-btn {
     width: 16px;
     height: 16px;
-    border-radius: 4px;
+    border-radius: 2px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-size: 13px;
     color: var(--text-muted);
     opacity: 0;
-    transition: opacity 0.1s, background 0.1s, color 0.1s;
   }
 
   .project-tab:hover .close-btn,
@@ -268,27 +281,26 @@
   }
 
   .close-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--text-primary);
   }
 
   .add-btn,
   .recent-btn {
-    width: 24px;
-    height: 24px;
-    border-radius: 5px;
+    width: 28px;
+    height: 100%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--text-muted);
-    font-size: 15px;
+    font-size: 14px;
     flex-shrink: 0;
-    transition: background 0.12s, color 0.12s;
+    border-right: 1px solid var(--border-subtle);
   }
 
   .recent-btn {
-    font-size: 11px;
-    width: 20px;
+    font-size: 10px;
+    width: 22px;
   }
 
   .add-btn:hover,
@@ -301,7 +313,7 @@
   .recent-wrap {
     position: relative;
     display: inline-flex;
-    align-items: center;
+    align-items: stretch;
   }
 
   .menu-backdrop {
@@ -313,34 +325,34 @@
 
   .recent-menu {
     position: fixed;
-    top: 72px;
+    top: 66px;
     left: 16px;
     min-width: 280px;
     max-width: 380px;
     background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
-    padding: 6px;
+    border-radius: var(--radius-md);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+    padding: 4px;
     z-index: 50;
   }
 
   .recent-title {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--text-muted);
-    padding: 4px 8px 6px;
+    padding: 4px 8px 5px;
   }
 
   .recent-item {
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 6px 8px;
-    border-radius: 6px;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
     text-align: left;
   }
 
@@ -355,13 +367,13 @@
   }
 
   .recent-name {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-primary);
   }
 
   .recent-path {
-    font-size: 11px;
+    font-size: 10.5px;
     font-family: var(--font-mono);
     color: var(--text-muted);
     overflow: hidden;
