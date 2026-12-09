@@ -5,13 +5,14 @@
   let breadcrumbs = $derived(
     ide.activeTab ? ide.activeTab.relPath.split("/") : []
   );
+  let showingEditor = $derived(!!ide.activeTab && !ide.activeDiff && !ide.activeConflict);
 </script>
 
 {#if ide.tabs.length > 0}
   <div class="tabbar-wrap">
     <div class="tabs" role="tablist">
       {#each ide.tabs as tab (tab.id)}
-        {@const active = !ide.activeDiff && tab.id === ide.activeTabId}
+        {@const active = !ide.activeDiff && !ide.activeConflict && tab.id === ide.activeTabId}
         <div
           class="tab"
           class:active
@@ -53,7 +54,7 @@
       {/each}
     </div>
 
-    {#if ide.activeTab && !ide.activeDiff}
+    {#if showingEditor && ide.activeTab}
       <div class="breadcrumbs">
         {#each breadcrumbs as part, i}
           {#if i > 0}
@@ -61,11 +62,34 @@
           {/if}
           <span class="crumb" class:leaf={i === breadcrumbs.length - 1}>{part}</span>
         {/each}
-        {#if ide.activeTab.dirty}
-          <button type="button" class="save-chip" onclick={() => ide.saveActiveTab()}>
-            Save ⌘S
-          </button>
-        {/if}
+
+        <div class="crumb-actions">
+          {#if ide.gitStatus?.isRepo && !ide.activeTab.isBinary}
+            <button
+              type="button"
+              class="crumb-btn"
+              class:active={ide.blameEnabled}
+              title="Toggle Inline Git Blame (Annotate)"
+              onclick={() => void ide.toggleBlame()}
+            >
+              Annotate
+            </button>
+            <button
+              type="button"
+              class="crumb-btn"
+              title="Show Git File History"
+              onclick={() => void ide.openFileHistory(ide.activeTab!.relPath)}
+            >
+              History
+            </button>
+          {/if}
+
+          {#if ide.activeTab.dirty}
+            <button type="button" class="save-chip" onclick={() => ide.saveActiveTab()}>
+              Save ⌘S
+            </button>
+          {/if}
+        </div>
       </div>
 
       {#if ide.activeTab.externalChange}
@@ -180,8 +204,8 @@
   }
 
   .breadcrumbs {
-    height: 22px;
-    padding: 0 12px;
+    height: 23px;
+    padding: 0 10px 0 12px;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -200,8 +224,35 @@
     color: var(--text-secondary);
   }
 
-  .save-chip {
+  .crumb-actions {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .crumb-btn {
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    padding: 0 6px;
+    height: 17px;
+    border-radius: 2px;
+    color: var(--text-muted);
+    border: 1px solid transparent;
+  }
+
+  .crumb-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .crumb-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: rgba(78, 142, 247, 0.35);
+  }
+
+  .save-chip {
     font-family: var(--font-ui);
     font-size: 10.5px;
     padding: 0 6px;

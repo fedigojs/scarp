@@ -7,15 +7,19 @@ export {
 };
 
 export type {
+    BlameLine,
     BranchInfo,
     CommitDetail,
     CommitEntry,
     CommitFileChange,
     CommitRef,
+    ConflictChunk,
+    ConflictFile,
     DiffHunk,
     FileChange,
     FileDiff,
     GraphEdge,
+    RebaseTodoItem,
     RepoStatus,
     StashEntry
 } from "./models.js";

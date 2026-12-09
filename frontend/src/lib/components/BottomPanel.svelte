@@ -20,6 +20,17 @@
       <button
         type="button"
         class="tab"
+        class:active={ide.bottomTab === "history"}
+        onclick={() => (ide.bottomTab = "history")}
+      >
+        File History
+        {#if ide.fileHistoryPath}
+          <span class="pill">{ide.fileHistoryPath.split("/").pop()}</span>
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="tab"
         class:active={ide.bottomTab === "activity"}
         onclick={() => (ide.bottomTab = "activity")}
       >
@@ -43,6 +54,33 @@
   <div class="body" class:padded={ide.bottomTab === "activity"}>
     {#if ide.bottomTab === "git"}
       <GitLogPanel />
+    {:else if ide.bottomTab === "history"}
+      <div class="history-view">
+        {#if !ide.fileHistoryPath}
+          <div class="empty">Open a file and click <strong>History</strong> in the breadcrumb bar to view its Git history.</div>
+        {:else if ide.fileHistoryEntries.length === 0}
+          <div class="empty">No commit history found for <code>{ide.fileHistoryPath}</code>.</div>
+        {:else}
+          <div class="hist-hdr">
+            <span>History for <code>{ide.fileHistoryPath}</code> ({ide.fileHistoryEntries.length} revisions)</span>
+          </div>
+          <div class="hist-list">
+            {#each ide.fileHistoryEntries as entry (entry.hash)}
+              <button
+                type="button"
+                class="hist-row"
+                onclick={() => void ide.openCommitDiff(entry.hash, ide.fileHistoryPath!)}
+                title="Open Side-by-Side Diff for this revision"
+              >
+                <span class="h-hash">{entry.shortHash}</span>
+                <span class="h-sub">{entry.subject}</span>
+                <span class="h-auth">{entry.author}</span>
+                <span class="h-date">{entry.relDate}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
     {:else}
       <div class="log-list">
         {#if ide.activity.length === 0}
@@ -159,6 +197,84 @@
     padding: 8px 12px;
   }
 
+  .history-view {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-editor);
+  }
+
+  .hist-hdr {
+    height: 26px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .hist-hdr code {
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+  }
+
+  .hist-list {
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .hist-row {
+    width: 100%;
+    height: 25px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+  }
+
+  .hist-row:hover {
+    background: var(--bg-hover);
+  }
+
+  .h-hash {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent);
+    width: 60px;
+    flex-shrink: 0;
+  }
+
+  .h-sub {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .h-auth {
+    font-size: 11px;
+    color: var(--text-muted);
+    width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .h-date {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    width: 90px;
+    text-align: right;
+  }
+
   .log-list {
     display: flex;
     flex-direction: column;
@@ -205,8 +321,14 @@
   }
 
   .empty {
+    padding: 14px;
     color: var(--text-muted);
     font-family: var(--font-ui);
     font-size: 12px;
+  }
+
+  .empty code {
+    font-family: var(--font-mono);
+    color: var(--text-primary);
   }
 </style>

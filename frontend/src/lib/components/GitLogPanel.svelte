@@ -26,6 +26,7 @@
   let searchInput = $state("");
   let creatingBranch = $state(false);
   let newBranchName = $state("");
+  let resetMenuOpen = $state(false);
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   function onSearchInput() {
@@ -142,6 +143,17 @@
                   }}
                 >
                   ↗
+                </button>
+                <button
+                  type="button"
+                  class="bact"
+                  title="Merge into current branch"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void ide.mergeBranch(b.name);
+                  }}
+                >
+                  ⑂
                 </button>
                 <button
                   type="button"
@@ -313,6 +325,78 @@
             >
               {detail.shortHash}
             </button>
+          </div>
+
+          <div class="d-actions">
+            <button
+              type="button"
+              class="dact"
+              disabled={ide.gitBusy}
+              title="Cherry-pick this commit onto current branch"
+              onclick={() => void ide.cherryPickCommit(detail.hash)}
+            >
+              Cherry-pick
+            </button>
+            <button
+              type="button"
+              class="dact"
+              disabled={ide.gitBusy}
+              title="Create a revert commit"
+              onclick={() => void ide.revertCommit(detail.hash)}
+            >
+              Revert
+            </button>
+            <button
+              type="button"
+              class="dact"
+              disabled={ide.gitBusy}
+              title="Interactive Rebase commits above this commit"
+              onclick={() => void ide.openInteractiveRebase(detail.hash, detail.shortHash)}
+            >
+              Rebase -i
+            </button>
+            <div class="reset-wrap">
+              <button
+                type="button"
+                class="dact"
+                disabled={ide.gitBusy}
+                onclick={() => (resetMenuOpen = !resetMenuOpen)}
+              >
+                Reset ▾
+              </button>
+              {#if resetMenuOpen}
+                <div class="reset-pop">
+                  <button
+                    type="button"
+                    onclick={() => {
+                      resetMenuOpen = false;
+                      void ide.resetBranch(detail.hash, "soft");
+                    }}
+                  >
+                    Soft (keep staged)
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => {
+                      resetMenuOpen = false;
+                      void ide.resetBranch(detail.hash, "mixed");
+                    }}
+                  >
+                    Mixed (keep working)
+                  </button>
+                  <button
+                    type="button"
+                    class="danger"
+                    onclick={() => {
+                      resetMenuOpen = false;
+                      void ide.resetBranch(detail.hash, "hard");
+                    }}
+                  >
+                    Hard (discard all)
+                  </button>
+                </div>
+              {/if}
+            </div>
           </div>
         </div>
 
@@ -697,6 +781,71 @@
 
   .hash-btn:hover {
     background: var(--accent-soft);
+  }
+
+  .d-actions {
+    margin-top: 7px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    position: relative;
+  }
+
+  .dact {
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 2px;
+    font-size: 10.5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+  }
+
+  .dact:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .dact:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .reset-wrap {
+    position: relative;
+  }
+
+  .reset-pop {
+    position: absolute;
+    right: 0;
+    top: 23px;
+    width: 150px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+    padding: 3px;
+    display: flex;
+    flex-direction: column;
+    z-index: 40;
+  }
+
+  .reset-pop button {
+    padding: 4px 7px;
+    text-align: left;
+    font-size: 11px;
+    border-radius: 2px;
+    color: var(--text-secondary);
+  }
+
+  .reset-pop button:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .reset-pop button.danger {
+    color: var(--red);
   }
 
   .df-row {

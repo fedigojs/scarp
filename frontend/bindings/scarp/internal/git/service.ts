@@ -15,10 +15,31 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AbortMerge aborts an in-progress merge.
+ */
+export function AbortMerge(repoRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(386799330, repoRoot);
+}
+
+/**
+ * AbortRebase aborts an in-progress rebase.
+ */
+export function AbortRebase(repoRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(3693441322, repoRoot);
+}
+
+/**
  * CheckoutBranch checks out an existing local branch (or creates a tracking local branch from a remote).
  */
 export function CheckoutBranch(repoRoot: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(2399068940, repoRoot, name);
+}
+
+/**
+ * CherryPick applies a single commit onto the current branch.
+ */
+export function CherryPick(repoRoot: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(3781643496, repoRoot, hash);
 }
 
 /**
@@ -29,10 +50,24 @@ export function Commit(repoRoot: string, message: string, amend: boolean): $Canc
 }
 
 /**
+ * ContinueRebase continues an in-progress rebase after conflicts are resolved.
+ */
+export function ContinueRebase(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(3317259833, repoRoot);
+}
+
+/**
  * CreateBranch creates a new branch (optionally checking it out immediately).
  */
 export function CreateBranch(repoRoot: string, name: string, startPoint: string, checkout: boolean): $CancellablePromise<void> {
     return $Call.ByID(916742628, repoRoot, name, startPoint, checkout);
+}
+
+/**
+ * CreateTag creates a lightweight tag on the specified commit hash.
+ */
+export function CreateTag(repoRoot: string, tagName: string, hash: string): $CancellablePromise<void> {
+    return $Call.ByID(314938292, repoRoot, tagName, hash);
 }
 
 /**
@@ -57,10 +92,25 @@ export function DiscardHunk(repoRoot: string, patch: string): $CancellablePromis
 }
 
 /**
+ * ExecuteInteractiveRebase performs a non-interactive `git rebase -i` using the caller's exact todo list.
+ * Supports pick, reword, squash, fixup, drop, and commit reordering!
+ */
+export function ExecuteInteractiveRebase(repoRoot: string, ontoHash: string, items: $models.RebaseTodoItem[] | null): $CancellablePromise<string> {
+    return $Call.ByID(3519115921, repoRoot, ontoHash, items);
+}
+
+/**
  * Fetch fetches all remotes and prunes stale tracking branches.
  */
 export function Fetch(repoRoot: string): $CancellablePromise<string> {
     return $Call.ByID(2840987456, repoRoot);
+}
+
+/**
+ * GetBlame returns line-by-line git blame metadata for inline Annotate.
+ */
+export function GetBlame(repoRoot: string, relPath: string): $CancellablePromise<$models.BlameLine[] | null> {
+    return $Call.ByID(86166387, repoRoot, relPath);
 }
 
 /**
@@ -85,6 +135,13 @@ export function GetCommitFileDiff(repoRoot: string, hash: string, relPath: strin
 }
 
 /**
+ * GetConflictFile reads :1 (base), :2 (ours), :3 (theirs), and working tree content for a conflicted file.
+ */
+export function GetConflictFile(repoRoot: string, relPath: string): $CancellablePromise<$models.ConflictFile | null> {
+    return $Call.ByID(833674376, repoRoot, relPath);
+}
+
+/**
  * GetFileDiff returns side-by-side Old/New content and structured hunks for a working tree or staged file.
  */
 export function GetFileDiff(repoRoot: string, relPath: string, staged: boolean): $CancellablePromise<$models.FileDiff | null> {
@@ -92,10 +149,24 @@ export function GetFileDiff(repoRoot: string, relPath: string, staged: boolean):
 }
 
 /**
+ * GetFileHistory returns commit entries that touched relPath (following renames).
+ */
+export function GetFileHistory(repoRoot: string, relPath: string, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
+    return $Call.ByID(2593666322, repoRoot, relPath, limit);
+}
+
+/**
  * GetLog returns topological commit history with computed SVG graph lanes.
  */
 export function GetLog(repoRoot: string, branchFilter: string, searchQuery: string, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
     return $Call.ByID(746239926, repoRoot, branchFilter, searchQuery, limit);
+}
+
+/**
+ * GetRebaseTodo returns commits in chronological order (oldest -> newest) from ontoHash..HEAD.
+ */
+export function GetRebaseTodo(repoRoot: string, ontoHash: string): $CancellablePromise<$models.RebaseTodoItem[] | null> {
+    return $Call.ByID(1508816384, repoRoot, ontoHash);
 }
 
 /**
@@ -113,6 +184,14 @@ export function GetStatus(repoRoot: string): $CancellablePromise<$models.RepoSta
 }
 
 /**
+ * MergeBranch merges targetBranch into the currently checked-out branch.
+ * Returns a status string ("merged" or "conflicts") so UI can open 3-way merge when needed.
+ */
+export function MergeBranch(repoRoot: string, targetBranch: string): $CancellablePromise<string> {
+    return $Call.ByID(20852124, repoRoot, targetBranch);
+}
+
+/**
  * Pull pulls changes from the upstream remote.
  */
 export function Pull(repoRoot: string): $CancellablePromise<string> {
@@ -124,6 +203,27 @@ export function Pull(repoRoot: string): $CancellablePromise<string> {
  */
 export function Push(repoRoot: string): $CancellablePromise<string> {
     return $Call.ByID(1836544172, repoRoot);
+}
+
+/**
+ * ResetBranch resets current HEAD to targetHash using mode: "soft", "mixed", or "hard".
+ */
+export function ResetBranch(repoRoot: string, targetHash: string, mode: string): $CancellablePromise<void> {
+    return $Call.ByID(3556110263, repoRoot, targetHash, mode);
+}
+
+/**
+ * ResolveConflict writes the resolved file contents and optionally stages the file to mark conflict resolved.
+ */
+export function ResolveConflict(repoRoot: string, relPath: string, resolvedContent: string, stageAfter: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2648590686, repoRoot, relPath, resolvedContent, stageAfter);
+}
+
+/**
+ * RevertCommit creates a new commit reverting the specified commit.
+ */
+export function RevertCommit(repoRoot: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(41759011, repoRoot, hash);
 }
 
 /**

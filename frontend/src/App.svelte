@@ -10,8 +10,10 @@
   import StatusBar from "./lib/components/StatusBar.svelte";
   import WelcomeView from "./lib/components/WelcomeView.svelte";
   import QuickOpen from "./lib/components/QuickOpen.svelte";
+  import InteractiveRebaseModal from "./lib/components/InteractiveRebaseModal.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
+  import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
@@ -91,9 +93,15 @@
   }
 
   function handleGlobalKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && ide.activeDiff && !ide.quickOpenVisible) {
-      ide.closeDiff();
-      return;
+    if (e.key === "Escape" && !ide.quickOpenVisible && !ide.rebaseDialog) {
+      if (ide.activeConflict) {
+        ide.closeConflict();
+        return;
+      }
+      if (ide.activeDiff) {
+        ide.closeDiff();
+        return;
+      }
     }
 
     const mod = e.metaKey || e.ctrlKey;
@@ -313,7 +321,9 @@
       <div class="editor-area">
         <TabBar />
 
-        {#if ide.activeDiff}
+        {#if ide.activeConflict}
+          <MergeView3Way activeConflict={ide.activeConflict} />
+        {:else if ide.activeDiff}
           <DiffView activeDiff={ide.activeDiff} />
         {:else if ide.activeTab}
           {#if ide.activeTab.isBinary}
@@ -329,6 +339,9 @@
                 content={ide.activeTab.content}
                 language={ide.activeTab.language}
                 version={ide.activeTab.version}
+                blameLines={ide.activeTabBlame}
+                blameEnabled={ide.blameEnabled}
+                onBlameClick={(hash) => void ide.jumpToCommit(hash)}
                 onChange={(id, next) => ide.updateTabContent(id, next)}
                 onCursorChange={(info) => (cursor = info)}
                 onSave={() => void ide.saveActiveTab()}
@@ -356,6 +369,7 @@
 
   <StatusBar {cursor} />
   <QuickOpen />
+  <InteractiveRebaseModal />
 </div>
 
 <style>

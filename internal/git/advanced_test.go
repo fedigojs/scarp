@@ -1,0 +1,161 @@
+package git
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestThreeWayMergeConflictAndResolution(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+
+	target := filepath.Join(repo, "config.go")
+	if err := os.WriteFile(target, []byte("package cfg\n\nconst Mode = \"base\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.StageAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Commit(repo, "base config", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create branch feature and edit Mode -> "feature"
+	if err := svc.CreateBranch(repo, "feature", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("package cfg\n\nconst Mode = \"feature\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.StageAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Commit(repo, "feature mode", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Switch back to main and edit Mode -> "main"
+	if err := svc.CheckoutBranch(repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("package cfg\n\nconst Mode = \"main\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.StageAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Commit(repo, "main mode", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Merge feature into main -> must report conflicts.
+	res, err := svc.MergeBranch(repo, "feature")
+	if err != nil {
+		t.Fatalf("MergeBranch error: %v", err)
+	}
+	if res != "conflicts" {
+		t.Fatalf("expected conflicts, got %q", res)
+	}
+
+	st, err := svc.GetStatus(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != "merging" || len(st.Changes) != 1 || !st.Changes[0].Conflicted {
+		t.Fatalf("expected merging state with 1 conflicted file, got %+v", st)
+	}
+
+	cf, err := svc.GetConflictFile(repo, "config.go")
+	if err != nil {
+		t.Fatalf("GetConflictFile failed: %v", err)
+	}
+	if !strings.Contains(cf.BaseContent, `"base"`) ||
+		!strings.Contains(cf.OursContent, `"main"`) ||
+		!strings.Contains(cf.TheirsContent, `"feature"`) ||
+		len(cf.Chunks) != 1 {
+		t.Fatalf("unexpected ConflictFile: %+v", cf)
+	}
+
+	// Resolve conflict and commit.
+	resolved := "package cfg\n\nconst Mode = \"merged\"\n"
+	if err := svc.ResolveConflict(repo, "config.go", resolved, true); err != nil {
+		t.Fatalf("ResolveConflict failed: %v", err)
+	}
+	if _, err := svc.Commit(repo, "merge feature into main", false); err != nil {
+		t.Fatalf("Commit after resolve failed: %v", err)
+	}
+}
+
+func TestBlameHistoryAndInteractiveRebase(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+
+	file := filepath.Join(repo, "notes.txt")
+	commits := []struct {
+		content string
+		msg     string
+	}{
+		{"first\n", "commit 1: base"},
+		{"first\nsecond\n", "commit 2: add second"},
+		{"first\nsecond\nthird\n", "commit 3: add third"},
+		{"first\nsecond\nthird\nfourth\n", "commit 4: temp drop"},
+	}
+
+	for _, c := range commits {
+		if err := os.WriteFile(file, []byte(c.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.StageAll(repo); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Commit(repo, c.msg, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Check File History
+	hist, err := svc.GetFileHistory(repo, "notes.txt", 20)
+	if err != nil || len(hist) != 4 {
+		t.Fatalf("expected 4 history entries, got %d err=%v", len(hist), err)
+	}
+
+	// Check Inline Blame
+	blame, err := svc.GetBlame(repo, "notes.txt")
+	if err != nil || len(blame) != 4 {
+		t.Fatalf("expected 4 blame lines, got %d err=%v", len(blame), err)
+	}
+	if blame[0].Author != "Scarp Tester" || blame[0].Line != 1 {
+		t.Fatalf("unexpected blame[0]: %+v", blame[0])
+	}
+
+	// Interactive Rebase from base commit: reword #2, squash #3 into #2, drop #4!
+	baseHash := hist[3].Hash
+	todo, err := svc.GetRebaseTodo(repo, baseHash)
+	if err != nil || len(todo) != 3 {
+		t.Fatalf("expected 3 todo items, got %d err=%v", len(todo), err)
+	}
+
+	todo[0].Action = "reword"
+	todo[0].NewMessage = "combined 2+3"
+	todo[1].Action = "squash"
+	todo[1].NewMessage = "combined 2+3 final"
+	todo[2].Action = "drop"
+
+	res, err := svc.ExecuteInteractiveRebase(repo, baseHash, todo)
+	if err != nil || res != "ok" {
+		t.Fatalf("ExecuteInteractiveRebase failed: res=%q err=%v", res, err)
+	}
+
+	afterLog, err := svc.GetLog(repo, "main", "", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterLog) != 2 {
+		t.Fatalf("expected 2 commits after squash+drop, got %d: %+v", len(afterLog), afterLog)
+	}
+	if afterLog[0].Subject != "combined 2+3 final" {
+		t.Fatalf("expected squashed message 'combined 2+3 final', got %q", afterLog[0].Subject)
+	}
+}

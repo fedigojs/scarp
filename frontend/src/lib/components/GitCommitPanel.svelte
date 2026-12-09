@@ -5,11 +5,14 @@
   let status = $derived(ide.gitStatus);
   let changes = $derived(status?.changes ?? []);
 
+  let conflictedFiles = $derived<FileChange[]>(
+    changes.filter((c) => c.conflicted)
+  );
   let stagedFiles = $derived<FileChange[]>(
-    changes.filter((c) => c.staged === "full" || c.staged === "partial")
+    changes.filter((c) => !c.conflicted && (c.staged === "full" || c.staged === "partial"))
   );
   let unstagedFiles = $derived<FileChange[]>(
-    changes.filter((c) => c.staged === "none" || c.staged === "partial" || c.untracked || c.conflicted)
+    changes.filter((c) => !c.conflicted && (c.staged === "none" || c.staged === "partial" || c.untracked))
   );
 
   let confirmDiscardPath = $state<string | null>(null);
@@ -109,7 +112,50 @@
       </div>
     {/if}
 
+    {#if status.state === "merging"}
+      <div class="state-banner">
+        <span>MERGE IN PROGRESS</span>
+        <button type="button" class="sb-btn danger" onclick={() => void ide.abortMerge()}>Abort</button>
+      </div>
+    {:else if status.state === "rebasing"}
+      <div class="state-banner">
+        <span>REBASE IN PROGRESS</span>
+        <div class="sb-acts">
+          <button type="button" class="sb-btn primary" onclick={() => void ide.continueRebase()}>Continue</button>
+          <button type="button" class="sb-btn danger" onclick={() => void ide.abortRebase()}>Abort</button>
+        </div>
+      </div>
+    {/if}
+
     <div class="changes-scroll">
+      {#if conflictedFiles.length > 0}
+        <div class="group">
+          <div class="group-hdr">
+            <span class="group-title conflict-title">Merge Conflicts <span class="cnt">{conflictedFiles.length}</span></span>
+          </div>
+          {#each conflictedFiles as ch (ch.path + ":conflict")}
+            {@const active = ide.activeConflict?.relPath === ch.path}
+            <div
+              class="file-row"
+              class:active
+              role="button"
+              tabindex="0"
+              onclick={() => void ide.openConflictMerge(ch.path)}
+              onkeydown={(e) => {
+                if (e.key === "Enter") void ide.openConflictMerge(ch.path);
+              }}
+            >
+              <span class="fcode" style:color="var(--red)" style:margin-left="0">!</span>
+              <span class="fname" style:color="var(--red)">{fileName(ch.path)}</span>
+              {#if dirName(ch.path)}
+                <span class="fdir">{dirName(ch.path)}</span>
+              {/if}
+              <span class="resolve-tag">3-Way</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+
       <!-- Staged Changes -->
       <div class="group">
         <div class="group-hdr">
@@ -471,6 +517,61 @@
 
   .empty p {
     margin: 0;
+  }
+
+  .state-banner {
+    padding: 5px 8px;
+    background: rgba(222, 93, 104, 0.14);
+    border-bottom: 1px solid rgba(222, 93, 104, 0.32);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--red);
+    flex-shrink: 0;
+  }
+
+  .sb-acts {
+    display: flex;
+    gap: 4px;
+  }
+
+  .sb-btn {
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 2px;
+    font-size: 10.5px;
+    font-weight: 500;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .sb-btn.primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #0b0e14;
+  }
+
+  .sb-btn.danger {
+    color: var(--red);
+    border-color: rgba(222, 93, 104, 0.45);
+  }
+
+  .conflict-title {
+    color: var(--red);
+  }
+
+  .resolve-tag {
+    margin-left: auto;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    padding: 0 5px;
+    border-radius: 2px;
+    background: rgba(222, 93, 104, 0.2);
+    color: var(--red);
   }
 
   .composer {

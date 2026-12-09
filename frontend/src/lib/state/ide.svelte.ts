@@ -8,11 +8,14 @@ import type {
   WorkspacesSnapshot,
 } from "../../../bindings/scarp/internal/workspace/models";
 import type {
+  BlameLine,
   BranchInfo,
   CommitDetail,
   CommitEntry,
+  ConflictFile,
   FileChange,
   FileDiff,
+  RebaseTodoItem,
   RepoStatus,
   StashEntry,
 } from "../../../bindings/scarp/internal/git/models";
@@ -40,6 +43,19 @@ export interface ActiveDiffTab {
   diff: FileDiff;
 }
 
+export interface ActiveConflictTab {
+  repoRoot: string;
+  relPath: string;
+  conflict: ConflictFile;
+}
+
+export interface RebaseDialogState {
+  repoRoot: string;
+  ontoHash: string;
+  ontoLabel: string;
+  items: RebaseTodoItem[];
+}
+
 export interface ProjectSession {
   info: WorkspaceInfo;
   treeMap: Record<string, FileEntry[]>;
@@ -50,7 +66,7 @@ export interface ProjectSession {
   activeTabId: string | null;
   loaded: boolean;
 
-  // Per-project Git state (JetBrains-style isolation)
+  // Per-project Git state
   gitStatus: RepoStatus | null;
   gitBranches: BranchInfo[];
   gitLog: CommitEntry[];
@@ -62,6 +78,13 @@ export interface ProjectSession {
   commitMessage: string;
   commitAmend: boolean;
   activeDiff: ActiveDiffTab | null;
+  activeConflict: ActiveConflictTab | null;
+
+  // File History & Inline Blame (Stage 3)
+  blameEnabled: boolean;
+  blameByRelPath: Record<string, BlameLine[]>;
+  fileHistoryPath: string | null;
+  fileHistoryEntries: CommitEntry[];
 }
 
 export interface ActivityItem {
@@ -72,7 +95,7 @@ export interface ActivityItem {
 }
 
 export type SidebarTool = "files" | "git";
-export type BottomTab = "git" | "activity";
+export type BottomTab = "git" | "history" | "activity";
 
 function parentDirOf(filePath: string): string {
   const normalized = filePath.replace(/\/+$/, "");
@@ -107,6 +130,12 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     commitMessage: "",
     commitAmend: false,
     activeDiff: null,
+    activeConflict: null,
+
+    blameEnabled: false,
+    blameByRelPath: {},
+    fileHistoryPath: null,
+    fileHistoryEntries: [],
   };
 }
 
@@ -122,15 +151,15 @@ class IDEStore {
   sidebarWidth = $state<number>(270);
   sidebarTool = $state<SidebarTool>("files");
   bottomVisible = $state<boolean>(false);
-  bottomHeight = $state<number>(280);
+  bottomHeight = $state<number>(290);
   bottomTab = $state<BottomTab>("git");
 
-  // Quick Open
+  // Quick Open & Rebase modal
   quickOpenVisible = $state<boolean>(false);
   quickOpenFiles = $state<QuickOpenEntry[]>([]);
   quickOpenLoading = $state<boolean>(false);
+  rebaseDialog = $state<RebaseDialogState | null>(null);
 
-  // Git async busy indicator
   gitBusy = $state<boolean>(false);
 
   // Status & logs
@@ -158,6 +187,17 @@ class IDEStore {
   gitLog = $derived<CommitEntry[]>(this.activeProject?.gitLog ?? []);
   gitStashes = $derived<StashEntry[]>(this.activeProject?.gitStashes ?? []);
   activeDiff = $derived<ActiveDiffTab | null>(this.activeProject?.activeDiff ?? null);
+  activeConflict = $derived<ActiveConflictTab | null>(this.activeProject?.activeConflict ?? null);
+
+  blameEnabled = $derived<boolean>(this.activeProject?.blameEnabled ?? false);
+  activeTabBlame = $derived<BlameLine[]>(
+    this.activeProject && this.activeProject.blameEnabled && this.activeTab
+      ? (this.activeProject.blameByRelPath[this.activeTab.relPath] ?? [])
+      : []
+  );
+
+  fileHistoryPath = $derived<string | null>(this.activeProject?.fileHistoryPath ?? null);
+  fileHistoryEntries = $derived<CommitEntry[]>(this.activeProject?.fileHistoryEntries ?? []);
 
   gitStatusByRelPath = $derived.by<Record<string, FileChange>>(() => {
     const map: Record<string, FileChange> = {};
@@ -185,6 +225,11 @@ class IDEStore {
       this.activeProject.activeTabId = val;
       if (val !== null) {
         this.activeProject.activeDiff = null;
+        this.activeProject.activeConflict = null;
+        if (this.activeProject.blameEnabled) {
+          const t = this.activeProject.tabs.find((tab) => tab.id === val);
+          if (t) void this.loadBlameFor(this.activeProject, t.relPath);
+        }
       }
     }
   }
@@ -260,7 +305,6 @@ class IDEStore {
     this.recentProjects = snap.recent ?? [];
     this.activeProjectRoot = snap.activeRoot || nextProjects[0]?.info.root || null;
 
-    // Fetch lightweight Git status for all open project tabs so branch/change badges show immediately.
     for (const p of this.projects) {
       if (!p.gitStatus && p.info.isGitRepo) {
         void this.refreshGitStatusFor(p);
@@ -285,9 +329,7 @@ class IDEStore {
       const ws = await WorkspaceService.OpenFolderDialog();
       if (!ws) return;
       const snap = await WorkspaceService.GetWorkspaces();
-      if (snap) {
-        await this.syncSnapshot(snap);
-      }
+      if (snap) await this.syncSnapshot(snap);
       this.log("info", `Opened project: ${ws.name} (${ws.root})`);
       this.notify(`Opened ${ws.name}`);
     } catch (err) {
@@ -301,9 +343,7 @@ class IDEStore {
       const ws = await WorkspaceService.OpenFolder(path);
       if (!ws) return;
       const snap = await WorkspaceService.GetWorkspaces();
-      if (snap) {
-        await this.syncSnapshot(snap);
-      }
+      if (snap) await this.syncSnapshot(snap);
       this.log("info", `Opened project: ${ws.name}`);
       this.notify(`Opened ${ws.name}`);
     } catch (err) {
@@ -355,18 +395,14 @@ class IDEStore {
   async closeProject(root: string) {
     try {
       const snap = await WorkspaceService.CloseWorkspace(root);
-      if (snap) {
-        await this.syncSnapshot(snap);
-      }
+      if (snap) await this.syncSnapshot(snap);
     } catch (err) {
       this.log("error", `CloseWorkspace: ${String(err)}`);
     }
   }
 
   closeActiveProject() {
-    if (this.activeProjectRoot) {
-      void this.closeProject(this.activeProjectRoot);
-    }
+    if (this.activeProjectRoot) void this.closeProject(this.activeProjectRoot);
   }
 
   async loadDir(dirPath: string) {
@@ -410,9 +446,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const dirs = Object.keys(project.expandedDirs);
-    if (!dirs.includes(project.info.root)) {
-      dirs.unshift(project.info.root);
-    }
+    if (!dirs.includes(project.info.root)) dirs.unshift(project.info.root);
     await Promise.all(dirs.map((d) => this.loadDirFor(project, d)));
     await this.refreshGitStatusFor(project);
   }
@@ -422,11 +456,13 @@ class IDEStore {
     if (!project) return;
 
     project.activeDiff = null;
+    project.activeConflict = null;
 
     const existing = project.tabs.find((t) => t.id === filePath);
     if (existing) {
       project.activeTabId = existing.id;
       project.selectedTreePath = filePath;
+      if (project.blameEnabled) void this.loadBlameFor(project, existing.relPath);
       return;
     }
 
@@ -451,6 +487,9 @@ class IDEStore {
       project.tabs = [...project.tabs, tab];
       project.activeTabId = tab.id;
       project.selectedTreePath = tab.id;
+      if (project.blameEnabled && !tab.isBinary) {
+        void this.loadBlameFor(project, tab.relPath);
+      }
     } catch (err) {
       this.notify(`Cannot open file: ${String(err)}`);
       this.log("error", `ReadFile(${filePath}): ${String(err)}`);
@@ -492,6 +531,7 @@ class IDEStore {
       this.log("save", `[${project.info.name}] Saved ${tab.relPath}`);
       this.notify(`Saved ${tab.name}`);
       this.scheduleGitRefresh(project);
+      if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
     } catch (err) {
       this.notify(`Save failed: ${String(err)}`);
       this.log("error", `WriteFile(${tab.relPath}): ${String(err)}`);
@@ -547,6 +587,10 @@ class IDEStore {
   closeActiveTab() {
     const project = this.activeProject;
     if (!project) return;
+    if (project.activeConflict) {
+      project.activeConflict = null;
+      return;
+    }
     if (project.activeDiff) {
       project.activeDiff = null;
       return;
@@ -621,9 +665,7 @@ class IDEStore {
         tab.id = updated.path;
         tab.name = updated.name;
         tab.relPath = updated.relPath;
-        if (project.activeTabId === oldPath) {
-          project.activeTabId = updated.path;
-        }
+        if (project.activeTabId === oldPath) project.activeTabId = updated.path;
       }
       this.log("fs", `[${project.info.name}] Renamed to ${updated.relPath}`);
       this.scheduleGitRefresh(project);
@@ -641,9 +683,7 @@ class IDEStore {
 
       const prefix = targetPath + "/";
       const toClose = project.tabs.filter((t) => t.id === targetPath || t.id.startsWith(prefix));
-      for (const t of toClose) {
-        this.closeTabFor(project, t.id);
-      }
+      for (const t of toClose) this.closeTabFor(project, t.id);
       this.log("fs", `[${project.info.name}] Deleted ${targetPath.split("/").pop()}`);
       this.scheduleGitRefresh(project);
     } catch (err) {
@@ -698,7 +738,7 @@ class IDEStore {
     }
   }
 
-  // ===================== Git Operations =====================
+  // ===================== Git Core & Advanced Operations =====================
 
   private scheduleGitRefresh(project: ProjectSession) {
     const key = project.info.root;
@@ -739,13 +779,10 @@ class IDEStore {
         project.gitStashes = [];
       }
 
-      // If a working diff is currently open, keep it fresh.
       if (project.activeDiff?.kind === "working") {
         const cur = project.activeDiff;
         const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
-        if (fresh) {
-          project.activeDiff = { ...cur, diff: fresh };
-        }
+        if (fresh) project.activeDiff = { ...cur, diff: fresh };
       }
     } catch (err) {
       this.log("error", `Git status: ${String(err)}`);
@@ -786,9 +823,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     project.gitLogBranchFilter = branchFilter;
-    if (searchQuery !== undefined) {
-      project.gitLogSearch = searchQuery;
-    }
+    if (searchQuery !== undefined) project.gitLogSearch = searchQuery;
     await this.refreshGitLogFor(project);
   }
 
@@ -809,9 +844,18 @@ class IDEStore {
     }
   }
 
+  async jumpToCommit(hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.bottomTab = "git";
+    this.bottomVisible = true;
+    await this.selectCommitFor(project, hash);
+  }
+
   async openWorkingDiff(relPath: string, staged: boolean) {
     const project = this.activeProject;
     if (!project) return;
+    project.activeConflict = null;
     try {
       const diff = await GitService.GetFileDiff(project.info.root, relPath, staged);
       if (!diff) return;
@@ -830,6 +874,7 @@ class IDEStore {
   async openCommitDiff(hash: string, relPath: string) {
     const project = this.activeProject;
     if (!project) return;
+    project.activeConflict = null;
     try {
       const diff = await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
       if (!diff) return;
@@ -851,6 +896,292 @@ class IDEStore {
       this.activeProject.activeDiff = null;
     }
   }
+
+  // ---- 3-Way Merge Conflicts ----
+
+  async openConflictMerge(relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.activeDiff = null;
+    try {
+      const conflict = await GitService.GetConflictFile(project.info.root, relPath);
+      if (!conflict) return;
+      project.activeConflict = {
+        repoRoot: project.info.root,
+        relPath,
+        conflict,
+      };
+    } catch (err) {
+      this.notify(`Cannot open 3-way merge: ${String(err)}`);
+    }
+  }
+
+  closeConflict() {
+    if (this.activeProject) {
+      this.activeProject.activeConflict = null;
+    }
+  }
+
+  async resolveConflict(relPath: string, resolvedContent: string, stageAfter = true) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.ResolveConflict(project.info.root, relPath, resolvedContent, stageAfter);
+      project.activeConflict = null;
+      this.log("git", `[${project.info.name}] Resolved conflict in ${relPath}`);
+      this.notify(`Resolved ${relPath}`);
+      await this.refreshGitFor(project);
+      // Reload tab if open
+      const abs = `${project.info.root}/${relPath}`;
+      const tab = project.tabs.find((t) => t.id === abs);
+      if (tab) await this.reloadTabFor(project, tab.id);
+    } catch (err) {
+      this.notify(`Resolve failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async mergeBranch(targetBranch: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.MergeBranch(project.info.root, targetBranch);
+      await this.refreshGitFor(project);
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.log("git", `[${project.info.name}] Merge ${targetBranch}: conflicts detected`);
+        this.notify(`Merge conflicts — click conflicted file for 3-Way Merge`);
+        const firstConflict = project.gitStatus?.changes?.find((c) => c.conflicted);
+        if (firstConflict) await this.openConflictMerge(firstConflict.path);
+      } else {
+        this.log("git", `[${project.info.name}] Merged ${targetBranch}`);
+        this.notify(`Merged ${targetBranch}`);
+        await this.refreshTree();
+      }
+    } catch (err) {
+      this.notify(`Merge failed: ${String(err)}`);
+      this.log("error", `Merge ${targetBranch}: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async abortMerge() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.AbortMerge(project.info.root);
+      project.activeConflict = null;
+      this.log("git", `[${project.info.name}] Aborted merge`);
+      this.notify("Merge aborted");
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Abort merge failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  // ---- Commit History Actions (Cherry-Pick, Revert, Reset) ----
+
+  async cherryPickCommit(hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.CherryPick(project.info.root, hash);
+      await this.refreshGitFor(project);
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.notify("Cherry-pick has conflicts — open 3-Way Merge");
+      } else {
+        this.log("git", `[${project.info.name}] Cherry-picked ${hash.slice(0, 7)}`);
+        this.notify(`Cherry-picked ${hash.slice(0, 7)}`);
+      }
+    } catch (err) {
+      this.notify(`Cherry-pick failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async revertCommit(hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.RevertCommit(project.info.root, hash);
+      await this.refreshGitFor(project);
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.notify("Revert has conflicts — open 3-Way Merge");
+      } else {
+        this.log("git", `[${project.info.name}] Reverted ${hash.slice(0, 7)}`);
+        this.notify(`Reverted ${hash.slice(0, 7)}`);
+      }
+    } catch (err) {
+      this.notify(`Revert failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async resetBranch(hash: string, mode: "soft" | "mixed" | "hard") {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.ResetBranch(project.info.root, hash, mode);
+      this.log("git", `[${project.info.name}] Reset (${mode}) to ${hash.slice(0, 7)}`);
+      this.notify(`Reset (${mode}) to ${hash.slice(0, 7)}`);
+      await this.refreshGitFor(project);
+      if (mode === "hard") {
+        for (const tab of project.tabs) await this.reloadTabFor(project, tab.id);
+      }
+    } catch (err) {
+      this.notify(`Reset failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  // ---- Interactive Rebase ----
+
+  async openInteractiveRebase(ontoHash: string, ontoLabel: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const items = await GitService.GetRebaseTodo(project.info.root, ontoHash);
+      if (!items || items.length === 0) {
+        this.notify("No commits above selected base to rebase");
+        return;
+      }
+      this.rebaseDialog = {
+        repoRoot: project.info.root,
+        ontoHash,
+        ontoLabel,
+        items,
+      };
+    } catch (err) {
+      this.notify(`Cannot prepare rebase: ${String(err)}`);
+    }
+  }
+
+  closeInteractiveRebase() {
+    this.rebaseDialog = null;
+  }
+
+  async executeInteractiveRebase(ontoHash: string, items: RebaseTodoItem[]) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.ExecuteInteractiveRebase(project.info.root, ontoHash, items);
+      this.rebaseDialog = null;
+      await this.refreshGitFor(project);
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.notify("Rebase paused on conflicts — resolve via 3-Way Merge, then Continue");
+        const firstConflict = project.gitStatus?.changes?.find((c) => c.conflicted);
+        if (firstConflict) await this.openConflictMerge(firstConflict.path);
+      } else {
+        this.log("git", `[${project.info.name}] Interactive rebase complete`);
+        this.notify("Interactive rebase complete");
+      }
+    } catch (err) {
+      this.notify(`Rebase failed: ${String(err)}`);
+      this.log("error", `Interactive rebase: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async abortRebase() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.AbortRebase(project.info.root);
+      project.activeConflict = null;
+      this.log("git", `[${project.info.name}] Rebase aborted`);
+      this.notify("Rebase aborted");
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Abort rebase failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async continueRebase() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.ContinueRebase(project.info.root);
+      await this.refreshGitFor(project);
+      if (res === "conflicts") {
+        this.notify("More conflicts to resolve");
+      } else {
+        project.activeConflict = null;
+        this.log("git", `[${project.info.name}] Rebase continued & completed`);
+        this.notify("Rebase completed");
+      }
+    } catch (err) {
+      this.notify(`Continue rebase failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  // ---- Inline Blame (Annotate) & File History ----
+
+  async toggleBlame() {
+    const project = this.activeProject;
+    if (!project) return;
+    project.blameEnabled = !project.blameEnabled;
+    if (project.blameEnabled && this.activeTab && !this.activeTab.isBinary) {
+      await this.loadBlameFor(project, this.activeTab.relPath);
+    }
+  }
+
+  private async loadBlameFor(project: ProjectSession, relPath: string) {
+    if (!project.gitStatus?.isRepo) return;
+    try {
+      const lines = await GitService.GetBlame(project.info.root, relPath);
+      project.blameByRelPath = {
+        ...project.blameByRelPath,
+        [relPath]: lines ?? [],
+      };
+    } catch (err) {
+      this.log("error", `Blame(${relPath}): ${String(err)}`);
+    }
+  }
+
+  async openFileHistory(relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.fileHistoryPath = relPath;
+    this.bottomTab = "history";
+    this.bottomVisible = true;
+    try {
+      const entries = await GitService.GetFileHistory(project.info.root, relPath, 150);
+      project.fileHistoryEntries = entries ?? [];
+    } catch (err) {
+      this.log("error", `FileHistory(${relPath}): ${String(err)}`);
+      project.fileHistoryEntries = [];
+    }
+  }
+
+  // ---- Staging, Commit, Branches, Remote, Stash ----
 
   async stageFiles(paths: string[]) {
     const project = this.activeProject;
@@ -902,7 +1233,6 @@ class IDEStore {
     try {
       await GitService.DiscardFiles(project.info.root, paths);
       await this.refreshGitStatusFor(project);
-      // Reload any open tab whose file was discarded.
       for (const rel of paths) {
         const abs = `${project.info.root}/${rel}`;
         const tab = project.tabs.find((t) => t.id === abs);
@@ -974,9 +1304,7 @@ class IDEStore {
         this.notify("Committed & pushed");
       }
 
-      if (project.activeDiff?.kind === "working") {
-        project.activeDiff = null;
-      }
+      if (project.activeDiff?.kind === "working") project.activeDiff = null;
       await this.refreshGitFor(project);
     } catch (err) {
       this.notify(`Commit failed: ${String(err)}`);
