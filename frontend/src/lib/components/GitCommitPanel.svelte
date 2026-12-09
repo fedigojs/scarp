@@ -122,6 +122,7 @@
         <span>REBASE IN PROGRESS</span>
         <div class="sb-acts">
           <button type="button" class="sb-btn primary" onclick={() => void ide.continueRebase()}>Continue</button>
+          <button type="button" class="sb-btn" onclick={() => void ide.skipRebase()}>Skip</button>
           <button type="button" class="sb-btn danger" onclick={() => void ide.abortRebase()}>Abort</button>
         </div>
       </div>

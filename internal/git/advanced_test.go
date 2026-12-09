@@ -159,3 +159,50 @@ func TestBlameHistoryAndInteractiveRebase(t *testing.T) {
 		t.Fatalf("expected squashed message 'combined 2+3 final', got %q", afterLog[0].Subject)
 	}
 }
+
+func TestRebaseOntoAndCheckoutAndRebase(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+
+	writeAndCommit := func(file, content, msg string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.StageAll(repo); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Commit(repo, msg, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeAndCommit("base.txt", "base\n", "base commit")
+	if err := svc.CreateBranch(repo, "feat", "", true); err != nil {
+		t.Fatal(err)
+	}
+	writeAndCommit("feat.txt", "feat\n", "feat commit")
+
+	if err := svc.CheckoutBranch(repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	writeAndCommit("main2.txt", "main2\n", "main second commit")
+
+	// From main, CheckoutAndRebase feat onto main!
+	res, err := svc.CheckoutAndRebase(repo, "feat", "main")
+	if err != nil || res != "ok" {
+		t.Fatalf("CheckoutAndRebase failed: res=%q err=%v", res, err)
+	}
+	status, err := svc.GetStatus(repo)
+	if err != nil || status.Branch != "feat" {
+		t.Fatalf("expected branch feat after CheckoutAndRebase, got %+v err=%v", status, err)
+	}
+	// feat should now have both main2.txt and feat.txt in linear history (3 commits on feat)
+	logEntries, err := svc.GetLog(repo, "feat", "", false, false, 10)
+	if err != nil || len(logEntries) != 3 {
+		t.Fatalf("expected 3 linear commits on feat, got %d err=%v", len(logEntries), err)
+	}
+	if logEntries[0].Subject != "feat commit" || logEntries[1].Subject != "main second commit" {
+		t.Fatalf("unexpected rebased commit order: %+v", logEntries)
+	}
+}

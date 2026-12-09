@@ -187,8 +187,8 @@
           type="button"
           class="icon-btn"
           disabled={ide.gitBusy}
-          onclick={() => void ide.pullRepo()}
-          title="Update Project / Pull (Cmd+T)"
+          onclick={() => void ide.pullRebase()}
+          title="Update Project / Pull --rebase (Cmd+T)"
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
             <path d="M8 2.5v9M4.75 8.5 8 11.75 11.25 8.5M3 13.5h10" stroke-linecap="round" stroke-linejoin="round" />

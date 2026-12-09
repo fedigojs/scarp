@@ -496,6 +496,75 @@ fi
 	return "ok", nil
 }
 
+// RebaseOnto rebases the current branch onto the specified upstream branch/ref/commit.
+// Returns "ok", "conflicts", or an error.
+func (s *Service) RebaseOnto(repoRoot string, upstream string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	target := strings.TrimSpace(upstream)
+	if target == "" {
+		return "", errors.New("rebase target is empty")
+	}
+	out, errOut, err := runGit(root, "", "rebase", "--autostash", target)
+	if err != nil {
+		combined := strings.TrimSpace(out + "\n" + errOut)
+		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" {
+			return "conflicts", nil
+		}
+		return "", errors.New(combined)
+	}
+	return "ok", nil
+}
+
+// CheckoutAndRebase checks out branch and rebases it onto ontoRef (PyCharm's "Checkout and Rebase onto '<current>'").
+func (s *Service) CheckoutAndRebase(repoRoot string, branch string, ontoRef string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	b := strings.TrimSpace(branch)
+	onto := strings.TrimSpace(ontoRef)
+	if b == "" || onto == "" {
+		return "", errors.New("branch and target ref are required")
+	}
+	if _, err := runGitOK(root, "checkout", b); err != nil {
+		return "", err
+	}
+	return s.RebaseOnto(root, onto)
+}
+
+// PullRebase runs `git pull --rebase --autostash` (optionally from a specific remote/branch ref like "origin/main").
+func (s *Service) PullRebase(repoRoot string, remoteBranch string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	args := []string{"pull", "--rebase", "--autostash"}
+	rb := strings.TrimSpace(remoteBranch)
+	if rb != "" {
+		if idx := strings.Index(rb, "/"); idx != -1 {
+			args = append(args, rb[:idx], rb[idx+1:])
+		} else {
+			args = append(args, "origin", rb)
+		}
+	}
+	out, errOut, err := runGit(root, "", args...)
+	if err != nil {
+		combined := strings.TrimSpace(out + "\n" + errOut)
+		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" {
+			return "conflicts", nil
+		}
+		return "", errors.New(combined)
+	}
+	combined := strings.TrimSpace(out + "\n" + errOut)
+	if combined == "" {
+		combined = "Already up to date"
+	}
+	return combined, nil
+}
+
 // AbortRebase aborts an in-progress rebase.
 func (s *Service) AbortRebase(repoRoot string) error {
 	root, ok := resolveGitRoot(repoRoot)
@@ -504,6 +573,23 @@ func (s *Service) AbortRebase(repoRoot string) error {
 	}
 	_, err := runGitOK(root, "rebase", "--abort")
 	return err
+}
+
+// SkipRebase skips the current conflicting patch during an in-progress rebase.
+func (s *Service) SkipRebase(repoRoot string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	out, errOut, err := runGit(root, "", "rebase", "--skip")
+	if err != nil {
+		combined := strings.TrimSpace(out + "\n" + errOut)
+		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" {
+			return "conflicts", nil
+		}
+		return "", errors.New(combined)
+	}
+	return "ok", nil
 }
 
 // ContinueRebase continues an in-progress rebase after conflicts are resolved.

@@ -142,17 +142,17 @@
   {:else}
     <div class="bp-scroll">
       <!-- Core Git Actions -->
-      {#if matchesAction("Update Project Pull")}
+      {#if matchesAction("Update Project Pull Rebase")}
         <button
           type="button"
           class="bp-item"
           onclick={() => {
             onClose();
-            void ide.pullRepo();
+            void ide.pullRebase();
           }}
         >
           <span class="ico">↙</span>
-          <span class="lbl">Update Project...</span>
+          <span class="lbl">Update Project (Rebase)...</span>
           <span class="key">⌘T</span>
         </button>
       {/if}
@@ -267,10 +267,30 @@
                     class="sub-btn"
                     onclick={() => {
                       onClose();
+                      void ide.rebaseOnto(b.name);
+                    }}
+                  >
+                    Rebase '{currentBranch}' onto '{b.name}'
+                  </button>
+                  <button
+                    type="button"
+                    class="sub-btn"
+                    onclick={() => {
+                      onClose();
+                      void ide.checkoutAndRebase(b.name, currentBranch);
+                    }}
+                  >
+                    Checkout and Rebase onto '{currentBranch}'
+                  </button>
+                  <button
+                    type="button"
+                    class="sub-btn"
+                    onclick={() => {
+                      onClose();
                       void ide.mergeBranch(b.name);
                     }}
                   >
-                    Merge into '{currentBranch}'
+                    Merge '{b.name}' into '{currentBranch}'
                   </button>
                 {/if}
                 <button
@@ -355,10 +375,30 @@
                     class="sub-btn"
                     onclick={() => {
                       onClose();
+                      void ide.rebaseOnto(b.name);
+                    }}
+                  >
+                    Rebase '{currentBranch}' onto '{b.name}'
+                  </button>
+                  <button
+                    type="button"
+                    class="sub-btn"
+                    onclick={() => {
+                      onClose();
+                      void ide.pullRebase(b.name);
+                    }}
+                  >
+                    Pull into '{currentBranch}' using Rebase
+                  </button>
+                  <button
+                    type="button"
+                    class="sub-btn"
+                    onclick={() => {
+                      onClose();
                       void ide.mergeBranch(b.name);
                     }}
                   >
-                    Merge into '{currentBranch}'
+                    Merge '{b.name}' into '{currentBranch}'
                   </button>
                   <button
                     type="button"

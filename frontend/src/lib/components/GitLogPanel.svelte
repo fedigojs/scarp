@@ -216,6 +216,21 @@
     });
     if (!b.isCurrent) {
       items.push({
+        label: `Rebase '${currentBranch}' onto '${b.name}'`,
+        action: () => void ide.rebaseOnto(b.name),
+      });
+      if (!b.isRemote) {
+        items.push({
+          label: `Checkout and Rebase onto '${currentBranch}'`,
+          action: () => void ide.checkoutAndRebase(b.name, currentBranch),
+        });
+      } else {
+        items.push({
+          label: `Pull into '${currentBranch}' using Rebase`,
+          action: () => void ide.pullRebase(b.name),
+        });
+      }
+      items.push({
         label: `Merge '${b.name}' into '${currentBranch}'`,
         action: () => void ide.mergeBranch(b.name),
       });
@@ -229,8 +244,12 @@
 
     if (b.isCurrent) {
       items.push({
-        label: "Update (Pull)",
+        label: "Update (Pull --rebase)",
         shortcut: "⌘T",
+        action: () => void ide.pullRebase(),
+      });
+      items.push({
+        label: "Update (Pull --merge)",
         action: () => void ide.pullRepo(),
       });
     }
@@ -336,6 +355,11 @@
         label: "Drop Commit",
         danger: true,
         action: () => void ide.dropCommit(commit.hash),
+      },
+      {
+        label: `Rebase '${currentBranch}' onto ${commit.shortHash}`,
+        disabled: isHead,
+        action: () => void ide.rebaseOnto(commit.hash),
       },
       {
         label: "Interactively Rebase from Here...",

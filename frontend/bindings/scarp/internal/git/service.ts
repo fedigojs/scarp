@@ -29,6 +29,13 @@ export function AbortRebase(repoRoot: string): $CancellablePromise<void> {
 }
 
 /**
+ * CheckoutAndRebase checks out branch and rebases it onto ontoRef (PyCharm's "Checkout and Rebase onto '<current>'").
+ */
+export function CheckoutAndRebase(repoRoot: string, branch: string, ontoRef: string): $CancellablePromise<string> {
+    return $Call.ByID(3603594741, repoRoot, branch, ontoRef);
+}
+
+/**
  * CheckoutBranch checks out an existing local branch (or creates a tracking local branch from a remote).
  */
 export function CheckoutBranch(repoRoot: string, name: string): $CancellablePromise<void> {
@@ -248,6 +255,13 @@ export function Pull(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
+ * PullRebase runs `git pull --rebase --autostash` (optionally from a specific remote/branch ref like "origin/main").
+ */
+export function PullRebase(repoRoot: string, remoteBranch: string): $CancellablePromise<string> {
+    return $Call.ByID(1502373907, repoRoot, remoteBranch);
+}
+
+/**
  * Push pushes current branch to its upstream remote.
  */
 export function Push(repoRoot: string): $CancellablePromise<string> {
@@ -266,6 +280,14 @@ export function PushBranch(repoRoot: string, branch: string, remote: string, tar
  */
 export function PushUpToCommit(repoRoot: string, hash: string, branch: string, remote: string): $CancellablePromise<string> {
     return $Call.ByID(3558206157, repoRoot, hash, branch, remote);
+}
+
+/**
+ * RebaseOnto rebases the current branch onto the specified upstream branch/ref/commit.
+ * Returns "ok", "conflicts", or an error.
+ */
+export function RebaseOnto(repoRoot: string, upstream: string): $CancellablePromise<string> {
+    return $Call.ByID(196672436, repoRoot, upstream);
 }
 
 /**
@@ -301,6 +323,13 @@ export function RevertCommit(repoRoot: string, hash: string): $CancellablePromis
  */
 export function RewordCommit(repoRoot: string, hash: string, newMessage: string): $CancellablePromise<string> {
     return $Call.ByID(2581769960, repoRoot, hash, newMessage);
+}
+
+/**
+ * SkipRebase skips the current conflicting patch during an in-progress rebase.
+ */
+export function SkipRebase(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(1183820491, repoRoot);
 }
 
 /**

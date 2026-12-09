@@ -106,7 +106,7 @@
         void ide.fetchRepo();
         break;
       case "git-pull":
-        void ide.pullRepo();
+        void ide.pullRebase();
         break;
       case "git-push":
         void ide.openPushDialog();
@@ -177,7 +177,7 @@
       toggleGitLog();
     } else if (key === "t") {
       e.preventDefault();
-      void ide.pullRepo();
+      void ide.pullRebase();
     }
   }
 

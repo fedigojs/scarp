@@ -1876,6 +1876,102 @@ class IDEStore {
     }
   }
 
+  async pullRebase(remoteBranch = "") {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.PullRebase(project.info.root, remoteBranch);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.log("git", `[${project.info.name}] Pull --rebase paused on conflicts`);
+        this.notify("Rebase conflicts — resolve in 3-Way Merge, then Continue");
+      } else {
+        this.log("git", `[${project.info.name}] Pull --rebase: ${res}`);
+        this.notify(remoteBranch ? `Rebased onto ${remoteBranch}` : "Updated project (rebase)");
+      }
+    } catch (err) {
+      this.notify(`Pull --rebase failed: ${String(err)}`);
+      this.log("error", `Git pull --rebase: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async rebaseOnto(target: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    const cur = project.gitStatus?.branch || "HEAD";
+    this.gitBusy = true;
+    try {
+      const res = await GitService.RebaseOnto(project.info.root, target);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.log("git", `[${project.info.name}] Rebase '${cur}' onto '${target}' paused on conflicts`);
+        this.notify("Rebase conflicts — resolve in 3-Way Merge, then Continue");
+      } else {
+        this.log("git", `[${project.info.name}] Rebased '${cur}' onto '${target}'`);
+        this.notify(`Rebased '${cur}' onto '${target}'`);
+      }
+    } catch (err) {
+      this.notify(`Rebase failed: ${String(err)}`);
+      this.log("error", `Git rebase: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async checkoutAndRebase(branch: string, onto: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.CheckoutAndRebase(project.info.root, branch, onto);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.log("git", `[${project.info.name}] Checkout '${branch}' & rebase onto '${onto}' paused on conflicts`);
+        this.notify("Rebase conflicts — resolve in 3-Way Merge, then Continue");
+      } else {
+        this.log("git", `[${project.info.name}] Checked out '${branch}' and rebased onto '${onto}'`);
+        this.notify(`Rebased '${branch}' onto '${onto}'`);
+      }
+    } catch (err) {
+      this.notify(`Checkout & Rebase failed: ${String(err)}`);
+      this.log("error", `Git checkout & rebase: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async skipRebase() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.SkipRebase(project.info.root);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "conflicts") {
+        this.notify("Next commit also has conflicts");
+      } else {
+        this.notify("Skipped commit — rebase completed");
+      }
+    } catch (err) {
+      this.notify(`Skip rebase failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
   async pushRepo() {
     const project = this.activeProject;
     if (!project) return;
