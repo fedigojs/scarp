@@ -19,7 +19,9 @@ export type {
     FileChange,
     FileDiff,
     GraphEdge,
+    PushPreview,
     RebaseTodoItem,
     RepoStatus,
-    StashEntry
+    StashEntry,
+    TagInfo
 } from "./models.js";

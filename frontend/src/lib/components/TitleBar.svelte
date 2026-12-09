@@ -75,8 +75,8 @@
           type="button"
           class="icon-btn"
           disabled={ide.gitBusy}
-          onclick={() => void ide.pushRepo()}
-          title="Git Push (Cmd+Shift+K)"
+          onclick={() => void ide.openPushDialog()}
+          title="Push Commits... (Cmd+Shift+K)"
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
             <path d="M8 12.5v-9M4.75 6.5 8 3.25 11.25 6.5M3 13.5h10" stroke-linecap="round" stroke-linejoin="round" />

@@ -15,12 +15,15 @@ import type {
   BranchInfo,
   CommitDetail,
   CommitEntry,
+  CommitFileChange,
   ConflictFile,
   FileChange,
   FileDiff,
+  PushPreview,
   RebaseTodoItem,
   RepoStatus,
   StashEntry,
+  TagInfo,
 } from "../../../bindings/scarp/internal/git/models";
 import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
 import type {
@@ -88,12 +91,14 @@ export interface ProjectSession {
   // Per-project Git state
   gitStatus: RepoStatus | null;
   gitBranches: BranchInfo[];
+  gitTags: TagInfo[];
   gitLog: CommitEntry[];
   gitStashes: StashEntry[];
   gitLogBranchFilter: string;
   gitLogSearch: string;
   selectedCommitHash: string | null;
   selectedCommitDetail: CommitDetail | null;
+  compareView: { ref: string; label: string; files: CommitFileChange[] } | null;
   commitMessage: string;
   commitAmend: boolean;
   activeDiff: ActiveDiffTab | null;
@@ -153,12 +158,14 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
 
     gitStatus: null,
     gitBranches: [],
+    gitTags: [],
     gitLog: [],
     gitStashes: [],
     gitLogBranchFilter: "ALL",
     gitLogSearch: "",
     selectedCommitHash: null,
     selectedCommitDetail: null,
+    compareView: null,
     commitMessage: "",
     commitAmend: false,
     activeDiff: null,
@@ -202,6 +209,7 @@ class IDEStore {
   quickOpenFiles = $state<QuickOpenEntry[]>([]);
   quickOpenLoading = $state<boolean>(false);
   rebaseDialog = $state<RebaseDialogState | null>(null);
+  pushDialog = $state<PushPreview | null>(null);
 
   // Navigation jump trigger for CodeEditor
   pendingJump = $state<EditorJump | null>(null);
@@ -233,8 +241,10 @@ class IDEStore {
 
   gitStatus = $derived<RepoStatus | null>(this.activeProject?.gitStatus ?? null);
   gitBranches = $derived<BranchInfo[]>(this.activeProject?.gitBranches ?? []);
+  gitTags = $derived<TagInfo[]>(this.activeProject?.gitTags ?? []);
   gitLog = $derived<CommitEntry[]>(this.activeProject?.gitLog ?? []);
   gitStashes = $derived<StashEntry[]>(this.activeProject?.gitStashes ?? []);
+  compareView = $derived(this.activeProject?.compareView ?? null);
   activeDiff = $derived<ActiveDiffTab | null>(this.activeProject?.activeDiff ?? null);
   activeConflict = $derived<ActiveConflictTab | null>(this.activeProject?.activeConflict ?? null);
 
@@ -1057,14 +1067,17 @@ class IDEStore {
       const status = await GitService.GetStatus(project.info.root);
       project.gitStatus = status;
       if (status?.isRepo) {
-        const [branches, stashes] = await Promise.all([
+        const [branches, tags, stashes] = await Promise.all([
           GitService.GetBranches(project.info.root),
+          GitService.GetTags(project.info.root),
           GitService.GetStashList(project.info.root),
         ]);
         project.gitBranches = branches ?? [];
+        project.gitTags = tags ?? [];
         project.gitStashes = stashes ?? [];
       } else {
         project.gitBranches = [];
+        project.gitTags = [];
         project.gitStashes = [];
       }
 
@@ -1123,6 +1136,7 @@ class IDEStore {
 
   private async selectCommitFor(project: ProjectSession, hash: string) {
     project.selectedCommitHash = hash;
+    project.compareView = null;
     try {
       const detail = await GitService.GetCommitDetail(project.info.root, hash);
       if (project.selectedCommitHash === hash) {
@@ -1571,18 +1585,202 @@ class IDEStore {
     }
   }
 
-  async createBranch(name: string, checkout = true) {
+  async createBranch(name: string, checkout = true, startPoint = "") {
     const project = this.activeProject;
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.CreateBranch(project.info.root, name, "", checkout);
+      await GitService.CreateBranch(project.info.root, name, startPoint, checkout);
+      this.log("git", `[${project.info.name}] Created branch ${name}`);
       this.notify(`Created branch ${name}`);
       await this.refreshGitFor(project);
     } catch (err) {
       this.notify(`Create branch failed: ${String(err)}`);
     } finally {
       this.gitBusy = false;
+    }
+  }
+
+  async renameBranch(oldName: string, newName: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.RenameBranch(project.info.root, oldName, newName);
+      this.log("git", `[${project.info.name}] Renamed branch ${oldName} -> ${newName}`);
+      this.notify(`Renamed to ${newName}`);
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Rename branch failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async checkoutRevision(hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.CheckoutRevision(project.info.root, hash);
+      this.notify(`Checked out ${hash.slice(0, 7)}`);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+    } catch (err) {
+      this.notify(`Checkout revision failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async undoLastCommit() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.UndoLastCommit(project.info.root);
+      this.log("git", `[${project.info.name}] Undid last commit (changes kept staged)`);
+      this.notify("Undid last commit");
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Undo commit failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async dropCommit(hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.DropCommit(project.info.root, hash);
+      await this.refreshGitFor(project);
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.notify("Drop paused on conflicts");
+      } else {
+        this.log("git", `[${project.info.name}] Dropped ${hash.slice(0, 7)}`);
+        this.notify(`Dropped ${hash.slice(0, 7)}`);
+      }
+    } catch (err) {
+      this.notify(`Drop commit failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async rewordCommit(hash: string, newMessage: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.RewordCommit(project.info.root, hash, newMessage);
+      this.log("git", `[${project.info.name}] Reworded ${hash.slice(0, 7)}`);
+      this.notify("Commit message updated");
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Edit commit message failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async createTag(tagName: string, hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.CreateTag(project.info.root, tagName, hash);
+      this.log("git", `[${project.info.name}] Created tag ${tagName}`);
+      this.notify(`Created tag ${tagName}`);
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Create tag failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async openPushDialog(branch = "") {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo) return;
+    try {
+      const preview = await GitService.GetPushPreview(project.info.root, branch);
+      if (preview) {
+        this.pushDialog = preview;
+      }
+    } catch (err) {
+      this.notify(`Push preview failed: ${String(err)}`);
+    }
+  }
+
+  closePushDialog() {
+    this.pushDialog = null;
+  }
+
+  async executePush(branch: string, remote: string, forceWithLease = false) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await GitService.PushBranch(project.info.root, branch, remote, forceWithLease);
+      this.pushDialog = null;
+      this.log("git", `[${project.info.name}] ${msg}`);
+      this.notify(forceWithLease ? `Force-pushed ${branch}` : `Pushed ${branch}`);
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Push failed: ${String(err)}`);
+      this.log("error", `Git push: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async pushUpToCommit(hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    const branch = project.gitStatus?.branch || "";
+    this.gitBusy = true;
+    try {
+      const msg = await GitService.PushUpToCommit(project.info.root, hash, branch, "origin");
+      this.log("git", `[${project.info.name}] ${msg}`);
+      this.notify(`Pushed up to ${hash.slice(0, 7)}`);
+      await this.refreshGitFor(project);
+    } catch (err) {
+      this.notify(`Push up to commit failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async compareRefWithLocal(ref: string, label: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const files = await GitService.CompareRefWithLocal(project.info.root, ref);
+      project.compareView = { ref, label, files: files ?? [] };
+      this.bottomTab = "git";
+      this.bottomVisible = true;
+      if (!files || files.length === 0) {
+        this.notify(`No differences between ${label} and working tree`);
+      }
+    } catch (err) {
+      this.notify(`Compare failed: ${String(err)}`);
+    }
+  }
+
+  async openRefWorkingDiff(ref: string, relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.activeConflict = null;
+    try {
+      const diff = await GitService.GetRefWorkingFileDiff(project.info.root, ref, relPath);
+      if (!diff) return;
+      project.activeDiff = { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff };
+    } catch (err) {
+      this.notify(`Diff error: ${String(err)}`);
     }
   }
 

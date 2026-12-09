@@ -203,12 +203,14 @@ func makeFileChange(path, origPath string, x, y byte, untracked, conflicted bool
 	}
 }
 
-// GetBranches returns all local and remote branches.
+// GetBranches returns all local and remote branches with ahead/behind tracking & merged-into-HEAD info.
 func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return []BranchInfo{}, nil
 	}
+
+	mergedSet := getMergedBranchesSet(root)
 
 	const sep = "\x1f"
 	format := strings.Join([]string{
@@ -216,6 +218,7 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 		"%(refname:short)",
 		"%(refname)",
 		"%(upstream:short)",
+		"%(upstream:track)",
 		"%(objectname:short)",
 		"%(subject)",
 	}, sep)
@@ -231,21 +234,36 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 			continue
 		}
 		parts := strings.Split(line, sep)
-		if len(parts) < 6 {
+		if len(parts) < 7 {
 			continue
 		}
 		fullName := parts[2]
 		if strings.HasSuffix(fullName, "/HEAD") {
 			continue
 		}
+		isRemote := strings.HasPrefix(fullName, "refs/remotes/")
+		isCurrent := parts[0] == "*"
+		ahead, behind, gone := parseUpstreamTrack(parts[4])
+
+		aheadOfHead := 0
+		merged := mergedSet[parts[1]]
+		if !isRemote && !isCurrent && !merged {
+			aheadOfHead = countCommitsAhead(root, "HEAD", parts[1])
+		}
+
 		branches = append(branches, BranchInfo{
-			IsCurrent: parts[0] == "*",
-			Name:      parts[1],
-			FullName:  fullName,
-			IsRemote:  strings.HasPrefix(fullName, "refs/remotes/"),
-			Upstream:  parts[3],
-			Hash:      parts[4],
-			Subject:   parts[5],
+			IsCurrent:      isCurrent,
+			Name:           parts[1],
+			FullName:       fullName,
+			IsRemote:       isRemote,
+			Upstream:       parts[3],
+			Ahead:          ahead,
+			Behind:         behind,
+			Gone:           gone,
+			MergedIntoHead: merged || isCurrent,
+			AheadOfHead:    aheadOfHead,
+			Hash:           parts[5],
+			Subject:        parts[6],
 		})
 	}
 	return branches, nil
@@ -598,6 +616,8 @@ func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery strin
 		return nil, errors.New(strings.TrimSpace(errOut))
 	}
 
+	unpushedSet := getUnpushedCommitSet(root)
+
 	var commits []CommitEntry
 	for _, rec := range strings.Split(out, recSep) {
 		rec = strings.TrimSpace(rec)
@@ -624,6 +644,7 @@ func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery strin
 			RelDate:   parts[6],
 			Subject:   parts[7],
 			Refs:      parseDecorations(parts[8]),
+			Unpushed:  unpushedSet[parts[0]],
 			Edges:     []GraphEdge{},
 		})
 	}

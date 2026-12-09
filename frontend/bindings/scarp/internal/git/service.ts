@@ -36,6 +36,13 @@ export function CheckoutBranch(repoRoot: string, name: string): $CancellableProm
 }
 
 /**
+ * CheckoutRevision checks out a specific commit hash (detached HEAD).
+ */
+export function CheckoutRevision(repoRoot: string, hash: string): $CancellablePromise<void> {
+    return $Call.ByID(2933236617, repoRoot, hash);
+}
+
+/**
  * CherryPick applies a single commit onto the current branch.
  */
 export function CherryPick(repoRoot: string, hash: string): $CancellablePromise<string> {
@@ -47,6 +54,13 @@ export function CherryPick(repoRoot: string, hash: string): $CancellablePromise<
  */
 export function Commit(repoRoot: string, message: string, amend: boolean): $CancellablePromise<string> {
     return $Call.ByID(2420162805, repoRoot, message, amend);
+}
+
+/**
+ * CompareRefWithLocal returns changed files between a branch/commit ref and the current working tree.
+ */
+export function CompareRefWithLocal(repoRoot: string, ref: string): $CancellablePromise<$models.CommitFileChange[] | null> {
+    return $Call.ByID(70859211, repoRoot, ref);
 }
 
 /**
@@ -92,6 +106,13 @@ export function DiscardHunk(repoRoot: string, patch: string): $CancellablePromis
 }
 
 /**
+ * DropCommit removes a single commit from history via interactive rebase.
+ */
+export function DropCommit(repoRoot: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(1972638828, repoRoot, hash);
+}
+
+/**
  * ExecuteInteractiveRebase performs a non-interactive `git rebase -i` using the caller's exact todo list.
  * Supports pick, reword, squash, fixup, drop, and commit reordering!
  */
@@ -114,7 +135,7 @@ export function GetBlame(repoRoot: string, relPath: string): $CancellablePromise
 }
 
 /**
- * GetBranches returns all local and remote branches.
+ * GetBranches returns all local and remote branches with ahead/behind tracking & merged-into-HEAD info.
  */
 export function GetBranches(repoRoot: string): $CancellablePromise<$models.BranchInfo[] | null> {
     return $Call.ByID(3952629960, repoRoot);
@@ -163,10 +184,24 @@ export function GetLog(repoRoot: string, branchFilter: string, searchQuery: stri
 }
 
 /**
+ * GetPushPreview returns the target remote/upstream and exact outgoing commits for a branch.
+ */
+export function GetPushPreview(repoRoot: string, branch: string): $CancellablePromise<$models.PushPreview | null> {
+    return $Call.ByID(2302823876, repoRoot, branch);
+}
+
+/**
  * GetRebaseTodo returns commits in chronological order (oldest -> newest) from ontoHash..HEAD.
  */
 export function GetRebaseTodo(repoRoot: string, ontoHash: string): $CancellablePromise<$models.RebaseTodoItem[] | null> {
     return $Call.ByID(1508816384, repoRoot, ontoHash);
+}
+
+/**
+ * GetRefWorkingFileDiff returns Side-by-Side Diff comparing ref:relPath against the current working tree file.
+ */
+export function GetRefWorkingFileDiff(repoRoot: string, ref: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
+    return $Call.ByID(1330370281, repoRoot, ref, relPath);
 }
 
 /**
@@ -181,6 +216,13 @@ export function GetStashList(repoRoot: string): $CancellablePromise<$models.Stas
  */
 export function GetStatus(repoRoot: string): $CancellablePromise<$models.RepoStatus | null> {
     return $Call.ByID(3390312686, repoRoot);
+}
+
+/**
+ * GetTags lists repository tags sorted by creation/committer date descending.
+ */
+export function GetTags(repoRoot: string): $CancellablePromise<$models.TagInfo[] | null> {
+    return $Call.ByID(1291347149, repoRoot);
 }
 
 /**
@@ -206,6 +248,27 @@ export function Push(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
+ * PushBranch pushes a specific branch (setting upstream if needed, with optional --force-with-lease).
+ */
+export function PushBranch(repoRoot: string, branch: string, remote: string, forceWithLease: boolean): $CancellablePromise<string> {
+    return $Call.ByID(1896111860, repoRoot, branch, remote, forceWithLease);
+}
+
+/**
+ * PushUpToCommit pushes all commits up to (and including) hash onto the branch on remote.
+ */
+export function PushUpToCommit(repoRoot: string, hash: string, branch: string, remote: string): $CancellablePromise<string> {
+    return $Call.ByID(3558206157, repoRoot, hash, branch, remote);
+}
+
+/**
+ * RenameBranch renames an existing local branch.
+ */
+export function RenameBranch(repoRoot: string, oldName: string, newName: string): $CancellablePromise<void> {
+    return $Call.ByID(3473096354, repoRoot, oldName, newName);
+}
+
+/**
  * ResetBranch resets current HEAD to targetHash using mode: "soft", "mixed", or "hard".
  */
 export function ResetBranch(repoRoot: string, targetHash: string, mode: string): $CancellablePromise<void> {
@@ -224,6 +287,13 @@ export function ResolveConflict(repoRoot: string, relPath: string, resolvedConte
  */
 export function RevertCommit(repoRoot: string, hash: string): $CancellablePromise<string> {
     return $Call.ByID(41759011, repoRoot, hash);
+}
+
+/**
+ * RewordCommit updates the commit message of HEAD (via amend) or an ancestor commit (via interactive rebase).
+ */
+export function RewordCommit(repoRoot: string, hash: string, newMessage: string): $CancellablePromise<string> {
+    return $Call.ByID(2581769960, repoRoot, hash, newMessage);
 }
 
 /**
@@ -266,6 +336,13 @@ export function StashPop(repoRoot: string, ref: string): $CancellablePromise<voi
  */
 export function StashSave(repoRoot: string, message: string, includeUntracked: boolean): $CancellablePromise<void> {
     return $Call.ByID(4030638860, repoRoot, message, includeUntracked);
+}
+
+/**
+ * UndoLastCommit performs a soft reset to HEAD~1 (keeps changes staged), just like PyCharm's "Undo Commit...".
+ */
+export function UndoLastCommit(repoRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(816860423, repoRoot);
 }
 
 /**

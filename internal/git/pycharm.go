@@ -1,0 +1,437 @@
+package git
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"scarp/internal/workspace"
+)
+
+// PushPreview describes outgoing commits ready to be pushed for a branch.
+type PushPreview struct {
+	Branch      string        `json:"branch"`
+	Remote      string        `json:"remote"`
+	Upstream    string        `json:"upstream"`
+	HasUpstream bool          `json:"hasUpstream"`
+	Commits     []CommitEntry `json:"commits"`
+}
+
+// GetTags lists repository tags sorted by creation/committer date descending.
+func (s *Service) GetTags(repoRoot string) ([]TagInfo, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return []TagInfo{}, nil
+	}
+	const sep = "\x1f"
+	format := strings.Join([]string{"%(refname:short)", "%(objectname:short)", "%(subject)", "%(creatordate:relative)"}, sep)
+	out, _, err := runGit(root, "", "for-each-ref", "--sort=-creatordate", "--format="+format, "refs/tags")
+	if err != nil {
+		return []TagInfo{}, nil
+	}
+	var tags []TagInfo
+	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, sep)
+		if len(parts) < 4 {
+			continue
+		}
+		tags = append(tags, TagInfo{
+			Name:    parts[0],
+			Hash:    parts[1],
+			Subject: parts[2],
+			RelDate: parts[3],
+		})
+	}
+	return tags, nil
+}
+
+// RenameBranch renames an existing local branch.
+func (s *Service) RenameBranch(repoRoot string, oldName string, newName string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	n := strings.TrimSpace(newName)
+	if n == "" {
+		return errors.New("new branch name is empty")
+	}
+	_, err := runGitOK(root, "branch", "-m", oldName, n)
+	return err
+}
+
+// CheckoutRevision checks out a specific commit hash (detached HEAD).
+func (s *Service) CheckoutRevision(repoRoot string, hash string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	_, err := runGitOK(root, "checkout", hash)
+	return err
+}
+
+// UndoLastCommit performs a soft reset to HEAD~1 (keeps changes staged), just like PyCharm's "Undo Commit...".
+func (s *Service) UndoLastCommit(repoRoot string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	_, err := runGitOK(root, "reset", "--soft", "HEAD~1")
+	return err
+}
+
+// DropCommit removes a single commit from history via interactive rebase.
+func (s *Service) DropCommit(repoRoot string, hash string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	parentOut, err := runGitOK(root, "rev-parse", hash+"^")
+	if err != nil {
+		return "", errors.New("cannot drop root commit")
+	}
+	parent := strings.TrimSpace(parentOut)
+	todo, err := s.GetRebaseTodo(root, parent)
+	if err != nil {
+		return "", err
+	}
+	for i := range todo {
+		if strings.HasPrefix(todo[i].Hash, hash) || strings.HasPrefix(hash, todo[i].Hash) {
+			todo[i].Action = "drop"
+		}
+	}
+	return s.ExecuteInteractiveRebase(root, parent, todo)
+}
+
+// RewordCommit updates the commit message of HEAD (via amend) or an ancestor commit (via interactive rebase).
+func (s *Service) RewordCommit(repoRoot string, hash string, newMessage string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	msg := strings.TrimSpace(newMessage)
+	if msg == "" {
+		return "", errors.New("commit message cannot be empty")
+	}
+
+	headOut, _ := runGitOK(root, "rev-parse", "HEAD")
+	headHash := strings.TrimSpace(headOut)
+	if strings.HasPrefix(headHash, hash) || strings.HasPrefix(hash, headHash) {
+		_, err := runGitOK(root, "commit", "--amend", "--only", "-m", msg)
+		if err != nil {
+			return "", err
+		}
+		return "ok", nil
+	}
+
+	parentOut, err := runGitOK(root, "rev-parse", hash+"^")
+	onto := "--root"
+	if err == nil {
+		onto = strings.TrimSpace(parentOut)
+	}
+	todo, err := s.GetRebaseTodo(root, onto)
+	if err != nil {
+		return "", err
+	}
+	for i := range todo {
+		if strings.HasPrefix(todo[i].Hash, hash) || strings.HasPrefix(hash, todo[i].Hash) {
+			todo[i].Action = "reword"
+			todo[i].NewMessage = msg
+		}
+	}
+	return s.ExecuteInteractiveRebase(root, onto, todo)
+}
+
+// GetPushPreview returns the target remote/upstream and exact outgoing commits for a branch.
+func (s *Service) GetPushPreview(repoRoot string, branch string) (*PushPreview, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return nil, errors.New("not a git repository")
+	}
+	if strings.TrimSpace(branch) == "" {
+		out, err := runGitOK(root, "rev-parse", "--abbrev-ref", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		branch = strings.TrimSpace(out)
+	}
+
+	preview := &PushPreview{
+		Branch:  branch,
+		Remote:  "origin",
+		Commits: []CommitEntry{},
+	}
+
+	// Detect configured remote and upstream
+	if remOut, _, err := runGit(root, "", "config", "branch."+branch+".remote"); err == nil && strings.TrimSpace(remOut) != "" {
+		preview.Remote = strings.TrimSpace(remOut)
+	} else if remotesOut, _, err := runGit(root, "", "remote"); err == nil {
+		lines := strings.Fields(remotesOut)
+		if len(lines) > 0 {
+			preview.Remote = lines[0]
+		}
+	}
+
+	revRange := branch
+	if upOut, _, err := runGit(root, "", "rev-parse", "--abbrev-ref", branch+"@{upstream}"); err == nil && strings.TrimSpace(upOut) != "" {
+		preview.Upstream = strings.TrimSpace(upOut)
+		preview.HasUpstream = true
+		revRange = preview.Upstream + ".." + branch
+	} else {
+		preview.Upstream = preview.Remote + "/" + branch
+		// Show commits not reachable from any remote ref.
+		revRange = ""
+	}
+
+	const fieldSep = "\x1f"
+	const recSep = "\x1e"
+	format := strings.Join([]string{"%H", "%h", "%P", "%an", "%ae", "%aI", "%ar", "%s", "%D"}, fieldSep) + recSep
+
+	var args []string
+	if revRange != "" {
+		args = []string{"log", "-n100", "--format=" + format, revRange}
+	} else {
+		args = []string{"log", "-n100", "--format=" + format, branch, "--not", "--remotes"}
+	}
+
+	out, _, err := runGit(root, "", args...)
+	if err == nil {
+		for _, rec := range strings.Split(out, recSep) {
+			rec = strings.TrimSpace(rec)
+			if rec == "" {
+				continue
+			}
+			parts := strings.Split(rec, fieldSep)
+			if len(parts) < 9 {
+				continue
+			}
+			preview.Commits = append(preview.Commits, CommitEntry{
+				Hash:      parts[0],
+				ShortHash: parts[1],
+				Author:    parts[3],
+				Email:     parts[4],
+				DateISO:   parts[5],
+				RelDate:   parts[6],
+				Subject:   parts[7],
+				Refs:      parseDecorations(parts[8]),
+				Unpushed:  true,
+				Edges:     []GraphEdge{},
+			})
+		}
+	}
+
+	return preview, nil
+}
+
+// PushBranch pushes a specific branch (setting upstream if needed, with optional --force-with-lease).
+func (s *Service) PushBranch(repoRoot string, branch string, remote string, forceWithLease bool) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	if strings.TrimSpace(remote) == "" {
+		remote = "origin"
+	}
+	args := []string{"push", "-u"}
+	if forceWithLease {
+		args = append(args, "--force-with-lease")
+	}
+	if strings.TrimSpace(branch) != "" {
+		args = append(args, remote, branch)
+	}
+	out, errOut, err := runGit(root, "", args...)
+	if err != nil {
+		return "", errors.New(strings.TrimSpace(errOut + "\n" + out))
+	}
+	combined := strings.TrimSpace(out + "\n" + errOut)
+	if combined == "" {
+		combined = fmt.Sprintf("Pushed %s to %s", branch, remote)
+	}
+	return combined, nil
+}
+
+// PushUpToCommit pushes all commits up to (and including) hash onto the branch on remote.
+func (s *Service) PushUpToCommit(repoRoot string, hash string, branch string, remote string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	if strings.TrimSpace(remote) == "" {
+		remote = "origin"
+	}
+	if strings.TrimSpace(branch) == "" {
+		out, err := runGitOK(root, "rev-parse", "--abbrev-ref", "HEAD")
+		if err != nil {
+			return "", err
+		}
+		branch = strings.TrimSpace(out)
+	}
+	refspec := fmt.Sprintf("%s:refs/heads/%s", hash, branch)
+	out, errOut, err := runGit(root, "", "push", remote, refspec)
+	if err != nil {
+		return "", errors.New(strings.TrimSpace(errOut + "\n" + out))
+	}
+	combined := strings.TrimSpace(out + "\n" + errOut)
+	if combined == "" {
+		combined = fmt.Sprintf("Pushed up to %s on %s/%s", hash[:min(7, len(hash))], remote, branch)
+	}
+	return combined, nil
+}
+
+// CompareRefWithLocal returns changed files between a branch/commit ref and the current working tree.
+func (s *Service) CompareRefWithLocal(repoRoot string, ref string) ([]CommitFileChange, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return nil, errors.New("not a git repository")
+	}
+	statusOut, err := runGitOK(root, "diff", "--name-status", ref)
+	if err != nil {
+		return nil, err
+	}
+	numOut, _ := runGitOK(root, "diff", "--numstat", ref)
+	numMap := make(map[string][2]int)
+	for _, line := range strings.Split(strings.TrimRight(numOut, "\n"), "\n") {
+		cols := strings.Split(line, "\t")
+		if len(cols) >= 3 {
+			a, _ := strconv.Atoi(cols[0])
+			d, _ := strconv.Atoi(cols[1])
+			numMap[cols[2]] = [2]int{a, d}
+		}
+	}
+
+	var files []CommitFileChange
+	for _, line := range strings.Split(strings.TrimRight(statusOut, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		cols := strings.Split(line, "\t")
+		if len(cols) < 2 {
+			continue
+		}
+		code := cols[0][:1]
+		p := cols[1]
+		orig := ""
+		if (code == "R" || code == "C") && len(cols) >= 3 {
+			orig = cols[1]
+			p = cols[2]
+		}
+		ns := numMap[p]
+		files = append(files, CommitFileChange{
+			Path:      p,
+			OrigPath:  orig,
+			Status:    code,
+			Additions: ns[0],
+			Deletions: ns[1],
+		})
+	}
+	return files, nil
+}
+
+// GetRefWorkingFileDiff returns Side-by-Side Diff comparing ref:relPath against the current working tree file.
+func (s *Service) GetRefWorkingFileDiff(repoRoot string, ref string, relPath string) (*FileDiff, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return nil, errors.New("not a git repository")
+	}
+	oldBytes := readGitObject(root, ref+":"+relPath)
+	abs := filepath.Join(root, filepath.FromSlash(relPath))
+	newBytes, _ := os.ReadFile(abs)
+	diffOut, _, _ := runGit(root, "", "diff", "--no-color", "--unified=3", ref, "--", relPath)
+
+	isBin := hasNullByte(oldBytes) || hasNullByte(newBytes)
+	oldStr, newStr := "", ""
+	if !isBin {
+		oldStr = string(oldBytes)
+		newStr = string(newBytes)
+	}
+	label := ref
+	if len(label) == 40 && isHexString(label) {
+		label = label[:7]
+	}
+
+	return &FileDiff{
+		Path:       relPath,
+		Staged:     false,
+		Language:   workspace.DetectLanguage(relPath),
+		IsBinary:   isBin,
+		OldContent: oldStr,
+		NewContent: newStr,
+		OldLabel:   label,
+		NewLabel:   "Working Tree",
+		Hunks:      parseUnifiedDiffHunks(diffOut),
+	}, nil
+}
+
+// ---- Helpers for branch tracking & unpushed detection ----
+
+var (
+	aheadTrackRe  = regexp.MustCompile(`ahead (\d+)`)
+	behindTrackRe = regexp.MustCompile(`behind (\d+)`)
+)
+
+func parseUpstreamTrack(track string) (ahead int, behind int, gone bool) {
+	if track == "" {
+		return 0, 0, false
+	}
+	if strings.Contains(track, "gone") {
+		gone = true
+	}
+	if m := aheadTrackRe.FindStringSubmatch(track); len(m) == 2 {
+		ahead, _ = strconv.Atoi(m[1])
+	}
+	if m := behindTrackRe.FindStringSubmatch(track); len(m) == 2 {
+		behind, _ = strconv.Atoi(m[1])
+	}
+	return ahead, behind, gone
+}
+
+func getMergedBranchesSet(root string) map[string]bool {
+	res := make(map[string]bool)
+	out, _, err := runGit(root, "", "branch", "--merged", "HEAD", "--format=%(refname:short)")
+	if err != nil {
+		return res
+	}
+	for _, line := range strings.Split(out, "\n") {
+		name := strings.TrimSpace(line)
+		if name != "" {
+			res[name] = true
+		}
+	}
+	return res
+}
+
+func countCommitsAhead(root string, base string, target string) int {
+	out, _, err := runGit(root, "", "rev-list", "--count", base+".."+target)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(out))
+	return n
+}
+
+func getUnpushedCommitSet(root string) map[string]bool {
+	res := make(map[string]bool)
+	// Commits reachable from local branches that are NOT reachable from any remote-tracking ref.
+	// If the repo has no remotes configured at all, don't flag every single commit as unpushed.
+	remOut, _, err := runGit(root, "", "remote")
+	if err != nil || strings.TrimSpace(remOut) == "" {
+		return res
+	}
+	out, _, err := runGit(root, "", "rev-list", "--branches", "--not", "--remotes")
+	if err != nil {
+		return res
+	}
+	for _, line := range strings.Split(out, "\n") {
+		h := strings.TrimSpace(line)
+		if h != "" {
+			res[h] = true
+		}
+	}
+	return res
+}

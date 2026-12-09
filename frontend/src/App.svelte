@@ -11,6 +11,7 @@
   import WelcomeView from "./lib/components/WelcomeView.svelte";
   import QuickOpen from "./lib/components/QuickOpen.svelte";
   import InteractiveRebaseModal from "./lib/components/InteractiveRebaseModal.svelte";
+  import PushModal from "./lib/components/PushModal.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
@@ -108,7 +109,7 @@
         void ide.pullRepo();
         break;
       case "git-push":
-        void ide.pushRepo();
+        void ide.openPushDialog();
         break;
     }
   }
@@ -167,7 +168,7 @@
       toggleTerminal();
     } else if (key === "k" && e.shiftKey) {
       e.preventDefault();
-      void ide.pushRepo();
+      void ide.openPushDialog();
     } else if (key === "k") {
       e.preventDefault();
       openCommitPanel();
@@ -441,6 +442,7 @@
   <StatusBar {cursor} />
   <QuickOpen />
   <InteractiveRebaseModal />
+  <PushModal />
 </div>
 
 <style>

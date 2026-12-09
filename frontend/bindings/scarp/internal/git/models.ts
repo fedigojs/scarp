@@ -15,7 +15,7 @@ export interface BlameLine {
 }
 
 /**
- * BranchInfo describes a local or remote Git branch.
+ * BranchInfo describes a local or remote Git branch with PyCharm-style tracking & merge status.
  */
 export interface BranchInfo {
     "name": string;
@@ -23,6 +23,11 @@ export interface BranchInfo {
     "isCurrent": boolean;
     "isRemote": boolean;
     "upstream": string;
+    "ahead": number;
+    "behind": number;
+    "gone": boolean;
+    "mergedIntoHead": boolean;
+    "aheadOfHead": number;
     "hash": string;
     "subject": string;
 }
@@ -60,6 +65,7 @@ export interface CommitEntry {
     "lane": number;
     "colorIdx": number;
     "maxLanes": number;
+    "unpushed": boolean;
     "edges": GraphEdge[] | null;
 }
 
@@ -189,6 +195,17 @@ export interface GraphEdge {
 }
 
 /**
+ * PushPreview describes outgoing commits ready to be pushed for a branch.
+ */
+export interface PushPreview {
+    "branch": string;
+    "remote": string;
+    "upstream": string;
+    "hasUpstream": boolean;
+    "commits": CommitEntry[] | null;
+}
+
+/**
  * RebaseTodoItem represents a single commit instruction in Interactive Rebase.
  */
 export interface RebaseTodoItem {
@@ -232,5 +249,15 @@ export interface StashEntry {
     "index": number;
     "ref": string;
     "message": string;
+    "relDate": string;
+}
+
+/**
+ * TagInfo represents a Git tag in the repository.
+ */
+export interface TagInfo {
+    "name": string;
+    "hash": string;
+    "subject": string;
     "relDate": string;
 }

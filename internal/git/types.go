@@ -25,15 +25,28 @@ type FileChange struct {
 	Conflicted  bool   `json:"conflicted"`
 }
 
-// BranchInfo describes a local or remote Git branch.
+// BranchInfo describes a local or remote Git branch with PyCharm-style tracking & merge status.
 type BranchInfo struct {
-	Name      string `json:"name"`
-	FullName  string `json:"fullName"`
-	IsCurrent bool   `json:"isCurrent"`
-	IsRemote  bool   `json:"isRemote"`
-	Upstream  string `json:"upstream"`
-	Hash      string `json:"hash"`
-	Subject   string `json:"subject"`
+	Name            string `json:"name"`
+	FullName        string `json:"fullName"`
+	IsCurrent       bool   `json:"isCurrent"`
+	IsRemote        bool   `json:"isRemote"`
+	Upstream        string `json:"upstream"`
+	Ahead           int    `json:"ahead"`
+	Behind          int    `json:"behind"`
+	Gone            bool   `json:"gone"`
+	MergedIntoHead  bool   `json:"mergedIntoHead"`
+	AheadOfHead     int    `json:"aheadOfHead"`
+	Hash            string `json:"hash"`
+	Subject         string `json:"subject"`
+}
+
+// TagInfo represents a Git tag in the repository.
+type TagInfo struct {
+	Name    string `json:"name"`
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+	RelDate string `json:"relDate"`
 }
 
 // DiffHunk is a structured hunk from a unified diff with a ready-to-apply patch.
@@ -89,6 +102,7 @@ type CommitEntry struct {
 	Lane      int         `json:"lane"`
 	ColorIdx  int         `json:"colorIdx"`
 	MaxLanes  int         `json:"maxLanes"`
+	Unpushed  bool        `json:"unpushed"`
 	Edges     []GraphEdge `json:"edges"`
 }
 
