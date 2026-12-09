@@ -437,3 +437,12 @@ export function UnstageFiles(repoRoot: string, paths: string[] | null): $Cancell
 export function UnstageHunk(repoRoot: string, patch: string): $CancellablePromise<void> {
     return $Call.ByID(164812507, repoRoot, patch);
 }
+
+/**
+ * UpdateBranch updates either the currently checked-out branch (via pull --rebase or pull --merge)
+ * or a non-current local branch directly from its remote tracking branch (`git fetch <remote> <remoteBranch>:<localBranch>`)
+ * without switching branches — matching PyCharm's "Update" action on any branch in Git Log.
+ */
+export function UpdateBranch(repoRoot: string, branch: string, strategy: string, autoStash: boolean): $CancellablePromise<string> {
+    return $Call.ByID(429606785, repoRoot, branch, strategy, autoStash);
+}

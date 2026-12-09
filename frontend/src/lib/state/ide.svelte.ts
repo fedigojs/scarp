@@ -3,6 +3,7 @@ import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import type {
+  AppSettings,
   FileChangeEvent,
   FileEntry,
   QuickOpenEntry,
@@ -217,6 +218,26 @@ class IDEStore {
   pushDialog = $state<PushPreview | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
   conflictContext = $state<ConflictContext | null>(null);
+  settingsOpen = $state<boolean>(false);
+  settings = $state<AppSettings>({
+    editorFontSize: 13,
+    editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
+    tabSize: 2,
+    insertSpaces: true,
+    wordWrap: false,
+    showLineNumbers: true,
+    trimTrailingWhitespace: false,
+    autoSave: false,
+    gitUpdateStrategy: "rebase",
+    gitAutoStash: true,
+    gitAutoFetchMinutes: 0,
+    gitLogLimit: 200,
+    gitBlameByDefault: false,
+    showHiddenFiles: true,
+    terminalFontSize: 12,
+  });
+  private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
+  private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Navigation jump trigger for CodeEditor
   pendingJump = $state<EditorJump | null>(null);
@@ -352,14 +373,86 @@ class IDEStore {
 
   async init() {
     try {
-      const [snap, defDir] = await Promise.all([
+      const [snap, defDir, loadedSettings] = await Promise.all([
         WorkspaceService.GetWorkspaces(),
         WorkspaceService.GetDefaultFolder(),
+        WorkspaceService.GetSettings(),
       ]);
       this.defaultFolder = defDir || "";
+      if (loadedSettings) {
+        this.applySettingsLocally(loadedSettings);
+      }
       if (snap) await this.syncSnapshot(snap);
     } catch (err) {
       this.log("error", `Init error: ${String(err)}`);
+    }
+  }
+
+  private applySettingsLocally(cfg: AppSettings) {
+    this.settings = { ...cfg };
+    this.showHidden = cfg.showHiddenFiles;
+    if (typeof document !== "undefined") {
+      document.documentElement.style.setProperty("--editor-font-size", `${cfg.editorFontSize}px`);
+      document.documentElement.style.setProperty("--editor-font-family", cfg.editorFontFamily);
+      document.documentElement.style.setProperty("--terminal-font-size", `${cfg.terminalFontSize}px`);
+    }
+    this.configureAutoFetch(cfg.gitAutoFetchMinutes);
+  }
+
+  private configureAutoFetch(minutes: number) {
+    if (this.autoFetchTimer) {
+      clearInterval(this.autoFetchTimer);
+      this.autoFetchTimer = null;
+    }
+    if (minutes > 0) {
+      this.autoFetchTimer = setInterval(() => {
+        const p = this.activeProject;
+        if (p && p.gitStatus?.isRepo && !this.gitBusy) {
+          void GitService.Fetch(p.info.root)
+            .then(() => this.refreshGitFor(p))
+            .catch(() => {});
+        }
+      }, minutes * 60 * 1000);
+    }
+  }
+
+  openSettings() {
+    this.settingsOpen = true;
+  }
+
+  closeSettings() {
+    this.settingsOpen = false;
+  }
+
+  async saveSettings(patch: Partial<AppSettings>) {
+    const prevShowHidden = this.settings.showHiddenFiles;
+    const prevLogLimit = this.settings.gitLogLimit;
+    const next: AppSettings = { ...this.settings, ...patch };
+    try {
+      const saved = await WorkspaceService.SaveSettings(next);
+      if (saved) {
+        this.applySettingsLocally(saved);
+        if (saved.showHiddenFiles !== prevShowHidden) {
+          await this.refreshTree();
+        }
+        if (saved.gitLogLimit !== prevLogLimit && this.activeProject?.gitStatus?.isRepo) {
+          await this.refreshGitLogFor(this.activeProject);
+        }
+      }
+    } catch (err) {
+      this.notify(`Save settings failed: ${String(err)}`);
+    }
+  }
+
+  async resetSettings() {
+    try {
+      const saved = await WorkspaceService.ResetSettings();
+      if (saved) {
+        this.applySettingsLocally(saved);
+        this.notify("Settings reset to defaults");
+      }
+    } catch (err) {
+      this.notify(`Reset settings failed: ${String(err)}`);
     }
   }
 
@@ -600,6 +693,13 @@ class IDEStore {
     tab.dirty = nextContent !== tab.savedContent;
     tab.docRev += 1;
     this.scheduleLSPDidChange(project, tab);
+    if (this.settings.autoSave && tab.dirty) {
+      if (this.autoSaveTimer) clearTimeout(this.autoSaveTimer);
+      const targetTabId = tab.id;
+      this.autoSaveTimer = setTimeout(() => {
+        void this.saveTab(project, targetTabId);
+      }, 900);
+    }
   }
 
   async saveActiveTab() {
@@ -612,8 +712,18 @@ class IDEStore {
     const tab = project.tabs.find((t) => t.id === tabId);
     if (!tab || tab.isBinary) return;
 
+    let toWrite = tab.content;
+    if (this.settings.trimTrailingWhitespace) {
+      const trimmed = toWrite.replace(/[ \t]+$/gm, "");
+      if (trimmed !== toWrite) {
+        toWrite = trimmed;
+        tab.content = trimmed;
+        tab.version += 1;
+      }
+    }
+
     try {
-      const saved = await WorkspaceService.WriteFile(project.info.root, tab.id, tab.content);
+      const saved = await WorkspaceService.WriteFile(project.info.root, tab.id, toWrite);
       if (!saved) return;
       tab.savedContent = saved.content;
       tab.dirty = false;
@@ -1119,7 +1229,7 @@ class IDEStore {
         project.gitLogSearch,
         project.gitLogRegex,
         project.gitLogCase,
-        250
+        this.settings.gitLogLimit || 200
       );
       project.gitLog = entries ?? [];
       if (
@@ -1955,6 +2065,34 @@ class IDEStore {
       await this.refreshGitFor(project);
     } catch (err) {
       this.notify(`Fetch failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async updateBranch(branchName = "") {
+    const project = this.activeProject;
+    if (!project) return;
+    const strategy = this.settings.gitUpdateStrategy || "rebase";
+    const autoStash = this.settings.gitAutoStash;
+    this.gitBusy = true;
+    try {
+      const res = await GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.conflictsDialogOpen = true;
+        this.log("git", `[${project.info.name}] Update '${branchName || project.gitStatus?.branch || "HEAD"}' paused on conflicts`);
+        this.notify("Update conflicts — resolve in Conflicts window");
+      } else {
+        this.log("git", `[${project.info.name}] ${res}`);
+        this.notify(res);
+      }
+    } catch (err) {
+      this.notify(`Update failed: ${String(err)}`);
+      this.log("error", `Git update(${branchName}): ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }

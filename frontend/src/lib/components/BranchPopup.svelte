@@ -148,11 +148,11 @@
           class="bp-item"
           onclick={() => {
             onClose();
-            void ide.pullRebase();
+            void ide.updateBranch("");
           }}
         >
           <span class="ico">↙</span>
-          <span class="lbl">Update Project (Rebase)...</span>
+          <span class="lbl">Update Project ({ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"})...</span>
           <span class="key">⌘T</span>
         </button>
       {/if}
@@ -299,6 +299,16 @@
                   onclick={() => startInline("new-branch", b.name)}
                 >
                   New Branch from '{b.name}'...
+                </button>
+                <button
+                  type="button"
+                  class="sub-btn"
+                  onclick={() => {
+                    onClose();
+                    void ide.updateBranch(b.name);
+                  }}
+                >
+                  Update '{b.name}'
                 </button>
                 <button
                   type="button"

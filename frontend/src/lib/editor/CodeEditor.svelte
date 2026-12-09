@@ -26,6 +26,7 @@
     foldGutter,
     foldKeymap,
     indentOnInput,
+    indentUnit,
   } from "@codemirror/language";
   import {
     closeBrackets,
@@ -41,7 +42,7 @@
   import { getLanguageExtension } from "./languages";
   import type { BlameLine } from "../../../bindings/scarp/internal/git/models";
   import type { CompletionItem, Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
-  import type { EditorJump } from "../state/ide.svelte";
+  import { ide, type EditorJump } from "../state/ide.svelte";
 
   export interface CursorInfo {
     line: number;
@@ -90,6 +91,34 @@
   let view: EditorView | null = null;
 
   const blameCompartment = new Compartment();
+  const settingsCompartment = new Compartment();
+
+  function buildSettingsExtension(): Extension {
+    const s = ide.settings;
+    const exts: Extension[] = [
+      EditorState.tabSize.of(s.tabSize || 2),
+      indentUnit.of(s.insertSpaces ? " ".repeat(s.tabSize || 2) : "\t"),
+      EditorView.theme({
+        "&": {
+          fontSize: `${s.editorFontSize || 13}px`,
+          fontFamily: s.editorFontFamily || "JetBrains Mono, SF Mono, Menlo, monospace",
+        },
+        ".cm-content": {
+          fontFamily: s.editorFontFamily || "JetBrains Mono, SF Mono, Menlo, monospace",
+        },
+        ".cm-gutters": {
+          fontSize: `${Math.max(10, (s.editorFontSize || 13) - 1)}px`,
+        },
+      }),
+    ];
+    if (s.showLineNumbers) {
+      exts.push(lineNumbers(), highlightActiveLineGutter());
+    }
+    if (s.wordWrap) {
+      exts.push(EditorView.lineWrapping);
+    }
+    return exts;
+  }
 
   class BlameMarker extends GutterMarker {
     info: BlameLine;
@@ -241,9 +270,8 @@
       doc,
       extensions: [
         blameCompartment.of(buildBlameExtension(blameEnabled, blameLines)),
+        settingsCompartment.of(buildSettingsExtension()),
         lintGutter(),
-        lineNumbers(),
-        highlightActiveLineGutter(),
         highlightActiveLine(),
         history(),
         foldGutter(),
@@ -424,6 +452,20 @@
     if (mountedTabId !== id || !cached || cached.version !== ver) {
       loadTab(id, doc, lang, ver);
     }
+  });
+
+  $effect(() => {
+    // Re-apply editor settings live whenever any editor preference changes
+    void ide.settings.editorFontSize;
+    void ide.settings.editorFontFamily;
+    void ide.settings.tabSize;
+    void ide.settings.insertSpaces;
+    void ide.settings.wordWrap;
+    void ide.settings.showLineNumbers;
+    if (!view) return;
+    view.dispatch({
+      effects: settingsCompartment.reconfigure(buildSettingsExtension()),
+    });
   });
 
   $effect(() => {

@@ -57,6 +57,13 @@ export function GetDefaultFolder(): $CancellablePromise<string> {
 }
 
 /**
+ * GetSettings loads user settings from disk (falling back to DefaultSettings).
+ */
+export function GetSettings(): $CancellablePromise<$models.AppSettings | null> {
+    return $Call.ByID(2355704104);
+}
+
+/**
  * GetWorkspace returns the active workspace, or nil if no folder is open.
  */
 export function GetWorkspace(): $CancellablePromise<$models.WorkspaceInfo | null> {
@@ -117,6 +124,20 @@ export function RenamePath(workspaceRoot: string, oldPath: string, newName: stri
  */
 export function ReplaceInWorkspace(workspaceRoot: string, query: string, replacement: string, isRegex: boolean, caseSensitive: boolean, targetRelPaths: string[] | null): $CancellablePromise<$models.ReplaceResult | null> {
     return $Call.ByID(3838223055, workspaceRoot, query, replacement, isRegex, caseSensitive, targetRelPaths);
+}
+
+/**
+ * ResetSettings restores DefaultSettings and persists them.
+ */
+export function ResetSettings(): $CancellablePromise<$models.AppSettings | null> {
+    return $Call.ByID(3144137983);
+}
+
+/**
+ * SaveSettings normalizes and persists user settings to disk.
+ */
+export function SaveSettings(cfg: $models.AppSettings): $CancellablePromise<$models.AppSettings | null> {
+    return $Call.ByID(2814397939, cfg);
 }
 
 /**

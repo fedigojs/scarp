@@ -1,0 +1,132 @@
+package workspace
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// AppSettings holds persistent user preferences for Scarp (stored in settings.json).
+type AppSettings struct {
+	// Editor
+	EditorFontSize         int    `json:"editorFontSize"`
+	EditorFontFamily       string `json:"editorFontFamily"`
+	TabSize                int    `json:"tabSize"`
+	InsertSpaces           bool   `json:"insertSpaces"`
+	WordWrap               bool   `json:"wordWrap"`
+	ShowLineNumbers        bool   `json:"showLineNumbers"`
+	TrimTrailingWhitespace bool   `json:"trimTrailingWhitespace"`
+	AutoSave               bool   `json:"autoSave"`
+
+	// Git
+	GitUpdateStrategy   string `json:"gitUpdateStrategy"`   // "rebase" | "merge"
+	GitAutoStash        bool   `json:"gitAutoStash"`        // pass --autostash on rebase/pull
+	GitAutoFetchMinutes int    `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
+	GitLogLimit         int    `json:"gitLogLimit"`         // 100, 200, 500, 1000
+	GitBlameByDefault   bool   `json:"gitBlameByDefault"`
+
+	// Interface & Terminal
+	ShowHiddenFiles  bool `json:"showHiddenFiles"`
+	TerminalFontSize int  `json:"terminalFontSize"`
+}
+
+// DefaultSettings returns sensible, PyCharm-inspired defaults.
+func DefaultSettings() AppSettings {
+	return AppSettings{
+		EditorFontSize:         13,
+		EditorFontFamily:       "JetBrains Mono, SF Mono, Menlo, monospace",
+		TabSize:                2,
+		InsertSpaces:           true,
+		WordWrap:               false,
+		ShowLineNumbers:        true,
+		TrimTrailingWhitespace: false,
+		AutoSave:               false,
+
+		GitUpdateStrategy:   "rebase",
+		GitAutoStash:        true,
+		GitAutoFetchMinutes: 0,
+		GitLogLimit:         200,
+		GitBlameByDefault:   false,
+
+		ShowHiddenFiles:  true,
+		TerminalFontSize: 12,
+	}
+}
+
+func (cfg *AppSettings) normalize() {
+	def := DefaultSettings()
+	if cfg.EditorFontSize < 10 || cfg.EditorFontSize > 28 {
+		cfg.EditorFontSize = def.EditorFontSize
+	}
+	if cfg.EditorFontFamily == "" {
+		cfg.EditorFontFamily = def.EditorFontFamily
+	}
+	if cfg.TabSize != 2 && cfg.TabSize != 4 && cfg.TabSize != 8 {
+		cfg.TabSize = def.TabSize
+	}
+	if cfg.GitUpdateStrategy != "rebase" && cfg.GitUpdateStrategy != "merge" {
+		cfg.GitUpdateStrategy = def.GitUpdateStrategy
+	}
+	if cfg.GitAutoFetchMinutes < 0 || cfg.GitAutoFetchMinutes > 60 {
+		cfg.GitAutoFetchMinutes = 0
+	}
+	if cfg.GitLogLimit < 50 || cfg.GitLogLimit > 2000 {
+		cfg.GitLogLimit = def.GitLogLimit
+	}
+	if cfg.TerminalFontSize < 10 || cfg.TerminalFontSize > 24 {
+		cfg.TerminalFontSize = def.TerminalFontSize
+	}
+}
+
+func (s *Service) settingsPath() string {
+	if s.statePath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(s.statePath), "settings.json")
+}
+
+// GetSettings loads user settings from disk (falling back to DefaultSettings).
+func (s *Service) GetSettings() (*AppSettings, error) {
+	cfg := DefaultSettings()
+	p := s.settingsPath()
+	if p == "" {
+		return &cfg, nil
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &cfg, nil
+		}
+		return &cfg, nil
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		def := DefaultSettings()
+		return &def, nil
+	}
+	cfg.normalize()
+	return &cfg, nil
+}
+
+// SaveSettings normalizes and persists user settings to disk.
+func (s *Service) SaveSettings(cfg AppSettings) (*AppSettings, error) {
+	cfg.normalize()
+	p := s.settingsPath()
+	if p != "" {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return nil, err
+		}
+		data, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			return nil, err
+		}
+	}
+	return &cfg, nil
+}
+
+// ResetSettings restores DefaultSettings and persists them.
+func (s *Service) ResetSettings() (*AppSettings, error) {
+	return s.SaveSettings(DefaultSettings())
+}

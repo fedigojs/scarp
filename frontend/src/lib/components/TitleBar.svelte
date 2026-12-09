@@ -187,8 +187,8 @@
           type="button"
           class="icon-btn"
           disabled={ide.gitBusy}
-          onclick={() => void ide.pullRebase()}
-          title="Update Project / Pull --rebase (Cmd+T)"
+          onclick={() => void ide.updateBranch("")}
+          title={`Update Project (${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"}) (Cmd+T)`}
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
             <path d="M8 2.5v9M4.75 8.5 8 11.75 11.25 8.5M3 13.5h10" stroke-linecap="round" stroke-linejoin="round" />
@@ -251,6 +251,18 @@
       <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
         <rect x="1.75" y="2.5" width="12.5" height="11" rx="1" />
         <line x1="1.75" y1="9.75" x2="14.25" y2="9.75" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="icon-btn"
+      class:active={ide.settingsOpen}
+      onclick={() => ide.openSettings()}
+      title="Settings (Cmd+,)"
+    >
+      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+        <circle cx="8" cy="8" r="2.2" />
+        <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.75 3.75l1.15 1.15M11.1 11.1l1.15 1.15M12.25 3.75 11.1 4.9M4.9 11.1l-1.15 1.15" stroke-linecap="round" />
       </svg>
     </button>
   </div>

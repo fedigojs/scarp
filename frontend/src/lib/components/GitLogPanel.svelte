@@ -24,13 +24,60 @@
   const LANE_W = 14;
   const PAD_X = 10;
 
-  let localBranches = $derived(ide.gitBranches.filter((b) => !b.isRemote));
-  let remoteBranches = $derived(ide.gitBranches.filter((b) => b.isRemote));
+  let branchSearch = $state("");
+  let branchesVisible = $state(true);
+  let localOpen = $state(true);
+  let remoteOpen = $state(true);
+  let tagsOpen = $state(true);
+  let stashesOpen = $state(true);
+  let selectedBranch = $state<BranchInfo | null>(null);
+
+  let localBranches = $derived(
+    ide.gitBranches.filter(
+      (b) => !b.isRemote && (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase()))
+    )
+  );
+  let remoteBranches = $derived(
+    ide.gitBranches.filter(
+      (b) => b.isRemote && (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase()))
+    )
+  );
   let currentBranch = $derived(ide.gitStatus?.branch || "HEAD");
   let headHash = $derived(ide.gitStatus?.headHash || "");
   let activeFilter = $derived(ide.activeProject?.gitLogBranchFilter ?? "ALL");
   let detail = $derived(ide.activeProject?.selectedCommitDetail ?? null);
   let selectedHash = $derived(ide.activeProject?.selectedCommitHash ?? null);
+
+  function selectBranchRow(b: BranchInfo) {
+    selectedBranch = b;
+    void ide.setGitLogFilter(b.name);
+  }
+
+  async function navigateToHead() {
+    if (!headHash) return;
+    const inView = ide.gitLog.some((c) => c.hash === headHash || c.isHead);
+    if (!inView && activeFilter !== "ALL") {
+      await ide.setGitLogFilter("ALL");
+    }
+    const headEntry = ide.gitLog.find((c) => c.isHead || c.hash === headHash);
+    if (headEntry) {
+      await ide.selectCommit(headEntry.hash);
+    }
+  }
+
+  function expandAllSections() {
+    localOpen = true;
+    remoteOpen = true;
+    tagsOpen = true;
+    stashesOpen = true;
+  }
+
+  function collapseAllSections() {
+    localOpen = false;
+    remoteOpen = false;
+    tagsOpen = false;
+    stashesOpen = false;
+  }
 
   let searchInput = $state("");
   let searchRegex = $state(false);
@@ -244,13 +291,19 @@
 
     if (b.isCurrent) {
       items.push({
-        label: "Update (Pull --rebase)",
+        label: `Update (${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"})`,
         shortcut: "⌘T",
-        action: () => void ide.pullRebase(),
+        action: () => void ide.updateBranch(b.name),
       });
       items.push({
-        label: "Update (Pull --merge)",
-        action: () => void ide.pullRepo(),
+        label: ide.settings.gitUpdateStrategy === "merge" ? "Update (Pull --rebase)" : "Update (Pull --merge)",
+        action: () =>
+          ide.settings.gitUpdateStrategy === "merge" ? void ide.pullRebase() : void ide.pullRepo(),
+      });
+    } else if (!b.isRemote) {
+      items.push({
+        label: `Update '${b.name}'`,
+        action: () => void ide.updateBranch(b.name),
       });
     }
     if (!b.isRemote) {
@@ -400,156 +453,325 @@
 {#if !ide.gitStatus?.isRepo}
   <div class="no-repo">Open a Git repository to inspect branches, commit graph, and history.</div>
 {:else}
-  <div class="git-log-3pane">
+  <div class="git-log-3pane" class:branches-collapsed={!branchesVisible}>
+    <!-- PyCharm-style Vertical Git Branches Left Toolbar -->
+    <div class="git-left-rail">
+      <button
+        type="button"
+        class="glr-btn"
+        title={branchesVisible ? "Hide Branches Tree" : "Show Branches Tree"}
+        onclick={() => (branchesVisible = !branchesVisible)}
+      >
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+          {#if branchesVisible}
+            <path d="M10 3.5 5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round" />
+          {:else}
+            <path d="M6 3.5 10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round" />
+          {/if}
+        </svg>
+      </button>
+
+      <div class="glr-sep"></div>
+
+      <button
+        type="button"
+        class="glr-btn"
+        title="New Branch..."
+        onclick={() =>
+          openPrompt({
+            title: `New Branch from '${selectedBranch?.name || currentBranch}'`,
+            placeholder: "feat/my-branch",
+            submitLabel: "Create & Checkout",
+            onSubmit: (name) => void ide.createBranch(name, true, selectedBranch?.name || ""),
+          })}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M8 3.25v9.5M3.25 8h9.5" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="glr-btn"
+        disabled={ide.gitBusy || (selectedBranch ? selectedBranch.isRemote : false)}
+        title={selectedBranch && !selectedBranch.isRemote
+          ? `Update '${selectedBranch.name}' from remote`
+          : `Update '${currentBranch}' (⌘T)`}
+        onclick={() =>
+          void ide.updateBranch(selectedBranch && !selectedBranch.isRemote ? selectedBranch.name : "")}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45">
+          <path d="M12 4 4.5 11.5M4.5 6.5v5h5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="glr-btn"
+        disabled={ide.gitBusy}
+        title="Fetch All Remotes"
+        onclick={() => void ide.fetchRepo()}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M13 8a5 5 0 1 1-1.4-3.5M13 2.75v2.75h-2.75" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="glr-btn"
+        disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent || selectedBranch.isRemote}
+        title={selectedBranch && !selectedBranch.isCurrent && !selectedBranch.isRemote
+          ? `Delete '${selectedBranch.name}'`
+          : "Select a non-current local branch to delete"}
+        onclick={() => {
+          if (selectedBranch && !selectedBranch.isCurrent && !selectedBranch.isRemote) {
+            void ide.deleteBranch(selectedBranch.name, false);
+          }
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+          <path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="glr-btn"
+        disabled={!selectedBranch}
+        title={selectedBranch
+          ? `Compare '${selectedBranch.name}' with Working Tree`
+          : "Compare selected branch with Working Tree"}
+        onclick={() => {
+          if (selectedBranch) void ide.compareRefWithLocal(selectedBranch.name, selectedBranch.name);
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+          <path d="M5.5 4 3 6.5 5.5 9M3 6.5h6.5M10.5 7 13 9.5 10.5 12M13 9.5H6.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <div class="glr-sep"></div>
+
+      <button
+        type="button"
+        class="glr-btn"
+        title="Navigate to HEAD"
+        onclick={() => void navigateToHead()}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+          <circle cx="8" cy="8" r="4.5" />
+          <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
+          <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="glr-btn"
+        title="Git Settings (⌘,)"
+        onclick={() => ide.openSettings()}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="8" cy="8" r="2.2" />
+          <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.75 3.75l1.15 1.15M11.1 11.1l1.15 1.15M12.25 3.75 11.1 4.9M4.9 11.1l-1.15 1.15" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <div class="glr-sep"></div>
+
+      <button type="button" class="glr-btn" title="Expand All Sections" onclick={expandAllSections}>
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <button type="button" class="glr-btn" title="Collapse All Sections" onclick={collapseAllSections}>
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+
     <!-- Pane 1: Branches, Tags & Stashes -->
-    <div class="branches-pane">
-      <div class="sub-hdr">
-        <span>Branches</span>
-        <div class="hdr-btns">
+    {#if branchesVisible}
+      <div class="branches-pane">
+        <div class="branch-search-hdr">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
+          </svg>
+          <input
+            bind:value={branchSearch}
+            placeholder="Filter branches..."
+            class="branch-search-input"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          {#if branchSearch}
+            <button type="button" class="bs-clear" onclick={() => (branchSearch = "")}>×</button>
+          {/if}
+        </div>
+
+        <div class="pane-scroll">
           <button
             type="button"
-            class="mini-btn"
-            title="New Branch"
-            onclick={() =>
-              openPrompt({
-                title: `New Branch from '${currentBranch}'`,
-                placeholder: "feat/my-branch",
-                submitLabel: "Create & Checkout",
-                onSubmit: (name) => void ide.createBranch(name, true),
-              })}
+            class="b-row"
+            class:active={activeFilter === "HEAD"}
+            onclick={() => {
+              selectedBranch = null;
+              void ide.setGitLogFilter("HEAD");
+            }}
           >
-            +
+            <span class="b-name">HEAD (Current Branch)</span>
           </button>
+
           <button
             type="button"
-            class="mini-btn"
-            title="Push Commits (Cmd+Shift+K)"
-            onclick={() => void ide.openPushDialog()}
+            class="b-row"
+            class:active={activeFilter === "ALL"}
+            onclick={() => {
+              selectedBranch = null;
+              void ide.setGitLogFilter("ALL");
+            }}
           >
-            ↑
+            <span class="b-name">All Branches</span>
           </button>
+
+          <button type="button" class="sec-toggle" onclick={() => (localOpen = !localOpen)}>
+            <span class="sec-chev" class:open={localOpen}>▸</span>
+            <span>Local</span>
+            <span class="sec-cnt">{localBranches.length}</span>
+          </button>
+          {#if localOpen}
+            {#each localBranches as b (b.fullName)}
+              <div
+                class="b-row"
+                class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
+                role="button"
+                tabindex="0"
+                title={b.isCurrent
+                  ? `${b.name} (current)${b.upstream ? ` -> ${b.upstream}` : ""}`
+                  : b.mergedIntoHead
+                    ? `${b.name} · merged into ${currentBranch} (right-click for Update/Rebase)`
+                    : `${b.name} · ${b.aheadOfHead} unmerged commit(s) not in ${currentBranch} (right-click for Update/Rebase)`}
+                onclick={() => selectBranchRow(b)}
+                ondblclick={() => {
+                  if (!b.isCurrent) void ide.checkoutBranch(b.name);
+                }}
+                oncontextmenu={(e) => {
+                  selectedBranch = b;
+                  openBranchMenu(e, b);
+                }}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") selectBranchRow(b);
+                }}
+              >
+                <span class="b-icon" class:current={b.isCurrent}>
+                  {b.isCurrent ? "◆" : "⑂"}
+                </span>
+                <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
+
+                <span class="b-badges">
+                  {#if b.ahead > 0}
+                    <span class="trk out" title={`${b.ahead} unpushed commit(s) to ${b.upstream}`}>↗{b.ahead}</span>
+                  {/if}
+                  {#if b.behind > 0}
+                    <span class="trk in" title={`${b.behind} incoming commit(s) from ${b.upstream}`}>↙{b.behind}</span>
+                  {/if}
+                  {#if !b.isCurrent}
+                    {#if b.mergedIntoHead}
+                      <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
+                    {:else if b.aheadOfHead > 0}
+                      <span class="m-badge unmerged" title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}>
+                        +{b.aheadOfHead}
+                      </span>
+                    {/if}
+                  {/if}
+                </span>
+              </div>
+            {/each}
+          {/if}
+
+          {#if remoteBranches.length > 0}
+            <button type="button" class="sec-toggle" onclick={() => (remoteOpen = !remoteOpen)}>
+              <span class="sec-chev" class:open={remoteOpen}>▸</span>
+              <span>Remote</span>
+              <span class="sec-cnt">{remoteBranches.length}</span>
+            </button>
+            {#if remoteOpen}
+              {#each remoteBranches as b (b.fullName)}
+                <div
+                  class="b-row"
+                  class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
+                  role="button"
+                  tabindex="0"
+                  onclick={() => selectBranchRow(b)}
+                  oncontextmenu={(e) => {
+                    selectedBranch = b;
+                    openBranchMenu(e, b);
+                  }}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") selectBranchRow(b);
+                  }}
+                >
+                  <span class="b-icon remote">⑂</span>
+                  <span class="b-name remote">{b.name}</span>
+                </div>
+              {/each}
+            {/if}
+          {/if}
+
+          {#if ide.gitTags.length > 0}
+            <button type="button" class="sec-toggle" onclick={() => (tagsOpen = !tagsOpen)}>
+              <span class="sec-chev" class:open={tagsOpen}>▸</span>
+              <span>Tags</span>
+              <span class="sec-cnt">{ide.gitTags.length}</span>
+            </button>
+            {#if tagsOpen}
+              {#each ide.gitTags as tag (tag.name)}
+                <button
+                  type="button"
+                  class="b-row"
+                  class:active={activeFilter === tag.name}
+                  title={`${tag.name} (${tag.hash}) · ${tag.relDate}`}
+                  onclick={() => {
+                    selectedBranch = null;
+                    void ide.setGitLogFilter(tag.name);
+                  }}
+                >
+                  <span class="b-icon tag">⛊</span>
+                  <span class="b-name">{tag.name}</span>
+                </button>
+              {/each}
+            {/if}
+          {/if}
+
+          {#if ide.gitStashes.length > 0}
+            <button type="button" class="sec-toggle" onclick={() => (stashesOpen = !stashesOpen)}>
+              <span class="sec-chev" class:open={stashesOpen}>▸</span>
+              <span>Stashes</span>
+              <span class="sec-cnt">{ide.gitStashes.length}</span>
+            </button>
+            {#if stashesOpen}
+              {#each ide.gitStashes as st (st.ref)}
+                <div class="b-row stash-row" title={st.message}>
+                  <span class="b-name">{st.message}</span>
+                  <div class="b-acts">
+                    <button type="button" class="bact" title="Pop stash" onclick={() => void ide.stashPop(st.ref)}>
+                      Pop
+                    </button>
+                    <button type="button" class="bact" title="Drop stash" onclick={() => void ide.stashDrop(st.ref)}>
+                      ×
+                    </button>
+                  </div>
+                </div>
+              {/each}
+            {/if}
+          {/if}
         </div>
       </div>
-
-      <div class="pane-scroll">
-        <button
-          type="button"
-          class="b-row"
-          class:active={activeFilter === "HEAD"}
-          onclick={() => void ide.setGitLogFilter("HEAD")}
-        >
-          <span class="b-name">HEAD (Current Branch)</span>
-        </button>
-
-        <button
-          type="button"
-          class="b-row"
-          class:active={activeFilter === "ALL"}
-          onclick={() => void ide.setGitLogFilter("ALL")}
-        >
-          <span class="b-name">All Branches</span>
-        </button>
-
-        <div class="sec-label">Local ({localBranches.length})</div>
-        {#each localBranches as b (b.fullName)}
-          <div
-            class="b-row"
-            class:active={activeFilter === b.name}
-            role="button"
-            tabindex="0"
-            title={b.isCurrent
-              ? `${b.name} (current)${b.upstream ? ` -> ${b.upstream}` : ""}`
-              : b.mergedIntoHead
-                ? `${b.name} · merged into ${currentBranch} (right-click for actions)`
-                : `${b.name} · ${b.aheadOfHead} unmerged commit(s) not in ${currentBranch} (right-click for actions)`}
-            onclick={() => void ide.setGitLogFilter(b.name)}
-            ondblclick={() => {
-              if (!b.isCurrent) void ide.checkoutBranch(b.name);
-            }}
-            oncontextmenu={(e) => openBranchMenu(e, b)}
-            onkeydown={(e) => {
-              if (e.key === "Enter") void ide.setGitLogFilter(b.name);
-            }}
-          >
-            <span class="b-icon" class:current={b.isCurrent}>
-              {b.isCurrent ? "◆" : "⑂"}
-            </span>
-            <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
-
-            <span class="b-badges">
-              {#if b.ahead > 0}
-                <span class="trk out" title={`${b.ahead} unpushed commit(s) to ${b.upstream}`}>↗{b.ahead}</span>
-              {/if}
-              {#if b.behind > 0}
-                <span class="trk in" title={`${b.behind} incoming commit(s) from ${b.upstream}`}>↙{b.behind}</span>
-              {/if}
-              {#if !b.isCurrent}
-                {#if b.mergedIntoHead}
-                  <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
-                {:else if b.aheadOfHead > 0}
-                  <span class="m-badge unmerged" title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}>
-                    +{b.aheadOfHead}
-                  </span>
-                {/if}
-              {/if}
-            </span>
-          </div>
-        {/each}
-
-        {#if remoteBranches.length > 0}
-          <div class="sec-label">Remote ({remoteBranches.length})</div>
-          {#each remoteBranches as b (b.fullName)}
-            <div
-              class="b-row"
-              class:active={activeFilter === b.name}
-              role="button"
-              tabindex="0"
-              onclick={() => void ide.setGitLogFilter(b.name)}
-              oncontextmenu={(e) => openBranchMenu(e, b)}
-              onkeydown={(e) => {
-                if (e.key === "Enter") void ide.setGitLogFilter(b.name);
-              }}
-            >
-              <span class="b-icon remote">⑂</span>
-              <span class="b-name remote">{b.name}</span>
-            </div>
-          {/each}
-        {/if}
-
-        {#if ide.gitTags.length > 0}
-          <div class="sec-label">Tags ({ide.gitTags.length})</div>
-          {#each ide.gitTags as tag (tag.name)}
-            <button
-              type="button"
-              class="b-row"
-              class:active={activeFilter === tag.name}
-              title={`${tag.name} (${tag.hash}) · ${tag.relDate}`}
-              onclick={() => void ide.setGitLogFilter(tag.name)}
-            >
-              <span class="b-icon tag">⛊</span>
-              <span class="b-name">{tag.name}</span>
-            </button>
-          {/each}
-        {/if}
-
-        {#if ide.gitStashes.length > 0}
-          <div class="sec-label">Stashes ({ide.gitStashes.length})</div>
-          {#each ide.gitStashes as st (st.ref)}
-            <div class="b-row stash-row" title={st.message}>
-              <span class="b-name">{st.message}</span>
-              <div class="b-acts">
-                <button type="button" class="bact" title="Pop stash" onclick={() => void ide.stashPop(st.ref)}>
-                  Pop
-                </button>
-                <button type="button" class="bact" title="Drop stash" onclick={() => void ide.stashDrop(st.ref)}>
-                  ×
-                </button>
-              </div>
-            </div>
-          {/each}
-        {/if}
-      </div>
-    </div>
+    {/if}
 
     <!-- Pane 2: Commit Graph & List (with PyCharm Unpushed Tint & ПКМ) -->
     <div class="graph-pane">
@@ -829,8 +1051,123 @@
   .git-log-3pane {
     height: 100%;
     display: grid;
-    grid-template-columns: 215px 1fr 300px;
+    grid-template-columns: 28px 205px 1fr 300px;
     overflow: hidden;
+  }
+
+  .git-log-3pane.branches-collapsed {
+    grid-template-columns: 28px 1fr 300px;
+  }
+
+  .git-left-rail {
+    height: 100%;
+    padding: 4px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    background: var(--bg-bar);
+    border-right: 1px solid var(--border-subtle);
+    overflow-y: auto;
+  }
+
+  .glr-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .glr-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+  }
+
+  .glr-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  .glr-sep {
+    width: 14px;
+    height: 1px;
+    margin: 2px 0;
+    background: var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .branch-search-hdr {
+    height: 28px;
+    padding: 0 7px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .branch-search-input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    font-size: 11.5px;
+    color: var(--text-primary);
+    user-select: text;
+  }
+
+  .bs-clear {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  .bs-clear:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .sec-toggle {
+    width: 100%;
+    height: 22px;
+    padding: 0 7px;
+    margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    text-align: left;
+  }
+
+  .sec-toggle:hover {
+    color: var(--text-secondary);
+  }
+
+  .sec-chev {
+    font-size: 9px;
+    display: inline-block;
+    transition: transform 0.1s;
+  }
+
+  .sec-chev.open {
+    transform: rotate(90deg);
+  }
+
+  .sec-cnt {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    opacity: 0.7;
   }
 
   .branches-pane,
@@ -927,15 +1264,6 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-  }
-
-  .sec-label {
-    padding: 7px 8px 3px;
-    font-size: 10px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
   }
 
   .b-row {

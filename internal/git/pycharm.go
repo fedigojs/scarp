@@ -390,6 +390,73 @@ func (s *Service) PushBranch(repoRoot string, branch string, remote string, targ
 	return combined, nil
 }
 
+// UpdateBranch updates either the currently checked-out branch (via pull --rebase or pull --merge)
+// or a non-current local branch directly from its remote tracking branch (`git fetch <remote> <remoteBranch>:<localBranch>`)
+// without switching branches — matching PyCharm's "Update" action on any branch in Git Log.
+func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, autoStash bool) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+
+	curOut, _, _ := runGit(root, "", "rev-parse", "--abbrev-ref", "HEAD")
+	currentBranch := strings.TrimSpace(curOut)
+	target := strings.TrimSpace(branch)
+	if target == "" {
+		target = currentBranch
+	}
+
+	// Case 1: Updating the currently checked-out branch -> git pull (--rebase or --merge)
+	if target == currentBranch || currentBranch == "HEAD" {
+		args := []string{"pull"}
+		if strategy != "merge" {
+			args = append(args, "--rebase")
+		}
+		if autoStash {
+			args = append(args, "--autostash")
+		}
+		out, errOut, err := runGit(root, "", args...)
+		if err != nil {
+			combined := strings.TrimSpace(out + "\n" + errOut)
+			if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" || detectRepoState(root) == "merging" {
+				return "conflicts", nil
+			}
+			return "", errors.New(combined)
+		}
+		combined := strings.TrimSpace(out + "\n" + errOut)
+		if combined == "" {
+			combined = fmt.Sprintf("Branch '%s' is up to date", target)
+		}
+		return combined, nil
+	}
+
+	// Case 2: Updating a NON-current local branch without checking it out (fast-forward fetch)!
+	remote := "origin"
+	remoteBranch := target
+	if upOut, _, err := runGit(root, "", "rev-parse", "--abbrev-ref", target+"@{upstream}"); err == nil && strings.TrimSpace(upOut) != "" {
+		up := strings.TrimSpace(upOut)
+		if idx := strings.Index(up, "/"); idx != -1 {
+			remote = up[:idx]
+			remoteBranch = up[idx+1:]
+		}
+	} else if remOut, _, err := runGit(root, "", "config", "branch."+target+".remote"); err == nil && strings.TrimSpace(remOut) != "" {
+		remote = strings.TrimSpace(remOut)
+	}
+
+	refspec := fmt.Sprintf("refs/heads/%s:refs/heads/%s", remoteBranch, target)
+	out, errOut, err := runGit(root, "", "fetch", remote, refspec)
+	if err != nil {
+		combined := strings.TrimSpace(errOut + "\n" + out)
+		if strings.Contains(combined, "non-fast-forward") || strings.Contains(combined, "rejected") {
+			return "", fmt.Errorf("cannot fast-forward '%s' from %s/%s (diverged) — checkout '%s' and rebase/pull", target, remote, remoteBranch, target)
+		}
+		return "", errors.New(combined)
+	}
+	// Also refresh the remote-tracking ref so incoming/outgoing badges update immediately.
+	_, _, _ = runGit(root, "", "fetch", remote, fmt.Sprintf("refs/heads/%s:refs/remotes/%s/%s", remoteBranch, remote, remoteBranch))
+	return fmt.Sprintf("Updated '%s' from %s/%s", target, remote, remoteBranch), nil
+}
+
 // PushUpToCommit pushes all commits up to (and including) hash onto the branch on remote.
 func (s *Service) PushUpToCommit(repoRoot string, hash string, branch string, remote string) (string, error) {
 	root, ok := resolveGitRoot(repoRoot)

@@ -137,3 +137,58 @@ func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateNonCurrentBranchWithoutCheckout(t *testing.T) {
+	bare := t.TempDir()
+	if _, err := runGitOK(bare, "init", "--bare"); err != nil {
+		t.Fatal(err)
+	}
+
+	repo1 := initTestRepo(t)
+	svc := NewService()
+	if _, err := runGitOK(repo1, "remote", "add", "origin", bare); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(repo1, "a.txt"), []byte("v1\n"), 0o644)
+	_ = svc.StageAll(repo1)
+	_, _ = svc.Commit(repo1, "c1", false)
+	if _, err := svc.PushBranch(repo1, "main", "origin", "main", false, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a second clone, commit c2 on main, and push to origin
+	repo2 := t.TempDir()
+	if _, err := runGitOK(repo2, "clone", bare, "."); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = runGitOK(repo2, "config", "user.name", "Test")
+	_, _ = runGitOK(repo2, "config", "user.email", "test@example.com")
+	_ = os.WriteFile(filepath.Join(repo2, "a.txt"), []byte("v2\n"), 0o644)
+	_ = svc.StageAll(repo2)
+	_, _ = svc.Commit(repo2, "c2 from remote", false)
+	if _, err := svc.PushBranch(repo2, "main", "origin", "main", false, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// In repo1, switch to a feature branch `dev`, then update `main` WITHOUT checking it out!
+	if err := svc.CreateBranch(repo1, "dev", "", true); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := svc.UpdateBranch(repo1, "main", "rebase", true)
+	if err != nil {
+		t.Fatalf("UpdateBranch(main) while on dev failed: %v", err)
+	}
+	if msg == "" {
+		t.Fatalf("expected non-empty update message")
+	}
+
+	// Verify repo1 is STILL on `dev`, AND `main` now has c2!
+	status, _ := svc.GetStatus(repo1)
+	if status.Branch != "dev" {
+		t.Fatalf("expected to stay on branch dev, got %q", status.Branch)
+	}
+	entries, err := svc.GetLog(repo1, "main", "", false, false, 10)
+	if err != nil || len(entries) != 2 || entries[0].Subject != "c2 from remote" {
+		t.Fatalf("expected main to be updated to c2, got %+v err=%v", entries, err)
+	}
+}

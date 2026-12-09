@@ -13,6 +13,7 @@
   import InteractiveRebaseModal from "./lib/components/InteractiveRebaseModal.svelte";
   import PushModal from "./lib/components/PushModal.svelte";
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
+  import SettingsModal from "./lib/components/SettingsModal.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
@@ -107,7 +108,7 @@
         void ide.fetchRepo();
         break;
       case "git-pull":
-        void ide.pullRebase();
+        void ide.updateBranch("");
         break;
       case "git-push":
         void ide.openPushDialog();
@@ -121,7 +122,8 @@
       !ide.quickOpenVisible &&
       !ide.rebaseDialog &&
       !ide.pushDialog &&
-      !ide.conflictsDialogOpen
+      !ide.conflictsDialogOpen &&
+      !ide.settingsOpen
     ) {
       if (ide.activeConflict) {
         ide.closeConflict();
@@ -184,7 +186,10 @@
       toggleGitLog();
     } else if (key === "t") {
       e.preventDefault();
-      void ide.pullRebase();
+      void ide.updateBranch("");
+    } else if (key === ",") {
+      e.preventDefault();
+      ide.openSettings();
     }
   }
 
@@ -451,6 +456,7 @@
   <InteractiveRebaseModal />
   <PushModal />
   <ConflictsModal />
+  <SettingsModal />
 </div>
 
 <style>
