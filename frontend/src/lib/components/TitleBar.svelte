@@ -1,54 +1,161 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+
+  const AVATAR_PALETTE = [
+    { bg: "#20523c", fg: "#7de0a8" },
+    { bg: "#213f6e", fg: "#8cb8ff" },
+    { bg: "#493163", fg: "#caa6fa" },
+    { bg: "#574023", fg: "#edc079" },
+    { bg: "#1e4b52", fg: "#7cd8e6" },
+    { bg: "#5c2a31", fg: "#f2969f" },
+  ];
+
+  function projectAvatar(name: string) {
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = (hash * 31 + name.charCodeAt(i)) | 0;
+    }
+    const palette = AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+    const parts = name.split(/[-_\s.]+/).filter(Boolean);
+    let initials = name.slice(0, 2);
+    if (parts.length >= 2) {
+      initials = parts[0][0] + parts[1][0];
+    }
+    return { initials: initials.toUpperCase(), ...palette };
+  }
+
+  let projectMenuOpen = $state(false);
+  let activeAvatar = $derived(
+    ide.workspace ? projectAvatar(ide.workspace.name) : null
+  );
 </script>
 
 <header class="titlebar">
   <div class="left">
-    <div class="brand" title="scarp IDE">
-      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
-        <path d="M2.5 12.5 8 2.5l5.5 10h-2.4L8 6.8l-3.1 5.7H2.5Z" fill="currentColor" />
-      </svg>
-      <span>scarp</span>
-    </div>
+    <!-- PyCharm-style Project Switcher widget right after macOS traffic lights -->
+    <div class="proj-menu-wrap">
+      <button
+        type="button"
+        class="widget-btn proj-btn"
+        class:open={projectMenuOpen}
+        onclick={() => (projectMenuOpen = !projectMenuOpen)}
+        title={ide.workspace ? ide.workspace.root : "Open Project (Cmd+O)"}
+      >
+        {#if ide.workspace && activeAvatar}
+          <span class="avatar" style:background={activeAvatar.bg} style:color={activeAvatar.fg}>
+            {activeAvatar.initials}
+          </span>
+          <span class="proj-name">{ide.workspace.name}</span>
+        {:else}
+          <span class="proj-name">scarp</span>
+        {/if}
+        <svg class="chev" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
 
-    <button
-      type="button"
-      class="tb-btn"
-      onclick={() => ide.openFolderDialog()}
-      title="Open Project in New Tab (Cmd+O)"
-    >
-      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-        <path d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z" />
-      </svg>
-      <span>Open</span>
-    </button>
-
-    {#if ide.gitStatus?.isRepo}
-      <div class="git-quick">
+      {#if projectMenuOpen}
         <button
           type="button"
-          class="tb-btn branch-btn"
-          onclick={() => {
-            ide.bottomTab = "git";
-            ide.bottomVisible = true;
-          }}
-          title="Open Git Log & Branches (Cmd+9)"
-        >
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-            <circle cx="4.5" cy="3.5" r="1.6" />
-            <circle cx="4.5" cy="12.5" r="1.6" />
-            <circle cx="11.5" cy="6.5" r="1.6" />
-            <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
-          </svg>
-          <span class="branch-name">{ide.gitStatus.branch || "HEAD"}</span>
-          {#if ide.gitStatus.ahead > 0}
-            <span class="ab">↑{ide.gitStatus.ahead}</span>
-          {/if}
-          {#if ide.gitStatus.behind > 0}
-            <span class="ab">↓{ide.gitStatus.behind}</span>
-          {/if}
-        </button>
+          class="menu-backdrop"
+          aria-label="Close project menu"
+          onclick={() => (projectMenuOpen = false)}
+        ></button>
+        <div class="proj-menu" role="menu">
+          <button
+            type="button"
+            class="pm-item primary"
+            role="menuitem"
+            onclick={() => {
+              projectMenuOpen = false;
+              void ide.openFolderDialog();
+            }}
+          >
+            <span>Open Project in New Tab...</span>
+            <kbd>⌘O</kbd>
+          </button>
 
+          {#if ide.projects.length > 0}
+            <div class="pm-sep"></div>
+            <div class="pm-hdr">Open Projects</div>
+            {#each ide.projects as p (p.info.root)}
+              {@const av = projectAvatar(p.info.name)}
+              <button
+                type="button"
+                class="pm-item"
+                class:current={p.info.root === ide.activeProjectRoot}
+                role="menuitem"
+                onclick={() => {
+                  projectMenuOpen = false;
+                  void ide.switchProject(p.info.root);
+                }}
+              >
+                <span class="avatar sm" style:background={av.bg} style:color={av.fg}>{av.initials}</span>
+                <span class="pm-name">{p.info.name}</span>
+                {#if p.gitStatus?.isRepo && p.gitStatus.branch}
+                  <span class="pm-branch">{p.gitStatus.branch}</span>
+                {/if}
+              </button>
+            {/each}
+          {/if}
+
+          {#if ide.recentProjects.length > 0}
+            <div class="pm-sep"></div>
+            <div class="pm-hdr">Recent Projects</div>
+            {#each ide.recentProjects as r (r.root)}
+              {@const av = projectAvatar(r.name)}
+              <button
+                type="button"
+                class="pm-item"
+                role="menuitem"
+                onclick={() => {
+                  projectMenuOpen = false;
+                  void ide.openFolder(r.root);
+                }}
+              >
+                <span class="avatar sm" style:background={av.bg} style:color={av.fg}>{av.initials}</span>
+                <div class="pm-col">
+                  <span class="pm-name">{r.name}</span>
+                  <span class="pm-path">{r.root}</span>
+                </div>
+              </button>
+            {/each}
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    <!-- PyCharm-style borderless Branch widget + Git actions -->
+    {#if ide.gitStatus?.isRepo}
+      <button
+        type="button"
+        class="widget-btn branch-btn"
+        onclick={() => {
+          ide.bottomTab = "git";
+          ide.bottomVisible = true;
+          void ide.refreshGitLog();
+        }}
+        title="Open Git Log & Branches (Cmd+9)"
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
+          <circle cx="4.5" cy="3.5" r="1.6" />
+          <circle cx="4.5" cy="12.5" r="1.6" />
+          <circle cx="11.5" cy="6.5" r="1.6" />
+          <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
+        </svg>
+        <span class="branch-name">{ide.gitStatus.branch || "HEAD"}</span>
+        {#if ide.gitStatus.ahead > 0}
+          <span class="ab out" title={`${ide.gitStatus.ahead} unpushed`}>↗{ide.gitStatus.ahead}</span>
+        {/if}
+        {#if ide.gitStatus.behind > 0}
+          <span class="ab in" title={`${ide.gitStatus.behind} incoming`}>↙{ide.gitStatus.behind}</span>
+        {/if}
+        <svg class="chev" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <div class="git-icons">
         <button
           type="button"
           class="icon-btn"
@@ -137,11 +244,11 @@
   .titlebar {
     height: var(--titlebar-h);
     display: grid;
-    grid-template-columns: 1fr minmax(200px, 380px) 1fr;
+    grid-template-columns: 1fr minmax(180px, 340px) 1fr;
     align-items: center;
     padding: 0 10px 0 76px;
-    background: var(--bg-bar);
-    border-bottom: 1px solid var(--border-subtle);
+    background: #1a1c21;
+    border-bottom: 1px solid #22252d;
     --wails-draggable: drag;
     flex-shrink: 0;
   }
@@ -151,7 +258,7 @@
   .right {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
   }
 
@@ -163,60 +270,77 @@
     justify-content: flex-end;
   }
 
-  .brand {
+  .proj-menu-wrap {
+    --wails-draggable: no-drag;
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-weight: 600;
-    letter-spacing: 0.03em;
+  }
+
+  .widget-btn {
+    --wails-draggable: no-drag;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 7px;
+    border-radius: 5px;
+    background: transparent;
     color: var(--text-primary);
     font-size: 12px;
-    margin-right: 4px;
-  }
-
-  .brand svg {
-    color: var(--text-secondary);
-  }
-
-  .tb-btn {
-    --wails-draggable: no-drag;
-    height: 23px;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0 7px;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    border: 1px solid var(--border-subtle);
-    color: var(--text-secondary);
-    font-size: 11.5px;
-    transition: background 0.1s, color 0.1s, border-color 0.1s;
+    font-weight: 500;
+    transition: background 0.1s;
     flex-shrink: 0;
   }
 
-  .tb-btn:hover {
-    background: var(--bg-hover);
-    border-color: var(--border-strong);
-    color: var(--text-primary);
+  .widget-btn:hover,
+  .widget-btn.open {
+    background: rgba(255, 255, 255, 0.07);
   }
 
-  .git-quick {
-    --wails-draggable: no-drag;
+  .avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding-left: 6px;
-    border-left: 1px solid var(--border-subtle);
-    min-width: 0;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .avatar.sm {
+    width: 17px;
+    height: 17px;
+    font-size: 9px;
+  }
+
+  .proj-name {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chev {
+    color: var(--text-muted);
+    flex-shrink: 0;
   }
 
   .branch-btn {
-    max-width: 170px;
+    color: var(--text-secondary);
+    font-weight: 400;
+    max-width: 190px;
+  }
+
+  .branch-btn:hover {
+    color: var(--text-primary);
   }
 
   .branch-name {
-    font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -224,21 +348,37 @@
 
   .ab {
     font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--accent);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .ab.out {
+    color: var(--green);
+  }
+
+  .ab.in {
+    color: var(--blue);
+  }
+
+  .git-icons {
+    --wails-draggable: no-drag;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    margin-left: 2px;
   }
 
   .search-trigger {
     --wails-draggable: no-drag;
     width: 100%;
-    height: 23px;
+    height: 22px;
     display: flex;
     align-items: center;
     gap: 7px;
     padding: 0 8px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-editor);
-    border: 1px solid var(--border-subtle);
+    border-radius: 5px;
+    background: rgba(14, 16, 19, 0.65);
+    border: 1px solid #262a33;
     color: var(--text-muted);
     font-size: 11.5px;
   }
@@ -249,7 +389,7 @@
   }
 
   .search-trigger:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: default;
   }
 
@@ -270,27 +410,131 @@
   .icon-btn {
     --wails-draggable: no-drag;
     width: 24px;
-    height: 23px;
+    height: 24px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--radius-sm);
+    border-radius: 4px;
     color: var(--text-muted);
     transition: background 0.1s, color 0.1s;
   }
 
   .icon-btn:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: rgba(255, 255, 255, 0.07);
     color: var(--text-primary);
   }
 
   .icon-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.35;
     cursor: default;
   }
 
   .icon-btn.active {
     color: var(--text-primary);
-    background: var(--bg-active);
+    background: rgba(255, 255, 255, 0.09);
+  }
+
+  .menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 140;
+    cursor: default;
+  }
+
+  .proj-menu {
+    position: fixed;
+    top: 36px;
+    left: 76px;
+    min-width: 260px;
+    max-width: 360px;
+    background: #1b1e25;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    z-index: 150;
+  }
+
+  .pm-hdr {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    padding: 5px 8px 3px;
+  }
+
+  .pm-sep {
+    height: 1px;
+    margin: 4px 2px;
+    background: var(--border-subtle);
+  }
+
+  .pm-item {
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .pm-item:hover {
+    background: var(--accent);
+    color: #0b0e14;
+  }
+
+  .pm-item:hover .pm-branch,
+  .pm-item:hover .pm-path,
+  .pm-item:hover kbd {
+    color: rgba(11, 14, 20, 0.72);
+  }
+
+  .pm-item.primary {
+    justify-content: space-between;
+    font-weight: 500;
+  }
+
+  .pm-item.current {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .pm-col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .pm-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pm-branch {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+  }
+
+  .pm-path {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pm-item kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
   }
 </style>
