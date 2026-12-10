@@ -96,6 +96,15 @@ export interface HoverResult {
 }
 
 /**
+ * IndexStats summarizes a completed workspace indexing pass.
+ */
+export interface IndexStats {
+    "files": number;
+    "symbols": number;
+    "durationMs": number;
+}
+
+/**
  * NavigateResult is returned by NavigateSymbol (JetBrains-style "Go to Declaration or Usages").
  */
 export interface NavigateResult {

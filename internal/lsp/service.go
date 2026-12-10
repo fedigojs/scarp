@@ -362,10 +362,11 @@ func (c *client) close() {
 	}
 }
 
-// Service manages per-workspace Language Server Protocol clients.
+// Service manages per-workspace Language Server Protocol clients and in-memory symbol indexes.
 type Service struct {
 	mu       sync.Mutex
-	clients  map[string]*client // key: workspaceRoot + "::" + group
+	clients  map[string]*client         // key: workspaceRoot + "::" + group
+	indexes  map[string]*workspaceIndex // key: cleaned workspaceRoot
 	emitDiag func(DiagnosticsEvent)
 }
 
@@ -373,6 +374,7 @@ type Service struct {
 func NewService() *Service {
 	return &Service{
 		clients: make(map[string]*client),
+		indexes: make(map[string]*workspaceIndex),
 	}
 }
 

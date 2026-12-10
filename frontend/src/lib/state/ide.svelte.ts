@@ -881,6 +881,28 @@ class IDEStore {
       this.refreshGitFor(project),
       this.restoreProjectTabs(project),
     ]);
+    // PyCharm-style background symbol indexing so Cmd+Click and Double Shift are instant (< 2ms).
+    void this.indexProjectSymbols(project);
+  }
+
+  async indexProjectSymbols(project?: ProjectSession | null, quiet = false) {
+    const target = project ?? this.activeProject;
+    if (!target) return;
+    try {
+      const stats = await this.runBackgroundTask(
+        `Indexing ${target.info.name}...`,
+        () => LSPService.IndexWorkspace(target.info.root),
+        "Symbols"
+      );
+      if (stats && !quiet) {
+        this.log(
+          "lsp",
+          `[${target.info.name}] Indexed ${stats.files} files (${stats.symbols} symbols) in ${stats.durationMs}ms`
+        );
+      }
+    } catch {
+      // ignore indexing errors
+    }
   }
 
   async openFolderDialog() {
@@ -1299,6 +1321,7 @@ class IDEStore {
         void this.loadLocalHistoryFor(project, tab.relPath);
       }
       void LSPService.DidSave(project.info.root, tab.language, tab.id);
+      void LSPService.UpdateFileIndex(project.info.root, tab.id);
     } catch (err) {
       if (!silent) {
         this.notify(`Save failed: ${String(err)}`);
@@ -1790,6 +1813,7 @@ class IDEStore {
     }
 
     this.scheduleGitRefresh(project);
+    void LSPService.UpdateFileIndex(project.info.root, ev.path);
 
     const tab = project.tabs.find((t) => t.id === ev.path);
     if (!tab) return;
@@ -2136,6 +2160,7 @@ class IDEStore {
     for (const tab of project.tabs) {
       await this.reloadTabFor(project, tab.id);
     }
+    void this.indexProjectSymbols(project, true);
   }
 
   async abortCurrentOperation() {

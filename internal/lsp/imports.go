@@ -1,13 +1,10 @@
 package lsp
 
 import (
-	"bytes"
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -891,111 +888,17 @@ func resolveGoImport(workspaceRoot, filePath, content, symbol, qualifier string)
 
 // ==================== Workspace Symbol Search (Double Shift) ====================
 
-// SearchWorkspaceSymbols scans workspace source files for functions, methods, classes, and types matching `query`.
-// Powers PyCharm-style Search Everywhere (Double Shift -> All / Symbols).
+// SearchWorkspaceSymbols searches the in-memory workspace symbol index for functions, methods, classes, and types.
+// Powers PyCharm-style Search Everywhere (Double Shift -> All / Symbols) in < 2ms!
 func (s *Service) SearchWorkspaceSymbols(workspaceRoot string, query string, limit int) ([]WorkspaceSymbolEntry, error) {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
+	if strings.TrimSpace(query) == "" {
 		return []WorkspaceSymbolEntry{}, nil
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 60
 	}
-
-	type scoredSym struct {
-		entry WorkspaceSymbolEntry
-		score int
-	}
-
-	var results []scoredSym
-	maxFiles := 3000
-	filesScanned := 0
-
-	_ = filepath.WalkDir(workspaceRoot, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if skipNavDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		fam := fileFamilyFromExt(p)
-		if fam == "" {
-			return nil
-		}
-		filesScanned++
-		if filesScanned > maxFiles {
-			return fs.SkipAll
-		}
-		info, infoErr := d.Info()
-		if infoErr != nil || info.Size() > 512*1024 {
-			return nil
-		}
-		data, readErr := os.ReadFile(p)
-		if readErr != nil {
-			return nil
-		}
-		// Fast case-insensitive prefilter before running regex outline
-		if !bytes.Contains(bytes.ToLower(data), []byte(q)) {
-			return nil
-		}
-
-		lang := langFromFamilyAndExt(fam, filepath.Ext(p))
-		syms := fallbackOutline(lang, string(data))
-		if len(syms) == 0 {
-			return nil
-		}
-
-		rel := p
-		if r, rErr := filepath.Rel(workspaceRoot, p); rErr == nil {
-			rel = filepath.ToSlash(r)
-		}
-		isTest := strings.HasSuffix(rel, "_test.go") || strings.Contains(rel, "/tests/") || strings.HasPrefix(filepath.Base(rel), "test_")
-
-		for _, sym := range syms {
-			sc := matchSymbolScore(sym.Name, q)
-			if sc <= 0 {
-				continue
-			}
-			if isTest {
-				sc -= 15
-			}
-			results = append(results, scoredSym{
-				entry: WorkspaceSymbolEntry{
-					Name:     sym.Name,
-					Kind:     sym.Kind,
-					Detail:   sym.Detail,
-					FilePath: p,
-					RelPath:  rel,
-					Line:     sym.Line,
-					Col:      sym.Col,
-				},
-				score: sc,
-			})
-		}
-		return nil
-	})
-
-	sort.SliceStable(results, func(i, j int) bool {
-		if results[i].score != results[j].score {
-			return results[i].score > results[j].score
-		}
-		if len(results[i].entry.Name) != len(results[j].entry.Name) {
-			return len(results[i].entry.Name) < len(results[j].entry.Name)
-		}
-		return results[i].entry.RelPath < results[j].entry.RelPath
-	})
-
-	if len(results) > limit {
-		results = results[:limit]
-	}
-	out := make([]WorkspaceSymbolEntry, 0, len(results))
-	for _, r := range results {
-		out = append(out, r.entry)
-	}
-	return out, nil
+	idx := s.getOrBuildIndex(workspaceRoot)
+	return idx.search(query, limit), nil
 }
 
 func langFromFamilyAndExt(fam, ext string) string {

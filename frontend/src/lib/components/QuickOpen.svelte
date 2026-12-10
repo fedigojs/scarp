@@ -99,6 +99,13 @@
         },
       },
       {
+        id: "act:reindex",
+        kind: "action",
+        title: "Reindex Project Symbols",
+        subtitle: "Refresh background index for instant Go-to-Definition & Double Shift",
+        run: () => void ide.indexProjectSymbols(),
+      },
+      {
         id: "act:notifications",
         kind: "action",
         title: "Toggle Notifications",

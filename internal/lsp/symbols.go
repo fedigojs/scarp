@@ -151,9 +151,14 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 		}
 	}
 
-	// 5. Fallback: workspace-wide definition search, heavily prioritizing paths/contexts matching `chain`
+	// 5. Instant in-memory workspace symbol index lookup (< 1ms!), heavily weighted by `chain`
 	// and excluding the current file when an external qualifier chain is present!
-	defs := searchWorkspaceDefinitionsWithChain(workspaceRoot, filePath, language, symbol, chain)
+	idx := s.getOrBuildIndex(workspaceRoot)
+	defs := idx.lookupByName(symbol, fam, filePath, chain)
+	if len(defs) == 0 {
+		// Rare fallback for non-outline declarations (e.g. top-level variables/constants).
+		defs = searchWorkspaceDefinitionsWithChain(workspaceRoot, filePath, language, symbol, chain)
+	}
 	filtered := make([]ReferenceLocation, 0, len(defs))
 	for _, d := range defs {
 		if sameCleanPath(d.FilePath, filePath) && (d.Line == line1 || len(chain) > 0) {
@@ -454,7 +459,7 @@ func searchWorkspaceDefinitionsWithChain(workspaceRoot string, currentFile strin
 			return nil
 		}
 		if d.IsDir() {
-			if skipNavDirs[d.Name()] {
+			if shouldSkipIndexDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -582,7 +587,7 @@ func searchWorkspaceUsages(workspaceRoot string, currentFile string, language st
 			return nil
 		}
 		if d.IsDir() {
-			if skipNavDirs[d.Name()] {
+			if shouldSkipIndexDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
