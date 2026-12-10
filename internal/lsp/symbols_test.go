@@ -102,3 +102,50 @@ func TestNavigateSymbolImportAwarePythonTSGoAndSearchSymbols(t *testing.T) {
 		t.Fatalf("expected syncMirrorOrders symbol, got %+v", tsSyms)
 	}
 }
+
+func TestNavigateSymbolPythonChainedModuleAndSameNameEndpoint(t *testing.T) {
+	dir := t.TempDir()
+
+	// Exact ksu24.backend pattern from user screenshot:
+	// src/apps/api/n1/document_flow/endpoints/document_hub/create_unbound_document.py
+	// has local `def create_unbound_document(request, payload):` AND calls
+	// `return features.document_hub.create_unbound_document(payload, person=request.person)`!
+	epDir := filepath.Join(dir, "src", "apps", "api", "n1", "document_flow", "endpoints", "document_hub")
+	commonDir := filepath.Join(dir, "src", "apps", "api", "n1")
+	featHubDir := filepath.Join(dir, "src", "apps", "features", "document_hub")
+	for _, d := range []string{epDir, commonDir, featHubDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	epFile := filepath.Join(epDir, "create_unbound_document.py")
+	commonFile := filepath.Join(commonDir, "common.py")
+	featInit := filepath.Join(dir, "src", "apps", "features", "__init__.py")
+	hubInit := filepath.Join(featHubDir, "__init__.py")
+	realFuncFile := filepath.Join(featHubDir, "create_unbound_document.py")
+
+	_ = os.WriteFile(realFuncFile, []byte("def create_unbound_document(payload, person):\n    return {'ok': True}\n"), 0o644)
+	_ = os.WriteFile(hubInit, []byte("from .create_unbound_document import create_unbound_document\n"), 0o644)
+	_ = os.WriteFile(featInit, []byte("from . import document_hub\n"), 0o644)
+	_ = os.WriteFile(commonFile, []byte("from apps import features\nauth = None\nlog_db_queries = None\n"), 0o644)
+	_ = os.WriteFile(epFile, []byte(
+		"from apps.api.n1.common import auth, features, log_db_queries\n\n"+
+			"def create_unbound_document(request, payload):\n"+
+			"    return features.document_hub.create_unbound_document(payload, person=request.person)\n",
+	), 0o644)
+
+	svc := NewService()
+
+	// Click on `create_unbound_document` in `return features.document_hub.create_unbound_document(...)` (line 3, col ~38)
+	res, err := svc.NavigateSymbol(dir, "python", epFile, 3, 38)
+	if err != nil {
+		t.Fatalf("NavigateSymbol error: %v", err)
+	}
+	if res.Kind != "definition" || len(res.Locations) != 1 {
+		t.Fatalf("expected 1 definition, got %+v", res)
+	}
+	if filepath.Clean(res.Locations[0].FilePath) != filepath.Clean(realFuncFile) {
+		t.Fatalf("expected jump to %s, got %s (line %d)", realFuncFile, res.Locations[0].FilePath, res.Locations[0].Line)
+	}
+}

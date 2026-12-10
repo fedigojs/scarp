@@ -59,13 +59,14 @@ var navKeywords = map[string]bool{
 
 // NavigateSymbol performs JetBrains-style "Go to Declaration" at 0-based (line0, char0):
 // 1. Tries running LSP textDocument/definition first.
-// 2. Traces imports of the current file (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
+// 2. Traces full qualifier chains (`a.b.c.symbol`) & imports of the current file
+//    (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
 //    directly to the root file where the symbol is defined!
-// 3. Checks local declaration in the same file.
-// 4. Falls back to workspace-wide symbol resolution (jumping straight to the best match).
+// 3. Checks local declaration in the same file (ONLY for unqualified or self/this calls!).
+// 4. Falls back to workspace-wide symbol resolution weighted heavily by chain segments (e.g. `features`/`document_hub`).
 // If the cursor is already on the symbol's own declaration, returns Usages instead.
 func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath string, line0 int, char0 int) (*NavigateResult, error) {
-	symbol, qualifier, currentLine := extractSymbolAndQualifierAt(filePath, line0, char0)
+	symbol, chain, currentLine := extractSymbolAndChainAt(filePath, line0, char0)
 	if symbol == "" || len(symbol) < 2 || navKeywords[symbol] {
 		return &NavigateResult{Kind: "none", Symbol: symbol, Locations: []ReferenceLocation{}}, nil
 	}
@@ -76,7 +77,7 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 		fam = fileFamilyFromExt(filePath)
 	}
 	onImportLine := isImportStatementLine(currentLine)
-	onOwnDecl := !onImportLine && isDeclarationLine(currentLine, symbol, language)
+	onOwnDecl := !onImportLine && len(chain) == 0 && isDeclarationLine(currentLine, symbol, language)
 
 	// 1. Try running LSP server first (if not standing on own declaration).
 	if !onOwnDecl {
@@ -125,8 +126,8 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 		}
 	}
 
-	// 3. Import-aware resolution: follow imports / re-exports straight to the root definition file!
-	if loc := resolveImportedDefinition(workspaceRoot, filePath, language, symbol, qualifier); loc != nil {
+	// 3. Import-aware resolution: follow imports / attribute chains / re-exports straight to the root file!
+	if loc := resolveImportedChain(workspaceRoot, filePath, language, symbol, chain); loc != nil {
 		if !(sameCleanPath(loc.FilePath, filePath) && loc.Line == line1) {
 			return &NavigateResult{
 				Kind:      "definition",
@@ -136,8 +137,9 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 		}
 	}
 
-	// 4. Local declaration in the same file (e.g. helper function / method in current file).
-	if qualifier == "" {
+	// 4. Local declaration in the same file — ONLY when NOT externally qualified!
+	// (e.g., `features.document_hub.create_unbound_document(...)` must NEVER jump to local `def create_unbound_document(...)`!)
+	if len(chain) == 0 {
 		if loc := findDefinitionInFile(workspaceRoot, filePath, fam, symbol); loc != nil {
 			if loc.Line != line1 {
 				return &NavigateResult{
@@ -149,16 +151,17 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 		}
 	}
 
-	// 5. Fallback: workspace-wide definition search, jumping straight to the top-ranked root definition!
-	defs := searchWorkspaceDefinitions(workspaceRoot, filePath, language, symbol)
+	// 5. Fallback: workspace-wide definition search, heavily prioritizing paths/contexts matching `chain`
+	// and excluding the current file when an external qualifier chain is present!
+	defs := searchWorkspaceDefinitionsWithChain(workspaceRoot, filePath, language, symbol, chain)
 	filtered := make([]ReferenceLocation, 0, len(defs))
 	for _, d := range defs {
-		if !(sameCleanPath(d.FilePath, filePath) && d.Line == line1) {
-			filtered = append(filtered, d)
+		if sameCleanPath(d.FilePath, filePath) && (d.Line == line1 || len(chain) > 0) {
+			continue
 		}
+		filtered = append(filtered, d)
 	}
 	if len(filtered) > 0 {
-		// Jump directly to the best matching root definition (no annoying picker on Cmd+Click!).
 		return &NavigateResult{
 			Kind:      "definition",
 			Symbol:    symbol,
@@ -176,18 +179,21 @@ func isImportStatementLine(line string) bool {
 		strings.HasPrefix(trimmed, "export ") && strings.Contains(trimmed, " from ")
 }
 
-func extractSymbolAndQualifierAt(filePath string, line0 int, char0 int) (string, string, string) {
+// extractSymbolAndChainAt returns (symbol, qualifierChain, currentLine) at (line0, char0).
+// For `features.document_hub.create_unbound_document(...)` with cursor on `create_unbound_document`:
+// returns ("create_unbound_document", ["features", "document_hub"], line).
+func extractSymbolAndChainAt(filePath string, line0 int, char0 int) (string, []string, string) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return "", "", ""
+		return "", nil, ""
 	}
 	lines := strings.Split(string(data), "\n")
 	if line0 < 0 || line0 >= len(lines) {
-		return "", "", ""
+		return "", nil, ""
 	}
 	line := lines[line0]
 	if len(line) == 0 {
-		return "", "", ""
+		return "", nil, ""
 	}
 	idx := char0
 	if idx < 0 {
@@ -203,7 +209,7 @@ func extractSymbolAndQualifierAt(filePath string, line0 int, char0 int) (string,
 		idx--
 	}
 	if !isIdent(line[idx]) {
-		return "", "", line
+		return "", nil, line
 	}
 	start := idx
 	for start > 0 && isIdent(line[start-1]) {
@@ -222,23 +228,33 @@ func extractSymbolAndQualifierAt(filePath string, line0 int, char0 int) (string,
 		}
 	}
 	if allDigits {
-		return "", "", line
+		return "", nil, line
 	}
 
-	// Check for a preceding qualifier like `pkg.Symbol` or `api.syncOrders`.
-	qualifier := ""
-	if start >= 2 && line[start-1] == '.' && isIdent(line[start-2]) {
-		qEnd := start - 1
+	// Walk backwards across chained `.ident` segments: `a.b.c.word` -> ["a", "b", "c"]
+	var revChain []string
+	curStart := start
+	for curStart >= 2 && line[curStart-1] == '.' && isIdent(line[curStart-2]) {
+		qEnd := curStart - 1
 		qStart := qEnd - 1
 		for qStart > 0 && isIdent(line[qStart-1]) {
 			qStart--
 		}
-		q := line[qStart:qEnd]
-		if q != "self" && q != "this" && q != "super" && q != "cls" {
-			qualifier = q
+		seg := line[qStart:qEnd]
+		if seg == "self" || seg == "this" || seg == "super" || seg == "cls" {
+			break
+		}
+		revChain = append(revChain, seg)
+		curStart = qStart
+	}
+	var chain []string
+	if len(revChain) > 0 {
+		chain = make([]string, len(revChain))
+		for i := range revChain {
+			chain[i] = revChain[len(revChain)-1-i]
 		}
 	}
-	return word, qualifier, line
+	return word, chain, line
 }
 
 func sameCleanPath(a, b string) bool {
@@ -424,7 +440,7 @@ func commonDirDepth(pathA, pathB string) int {
 	return depth
 }
 
-func searchWorkspaceDefinitions(workspaceRoot string, currentFile string, language string, symbol string) []ReferenceLocation {
+func searchWorkspaceDefinitionsWithChain(workspaceRoot string, currentFile string, language string, symbol string, chain []string) []ReferenceLocation {
 	fam := languageFamily(language)
 	patterns := buildDefPatterns(symbol, fam)
 	if len(patterns) == 0 {
@@ -482,13 +498,40 @@ func searchWorkspaceDefinitions(workspaceRoot string, currentFile string, langua
 				rel = filepath.ToSlash(r)
 			}
 			score := 100 - matchedPatIdx*12
-			if sameCleanPath(p, currentFile) {
-				score += 200
+			if len(chain) == 0 {
+				if sameCleanPath(p, currentFile) {
+					score += 200
+				} else {
+					score += commonDirDepth(p, currentFile) * 18
+				}
 			} else {
-				score += commonDirDepth(p, currentFile) * 18
+				// Strongly prefer files whose path or class/module name matches segments of the qualifier chain!
+				// e.g., `features.document_hub.create_unbound_document` -> `.../features/document_hub/create_unbound_document.py`
+				relLower := strings.ToLower(rel)
+				pathSegs := strings.FieldsFunc(relLower, func(r rune) bool {
+					return r == '/' || r == '.'
+				})
+				for ci, seg := range chain {
+					segLower := strings.ToLower(seg)
+					segHit := false
+					for _, ps := range pathSegs {
+						if ps == segLower {
+							segHit = true
+							break
+						}
+					}
+					if segHit {
+						// Later segments in the chain (closer to the function) matter even more.
+						score += 320 + ci*60
+					} else if strings.Contains(relLower, segLower) {
+						score += 140
+					}
+				}
+				// Slight preference for same subproject when chain segments tie.
+				score += commonDirDepth(p, currentFile) * 6
 			}
 			if strings.HasSuffix(rel, "_test.go") || strings.Contains(rel, "/tests/") || strings.HasPrefix(filepath.Base(rel), "test_") {
-				score -= 25
+				score -= 40
 			}
 			scored = append(scored, scoredLocation{
 				loc: ReferenceLocation{

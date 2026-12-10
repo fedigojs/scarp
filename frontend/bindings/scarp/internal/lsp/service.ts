@@ -89,10 +89,11 @@ export function Hover(workspaceRoot: string, language: string, filePath: string,
 /**
  * NavigateSymbol performs JetBrains-style "Go to Declaration" at 0-based (line0, char0):
  * 1. Tries running LSP textDocument/definition first.
- * 2. Traces imports of the current file (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
+ * 2. Traces full qualifier chains (`a.b.c.symbol`) & imports of the current file
+ *    (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
  *    directly to the root file where the symbol is defined!
- * 3. Checks local declaration in the same file.
- * 4. Falls back to workspace-wide symbol resolution (jumping straight to the best match).
+ * 3. Checks local declaration in the same file (ONLY for unqualified or self/this calls!).
+ * 4. Falls back to workspace-wide symbol resolution weighted heavily by chain segments (e.g. `features`/`document_hub`).
  * If the cursor is already on the symbol's own declaration, returns Usages instead.
  */
 export function NavigateSymbol(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number): $CancellablePromise<$models.NavigateResult | null> {

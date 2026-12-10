@@ -23,12 +23,252 @@ type WorkspaceSymbolEntry struct {
 	Col      int    `json:"col"`  // 1-based
 }
 
-// resolveImportedDefinition traces `symbol` (and optional `qualifier` like `pkg` in `pkg.Func` or `mod.func`)
-// through the imports of `filePath` down to the root file where the symbol is actually defined.
-// Follows re-exports (e.g. Python __init__.py or TS barrel index.ts) up to 4 hops!
-func resolveImportedDefinition(workspaceRoot, filePath, language, symbol, qualifier string) *ReferenceLocation {
+// resolveImportedChain traces `symbol` along an arbitrary qualifier chain (e.g. `features.document_hub.create_unbound_document`
+// -> chain=["features","document_hub"], symbol="create_unbound_document") through imports, packages, re-exports,
+// and class/object attributes down to the root file where `symbol` is defined!
+func resolveImportedChain(workspaceRoot, filePath, language, symbol string, chain []string) *ReferenceLocation {
 	visited := make(map[string]bool)
-	return resolveImportedRec(workspaceRoot, filePath, language, symbol, qualifier, visited, 0)
+	if len(chain) <= 1 {
+		qual := ""
+		if len(chain) == 1 {
+			qual = chain[0]
+		}
+		return resolveImportedRec(workspaceRoot, filePath, language, symbol, qual, visited, 0)
+	}
+
+	// Multi-segment chain like `features.document_hub.create_unbound_document`:
+	// Step 1: resolve chain[0] (e.g. `features`) to its defining file/module/class,
+	// Step 2: advance through chain[1:] (`document_hub`),
+	// Step 3: resolve final `symbol` (`create_unbound_document`) inside that target!
+	fam := languageFamily(language)
+	if fam == "" {
+		fam = fileFamilyFromExt(filePath)
+	}
+	if fam == "python" {
+		if loc := resolvePythonChain(workspaceRoot, filepath.Clean(filePath), chain, symbol, visited, 0); loc != nil {
+			return loc
+		}
+	}
+	// Fallback: try resolving the last qualifier directly if imported in the file.
+	return resolveImportedRec(workspaceRoot, filePath, language, symbol, chain[len(chain)-1], visited, 0)
+}
+
+// resolvePythonChain steps through `chain[0] -> chain[1] -> ... -> symbol` starting from `fromFile`.
+func resolvePythonChain(
+	workspaceRoot, fromFile string,
+	chain []string,
+	symbol string,
+	visited map[string]bool,
+	depth int,
+) *ReferenceLocation {
+	if depth > 6 || len(chain) == 0 {
+		return nil
+	}
+	key := fromFile + "::chain::" + strings.Join(chain, ".") + "." + symbol
+	if visited[key] {
+		return nil
+	}
+	visited[key] = true
+
+	data, err := os.ReadFile(fromFile)
+	if err != nil {
+		return nil
+	}
+	content := string(data)
+	head := chain[0]
+	rest := chain[1:]
+
+	// Helper: given a candidate module/file that defines `head`, advance into `rest` + `symbol`.
+	advanceIntoFile := func(targetFile string) *ReferenceLocation {
+		// Case A: `targetFile` is a package `__init__.py` or module -> check submodule `<dir>/<next>.py` or `<dir>/<next>/__init__.py`
+		nextSeg := symbol
+		if len(rest) > 0 {
+			nextSeg = rest[0]
+		}
+		targetDir := filepath.Dir(targetFile)
+		if filepath.Base(targetFile) == "__init__.py" {
+			subPy := filepath.Join(targetDir, nextSeg+".py")
+			subInit := filepath.Join(targetDir, nextSeg, "__init__.py")
+			for _, sub := range []string{subPy, subInit} {
+				if fi, stErr := os.Stat(sub); stErr == nil && !fi.IsDir() {
+					if len(rest) == 0 {
+						if loc := findDefinitionInFile(workspaceRoot, sub, "python", symbol); loc != nil {
+							return loc
+						}
+						if loc := resolveImportedRec(workspaceRoot, sub, "python", symbol, "", visited, depth+1); loc != nil {
+							return loc
+						}
+					} else if len(rest) == 1 {
+						if loc := findDefinitionInFile(workspaceRoot, sub, "python", symbol); loc != nil {
+							return loc
+						}
+						if loc := resolveImportedRec(workspaceRoot, sub, "python", symbol, "", visited, depth+1); loc != nil {
+							return loc
+						}
+						// Also check `<subDir>/<symbol>.py` when `sub` is `<next>/__init__.py`!
+						if filepath.Base(sub) == "__init__.py" {
+							leafPy := filepath.Join(filepath.Dir(sub), symbol+".py")
+							if fi2, err2 := os.Stat(leafPy); err2 == nil && !fi2.IsDir() {
+								if loc := findDefinitionInFile(workspaceRoot, leafPy, "python", symbol); loc != nil {
+									return loc
+								}
+							}
+						}
+					} else {
+						if loc := resolvePythonChain(workspaceRoot, sub, rest[1:], symbol, visited, depth+1); loc != nil {
+							return loc
+						}
+					}
+				}
+			}
+		}
+
+		// Case B: Inside `targetFile`, `rest` (or `symbol`) may be imported / re-exported / assigned as an object instance!
+		if len(rest) == 0 {
+			if loc := findDefinitionInFile(workspaceRoot, targetFile, "python", symbol); loc != nil {
+				return loc
+			}
+			return resolveImportedRec(workspaceRoot, targetFile, "python", symbol, "", visited, depth+1)
+		}
+		if loc := resolvePythonChain(workspaceRoot, targetFile, rest, symbol, visited, depth+1); loc != nil {
+			return loc
+		}
+
+		// Case C: `head` inside `targetFile` is assigned to a class instance (`features = Features()` or `document_hub = DocumentHub()`)
+		// or type-annotated (`document_hub: DocumentHubService`). Follow that class type!
+		if typeName := findPythonAssignedType(targetFile, head); typeName != "" {
+			if typeLoc := resolveImportedRec(workspaceRoot, targetFile, "python", typeName, "", visited, depth+1); typeLoc != nil {
+				if loc := resolvePythonChain(workspaceRoot, typeLoc.FilePath, rest, symbol, visited, depth+1); loc != nil {
+					return loc
+				}
+			}
+			// Maybe the class is defined right inside `targetFile`!
+			if findDefinitionInFile(workspaceRoot, targetFile, "python", typeName) != nil {
+				if loc := resolvePythonChain(workspaceRoot, targetFile, rest, symbol, visited, depth+1); loc != nil {
+					return loc
+				}
+			}
+		}
+		return nil
+	}
+
+	// 1. Check `from pkg.mod import ..., head [as ...]`
+	for _, m := range rePyFromImport.FindAllStringSubmatch(content, -1) {
+		modSpec := strings.TrimSpace(m[1])
+		namesBlock := m[2]
+		if namesBlock == "" {
+			namesBlock = m[3]
+		}
+		namesBlock = strings.ReplaceAll(namesBlock, "\\\n", " ")
+		namesBlock = strings.ReplaceAll(namesBlock, "\n", " ")
+		for _, part := range strings.Split(namesBlock, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" || part == "*" {
+				continue
+			}
+			origName := part
+			localName := part
+			if fields := strings.Fields(part); len(fields) == 3 && fields[1] == "as" {
+				origName = fields[0]
+				localName = fields[2]
+			}
+			if localName != head {
+				continue
+			}
+			// Try both `modSpec.origName` as a submodule AND `modSpec` as a module containing `origName`!
+			subMod := modSpec
+			if subMod == "" || strings.HasSuffix(subMod, ".") {
+				subMod = subMod + origName
+			} else {
+				subMod = subMod + "." + origName
+			}
+			for _, cand := range resolvePythonModuleFiles(workspaceRoot, fromFile, subMod, "") {
+				if loc := advanceIntoFile(cand); loc != nil {
+					return loc
+				}
+			}
+			for _, cand := range resolvePythonModuleFiles(workspaceRoot, fromFile, modSpec, origName) {
+				if loc := advanceIntoFile(cand); loc != nil {
+					return loc
+				}
+			}
+		}
+	}
+
+	// 2. Check `import pkg.mod as head`
+	for _, m := range rePyImport.FindAllStringSubmatch(content, -1) {
+		for _, part := range strings.Split(m[1], ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			modPath := part
+			localName := part
+			if fields := strings.Fields(part); len(fields) == 3 && fields[1] == "as" {
+				modPath = fields[0]
+				localName = fields[2]
+			} else if dot := strings.LastIndex(part, "."); dot != -1 {
+				localName = part[dot+1:]
+			}
+			if localName == head || modPath == head {
+				for _, cand := range resolvePythonModuleFiles(workspaceRoot, fromFile, modPath, "") {
+					if loc := advanceIntoFile(cand); loc != nil {
+						return loc
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Check local attribute / assignment inside `fromFile` (e.g. `features = Features()` or `document_hub: DocumentHub = ...`)
+	if typeName := findPythonAssignedType(fromFile, head); typeName != "" {
+		if typeLoc := resolveImportedRec(workspaceRoot, fromFile, "python", typeName, "", visited, depth+1); typeLoc != nil {
+			if len(rest) == 0 {
+				if loc := findDefinitionInFile(workspaceRoot, typeLoc.FilePath, "python", symbol); loc != nil {
+					return loc
+				}
+			} else if loc := resolvePythonChain(workspaceRoot, typeLoc.FilePath, rest, symbol, visited, depth+1); loc != nil {
+				return loc
+			}
+		}
+		if findDefinitionInFile(workspaceRoot, fromFile, "python", typeName) != nil {
+			if len(rest) == 0 {
+				if loc := findDefinitionInFile(workspaceRoot, fromFile, "python", symbol); loc != nil {
+					return loc
+				}
+			} else if loc := resolvePythonChain(workspaceRoot, fromFile, rest, symbol, visited, depth+1); loc != nil {
+				return loc
+			}
+		}
+	}
+
+	return nil
+}
+
+// findPythonAssignedType extracts `ClassName` from lines like:
+//   `features = Features()`
+//   `self.document_hub = DocumentHubService(...)`
+//   `document_hub: DocumentHubService = ...`
+func findPythonAssignedType(filePath, varName string) string {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return ""
+	}
+	q := regexp.QuoteMeta(varName)
+	pats := []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^\s*(?:self\.)?` + q + `\s*:\s*([A-Z][\w]*)`),
+		regexp.MustCompile(`(?m)^\s*(?:self\.)?` + q + `\s*=\s*([A-Z][\w]*)\s*\(`),
+		regexp.MustCompile(`(?m)^\s*(?:self\.)?` + q + `\s*=\s*([A-Za-z_][\w]*)\s*$`),
+	}
+	for _, re := range pats {
+		if m := re.FindSubmatch(data); len(m) > 1 {
+			cand := string(m[1])
+			if cand != varName && !navKeywords[cand] {
+				return cand
+			}
+		}
+	}
+	return ""
 }
 
 func resolveImportedRec(
