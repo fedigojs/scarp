@@ -87,10 +87,13 @@ export function Hover(workspaceRoot: string, language: string, filePath: string,
 }
 
 /**
- * NavigateSymbol performs JetBrains-style "Go to Declaration or Usages" at 0-based (line0, char0).
+ * NavigateSymbol performs JetBrains-style "Go to Declaration" at 0-based (line0, char0):
  * 1. Tries running LSP textDocument/definition first.
- * 2. Falls back to fast workspace-wide AST-like regex symbol resolution (works in monorepos & without LSP).
- * 3. If the cursor is already on the symbol's declaration, returns Usages instead!
+ * 2. Traces imports of the current file (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
+ *    directly to the root file where the symbol is defined!
+ * 3. Checks local declaration in the same file.
+ * 4. Falls back to workspace-wide symbol resolution (jumping straight to the best match).
+ * If the cursor is already on the symbol's own declaration, returns Usages instead.
  */
 export function NavigateSymbol(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number): $CancellablePromise<$models.NavigateResult | null> {
     return $Call.ByID(2905088730, workspaceRoot, language, filePath, line0, char0);
@@ -101,4 +104,12 @@ export function NavigateSymbol(workspaceRoot: string, language: string, filePath
  */
 export function RenameSymbol(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number, newName: string): $CancellablePromise<$models.RenameResult | null> {
     return $Call.ByID(3793952599, workspaceRoot, language, filePath, line0, char0, newName);
+}
+
+/**
+ * SearchWorkspaceSymbols scans workspace source files for functions, methods, classes, and types matching `query`.
+ * Powers PyCharm-style Search Everywhere (Double Shift -> All / Symbols).
+ */
+export function SearchWorkspaceSymbols(workspaceRoot: string, query: string, limit: number): $CancellablePromise<$models.WorkspaceSymbolEntry[] | null> {
+    return $Call.ByID(3638179775, workspaceRoot, query, limit);
 }

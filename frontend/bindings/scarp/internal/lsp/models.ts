@@ -145,3 +145,29 @@ export interface ServerStatus {
     "installHint": string;
     "error": string;
 }
+
+/**
+ * WorkspaceSymbolEntry represents a function, method, class, or type found across the workspace
+ * (used by PyCharm-style Double Shift Search Everywhere -> All / Symbols).
+ */
+export interface WorkspaceSymbolEntry {
+    "name": string;
+
+    /**
+     * "function" | "method" | "class" | "type" | "const"
+     */
+    "kind": string;
+    "detail": string;
+    "filePath": string;
+    "relPath": string;
+
+    /**
+     * 1-based
+     */
+    "line": number;
+
+    /**
+     * 1-based
+     */
+    "col": number;
+}

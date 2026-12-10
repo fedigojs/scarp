@@ -37,6 +37,7 @@ import type {
   DocumentSymbolEntry,
   ReferenceLocation,
   ServerStatus,
+  WorkspaceSymbolEntry,
 } from "../../../bindings/scarp/internal/lsp/models";
 
 export interface OpenTab {
@@ -270,7 +271,7 @@ class IDEStore {
 
   // Overlays
   quickOpenVisible = $state<boolean>(false);
-  quickOpenMode = $state<"all" | "files" | "actions" | "recent">("files");
+  quickOpenMode = $state<"all" | "symbols" | "files" | "text" | "actions" | "recent">("files");
   quickOpenFiles = $state<QuickOpenEntry[]>([]);
   quickOpenLoading = $state<boolean>(false);
   rebaseDialog = $state<RebaseDialogState | null>(null);
@@ -1484,7 +1485,7 @@ class IDEStore {
     }
   }
 
-  async openQuickOpen(mode: "all" | "files" | "actions" | "recent" = "files") {
+  async openQuickOpen(mode: "all" | "symbols" | "files" | "text" | "actions" | "recent" = "files") {
     this.quickOpenMode = mode;
     this.quickOpenVisible = true;
     const project = this.activeProject;
@@ -1510,6 +1511,45 @@ class IDEStore {
   }
 
   // ===================== Global Project Search & Replace =====================
+
+  async searchWorkspaceSymbols(query: string): Promise<WorkspaceSymbolEntry[]> {
+    const project = this.activeProject;
+    if (!project || query.trim().length < 2) return [];
+    try {
+      const res = await LSPService.SearchWorkspaceSymbols(project.info.root, query.trim(), 60);
+      return res ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async quickSearchText(
+    query: string
+  ): Promise<Array<{ filePath: string; relPath: string; fileName: string; line: number; col: number; lineText: string }>> {
+    const project = this.activeProject;
+    if (!project || query.trim().length < 2) return [];
+    try {
+      const res = await WorkspaceService.SearchInWorkspace(project.info.root, query.trim(), false, false, "", 60);
+      if (!res || !res.files) return [];
+      const out: Array<{ filePath: string; relPath: string; fileName: string; line: number; col: number; lineText: string }> = [];
+      for (const f of res.files) {
+        for (const m of f.matches ?? []) {
+          out.push({
+            filePath: f.path,
+            relPath: f.relPath,
+            fileName: f.name,
+            line: m.line,
+            col: m.col,
+            lineText: m.lineText.trim(),
+          });
+          if (out.length >= 45) return out;
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
 
   async runProjectSearch() {
     const project = this.activeProject;

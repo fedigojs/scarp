@@ -57,76 +57,65 @@ var navKeywords = map[string]bool{
 	"public": true, "private": true, "protected": true, "readonly": true,
 }
 
-// NavigateSymbol performs JetBrains-style "Go to Declaration or Usages" at 0-based (line0, char0).
+// NavigateSymbol performs JetBrains-style "Go to Declaration" at 0-based (line0, char0):
 // 1. Tries running LSP textDocument/definition first.
-// 2. Falls back to fast workspace-wide AST-like regex symbol resolution (works in monorepos & without LSP).
-// 3. If the cursor is already on the symbol's declaration, returns Usages instead!
+// 2. Traces imports of the current file (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
+//    directly to the root file where the symbol is defined!
+// 3. Checks local declaration in the same file.
+// 4. Falls back to workspace-wide symbol resolution (jumping straight to the best match).
+// If the cursor is already on the symbol's own declaration, returns Usages instead.
 func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath string, line0 int, char0 int) (*NavigateResult, error) {
-	symbol, currentLine := extractSymbolAt(filePath, line0, char0)
+	symbol, qualifier, currentLine := extractSymbolAndQualifierAt(filePath, line0, char0)
 	if symbol == "" || len(symbol) < 2 || navKeywords[symbol] {
 		return &NavigateResult{Kind: "none", Symbol: symbol, Locations: []ReferenceLocation{}}, nil
 	}
 
 	line1 := line0 + 1
+	fam := languageFamily(language)
+	if fam == "" {
+		fam = fileFamilyFromExt(filePath)
+	}
+	onImportLine := isImportStatementLine(currentLine)
+	onOwnDecl := !onImportLine && isDeclarationLine(currentLine, symbol, language)
 
-	// 1. Try running LSP server first.
-	if cl := s.getClient(workspaceRoot, language); cl != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
-		raw, err := cl.call(ctx, "textDocument/definition", map[string]any{
-			"textDocument": map[string]any{"uri": pathToURI(filePath)},
-			"position":     map[string]any{"line": line0, "character": char0},
-		})
-		cancel()
-		if err == nil && len(raw) > 0 && string(raw) != "null" {
-			if def := parseDefinitionResponse(raw); def != nil && def.FilePath != "" {
-				sameSpot := sameCleanPath(def.FilePath, filePath) && def.Line == line1
-				if !sameSpot {
-					rel := def.FilePath
-					if r, rErr := filepath.Rel(workspaceRoot, def.FilePath); rErr == nil {
-						rel = filepath.ToSlash(r)
+	// 1. Try running LSP server first (if not standing on own declaration).
+	if !onOwnDecl {
+		if cl := s.getClient(workspaceRoot, language); cl != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+			raw, err := cl.call(ctx, "textDocument/definition", map[string]any{
+				"textDocument": map[string]any{"uri": pathToURI(filePath)},
+				"position":     map[string]any{"line": line0, "character": char0},
+			})
+			cancel()
+			if err == nil && len(raw) > 0 && string(raw) != "null" {
+				if def := parseDefinitionResponse(raw); def != nil && def.FilePath != "" {
+					sameSpot := sameCleanPath(def.FilePath, filePath) && def.Line == line1
+					if !sameSpot {
+						rel := def.FilePath
+						if r, rErr := filepath.Rel(workspaceRoot, def.FilePath); rErr == nil {
+							rel = filepath.ToSlash(r)
+						}
+						return &NavigateResult{
+							Kind:   "definition",
+							Symbol: symbol,
+							Locations: []ReferenceLocation{{
+								FilePath: def.FilePath,
+								RelPath:  rel,
+								Line:     def.Line,
+								Col:      def.Col,
+								Preview:  readSingleLine(def.FilePath, def.Line),
+							}},
+						}, nil
 					}
-					return &NavigateResult{
-						Kind:   "definition",
-						Symbol: symbol,
-						Locations: []ReferenceLocation{{
-							FilePath: def.FilePath,
-							RelPath:  rel,
-							Line:     def.Line,
-							Col:      def.Col,
-							Preview:  readSingleLine(def.FilePath, def.Line),
-						}},
-					}, nil
-				}
-				// Cursor is already on the declaration! Show usages like JetBrains Cmd+Click / Cmd+B.
-				usages, _ := s.FindReferences(workspaceRoot, language, filePath, line0, char0)
-				if len(usages) > 0 {
-					return &NavigateResult{
-						Kind:      "usages",
-						Symbol:    symbol,
-						Locations: usages,
-					}, nil
+					onOwnDecl = true
 				}
 			}
 		}
 	}
 
-	// 2. Built-in workspace symbol definition resolver (fast & works across monorepos without LSP).
-	defs := searchWorkspaceDefinitions(workspaceRoot, filePath, language, symbol)
-
-	// Check if the cursor is currently standing on one of the declarations of `symbol`.
-	onDeclaration := false
-	for _, d := range defs {
-		if sameCleanPath(d.FilePath, filePath) && d.Line == line1 {
-			onDeclaration = true
-			break
-		}
-	}
-	if !onDeclaration && isDeclarationLine(currentLine, symbol, language) {
-		onDeclaration = true
-	}
-
-	if onDeclaration {
-		usages := searchWorkspaceUsages(workspaceRoot, filePath, language, symbol, 150)
+	// 2. If cursor is already on the symbol's own declaration -> show Usages!
+	if onOwnDecl {
+		usages, _ := s.FindReferences(workspaceRoot, language, filePath, line0, char0)
 		if len(usages) > 0 {
 			return &NavigateResult{
 				Kind:      "usages",
@@ -136,34 +125,120 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 		}
 	}
 
-	if len(defs) > 0 {
-		// Filter out current spot if there are other definitions.
-		filtered := make([]ReferenceLocation, 0, len(defs))
-		for _, d := range defs {
-			if !(sameCleanPath(d.FilePath, filePath) && d.Line == line1) {
-				filtered = append(filtered, d)
-			}
-		}
-		if len(filtered) > 0 {
+	// 3. Import-aware resolution: follow imports / re-exports straight to the root definition file!
+	if loc := resolveImportedDefinition(workspaceRoot, filePath, language, symbol, qualifier); loc != nil {
+		if !(sameCleanPath(loc.FilePath, filePath) && loc.Line == line1) {
 			return &NavigateResult{
 				Kind:      "definition",
 				Symbol:    symbol,
-				Locations: filtered,
+				Locations: []ReferenceLocation{*loc},
 			}, nil
 		}
 	}
 
-	// 3. If no declaration was found in workspace (e.g., external stdlib or dynamic attr), show usages if >1.
-	usages := searchWorkspaceUsages(workspaceRoot, filePath, language, symbol, 120)
-	if len(usages) > 1 {
+	// 4. Local declaration in the same file (e.g. helper function / method in current file).
+	if qualifier == "" {
+		if loc := findDefinitionInFile(workspaceRoot, filePath, fam, symbol); loc != nil {
+			if loc.Line != line1 {
+				return &NavigateResult{
+					Kind:      "definition",
+					Symbol:    symbol,
+					Locations: []ReferenceLocation{*loc},
+				}, nil
+			}
+		}
+	}
+
+	// 5. Fallback: workspace-wide definition search, jumping straight to the top-ranked root definition!
+	defs := searchWorkspaceDefinitions(workspaceRoot, filePath, language, symbol)
+	filtered := make([]ReferenceLocation, 0, len(defs))
+	for _, d := range defs {
+		if !(sameCleanPath(d.FilePath, filePath) && d.Line == line1) {
+			filtered = append(filtered, d)
+		}
+	}
+	if len(filtered) > 0 {
+		// Jump directly to the best matching root definition (no annoying picker on Cmd+Click!).
 		return &NavigateResult{
-			Kind:      "usages",
+			Kind:      "definition",
 			Symbol:    symbol,
-			Locations: usages,
+			Locations: []ReferenceLocation{filtered[0]},
 		}, nil
 	}
 
 	return &NavigateResult{Kind: "none", Symbol: symbol, Locations: []ReferenceLocation{}}, nil
+}
+
+func isImportStatementLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return strings.HasPrefix(trimmed, "import ") ||
+		strings.HasPrefix(trimmed, "from ") ||
+		strings.HasPrefix(trimmed, "export ") && strings.Contains(trimmed, " from ")
+}
+
+func extractSymbolAndQualifierAt(filePath string, line0 int, char0 int) (string, string, string) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return "", "", ""
+	}
+	lines := strings.Split(string(data), "\n")
+	if line0 < 0 || line0 >= len(lines) {
+		return "", "", ""
+	}
+	line := lines[line0]
+	if len(line) == 0 {
+		return "", "", ""
+	}
+	idx := char0
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(line) {
+		idx = len(line) - 1
+	}
+	isIdent := func(b byte) bool {
+		return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '$'
+	}
+	if !isIdent(line[idx]) && idx > 0 && isIdent(line[idx-1]) {
+		idx--
+	}
+	if !isIdent(line[idx]) {
+		return "", "", line
+	}
+	start := idx
+	for start > 0 && isIdent(line[start-1]) {
+		start--
+	}
+	end := idx + 1
+	for end < len(line) && isIdent(line[end]) {
+		end++
+	}
+	word := line[start:end]
+	allDigits := true
+	for _, r := range word {
+		if !unicode.IsDigit(r) {
+			allDigits = false
+			break
+		}
+	}
+	if allDigits {
+		return "", "", line
+	}
+
+	// Check for a preceding qualifier like `pkg.Symbol` or `api.syncOrders`.
+	qualifier := ""
+	if start >= 2 && line[start-1] == '.' && isIdent(line[start-2]) {
+		qEnd := start - 1
+		qStart := qEnd - 1
+		for qStart > 0 && isIdent(line[qStart-1]) {
+			qStart--
+		}
+		q := line[qStart:qEnd]
+		if q != "self" && q != "this" && q != "super" && q != "cls" {
+			qualifier = q
+		}
+	}
+	return word, qualifier, line
 }
 
 func sameCleanPath(a, b string) bool {

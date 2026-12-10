@@ -16,5 +16,6 @@ export type {
     NavigateResult,
     ReferenceLocation,
     RenameResult,
-    ServerStatus
+    ServerStatus,
+    WorkspaceSymbolEntry
 } from "./models.js";

@@ -2,29 +2,54 @@
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import FileIcon from "./FileIcon.svelte";
+  import type { WorkspaceSymbolEntry } from "../../../bindings/scarp/internal/lsp/models";
 
-  type TabMode = "all" | "files" | "actions" | "recent";
+  type TabMode = "all" | "symbols" | "files" | "text" | "recent" | "actions";
 
   interface PaletteItem {
     id: string;
-    kind: "file" | "action" | "project";
+    kind: "file" | "symbol" | "text" | "action" | "project";
     title: string;
     subtitle: string;
+    symbolKind?: string;
+    fileName?: string;
     shortcut?: string;
-    color?: string;
     run: () => void;
   }
 
   let query = $state("");
   let selectedIdx = $state(0);
   let inputEl: HTMLInputElement | undefined = $state();
+  let symbolResults = $state<WorkspaceSymbolEntry[]>([]);
+  let textResults = $state<
+    Array<{ filePath: string; relPath: string; fileName: string; line: number; col: number; lineText: string }>
+  >([]);
+  let remoteSearching = $state(false);
+  let searchSeq = 0;
 
   const TABS: { id: TabMode; label: string; hint: string }[] = [
-    { id: "all", label: "All", hint: "Double ⇧" },
+    { id: "all", label: "All", hint: "⇧⇧" },
+    { id: "symbols", label: "Symbols", hint: "⌥⌘O" },
     { id: "files", label: "Files", hint: "⌘P" },
-    { id: "actions", label: "Actions", hint: "⇧⌘A" },
+    { id: "text", label: "Text", hint: "" },
     { id: "recent", label: "Recent", hint: "⌘E" },
+    { id: "actions", label: "Actions", hint: "⇧⌘A" },
   ];
+
+  function symShort(kind?: string): string {
+    switch (kind) {
+      case "function":
+        return "fn";
+      case "method":
+        return "m";
+      case "class":
+        return "C";
+      case "type":
+        return "T";
+      default:
+        return "s";
+    }
+  }
 
   function buildActions(): PaletteItem[] {
     const isGit = !!ide.gitStatus?.isRepo;
@@ -365,27 +390,81 @@
       );
     };
 
+    const symbolItems = (): PaletteItem[] =>
+      symbolResults.map((s, idx) => ({
+        id: `sym:${s.filePath}:${s.line}:${s.name}:${idx}`,
+        kind: "symbol",
+        symbolKind: s.kind,
+        title: s.name,
+        subtitle: `${s.relPath}:${s.line}`,
+        run: () => void ide.openFileAt(s.filePath, s.line, s.col),
+      }));
+
+    const textItems = (): PaletteItem[] =>
+      textResults.map((t, idx) => ({
+        id: `txt:${t.filePath}:${t.line}:${t.col}:${idx}`,
+        kind: "text",
+        fileName: t.fileName,
+        title: t.lineText || t.fileName,
+        subtitle: `${t.relPath}:${t.line}`,
+        run: () => void ide.openFileAt(t.filePath, t.line, t.col),
+      }));
+
+    if (mode === "symbols") return symbolItems();
     if (mode === "files") return fileItems();
+    if (mode === "text") return textItems();
     if (mode === "actions") return actionItems();
     if (mode === "recent") return recentItems();
 
-    // "all" (Search Everywhere): blend top actions, recent files, and workspace files
+    // "all" (Search Everywhere): blend symbols (functions/classes), files, text hits, and actions
     if (!q) {
       const rec = recentItems().slice(0, 8);
       const acts = actionItems().slice(0, 8);
       return [...rec, ...acts];
     }
-    const acts = actionItems().slice(0, 12);
-    const files = fileItems().slice(0, 28);
-    return [...acts, ...files];
+    const syms = symbolItems().slice(0, 18);
+    const files = fileItems().slice(0, 14);
+    const texts = textItems().slice(0, 14);
+    const acts = actionItems().slice(0, 6);
+    return [...syms, ...files, ...texts, ...acts];
   });
 
   $effect(() => {
     if (ide.quickOpenVisible) {
       query = "";
       selectedIdx = 0;
+      symbolResults = [];
+      textResults = [];
       tick().then(() => inputEl?.focus());
     }
+  });
+
+  $effect(() => {
+    if (!ide.quickOpenVisible) return;
+    const mode = ide.quickOpenMode;
+    const q = query.trim();
+    if (q.length < 2 || (mode !== "all" && mode !== "symbols" && mode !== "text")) {
+      symbolResults = [];
+      textResults = [];
+      remoteSearching = false;
+      return;
+    }
+    const mySeq = ++searchSeq;
+    remoteSearching = true;
+    const timer = setTimeout(() => {
+      const needSyms = mode === "all" || mode === "symbols";
+      const needText = mode === "all" || mode === "text";
+      void Promise.all([
+        needSyms ? ide.searchWorkspaceSymbols(q) : Promise.resolve([]),
+        needText ? ide.quickSearchText(q) : Promise.resolve([]),
+      ]).then(([syms, texts]) => {
+        if (mySeq !== searchSeq) return;
+        symbolResults = syms;
+        textResults = texts;
+        remoteSearching = false;
+      });
+    }, 110);
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {
@@ -454,7 +533,7 @@
             }}
           >
             <span>{t.label}</span>
-            <kbd>{t.hint}</kbd>
+            {#if t.hint}<kbd>{t.hint}</kbd>{/if}
           </button>
         {/each}
       </div>
@@ -470,25 +549,33 @@
           type="text"
           placeholder={ide.quickOpenMode === "actions"
             ? "Run IDE or Git action..."
-            : ide.quickOpenMode === "recent"
-              ? "Filter recent files & projects..."
-              : ide.quickOpenMode === "all"
-                ? "Search files, recent items, and actions..."
-                : "Jump to file by name or path..."}
+            : ide.quickOpenMode === "symbols"
+              ? "Search functions, classes, methods, types across project..."
+              : ide.quickOpenMode === "text"
+                ? "Search any text across project code..."
+                : ide.quickOpenMode === "recent"
+                  ? "Filter recent files & projects..."
+                  : ide.quickOpenMode === "all"
+                    ? "Search functions, classes, files, code & actions..."
+                    : "Jump to file by name or path..."}
           autocomplete="off"
           spellcheck="false"
         />
-        <span class="count">{items.length}</span>
+        <span class="count">{remoteSearching ? "…" : items.length}</span>
       </div>
 
       <div class="results">
-        {#if ide.quickOpenLoading && (ide.quickOpenMode === "files" || ide.quickOpenMode === "all")}
-          <div class="empty">Indexing workspace files...</div>
+        {#if (ide.quickOpenLoading && (ide.quickOpenMode === "files" || ide.quickOpenMode === "all")) || (remoteSearching && items.length === 0)}
+          <div class="empty">Searching project...</div>
         {:else if items.length === 0}
           <div class="empty">
-            {ide.quickOpenMode === "recent"
-              ? "No recent files yet — open files to populate Recent Files."
-              : "No matches found."}
+            {ide.quickOpenMode === "symbols" && query.trim().length < 2
+              ? "Type at least 2 characters to find functions, classes, methods, and types across the project."
+              : ide.quickOpenMode === "text" && query.trim().length < 2
+                ? "Type at least 2 characters to search occurrences across project code."
+                : ide.quickOpenMode === "recent"
+                  ? "No recent files yet — open files to populate Recent Files."
+                  : "No matches found."}
           </div>
         {:else}
           {#each items as item, idx (item.id)}
@@ -500,13 +587,19 @@
               onclick={() => choose(item)}
             >
               {#if item.kind === "file"}
-                <FileIcon name={item.title} size={14} />
+                <FileIcon name={item.title} size={15} />
+              {:else if item.kind === "symbol"}
+                <span class="sym-badge" class:cls={item.symbolKind === "class"} class:typ={item.symbolKind === "type"}>
+                  {symShort(item.symbolKind)}
+                </span>
+              {:else if item.kind === "text"}
+                <FileIcon name={item.fileName || "file.txt"} size={14} />
               {:else if item.kind === "project"}
                 <span class="kind-badge proj">PROJ</span>
               {:else}
                 <span class="kind-badge act">ACT</span>
               {/if}
-              <span class="name">{item.title}</span>
+              <span class="name" class:code-hit={item.kind === "text"}>{item.title}</span>
               <span class="path">{item.subtitle}</span>
               {#if item.shortcut}
                 <kbd class="sc">{item.shortcut}</kbd>
@@ -648,6 +741,41 @@
   .kind-badge.proj {
     background: rgba(79, 184, 120, 0.18);
     color: #6fd396;
+  }
+
+  .sym-badge {
+    width: 20px;
+    height: 16px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    background: rgba(94, 158, 250, 0.2);
+    color: #7eb5ff;
+    flex-shrink: 0;
+  }
+
+  .sym-badge.cls {
+    background: rgba(229, 192, 123, 0.2);
+    color: #edd08c;
+  }
+
+  .sym-badge.typ {
+    background: rgba(167, 126, 242, 0.2);
+    color: #c2a0ff;
+  }
+
+  .name.code-hit {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 400;
+    max-width: 58%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .name {

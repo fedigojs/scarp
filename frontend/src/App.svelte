@@ -196,6 +196,9 @@
     } else if (key === "e") {
       e.preventDefault();
       void ide.openQuickOpen("recent");
+    } else if (key === "o" && e.altKey) {
+      e.preventDefault();
+      void ide.openQuickOpen("symbols");
     } else if (key === "o" && e.shiftKey) {
       e.preventDefault();
       void ide.openQuickOpen("files");
