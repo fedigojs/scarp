@@ -11,11 +11,13 @@
   interface Props {
     cwd: string;
     active: boolean;
+    focused?: boolean;
     program?: "ssh" | "docker";
     args?: string[];
+    onFocus?: () => void;
   }
 
-  let { cwd, active, program, args }: Props = $props();
+  let { cwd, active, focused = active, program, args, onFocus }: Props = $props();
 
   let hostEl: HTMLDivElement | undefined = $state();
   let sessionId = $state<string | null>(null);
@@ -75,12 +77,15 @@
 
   $effect(() => {
     if (active && fitAddon && term) {
+      const shouldFocus = focused;
       requestAnimationFrame(() => {
         fitAddon?.fit();
         if (sessionId && term) {
           void TerminalService.Resize(sessionId, term.cols, term.rows);
         }
-        term?.focus();
+        if (shouldFocus) {
+          term?.focus();
+        }
       });
     }
   });
@@ -167,7 +172,13 @@
   });
 </script>
 
-<div class="term-host" class:hidden={!active} bind:this={hostEl}></div>
+<div
+  class="term-host"
+  class:hidden={!active}
+  role="presentation"
+  onmousedown={() => onFocus?.()}
+  bind:this={hostEl}
+></div>
 
 <style>
   .term-host {
