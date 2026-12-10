@@ -312,6 +312,7 @@ class IDEStore {
     gitLogLimit: 200,
     gitBlameByDefault: false,
     showHiddenFiles: true,
+    multiRowTabs: true,
     terminalFontSize: 12,
     uiScale: 100,
   });

@@ -51,7 +51,7 @@
 
 {#if ide.tabs.length > 0}
   <div class="tabbar-wrap">
-    <div class="tabs" role="tablist">
+    <div class="tabs" class:multi-row={ide.settings.multiRowTabs !== false} role="tablist">
       {#each ide.tabs as tab (tab.id)}
         {@const active = !ide.activeDiff && !ide.activeConflict && tab.id === ide.activeTabId}
         <div
@@ -189,17 +189,33 @@
     background: #13151a;
   }
 
+  .tabs.multi-row {
+    height: auto;
+    min-height: 33px;
+    max-height: 166px;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
   .tabs::-webkit-scrollbar {
     display: none;
+  }
+
+  .tabs.multi-row::-webkit-scrollbar {
+    display: block;
+    width: 6px;
   }
 
   .tab {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 0 10px 0 12px;
-    min-width: 104px;
-    max-width: 230px;
+    height: 33px;
+    padding: 0 9px 0 11px;
+    min-width: 96px;
+    max-width: 220px;
     border-right: 1px solid var(--border-subtle);
     color: #848da1;
     font-size: 12.5px;
@@ -208,6 +224,10 @@
     position: relative;
     flex-shrink: 0;
     transition: background 0.1s, color 0.1s;
+  }
+
+  .tabs.multi-row .tab {
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .tab:hover {

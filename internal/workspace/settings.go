@@ -36,6 +36,7 @@ type AppSettings struct {
 
 	// Interface & Terminal
 	ShowHiddenFiles  bool `json:"showHiddenFiles"`
+	MultiRowTabs     bool `json:"multiRowTabs"`
 	TerminalFontSize int  `json:"terminalFontSize"`
 	UIScale          int  `json:"uiScale"` // 90..125 (default 100)
 }
@@ -66,6 +67,7 @@ func DefaultSettings() AppSettings {
 		GitBlameByDefault:   false,
 
 		ShowHiddenFiles:  true,
+		MultiRowTabs:     true,
 		TerminalFontSize: 12,
 		UIScale:          100,
 	}

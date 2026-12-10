@@ -463,6 +463,22 @@
 
             <div class="row">
               <div class="r-info">
+                <div class="r-lbl">Show File Tabs in Multiple Rows</div>
+                <div class="r-desc">Wrap open editor tabs onto multiple rows so all open files stay visible at once.</div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.multiRowTabs}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    multiRowTabs: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
                 <div class="r-lbl">UI Scale</div>
                 <div class="r-desc">Adjust interface sizing (shortcuts: ⌘+, ⌘-, ⌘0).</div>
               </div>

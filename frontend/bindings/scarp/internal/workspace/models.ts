@@ -71,6 +71,7 @@ export interface AppSettings {
      * Interface & Terminal
      */
     "showHiddenFiles": boolean;
+    "multiRowTabs": boolean;
     "terminalFontSize": number;
 
     /**
