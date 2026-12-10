@@ -215,17 +215,15 @@
       {#each ide.sshHosts as h (h.alias)}
         {@const info = ide.sshConnectedInfo[h.alias]}
         {@const isActive = ide.activeRemoteHost === h.alias}
+        {@const savedDirs = ide.remoteRecentByHost[h.alias] ?? []}
         <div class="host-card" class:active={isActive}>
           <div
             class="host-main"
             role="button"
             tabindex="0"
-            onclick={() => {
-              if (h.connected && isActive) return;
-              void ide.connectSSHHost(h.alias);
-            }}
+            onclick={() => ide.openRemoteFolderPicker(h.alias)}
             onkeydown={(e) => {
-              if (e.key === "Enter") void ide.connectSSHHost(h.alias);
+              if (e.key === "Enter") ide.openRemoteFolderPicker(h.alias);
             }}
           >
             <span class="dot" class:online={h.connected}></span>
@@ -253,10 +251,10 @@
               type="button"
               class="mini-btn accent"
               disabled={ide.remoteBusy}
-              title="Open Server Folder as Full Project Tab"
-              onclick={() => void ide.openRemoteProject(h.alias, "~")}
+              title="Choose a remote folder on this server and open as a Project Tab"
+              onclick={() => ide.openRemoteFolderPicker(h.alias)}
             >
-              Open Project
+              Open Folder...
             </button>
             {#if h.connected}
               <button
@@ -272,7 +270,7 @@
                 type="button"
                 class="mini-btn"
                 disabled={ide.remoteBusy}
-                title="Browse Remote Directories"
+                title="Quick Browse in Sidebar"
                 onclick={() => void ide.connectSSHHost(h.alias)}
               >
                 Browse
@@ -310,6 +308,32 @@
               {confirmDeleteHost === h.alias ? "Sure?" : "×"}
             </button>
           </div>
+
+          {#if savedDirs.length > 0}
+            <div class="saved-dirs">
+              {#each savedDirs as dir (dir)}
+                <div class="saved-dir-row">
+                  <button
+                    type="button"
+                    class="saved-dir-btn"
+                    title={`Open ${h.alias}:${dir} in Project Tab`}
+                    onclick={() => void ide.openRemoteProject(h.alias, dir)}
+                  >
+                    <FileIcon name={dir} isDir={true} size={12} />
+                    <span>{dir}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="saved-dir-del"
+                    title="Forget folder"
+                    onclick={() => void ide.removeRememberedRemoteFolder(h.alias, dir)}
+                  >
+                    ×
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/each}
     {/if}
@@ -759,6 +783,68 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
+  }
+
+  .saved-dirs {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+  }
+
+  .saved-dir-row {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 20px;
+    border-radius: 3px;
+  }
+
+  .saved-dir-row:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .saved-dir-btn {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-secondary);
+  }
+
+  .saved-dir-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .saved-dir-btn span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .saved-dir-del {
+    width: 16px;
+    height: 16px;
+    border-radius: 2px;
+    font-size: 11px;
+    color: var(--text-muted);
+    opacity: 0;
+  }
+
+  .saved-dir-row:hover .saved-dir-del {
+    opacity: 1;
+  }
+
+  .saved-dir-del:hover {
+    color: #f08992;
+    background: rgba(222, 93, 104, 0.18);
   }
 
   .mini-btn {

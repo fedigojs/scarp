@@ -149,6 +149,14 @@ export interface RemoteProjectInfo {
 }
 
 /**
+ * RemoteState persists remembered remote folders per SSH host and open remote project tabs.
+ */
+export interface RemoteState {
+    "recentByHost": { [_ in string]?: string[] | null } | null;
+    "openProjects": SavedRemoteProject[] | null;
+}
+
+/**
  * SSHHost represents one concrete `Host` entry parsed from ~/.ssh/config.
  */
 export interface SSHHost {
@@ -160,4 +168,13 @@ export interface SSHHost {
     "proxyJump": string;
     "forwardAgent": boolean;
     "connected": boolean;
+}
+
+/**
+ * SavedRemoteProject remembers an open SSH project tab across Scarp restarts.
+ */
+export interface SavedRemoteProject {
+    "host": string;
+    "root": string;
+    "name": string;
 }

@@ -247,6 +247,15 @@ function inferLanguageFromName(fileName: string): string {
   return "plaintext";
 }
 
+function normalizeRecentMap(raw?: Record<string, string[] | null | undefined> | null): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!raw) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (Array.isArray(v)) out[k] = v;
+  }
+  return out;
+}
+
 function parentDirOf(filePath: string): string {
   const normalized = filePath.replace(/\/+$/, "");
   const idx = normalized.lastIndexOf("/");
@@ -359,6 +368,8 @@ class IDEStore {
   // Remote SSH & Docker state
   sshHosts = $state<SSHHost[]>([]);
   sshConnectedInfo = $state<Record<string, HostConnectionInfo>>({});
+  remoteRecentByHost = $state<Record<string, string[]>>({});
+  remoteFolderPicker = $state<{ alias: string; initialPath: string; replaceRoot?: string } | null>(null);
   activeRemoteHost = $state<string | null>(null);
   remoteDirPath = $state<string>("~");
   remoteDirEntries = $state<RemoteFileEntry[]>([]);
@@ -818,16 +829,46 @@ class IDEStore {
 
   async init() {
     try {
-      const [snap, defDir, loadedSettings] = await Promise.all([
+      const [snap, defDir, loadedSettings, remState] = await Promise.all([
         WorkspaceService.GetWorkspaces(),
         WorkspaceService.GetDefaultFolder(),
         WorkspaceService.GetSettings(),
+        RemoteService.GetRemoteState().catch(() => null),
       ]);
       this.defaultFolder = defDir || "";
       if (loadedSettings) {
         this.applySettingsLocally(loadedSettings);
       }
+      if (remState) {
+        this.remoteRecentByHost = normalizeRecentMap(remState.recentByHost);
+      }
       if (snap) await this.syncSnapshot(snap);
+      if (remState?.openProjects?.length) {
+        let added = false;
+        const next = [...this.projects];
+        for (const sp of remState.openProjects) {
+          const rootId = `ssh://${sp.host}${sp.root}`;
+          if (!next.some((p) => p.info.root === rootId)) {
+            const sess = createProjectSession({
+              root: rootId,
+              name: sp.name || sp.root.split("/").pop() || sp.host,
+              isGitRepo: false,
+            });
+            sess.remoteHost = sp.host;
+            sess.remoteRoot = sp.root;
+            sess.loaded = false; // loads lazily when user clicks the tab
+            next.push(sess);
+            added = true;
+          }
+        }
+        if (added) {
+          this.projects = next;
+          if (!this.activeProjectRoot && next.length > 0) {
+            this.activeProjectRoot = next[0].info.root;
+            await this.ensureProjectLoaded(next[0]);
+          }
+        }
+      }
     } catch (err) {
       this.log("error", `Init error: ${String(err)}`);
     }
@@ -1027,6 +1068,13 @@ class IDEStore {
 
   private async ensureProjectLoaded(project: ProjectSession) {
     project.loaded = true;
+    if (project.remoteHost && project.remoteRoot) {
+      await Promise.all([
+        this.loadDirFor(project, project.info.root),
+        this.refreshGitFor(project),
+      ]);
+      return;
+    }
     if (this.settings.gitBlameByDefault) {
       project.blameEnabled = true;
     }
@@ -1152,6 +1200,7 @@ class IDEStore {
         const fallback = next[Math.max(0, idx - 1)] ?? next[0] ?? null;
         this.activeProjectRoot = fallback?.info.root ?? null;
       }
+      this.persistOpenRemoteProjects();
       return;
     }
     if (this.settings.autoSaveOnFocusChange) {
@@ -4232,11 +4281,52 @@ class IDEStore {
 
   async refreshSSHHosts() {
     try {
-      const hosts = await RemoteService.ListSSHHosts();
+      const [hosts, st] = await Promise.all([
+        RemoteService.ListSSHHosts(),
+        RemoteService.GetRemoteState().catch(() => null),
+      ]);
       this.sshHosts = hosts ?? [];
+      if (st) {
+        this.remoteRecentByHost = normalizeRecentMap(st.recentByHost);
+      }
     } catch (err) {
       this.log("error", `ListSSHHosts: ${this.cleanErr(err)}`);
     }
+  }
+
+  openRemoteFolderPicker(alias: string, initialPath?: string, replaceRoot?: string) {
+    const remembered = this.remoteRecentByHost[alias]?.[0];
+    this.remoteFolderPicker = {
+      alias,
+      initialPath: initialPath || remembered || "~",
+      replaceRoot,
+    };
+  }
+
+  closeRemoteFolderPicker() {
+    this.remoteFolderPicker = null;
+  }
+
+  async removeRememberedRemoteFolder(alias: string, remotePath: string) {
+    try {
+      const st = await RemoteService.RemoveRememberedRemoteFolder(alias, remotePath);
+      if (st) {
+        this.remoteRecentByHost = normalizeRecentMap(st.recentByHost);
+      }
+    } catch (err) {
+      this.log("error", `RemoveRememberedRemoteFolder: ${this.cleanErr(err)}`);
+    }
+  }
+
+  private persistOpenRemoteProjects() {
+    const open = this.projects
+      .filter((p) => !!p.remoteHost && !!p.remoteRoot)
+      .map((p) => ({
+        host: p.remoteHost!,
+        root: p.remoteRoot!,
+        name: p.info.name,
+      }));
+    void RemoteService.SaveOpenRemoteProjects(open).catch(() => {});
   }
 
   async saveSSHHost(host: SSHHost, originalAlias = "") {
@@ -4513,7 +4603,7 @@ class IDEStore {
     }
   }
 
-  async openRemoteProject(alias: string, remotePath = "~") {
+  async openRemoteProject(alias: string, remotePath = "~", replaceRoot?: string) {
     this.remoteBusy = true;
     try {
       const [connInfo, projInfo] = await this.runBackgroundTask(
@@ -4530,12 +4620,21 @@ class IDEStore {
       }
       if (!projInfo) return;
 
+      const remembered = await RemoteService.RememberRemoteFolder(alias, projInfo.root).catch(() => null);
+      if (remembered) {
+        this.remoteRecentByHost = normalizeRecentMap(remembered.recentByHost);
+      }
+
       const rootId = `ssh://${alias}${projInfo.root}`;
       const existing = this.projects.find((p) => p.info.root === rootId);
       if (existing) {
+        if (replaceRoot && replaceRoot !== rootId) {
+          this.projects = this.projects.filter((p) => p.info.root !== replaceRoot);
+        }
         this.activeProjectRoot = existing.info.root;
         this.sidebarTool = "files";
         this.sidebarVisible = true;
+        this.persistOpenRemoteProjects();
         await this.refreshTree();
         return;
       }
@@ -4549,10 +4648,22 @@ class IDEStore {
       session.remoteRoot = projInfo.root;
       session.loaded = true;
 
-      this.projects = [...this.projects, session];
+      if (replaceRoot) {
+        const idx = this.projects.findIndex((p) => p.info.root === replaceRoot);
+        if (idx >= 0) {
+          const next = [...this.projects];
+          next[idx] = session;
+          this.projects = next;
+        } else {
+          this.projects = [...this.projects, session];
+        }
+      } else {
+        this.projects = [...this.projects, session];
+      }
       this.activeProjectRoot = rootId;
       this.sidebarTool = "files";
       this.sidebarVisible = true;
+      this.persistOpenRemoteProjects();
 
       await Promise.all([
         this.loadDirFor(session, rootId),

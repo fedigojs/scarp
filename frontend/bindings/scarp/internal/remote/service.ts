@@ -78,6 +78,13 @@ export function DisconnectHost(alias: string): $CancellablePromise<void> {
 }
 
 /**
+ * GetRemoteState loads remembered remote project folders and saved open remote tabs.
+ */
+export function GetRemoteState(): $CancellablePromise<$models.RemoteState | null> {
+    return $Call.ByID(4113960751);
+}
+
+/**
  * GetSSHConfigPath returns the absolute path to ~/.ssh/config so the user can open it directly in the editor.
  */
 export function GetSSHConfigPath(): $CancellablePromise<string> {
@@ -100,7 +107,8 @@ export function ListDockerResources(hostAlias: string): $CancellablePromise<$mod
 
 /**
  * ListRemoteDir lists files in dirPath on the SSH host (directories first, then files).
- * Works across Linux (GNU/BusyBox/Alpine) and macOS using POSIX sh.
+ * Always runs inside POSIX `sh -c` (safe even when the remote user's login shell is zsh/fish)
+ * and uses `stat` instead of `wc -c` so large dumps/archives never block directory listing.
  */
 export function ListRemoteDir(alias: string, dirPath: string): $CancellablePromise<$models.RemoteDirListing | null> {
     return $Call.ByID(2749180437, alias, dirPath);
@@ -133,6 +141,13 @@ export function ReadRemoteFile(alias: string, remotePath: string): $CancellableP
  */
 export function ReadSSHConfig(): $CancellablePromise<string> {
     return $Call.ByID(979044136);
+}
+
+/**
+ * RememberRemoteFolder records remotePath as the most-recently-used folder for SSH alias.
+ */
+export function RememberRemoteFolder(alias: string, remotePath: string): $CancellablePromise<$models.RemoteState | null> {
+    return $Call.ByID(2059087533, alias, remotePath);
 }
 
 /**
@@ -228,6 +243,13 @@ export function RemoveDockerVolume(hostAlias: string, name: string): $Cancellabl
 }
 
 /**
+ * RemoveRememberedRemoteFolder forgets a saved folder from an SSH host's recent list.
+ */
+export function RemoveRememberedRemoteFolder(alias: string, remotePath: string): $CancellablePromise<$models.RemoteState | null> {
+    return $Call.ByID(2569658600, alias, remotePath);
+}
+
+/**
  * RenameRemoteEntry renames or moves a remote file/directory.
  */
 export function RenameRemoteEntry(alias: string, oldPath: string, newPath: string): $CancellablePromise<void> {
@@ -239,6 +261,13 @@ export function RenameRemoteEntry(alias: string, oldPath: string, newPath: strin
  */
 export function ResolveRemoteProject(alias: string, remotePath: string): $CancellablePromise<$models.RemoteProjectInfo | null> {
     return $Call.ByID(4003854587, alias, remotePath);
+}
+
+/**
+ * SaveOpenRemoteProjects persists the currently open remote SSH project tabs.
+ */
+export function SaveOpenRemoteProjects(projects: $models.SavedRemoteProject[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2699370389, projects);
 }
 
 /**

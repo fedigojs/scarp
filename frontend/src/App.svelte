@@ -14,6 +14,7 @@
   import PushModal from "./lib/components/PushModal.svelte";
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
+  import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
   import NavOverlay from "./lib/components/NavOverlay.svelte";
   import NotificationCenter from "./lib/components/NotificationCenter.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
@@ -727,6 +728,7 @@
   <PushModal />
   <ConflictsModal />
   <SettingsModal />
+  <RemoteFolderPickerModal />
   <NavOverlay />
   <NotificationCenter />
 </div>

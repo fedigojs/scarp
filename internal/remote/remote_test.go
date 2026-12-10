@@ -129,3 +129,38 @@ func TestRemoteProjectSearchQuickOpenAndGitParsers(t *testing.T) {
 		t.Fatalf("unexpected changes flags: %+v", st.Changes)
 	}
 }
+
+func TestRemoteStatePersistence(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	svc := NewService()
+
+	st, err := svc.RememberRemoteFolder("prod", "/srv/app")
+	if err != nil {
+		t.Fatalf("RememberRemoteFolder failed: %v", err)
+	}
+	if len(st.RecentByHost["prod"]) != 1 || st.RecentByHost["prod"][0] != "/srv/app" {
+		t.Fatalf("unexpected recent folders: %+v", st.RecentByHost)
+	}
+
+	st, _ = svc.RememberRemoteFolder("prod", "/var/www/site")
+	if len(st.RecentByHost["prod"]) != 2 || st.RecentByHost["prod"][0] != "/var/www/site" {
+		t.Fatalf("expected newest folder first: %+v", st.RecentByHost)
+	}
+
+	if err := svc.SaveOpenRemoteProjects([]SavedRemoteProject{{Host: "prod", Root: "/var/www/site", Name: "site"}}); err != nil {
+		t.Fatalf("SaveOpenRemoteProjects failed: %v", err)
+	}
+
+	loaded, err := svc.GetRemoteState()
+	if err != nil {
+		t.Fatalf("GetRemoteState failed: %v", err)
+	}
+	if len(loaded.OpenProjects) != 1 || loaded.OpenProjects[0].Root != "/var/www/site" {
+		t.Fatalf("unexpected saved open projects: %+v", loaded.OpenProjects)
+	}
+
+	st, _ = svc.RemoveRememberedRemoteFolder("prod", "/srv/app")
+	if len(st.RecentByHost["prod"]) != 1 || st.RecentByHost["prod"][0] != "/var/www/site" {
+		t.Fatalf("expected /srv/app removed: %+v", st.RecentByHost)
+	}
+}

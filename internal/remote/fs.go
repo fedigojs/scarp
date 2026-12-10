@@ -42,20 +42,18 @@ type RemoteFileContent struct {
 }
 
 // ListRemoteDir lists files in dirPath on the SSH host (directories first, then files).
-// Works across Linux (GNU/BusyBox/Alpine) and macOS using POSIX sh.
+// Always runs inside POSIX `sh -c` (safe even when the remote user's login shell is zsh/fish)
+// and uses `stat` instead of `wc -c` so large dumps/archives never block directory listing.
 func (s *Service) ListRemoteDir(alias string, dirPath string) (*RemoteDirListing, error) {
 	target := strings.TrimSpace(dirPath)
 	if target == "" {
 		target = "~"
 	}
 
-	// Resolve directory and emit tab-separated records: kind\tsize\tname
-	// Using a tiny POSIX sh script with positional arg avoids any filename injection or locale parsing issues.
-	var script string
+	var body string
 	if target == "~" || strings.HasPrefix(target, "~/") {
 		sub := strings.TrimPrefix(strings.TrimPrefix(target, "~"), "/")
-		script = fmt.Sprintf(`
-D="$HOME"
+		body = fmt.Sprintf(`D="$HOME"
 if [ -n %s ]; then D="$HOME/%s"; fi
 cd -- "$D" 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
 printf '__DIR__\t%%s\n' "$PWD"
@@ -65,14 +63,12 @@ for f in .* *; do
   if [ -d "$f" ]; then
     printf 'D\t0\t%%s\n' "$f"
   else
-    sz=$(wc -c < "$f" 2>/dev/null | tr -d ' ' || echo 0)
+    sz=$(stat -c %%s "$f" 2>/dev/null || stat -f %%z "$f" 2>/dev/null || echo 0)
     printf 'F\t%%s\t%%s\n' "${sz:-0}" "$f"
   fi
-done
-`, shellQuote(sub), strings.ReplaceAll(sub, `"`, `\"`))
+done`, shellQuote(sub), strings.ReplaceAll(sub, `"`, `\"`))
 	} else {
-		script = fmt.Sprintf(`
-cd -- %s 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
+		body = fmt.Sprintf(`cd -- %s 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
 printf '__DIR__\t%%s\n' "$PWD"
 for f in .* *; do
   [ "$f" = "." ] || [ "$f" = ".." ] && continue
@@ -80,13 +76,13 @@ for f in .* *; do
   if [ -d "$f" ]; then
     printf 'D\t0\t%%s\n' "$f"
   else
-    sz=$(wc -c < "$f" 2>/dev/null | tr -d ' ' || echo 0)
+    sz=$(stat -c %%s "$f" 2>/dev/null || stat -f %%z "$f" 2>/dev/null || echo 0)
     printf 'F\t%%s\t%%s\n' "${sz:-0}" "$f"
   fi
-done
-`, shellQuote(target))
+done`, shellQuote(target))
 	}
 
+	script := "sh -c " + shellQuote(body)
 	out, _, err := s.runSSH(context.Background(), alias, nil, script, 15*time.Second)
 	if err != nil {
 		return nil, err
@@ -143,12 +139,13 @@ func (s *Service) ReadRemoteFile(alias string, remotePath string) (*RemoteFileCo
 	if strings.TrimSpace(remotePath) == "" {
 		return nil, errors.New("remote file path is required")
 	}
-	// Check size first so we never pull a 1GB log into memory!
-	cmd := fmt.Sprintf(
-		`p=%s; [ -f "$p" ] || { echo "not a regular file" >&2; exit 1; }; sz=$(wc -c < "$p" | tr -d ' '); if [ "$sz" -gt %d ]; then echo "file exceeds 2 MiB edit limit ($sz bytes)" >&2; exit 1; fi; cat -- "$p"`,
+	// Check size first using stat so we never pull a 1GB log into memory!
+	body := fmt.Sprintf(
+		`p=%s; [ -f "$p" ] || { echo "not a regular file" >&2; exit 1; }; sz=$(stat -c %%s "$p" 2>/dev/null || stat -f %%z "$p" 2>/dev/null || wc -c < "$p" | tr -d ' '); if [ "${sz:-0}" -gt %d ]; then echo "file exceeds 2 MiB edit limit ($sz bytes)" >&2; exit 1; fi; cat -- "$p"`,
 		shellQuote(remotePath),
 		maxRemoteFileBytes,
 	)
+	cmd := "sh -c " + shellQuote(body)
 	out, _, err := s.runSSH(context.Background(), alias, nil, cmd, 20*time.Second)
 	if err != nil {
 		return nil, err

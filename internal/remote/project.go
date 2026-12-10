@@ -25,24 +25,23 @@ func (s *Service) ResolveRemoteProject(alias string, remotePath string) (*Remote
 	if target == "" {
 		target = "~"
 	}
-	var script string
+	var body string
 	if target == "~" || strings.HasPrefix(target, "~/") {
 		sub := strings.TrimPrefix(strings.TrimPrefix(target, "~"), "/")
-		script = fmt.Sprintf(`
-D="$HOME"
+		body = fmt.Sprintf(`D="$HOME"
 if [ -n %s ]; then D="$HOME/%s"; fi
 cd -- "$D" 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
 printf '%%s\n' "$PWD"
-if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo 1; else echo 0; fi
-`, shellQuote(sub), strings.ReplaceAll(sub, `"`, `\"`))
+if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo 1; else echo 0; fi`,
+			shellQuote(sub), strings.ReplaceAll(sub, `"`, `\"`))
 	} else {
-		script = fmt.Sprintf(`
-cd -- %s 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
+		body = fmt.Sprintf(`cd -- %s 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
 printf '%%s\n' "$PWD"
-if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo 1; else echo 0; fi
-`, shellQuote(target))
+if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo 1; else echo 0; fi`,
+			shellQuote(target))
 	}
 
+	script := "sh -c " + shellQuote(body)
 	out, _, err := s.runSSH(context.Background(), alias, nil, script, 15*time.Second)
 	if err != nil {
 		return nil, err

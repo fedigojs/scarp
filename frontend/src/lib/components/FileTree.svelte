@@ -39,6 +39,25 @@
       </span>
       {#if ide.workspace}
         <div class="tools">
+          {#if ide.activeProject?.remoteHost && ide.activeProject.remoteRoot}
+            <button
+              type="button"
+              class="tool-btn"
+              title="Change Remote Folder on Server..."
+              onclick={() =>
+                ide.openRemoteFolderPicker(
+                  ide.activeProject!.remoteHost!,
+                  ide.activeProject!.remoteRoot!,
+                  ide.activeProject!.info.root
+                )
+              }
+            >
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
+                <path d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z" />
+                <path d="M9.5 8.5 11.5 6.5m0 0H9.5m2 0v2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          {/if}
           <button
             type="button"
             class="tool-btn"
