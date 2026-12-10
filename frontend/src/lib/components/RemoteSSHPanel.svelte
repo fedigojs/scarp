@@ -206,7 +206,7 @@
     </div>
   {/if}
 
-  <div class="hosts-section">
+  <div class="hosts-section" class:split={!!ide.activeRemoteHost}>
     {#if ide.sshHosts.length === 0}
       <div class="empty">
         No hosts in <code>~/.ssh/config</code>. Click <strong>+ Host</strong> or open <strong>Config</strong> to add a server.
@@ -352,6 +352,17 @@
             onclick={() => void ide.browseRemoteDir(ide.activeRemoteHost!, ide.remoteDirPath)}
           >
             ↻
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            title="Close File Browser"
+            onclick={() => {
+              ide.activeRemoteHost = null;
+              ide.remoteDirEntries = [];
+            }}
+          >
+            ×
           </button>
         </div>
       </div>
@@ -650,12 +661,18 @@
   }
 
   .hosts-section {
-    max-height: 44%;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 6px;
     display: flex;
     flex-direction: column;
     gap: 5px;
+  }
+
+  .hosts-section.split {
+    flex: 0 1 44%;
+    max-height: 44%;
     flex-shrink: 0;
   }
 
