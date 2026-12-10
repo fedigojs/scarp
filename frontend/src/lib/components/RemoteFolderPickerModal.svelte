@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
   import type { RemoteFileEntry } from "../../../bindings/scarp/internal/remote/models";
   import { ide } from "../state/ide.svelte";
@@ -7,14 +8,25 @@
   let currentPath = $state("~");
   let pathInput = $state("~");
   let entries = $state<RemoteFileEntry[]>([]);
+  let showHidden = $state(false);
   let loading = $state(false);
   let errorMsg = $state("");
   let loadSeq = 0;
 
   let picker = $derived(ide.remoteFolderPicker);
   let savedFolders = $derived(picker ? (ide.remoteRecentByHost[picker.alias] ?? []) : []);
-  let dirsOnly = $derived(entries.filter((e) => e.isDir));
-  let filesOnly = $derived(entries.filter((e) => !e.isDir));
+  let visibleEntries = $derived(
+    showHidden ? entries : entries.filter((e) => !e.name.startsWith("."))
+  );
+  let dirsOnly = $derived(
+    [...visibleEntries.filter((e) => e.isDir)].sort((a, b) => {
+      const aDot = a.name.startsWith(".");
+      const bDot = b.name.startsWith(".");
+      if (aDot !== bDot) return aDot ? 1 : -1;
+      return a.name.localeCompare(b.name);
+    })
+  );
+  let filesOnly = $derived(visibleEntries.filter((e) => !e.isDir));
 
   async function loadDir(alias: string, targetPath: string) {
     const seq = ++loadSeq;
@@ -40,11 +52,15 @@
   $effect(() => {
     const p = ide.remoteFolderPicker;
     if (!p) return;
-    currentPath = p.initialPath || "~";
-    pathInput = currentPath;
-    entries = [];
-    errorMsg = "";
-    void loadDir(p.alias, currentPath);
+    const alias = p.alias;
+    const initPath = p.initialPath || "~";
+    untrack(() => {
+      currentPath = initPath;
+      pathInput = initPath;
+      entries = [];
+      errorMsg = "";
+      void loadDir(alias, initPath);
+    });
   });
 
   function goParent() {
@@ -139,6 +155,15 @@
           }}
         />
         <button type="button" class="nav-btn primary-sm" onclick={submitPath}>Go</button>
+        <button
+          type="button"
+          class="nav-btn"
+          class:primary-sm={showHidden}
+          title="Toggle hidden dotfiles/folders"
+          onclick={() => (showHidden = !showHidden)}
+        >
+          .*
+        </button>
       </div>
 
       <div class="browser-body">
