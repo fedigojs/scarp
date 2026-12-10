@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import TerminalPane from "./TerminalPane.svelte";
   import TerminalSplitNode, {
@@ -8,19 +8,28 @@
     type TermSplitNode,
   } from "./TerminalSplitNode.svelte";
 
+  interface Props {
+    projectRoot: string;
+    projectName: string;
+    remoteHost?: string;
+    remoteRoot?: string;
+    panelActive: boolean;
+  }
+
+  let { projectRoot, projectName, remoteHost, remoteRoot, panelActive }: Props = $props();
+
   interface TermTab {
     id: number;
     title: string;
     cwd: string;
-    projectKey?: string;
     root: TermSplitNode;
     focusedPaneId: number;
   }
 
   let nextId = 10;
 
-  function makeRemotePane(host: string, remoteRoot?: string): TermPaneSpec {
-    const dir = (remoteRoot || "").trim();
+  function makeRemotePane(host: string, dirPath?: string): TermPaneSpec {
+    const dir = (dirPath || "").trim();
     const args = dir
       ? ["-t", host, `cd -- '${dir.replace(/'/g, "'\\''")}' && exec "\${SHELL:-/bin/sh}" -l`]
       : [host];
@@ -34,29 +43,26 @@
   }
 
   function makeLocalPane(): TermPaneSpec {
-    const cwd = ide.workspace?.root || ide.defaultFolder || "";
-    const title = ide.workspace?.name ? `Local (${ide.workspace.name})` : "Local";
+    const cwd = projectRoot || ide.defaultFolder || "";
+    const title = projectName ? `Local (${projectName})` : "Local";
     return { id: nextId++, title, cwd };
   }
 
-  function makeTabFromPane(pane: TermPaneSpec, projectKey?: string): TermTab {
+  function makeTabFromPane(pane: TermPaneSpec): TermTab {
     return {
       id: nextId++,
       title: pane.title,
       cwd: pane.cwd,
-      projectKey,
       root: { kind: "pane", pane },
       focusedPaneId: pane.id,
     };
   }
 
-  function makeInitialTab(): TermTab {
-    const active = ide.activeProject;
-    if (active?.remoteHost) {
-      const p = makeRemotePane(active.remoteHost, active.remoteRoot);
-      return makeTabFromPane(p, `ssh://${active.remoteHost}${active.remoteRoot || ""}`);
+  function makeDefaultPane(): TermPaneSpec {
+    if (remoteHost) {
+      return makeRemotePane(remoteHost, remoteRoot);
     }
-    return makeTabFromPane(makeLocalPane());
+    return makeLocalPane();
   }
 
   function countPanes(node: TermSplitNode): number {
@@ -121,13 +127,20 @@
     };
   }
 
-  const initialTab = makeInitialTab();
-  let tabs = $state<TermTab[]>([initialTab]);
-  let activeId = $state<number>(initialTab.id);
+  let tabs = $state<TermTab[]>([]);
+  let activeId = $state<number>(0);
   const paneRefs = new Map<number, ReturnType<typeof TerminalPane>>();
 
   let activeTab = $derived(tabs.find((t) => t.id === activeId));
   let activePane = $derived(activeTab ? findPane(activeTab.root, activeTab.focusedPaneId) : null);
+
+  onMount(() => {
+    if (tabs.length === 0) {
+      const first = makeTabFromPane(makeDefaultPane());
+      tabs = [first];
+      activeId = first.id;
+    }
+  });
 
   function registerPane(paneId: number, ref: ReturnType<typeof TerminalPane> | undefined) {
     if (ref) {
@@ -137,27 +150,8 @@
     }
   }
 
-  // Auto-open or focus an SSH terminal in the remote project folder whenever Terminal is opened on a remote project.
   $effect(() => {
-    const visible = ide.bottomVisible && ide.bottomTab === "terminal";
-    const proj = ide.activeProject;
-    if (!visible || !proj?.remoteHost) return;
-    const host = proj.remoteHost;
-    const root = proj.remoteRoot || "";
-    const key = `ssh://${host}${root}`;
-    untrack(() => {
-      const existing = tabs.find((t) => t.projectKey === key);
-      if (existing) {
-        activeId = existing.id;
-        return;
-      }
-      const created = makeTabFromPane(makeRemotePane(host, root), key);
-      tabs = [...tabs, created];
-      activeId = created.id;
-    });
-  });
-
-  $effect(() => {
+    if (!panelActive) return;
     const cmd = ide.pendingTerminalCmd;
     if (!cmd) return;
     untrack(() => {
@@ -176,15 +170,7 @@
   });
 
   function addTab() {
-    const activeProj = ide.activeProject;
-    if (activeProj?.remoteHost) {
-      const pane = makeRemotePane(activeProj.remoteHost, activeProj.remoteRoot);
-      const created = makeTabFromPane(pane);
-      tabs = [...tabs, created];
-      activeId = created.id;
-      return;
-    }
-    const created = makeTabFromPane(makeLocalPane());
+    const created = makeTabFromPane(makeDefaultPane());
     tabs = [...tabs, created];
     activeId = created.id;
   }
@@ -202,10 +188,8 @@
         program: sourcePane.program,
         args: sourcePane.args ? [...sourcePane.args] : undefined,
       };
-    } else if (ide.activeProject?.remoteHost) {
-      newPane = makeRemotePane(ide.activeProject.remoteHost, ide.activeProject.remoteRoot);
     } else {
-      newPane = makeLocalPane();
+      newPane = makeDefaultPane();
     }
     tab.root = splitNodeInTree(tab.root, targetPaneId, dir, newPane);
     tab.focusedPaneId = newPane.id;
@@ -244,7 +228,7 @@
       const t = tabs[0];
       if (t) {
         const p = findPane(t.root, t.focusedPaneId);
-        void paneRefs.get(t.focusedPaneId)?.restart(p?.program ? undefined : ide.workspace?.root);
+        void paneRefs.get(t.focusedPaneId)?.restart(p?.program ? undefined : projectRoot);
       }
       return;
     }
@@ -340,11 +324,11 @@
           if (activeTab) {
             void paneRefs
               .get(activeTab.focusedPaneId)
-              ?.restart(activePane?.program ? undefined : ide.workspace?.root);
+              ?.restart(activePane?.program ? undefined : projectRoot);
           }
         }}
       >
-        {activePane?.program ? "Reconnect" : `Restart in ${ide.workspace?.name || "cwd"}`}
+        {activePane?.program ? "Reconnect" : `Restart in ${projectName || "cwd"}`}
       </button>
     </div>
   </div>
@@ -355,7 +339,7 @@
       <div class="tab-container" class:hidden={!isTabActive}>
         <TerminalSplitNode
           node={t.root}
-          tabActive={isTabActive}
+          tabActive={panelActive && isTabActive}
           isSplit={countPanes(t.root) > 1}
           focusedPaneId={t.focusedPaneId}
           onFocusPane={(paneId) => focusPaneInTab(t.id, paneId)}

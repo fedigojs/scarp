@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import GitLogPanel from "./GitLogPanel.svelte";
   import TerminalPanel from "./TerminalPanel.svelte";
   import FileIcon from "./FileIcon.svelte";
 
-  let terminalMounted = $state(false);
+  let mountedTerminalKeys = $state<string[]>([]);
+  let activeTermKey = $derived(ide.activeProjectRoot || "__default__");
   let labelOpen = $state(false);
   let labelText = $state("");
   let dockerLogFilter = $state("");
@@ -17,10 +19,27 @@
     return lines.filter((l) => l.toLowerCase().includes(q));
   });
 
+  // Lazily mount a dedicated TerminalPanel for each project when Terminal is opened in it.
   $effect(() => {
-    if (ide.bottomVisible && ide.bottomTab === "terminal") {
-      terminalMounted = true;
-    }
+    const visible = ide.bottomVisible && ide.bottomTab === "terminal";
+    const key = activeTermKey;
+    if (!visible) return;
+    untrack(() => {
+      if (!mountedTerminalKeys.includes(key)) {
+        mountedTerminalKeys = [...mountedTerminalKeys, key];
+      }
+    });
+  });
+
+  // Unmount (and close PTYs for) TerminalPanels belonging to projects that were closed.
+  $effect(() => {
+    const openRoots = new Set(ide.projects.map((p) => p.info.root));
+    untrack(() => {
+      const next = mountedTerminalKeys.filter((k) => k === "__default__" || openRoots.has(k));
+      if (next.length !== mountedTerminalKeys.length) {
+        mountedTerminalKeys = next;
+      }
+    });
   });
 
   $effect(() => {
@@ -150,12 +169,20 @@
   </div>
 
   <div class="body">
-    <!-- Keep Terminal mounted once opened so running shell persists across tab switches -->
-    {#if terminalMounted}
-      <div class="tab-pane" class:hidden={ide.bottomTab !== "terminal"}>
-        <TerminalPanel />
+    <!-- Dedicated per-project TerminalPanel instances: stay alive in background when switching projects -->
+    {#each mountedTerminalKeys as projKey (projKey)}
+      {@const proj = ide.projects.find((p) => p.info.root === projKey)}
+      {@const isCurrent = ide.bottomTab === "terminal" && projKey === activeTermKey}
+      <div class="tab-pane" class:hidden={!isCurrent}>
+        <TerminalPanel
+          projectRoot={proj?.info.root || ide.defaultFolder || ""}
+          projectName={proj?.info.name || "Local"}
+          remoteHost={proj?.remoteHost}
+          remoteRoot={proj?.remoteRoot}
+          panelActive={ide.bottomVisible && isCurrent}
+        />
       </div>
-    {/if}
+    {/each}
 
     {#if ide.bottomTab === "git"}
       <div class="tab-pane">
