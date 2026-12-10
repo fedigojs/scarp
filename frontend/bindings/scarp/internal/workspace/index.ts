@@ -11,6 +11,7 @@ export type {
     FileChangeEvent,
     FileContent,
     FileEntry,
+    ProjectTabsState,
     QuickOpenEntry,
     ReplaceResult,
     SearchFileResult,

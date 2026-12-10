@@ -139,3 +139,85 @@ func (s *Service) SaveSettings(cfg AppSettings) (*AppSettings, error) {
 func (s *Service) ResetSettings() (*AppSettings, error) {
 	return s.SaveSettings(DefaultSettings())
 }
+
+// ProjectTabsState persists open editor tabs and the active tab per project root.
+type ProjectTabsState struct {
+	OpenPaths  []string `json:"openPaths"`
+	ActivePath string   `json:"activePath"`
+}
+
+func (s *Service) tabsPath() string {
+	if s.statePath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(s.statePath), "tabs.json")
+}
+
+func (s *Service) readAllTabsLocked() map[string]ProjectTabsState {
+	res := make(map[string]ProjectTabsState)
+	p := s.tabsPath()
+	if p == "" {
+		return res
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return res
+	}
+	_ = json.Unmarshal(data, &res)
+	return res
+}
+
+// GetProjectTabs returns the persisted open file paths and active file path for workspaceRoot.
+func (s *Service) GetProjectTabs(workspaceRoot string) (*ProjectTabsState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	clean := filepath.Clean(workspaceRoot)
+	all := s.readAllTabsLocked()
+	st, ok := all[clean]
+	if !ok {
+		return &ProjectTabsState{OpenPaths: []string{}}, nil
+	}
+	// Filter out files that no longer exist on disk.
+	existing := make([]string, 0, len(st.OpenPaths))
+	for _, fp := range st.OpenPaths {
+		if fi, err := os.Stat(fp); err == nil && !fi.IsDir() {
+			existing = append(existing, fp)
+		}
+	}
+	active := st.ActivePath
+	if active != "" {
+		if fi, err := os.Stat(active); err != nil || fi.IsDir() {
+			active = ""
+		}
+	}
+	return &ProjectTabsState{OpenPaths: existing, ActivePath: active}, nil
+}
+
+// SaveProjectTabs persists open file tabs for workspaceRoot so they are restored on next launch.
+func (s *Service) SaveProjectTabs(workspaceRoot string, openPaths []string, activePath string) error {
+	if workspaceRoot == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.tabsPath()
+	if p == "" {
+		return nil
+	}
+	all := s.readAllTabsLocked()
+	if openPaths == nil {
+		openPaths = []string{}
+	}
+	all[filepath.Clean(workspaceRoot)] = ProjectTabsState{
+		OpenPaths:  openPaths,
+		ActivePath: activePath,
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, data, 0o644)
+}

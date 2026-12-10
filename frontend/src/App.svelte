@@ -463,9 +463,12 @@
                   version={ide.activeTab.version}
                   blameLines={ide.activeTabBlame}
                   blameEnabled={ide.blameEnabled}
+                  gutterHunks={ide.activeTabGutter}
                   diagnostics={ide.activeTabDiagnostics}
                   pendingJump={ide.pendingJump}
                   onBlameClick={(hash) => void ide.jumpToCommit(hash)}
+                  onRevertGutterHunk={(patch) => void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
+                  onOpenFileDiff={() => void ide.openWorkingDiff(ide.activeTab!.relPath, false)}
                   onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
                   onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
                   onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}

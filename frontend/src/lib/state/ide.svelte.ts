@@ -21,6 +21,7 @@ import type {
   ConflictFile,
   FileChange,
   FileDiff,
+  GutterHunk,
   PushPreview,
   RebaseTodoItem,
   RepoStatus,
@@ -113,9 +114,10 @@ export interface ProjectSession {
   activeDiff: ActiveDiffTab | null;
   activeConflict: ActiveConflictTab | null;
 
-  // Blame, Git File History & Local History
+  // Blame, Git Gutter, Git File History & Local History
   blameEnabled: boolean;
   blameByRelPath: Record<string, BlameLine[]>;
+  gutterByRelPath: Record<string, GutterHunk[]>;
   fileHistoryPath: string | null;
   fileHistoryEntries: CommitEntry[];
   localHistorySnapshots: SnapshotEntry[];
@@ -189,6 +191,7 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
 
     blameEnabled: false,
     blameByRelPath: {},
+    gutterByRelPath: {},
     fileHistoryPath: null,
     fileHistoryEntries: [],
     localHistorySnapshots: [],
@@ -296,6 +299,12 @@ class IDEStore {
   activeTabBlame = $derived<BlameLine[]>(
     this.activeProject && this.activeProject.blameEnabled && this.activeTab
       ? (this.activeProject.blameByRelPath[this.activeTab.relPath] ?? [])
+      : []
+  );
+
+  activeTabGutter = $derived<GutterHunk[]>(
+    this.activeProject && this.activeTab && !this.activeTab.isBinary
+      ? (this.activeProject.gutterByRelPath[this.activeTab.relPath] ?? [])
       : []
   );
 
@@ -501,11 +510,67 @@ class IDEStore {
     }
   }
 
+  private persistTabsFor(project: ProjectSession) {
+    const paths = project.tabs.map((t) => t.id);
+    const active = project.activeTabId ?? "";
+    void WorkspaceService.SaveProjectTabs(project.info.root, paths, active).catch(() => {});
+  }
+
+  private async restoreProjectTabs(project: ProjectSession) {
+    try {
+      const saved = await WorkspaceService.GetProjectTabs(project.info.root);
+      const paths = saved?.openPaths ?? [];
+      if (paths.length === 0) return;
+      for (const fp of paths) {
+        try {
+          const fc = await WorkspaceService.ReadFile(project.info.root, fp);
+          if (!fc) continue;
+          if (!project.tabs.some((t) => t.id === fc.path)) {
+            project.tabs = [
+              ...project.tabs,
+              {
+                id: fc.path,
+                name: fc.name,
+                relPath: fc.relPath,
+                content: fc.content,
+                savedContent: fc.content,
+                language: fc.language,
+                isBinary: fc.isBinary,
+                dirty: false,
+                version: 1,
+                docRev: 1,
+                externalChange: false,
+                size: fc.size,
+              },
+            ];
+          }
+        } catch {
+          // skip missing or unreadable file
+        }
+      }
+      if (project.tabs.length > 0) {
+        const match = saved?.activePath
+          ? project.tabs.find((t) => t.id === saved.activePath)
+          : undefined;
+        const active = match ?? project.tabs[0];
+        project.activeTabId = active.id;
+        project.selectedTreePath = active.id;
+        if (!active.isBinary) {
+          void this.syncLSPForTab(project, active);
+          void this.loadGutterFor(project, active.relPath);
+        }
+      }
+    } catch {
+      // ignore tab restore errors
+    }
+  }
+
   private async ensureProjectLoaded(project: ProjectSession) {
     project.loaded = true;
     await Promise.all([
       this.loadDirFor(project, project.info.root),
       this.refreshGitFor(project),
+      this.restoreProjectTabs(project),
     ]);
   }
 
@@ -660,7 +725,11 @@ class IDEStore {
         relPath: existing.relPath,
       });
       if (project.blameEnabled) void this.loadBlameFor(project, existing.relPath);
-      if (!existing.isBinary) void this.syncLSPForTab(project, existing);
+      if (!existing.isBinary) {
+        void this.syncLSPForTab(project, existing);
+        void this.loadGutterFor(project, existing.relPath);
+      }
+      this.persistTabsFor(project);
       return;
     }
 
@@ -691,9 +760,11 @@ class IDEStore {
         path: tab.id,
         relPath: tab.relPath,
       });
+      this.persistTabsFor(project);
       if (!tab.isBinary) {
         if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
         void this.syncLSPForTab(project, tab);
+        void this.loadGutterFor(project, tab.relPath);
       }
     } catch (err) {
       this.notify(`Cannot open file: ${String(err)}`);
@@ -784,6 +855,7 @@ class IDEStore {
         this.notify(`Saved ${tab.name}`);
       }
       this.scheduleGitRefresh(project);
+      void this.loadGutterFor(project, tab.relPath);
       if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
       if (project.fileHistoryPath === tab.relPath) {
         void this.loadLocalHistoryFor(project, tab.relPath);
@@ -842,6 +914,7 @@ class IDEStore {
         project.activeTabId = nextTabs[nextIdx].id;
       }
     }
+    this.persistTabsFor(project);
   }
 
   closeActiveTab() {
@@ -1272,6 +1345,12 @@ class IDEStore {
         const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
         if (fresh) project.activeDiff = { ...cur, diff: fresh };
       }
+      if (status?.isRepo && project.activeTabId) {
+        const activeT = project.tabs.find((t) => t.id === project.activeTabId);
+        if (activeT && !activeT.isBinary) {
+          void this.loadGutterFor(project, activeT.relPath);
+        }
+      }
     } catch (err) {
       this.log("error", `Git status: ${String(err)}`);
     }
@@ -1693,6 +1772,32 @@ class IDEStore {
     project.blameEnabled = !project.blameEnabled;
     if (project.blameEnabled && this.activeTab && !this.activeTab.isBinary) {
       await this.loadBlameFor(project, this.activeTab.relPath);
+    }
+  }
+
+  private async loadGutterFor(project: ProjectSession, relPath: string) {
+    if (!project.gitStatus?.isRepo && !project.info.isGitRepo) return;
+    try {
+      const hunks = await GitService.GetFileGutter(project.info.root, relPath);
+      project.gutterByRelPath = { ...project.gutterByRelPath, [relPath]: hunks ?? [] };
+    } catch {
+      // ignore
+    }
+  }
+
+  async revertGutterHunk(relPath: string, patch: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.RevertGutterHunk(project.info.root, patch);
+      const abs = `${project.info.root}/${relPath}`;
+      const tab = project.tabs.find((t) => t.id === abs);
+      if (tab) await this.reloadTabFor(project, tab.id);
+      await this.loadGutterFor(project, relPath);
+      this.scheduleGitRefresh(project);
+      this.notify("Reverted hunk");
+    } catch (err) {
+      this.notify(`Revert hunk failed: ${String(err)}`);
     }
   }
 

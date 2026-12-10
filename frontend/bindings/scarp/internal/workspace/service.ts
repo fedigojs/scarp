@@ -57,6 +57,13 @@ export function GetDefaultFolder(): $CancellablePromise<string> {
 }
 
 /**
+ * GetProjectTabs returns the persisted open file paths and active file path for workspaceRoot.
+ */
+export function GetProjectTabs(workspaceRoot: string): $CancellablePromise<$models.ProjectTabsState | null> {
+    return $Call.ByID(1936712266, workspaceRoot);
+}
+
+/**
  * GetSettings loads user settings from disk (falling back to DefaultSettings).
  */
 export function GetSettings(): $CancellablePromise<$models.AppSettings | null> {
@@ -131,6 +138,13 @@ export function ReplaceInWorkspace(workspaceRoot: string, query: string, replace
  */
 export function ResetSettings(): $CancellablePromise<$models.AppSettings | null> {
     return $Call.ByID(3144137983);
+}
+
+/**
+ * SaveProjectTabs persists open file tabs for workspaceRoot so they are restored on next launch.
+ */
+export function SaveProjectTabs(workspaceRoot: string, openPaths: string[] | null, activePath: string): $CancellablePromise<void> {
+    return $Call.ByID(2542589367, workspaceRoot, openPaths, activePath);
 }
 
 /**

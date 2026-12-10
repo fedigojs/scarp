@@ -214,6 +214,36 @@ export interface GraphEdge {
 }
 
 /**
+ * GutterHunk represents a single added, modified, or deleted line range in the editor gutter (like PyCharm VCS markers).
+ */
+export interface GutterHunk {
+    /**
+     * "added" | "modified" | "deleted"
+     */
+    "kind": string;
+
+    /**
+     * 1-based inclusive
+     */
+    "startLine": number;
+
+    /**
+     * 1-based inclusive
+     */
+    "endLine": number;
+
+    /**
+     * previous lines from HEAD
+     */
+    "oldLines": string[] | null;
+
+    /**
+     * unified=0 patch for single-hunk revert
+     */
+    "patch": string;
+}
+
+/**
  * PushPreview describes outgoing commits and aggregated changed files ready to be pushed for a branch.
  */
 export interface PushPreview {

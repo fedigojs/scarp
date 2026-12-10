@@ -99,6 +99,14 @@ export interface FileEntry {
 }
 
 /**
+ * ProjectTabsState persists open editor tabs and the active tab per project root.
+ */
+export interface ProjectTabsState {
+    "openPaths": string[] | null;
+    "activePath": string;
+}
+
+/**
  * QuickOpenEntry is a compact file item used by Cmd+P Quick Open.
  */
 export interface QuickOpenEntry {

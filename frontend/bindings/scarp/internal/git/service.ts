@@ -221,6 +221,13 @@ export function GetFileDiff(repoRoot: string, relPath: string, staged: boolean):
 }
 
 /**
+ * GetFileGutter computes PyCharm-style VCS gutter hunks comparing HEAD to the working tree file.
+ */
+export function GetFileGutter(repoRoot: string, relPath: string): $CancellablePromise<$models.GutterHunk[] | null> {
+    return $Call.ByID(2493560281, repoRoot, relPath);
+}
+
+/**
  * GetFileHistory returns commit entries that touched relPath (following renames).
  */
 export function GetFileHistory(repoRoot: string, relPath: string, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
@@ -368,6 +375,13 @@ export function ResolveConflict(repoRoot: string, relPath: string, resolvedConte
  */
 export function RevertCommit(repoRoot: string, hash: string): $CancellablePromise<string> {
     return $Call.ByID(41759011, repoRoot, hash);
+}
+
+/**
+ * RevertGutterHunk reverts a single unified=0 hunk in the working tree.
+ */
+export function RevertGutterHunk(repoRoot: string, patch: string): $CancellablePromise<void> {
+    return $Call.ByID(3976499737, repoRoot, patch);
 }
 
 /**

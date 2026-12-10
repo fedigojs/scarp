@@ -40,7 +40,7 @@
   import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from "@codemirror/lint";
   import { scarpTheme } from "./theme";
   import { getLanguageExtension } from "./languages";
-  import type { BlameLine } from "../../../bindings/scarp/internal/git/models";
+  import type { BlameLine, GutterHunk } from "../../../bindings/scarp/internal/git/models";
   import type { CompletionItem, Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
   import { ide, type EditorJump } from "../state/ide.svelte";
 
@@ -58,9 +58,12 @@
     version: number;
     blameLines?: BlameLine[];
     blameEnabled?: boolean;
+    gutterHunks?: GutterHunk[];
     diagnostics?: Diagnostic[];
     pendingJump?: EditorJump | null;
     onBlameClick?: (hash: string) => void;
+    onRevertGutterHunk?: (patch: string) => void;
+    onOpenFileDiff?: () => void;
     onLSPComplete?: (filePath: string, language: string, line0: number, char0: number) => Promise<CompletionItem[]>;
     onLSPHover?: (filePath: string, language: string, line0: number, char0: number) => Promise<string>;
     onLSPDefinition?: (filePath: string, language: string, line0: number, char0: number) => void;
@@ -76,9 +79,12 @@
     version,
     blameLines = [],
     blameEnabled = false,
+    gutterHunks = [],
     diagnostics = [],
     pendingJump = null,
     onBlameClick,
+    onRevertGutterHunk,
+    onOpenFileDiff,
     onLSPComplete,
     onLSPHover,
     onLSPDefinition,
@@ -91,7 +97,60 @@
   let view: EditorView | null = null;
 
   const blameCompartment = new Compartment();
+  const vcsGutterCompartment = new Compartment();
   const settingsCompartment = new Compartment();
+
+  let activeHunkPopover = $state<{ hunk: GutterHunk; x: number; y: number } | null>(null);
+
+  class VCSGutterMarker extends GutterMarker {
+    hunk: GutterHunk;
+    onInspect: (hunk: GutterHunk, x: number, y: number) => void;
+
+    constructor(hunk: GutterHunk, onInspect: (hunk: GutterHunk, x: number, y: number) => void) {
+      super();
+      this.hunk = hunk;
+      this.onInspect = onInspect;
+    }
+
+    toDOM() {
+      const el = document.createElement("div");
+      el.className = `scarp-vcs-mark vcs-${this.hunk.kind}`;
+      el.title =
+        this.hunk.kind === "added"
+          ? "Added line(s) — click to inspect or revert"
+          : this.hunk.kind === "deleted"
+            ? "Deleted line(s) — click to inspect or revert"
+            : "Modified line(s) — click to inspect or revert";
+      el.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = el.getBoundingClientRect();
+        this.onInspect(this.hunk, rect.right + 6, rect.top);
+      };
+      return el;
+    }
+  }
+
+  function buildVCSGutterExtension(hunks: GutterHunk[]): Extension {
+    if (!hunks || hunks.length === 0) return [];
+    const byLine = new Map<number, GutterHunk>();
+    for (const h of hunks) {
+      for (let ln = h.startLine; ln <= h.endLine; ln++) {
+        byLine.set(ln, h);
+      }
+    }
+    return gutter({
+      class: "cm-scarp-vcs",
+      lineMarker(v, line) {
+        const lineNo = v.state.doc.lineAt(line.from).number;
+        const h = byLine.get(lineNo);
+        if (!h) return null;
+        return new VCSGutterMarker(h, (hunk, x, y) => {
+          activeHunkPopover = { hunk, x, y };
+        });
+      },
+    });
+  }
 
   function buildSettingsExtension(): Extension {
     const s = ide.settings;
@@ -270,6 +329,7 @@
       doc,
       extensions: [
         blameCompartment.of(buildBlameExtension(blameEnabled, blameLines)),
+        vcsGutterCompartment.of(buildVCSGutterExtension(gutterHunks)),
         settingsCompartment.of(buildSettingsExtension()),
         lintGutter(),
         highlightActiveLine(),
@@ -469,6 +529,15 @@
   });
 
   $effect(() => {
+    const hunks = gutterHunks;
+    activeHunkPopover = null;
+    if (!view) return;
+    view.dispatch({
+      effects: vcsGutterCompartment.reconfigure(buildVCSGutterExtension(hunks)),
+    });
+  });
+
+  $effect(() => {
     const enabled = blameEnabled;
     const lines = blameLines;
     if (!view) return;
@@ -500,6 +569,60 @@
 </script>
 
 <div class="editor-host" bind:this={hostEl}></div>
+
+{#if activeHunkPopover}
+  {@const pop = activeHunkPopover}
+  <button
+    type="button"
+    class="hunk-backdrop"
+    aria-label="Close hunk preview"
+    onclick={() => (activeHunkPopover = null)}
+  ></button>
+  <div
+    class="hunk-popover"
+    style:left={`${Math.min(pop.x, window.innerWidth - 420)}px`}
+    style:top={`${Math.min(pop.y, window.innerHeight - 220)}px`}
+  >
+    <div class="hp-hdr">
+      <span class={`hp-kind k-${pop.hunk.kind}`}>{pop.hunk.kind}</span>
+      <span class="hp-lines">
+        Ln {pop.hunk.startLine}{pop.hunk.endLine > pop.hunk.startLine ? `–${pop.hunk.endLine}` : ""}
+      </span>
+      <div class="hp-acts">
+        {#if pop.hunk.patch && onRevertGutterHunk}
+          <button
+            type="button"
+            class="hp-btn danger"
+            onclick={() => {
+              const patch = pop.hunk.patch;
+              activeHunkPopover = null;
+              onRevertGutterHunk(patch);
+            }}
+          >
+            Revert Hunk
+          </button>
+        {/if}
+        {#if onOpenFileDiff}
+          <button
+            type="button"
+            class="hp-btn"
+            onclick={() => {
+              activeHunkPopover = null;
+              onOpenFileDiff();
+            }}
+          >
+            Full Diff
+          </button>
+        {/if}
+      </div>
+    </div>
+    {#if (pop.hunk.oldLines ?? []).length > 0}
+      <pre class="hp-old">{(pop.hunk.oldLines ?? []).join("\n")}</pre>
+    {:else}
+      <div class="hp-note">New line(s) added since HEAD.</div>
+    {/if}
+  </div>
+{/if}
 
 <style>
   .editor-host {
@@ -567,5 +690,147 @@
     color: #555e72;
     font-size: 10px;
     flex-shrink: 0;
+  }
+
+  /* PyCharm-style Git Gutter Bars */
+  .editor-host :global(.cm-scarp-vcs) {
+    width: 6px;
+    min-width: 6px;
+    background: transparent;
+  }
+
+  .editor-host :global(.scarp-vcs-mark) {
+    width: 3px;
+    height: 100%;
+    margin-left: 1px;
+    border-radius: 1px;
+    cursor: pointer;
+    transition: width 0.08s;
+  }
+
+  .editor-host :global(.scarp-vcs-mark:hover) {
+    width: 5px;
+    margin-left: 0;
+  }
+
+  .editor-host :global(.scarp-vcs-mark.vcs-added) {
+    background: #4fb878;
+  }
+
+  .editor-host :global(.scarp-vcs-mark.vcs-modified) {
+    background: #4e8ef7;
+  }
+
+  .editor-host :global(.scarp-vcs-mark.vcs-deleted) {
+    height: 6px;
+    width: 5px;
+    margin-top: 7px;
+    background: #de5d68;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+
+  .hunk-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 130;
+    cursor: default;
+  }
+
+  .hunk-popover {
+    position: fixed;
+    z-index: 140;
+    width: min(400px, 80vw);
+    max-height: 220px;
+    display: flex;
+    flex-direction: column;
+    background: #1e2128;
+    border: 1px solid #3a4152;
+    border-radius: 6px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+    overflow: hidden;
+  }
+
+  .hp-hdr {
+    height: 28px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #252933;
+    border-bottom: 1px solid #303644;
+    flex-shrink: 0;
+  }
+
+  .hp-kind {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .hp-kind.k-added {
+    color: #4fb878;
+  }
+
+  .hp-kind.k-modified {
+    color: #6b9eff;
+  }
+
+  .hp-kind.k-deleted {
+    color: #f08992;
+  }
+
+  .hp-lines {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+  }
+
+  .hp-acts {
+    margin-left: auto;
+    display: inline-flex;
+    gap: 5px;
+  }
+
+  .hp-btn {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    background: #2c313d;
+    border: 1px solid #3f4657;
+    color: var(--text-primary);
+  }
+
+  .hp-btn:hover {
+    background: #363c4b;
+  }
+
+  .hp-btn.danger {
+    color: #f08992;
+    border-color: rgba(222, 93, 104, 0.45);
+  }
+
+  .hp-btn.danger:hover {
+    background: #b83a46;
+    color: #ffffff;
+  }
+
+  .hp-old {
+    margin: 0;
+    padding: 8px 10px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    background: rgba(222, 93, 104, 0.08);
+    color: #f2b8be;
+    user-select: text;
+  }
+
+  .hp-note {
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--text-muted);
   }
 </style>

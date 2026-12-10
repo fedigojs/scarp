@@ -20,6 +20,7 @@ export type {
     FileChange,
     FileDiff,
     GraphEdge,
+    GutterHunk,
     PushPreview,
     RebasePlan,
     RebaseTodoItem,
