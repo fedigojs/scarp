@@ -221,9 +221,9 @@
             class="host-main"
             role="button"
             tabindex="0"
-            onclick={() => ide.openRemoteFolderPicker(h.alias)}
+            onclick={() => void ide.connectRemoteTab(h.alias)}
             onkeydown={(e) => {
-              if (e.key === "Enter") ide.openRemoteFolderPicker(h.alias);
+              if (e.key === "Enter") void ide.connectRemoteTab(h.alias);
             }}
           >
             <span class="dot" class:online={h.connected}></span>
@@ -251,10 +251,10 @@
               type="button"
               class="mini-btn accent"
               disabled={ide.remoteBusy}
-              title="Choose a remote folder on this server and open as a Project Tab"
-              onclick={() => ide.openRemoteFolderPicker(h.alias)}
+              title="Connect in a new Project Tab (then choose or restore folder)"
+              onclick={() => void ide.connectRemoteTab(h.alias)}
             >
-              Open Folder...
+              Connect
             </button>
             {#if h.connected}
               <button

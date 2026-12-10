@@ -465,6 +465,10 @@ func (s *Service) StartContainerLogs(hostAlias string, container string, tailLin
 			cancel()
 			return "", fmt.Errorf("invalid SSH host alias %q", host)
 		}
+		if err := s.ensureControlMaster(ctx, host); err != nil {
+			cancel()
+			return "", err
+		}
 		remoteCmd := fmt.Sprintf("docker logs -f --timestamps --tail %d -- %s 2>&1", tailLines, shellQuote(container))
 		args := append(s.sshBaseArgs(host), host, remoteCmd)
 		cmd = exec.CommandContext(ctx, "ssh", args...)

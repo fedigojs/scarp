@@ -45,6 +45,46 @@
           {/each}
         </div>
       {/if}
+    {:else if ide.activeProject?.remoteHost && !ide.activeProject.remoteRoot}
+      {@const rp = ide.activeProject}
+      {@const rInfo = ide.sshConnectedInfo[rp.remoteHost!]}
+      {#if rp.remoteStatus === "connecting"}
+        <p class="tagline">Connecting to <strong>{rp.remoteHost}</strong> via SSH...</p>
+      {:else if rp.remoteStatus === "error"}
+        <p class="tagline err-line">SSH connection to <strong>{rp.remoteHost}</strong> failed</p>
+        <p class="err-detail">{rp.remoteError}</p>
+        <div class="actions">
+          <button type="button" class="btn primary" onclick={() => void ide.connectRemoteTab(rp.remoteHost!)}>
+            <span>Retry Connection</span>
+          </button>
+        </div>
+      {:else}
+        <p class="tagline">
+          Connected to <strong>{rp.remoteHost}</strong>
+          {#if rInfo}
+            <span class="branch-inline">{rInfo.latencyMs}ms · {rInfo.osInfo}</span>
+          {/if}
+        </p>
+        <div class="actions">
+          <button
+            type="button"
+            class="btn primary"
+            onclick={() =>
+              ide.openRemoteFolderPicker(rp.remoteHost!, rInfo?.homeDir || "~", rp.info.root)
+            }
+          >
+            <span>Choose Folder on {rp.remoteHost}...</span>
+          </button>
+          <button
+            type="button"
+            class="btn secondary"
+            onclick={() => ide.openSSHTerminal(rp.remoteHost!)}
+          >
+            <span>Open SSH Terminal</span>
+            <span class="sub">ssh {rp.remoteHost}</span>
+          </button>
+        </div>
+      {/if}
     {:else}
       <p class="tagline">
         <strong>{ide.workspace?.name}</strong>
@@ -120,6 +160,24 @@
     font-size: 11.5px;
     color: var(--accent);
     margin-left: 6px;
+  }
+
+  .err-line {
+    color: #f08992;
+  }
+
+  .err-detail {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #f08992;
+    background: rgba(222, 93, 104, 0.1);
+    border: 1px solid rgba(222, 93, 104, 0.35);
+    border-radius: 4px;
+    padding: 8px 10px;
+    width: 100%;
+    text-align: left;
+    word-break: break-word;
   }
 
   .actions {

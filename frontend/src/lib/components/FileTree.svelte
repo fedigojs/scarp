@@ -111,6 +111,35 @@
           Open Project...
         </button>
       </div>
+    {:else if ide.activeProject?.remoteHost && !ide.activeProject.remoteRoot}
+      {@const rp = ide.activeProject}
+      {@const rInfo = ide.sshConnectedInfo[rp.remoteHost!]}
+      <div class="empty-state">
+        {#if rp.remoteStatus === "connecting"}
+          <p class="remote-state-title">Connecting to <strong>{rp.remoteHost}</strong>...</p>
+          <p class="remote-state-sub">Establishing OpenSSH ControlMaster tunnel</p>
+        {:else if rp.remoteStatus === "error"}
+          <p class="remote-state-title err-txt">Connection failed</p>
+          <p class="remote-state-err">{rp.remoteError || "Could not connect over SSH"}</p>
+          <button type="button" class="open-btn" onclick={() => void ide.connectRemoteTab(rp.remoteHost!)}>
+            Retry Connect
+          </button>
+        {:else}
+          <p class="remote-state-title ok-txt">Connected to {rp.remoteHost}</p>
+          {#if rInfo}
+            <p class="remote-state-sub">{rInfo.osInfo} · {rInfo.latencyMs}ms</p>
+          {/if}
+          <button
+            type="button"
+            class="open-btn"
+            onclick={() =>
+              ide.openRemoteFolderPicker(rp.remoteHost!, rInfo?.homeDir || "~", rp.info.root)
+            }
+          >
+            Choose Folder...
+          </button>
+        {/if}
+      </div>
     {:else}
       <div class="tree-scroll" role="tree">
         {#if showRootInlineCreate}
@@ -261,6 +290,37 @@
     border: 1px solid var(--border-strong);
     color: var(--text-primary);
     font-size: 11.5px;
+  }
+
+  .remote-state-title {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .remote-state-title.ok-txt {
+    color: #7de0a8;
+    font-weight: 600;
+  }
+
+  .remote-state-title.err-txt {
+    color: #f08992;
+    font-weight: 600;
+  }
+
+  .remote-state-sub {
+    margin: 0;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+  }
+
+  .remote-state-err {
+    margin: 0;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: #f08992;
+    word-break: break-word;
   }
 
   .open-btn:hover {

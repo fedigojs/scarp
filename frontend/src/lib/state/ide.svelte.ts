@@ -132,7 +132,9 @@ export interface BackgroundTask {
 export interface ProjectSession {
   info: WorkspaceInfo;
   remoteHost?: string; // SSH alias when opened as a Remote SSH Project tab
-  remoteRoot?: string; // resolved POSIX path on remote host
+  remoteRoot?: string; // resolved POSIX path on remote host ("" while connecting / awaiting folder choice)
+  remoteStatus?: "connecting" | "connected" | "error";
+  remoteError?: string;
   treeMap: Record<string, FileEntry[]>;
   expandedDirs: Record<string, boolean>;
   selectedTreePath: string | null;
@@ -4603,6 +4605,86 @@ class IDEStore {
     }
   }
 
+  async connectRemoteTab(alias: string) {
+    const remembered = this.remoteRecentByHost[alias]?.[0];
+    if (remembered) {
+      const existingSaved = this.projects.find((p) => p.info.root === `ssh://${alias}${remembered}`);
+      if (existingSaved) {
+        this.activeProjectRoot = existingSaved.info.root;
+        this.sidebarTool = "files";
+        this.sidebarVisible = true;
+        if (!existingSaved.loaded) {
+          await this.ensureProjectLoaded(existingSaved);
+        }
+        return;
+      }
+    }
+
+    const tabRoot = `ssh://${alias}`;
+    let session = this.projects.find((p) => p.info.root === tabRoot);
+    if (!session) {
+      session = createProjectSession({
+        root: tabRoot,
+        name: alias,
+        isGitRepo: false,
+      });
+      session.remoteHost = alias;
+      session.remoteRoot = "";
+      session.loaded = true;
+      this.projects = [...this.projects, session];
+    }
+    session.remoteStatus = "connecting";
+    session.remoteError = "";
+    this.activeProjectRoot = tabRoot;
+    this.sidebarTool = "files";
+    this.sidebarVisible = true;
+    this.remoteBusy = true;
+
+    try {
+      const info = await this.runBackgroundTask(
+        `Connecting to ${alias}...`,
+        () => RemoteService.ConnectHost(alias),
+        "OpenSSH ControlMaster"
+      );
+      if (!info) return;
+      this.sshConnectedInfo = { ...this.sshConnectedInfo, [alias]: info };
+      await this.refreshSSHHosts();
+
+      const liveSession = this.projects.find((p) => p.info.root === tabRoot);
+      if (!liveSession) return; // user closed the tab while connecting
+      liveSession.remoteStatus = "connected";
+      liveSession.remoteError = "";
+
+      const savedDir = this.remoteRecentByHost[alias]?.[0];
+      if (savedDir) {
+        await this.openRemoteProject(alias, savedDir, tabRoot);
+      } else {
+        this.pushNotification({
+          type: "success",
+          title: `Connected to ${alias}`,
+          body: `${info.hostname || alias} · ${info.osInfo || "Linux"} (${info.latencyMs}ms). Choose a folder to open.`,
+          group: "Remote SSH",
+        });
+        this.openRemoteFolderPicker(alias, info.homeDir || "~", tabRoot);
+      }
+    } catch (err) {
+      const msg = this.cleanErr(err);
+      const liveSession = this.projects.find((p) => p.info.root === tabRoot);
+      if (liveSession) {
+        liveSession.remoteStatus = "error";
+        liveSession.remoteError = msg;
+      }
+      this.pushNotification({
+        type: "error",
+        title: `SSH Connect Failed (${alias})`,
+        body: msg,
+        group: "Remote SSH",
+      });
+    } finally {
+      this.remoteBusy = false;
+    }
+  }
+
   async openRemoteProject(alias: string, remotePath = "~", replaceRoot?: string) {
     this.remoteBusy = true;
     try {
@@ -4631,6 +4713,8 @@ class IDEStore {
         if (replaceRoot && replaceRoot !== rootId) {
           this.projects = this.projects.filter((p) => p.info.root !== replaceRoot);
         }
+        existing.remoteStatus = "connected";
+        existing.remoteError = "";
         this.activeProjectRoot = existing.info.root;
         this.sidebarTool = "files";
         this.sidebarVisible = true;
@@ -4646,6 +4730,8 @@ class IDEStore {
       });
       session.remoteHost = alias;
       session.remoteRoot = projInfo.root;
+      session.remoteStatus = "connected";
+      session.remoteError = "";
       session.loaded = true;
 
       if (replaceRoot) {

@@ -45,6 +45,7 @@ type Service struct {
 	mu           sync.Mutex
 	sshConfig    string // optional override for tests; defaults to ~/.ssh/config
 	ctlDir       string
+	ctlMu        sync.Mutex
 	connected    map[string]*HostConnectionInfo
 	logStreams   map[string]context.CancelFunc
 	logEmit      func(DockerLogEvent)
@@ -379,8 +380,7 @@ func (s *Service) sshBaseArgs(alias string) []string {
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=30",
-		"-o", "ControlMaster=auto",
-		"-o", "ControlPersist=10m",
+		"-o", "ControlMaster=no",
 		"-o", "ControlPath=" + s.controlPath(alias),
 	}
 	if s.sshConfig != "" {
@@ -389,12 +389,83 @@ func (s *Service) sshBaseArgs(alias string) []string {
 	return args
 }
 
+// ensureControlMaster starts a detached background ControlMaster (`ssh -MNf`) with NO Go stdout/stderr pipes
+// so exec.Cmd.Run() never hangs waiting on a background ControlPersist daemon to close inherited FDs.
+func (s *Service) ensureControlMaster(ctx context.Context, alias string) error {
+	s.ctlMu.Lock()
+	defer s.ctlMu.Unlock()
+
+	ctl := s.controlPath(alias)
+	checkArgs := []string{"-o", "BatchMode=yes", "-o", "ControlPath=" + ctl, "-O", "check"}
+	if s.sshConfig != "" {
+		checkArgs = append(checkArgs, "-F", s.sshConfig)
+	}
+	checkArgs = append(checkArgs, alias)
+	checkCmd := exec.CommandContext(ctx, "ssh", checkArgs...)
+	checkCmd.Env = augmentedRemoteEnv()
+	if checkCmd.Run() == nil {
+		return nil
+	}
+
+	_ = os.Remove(ctl)
+
+	errPath := ""
+	if f, err := os.CreateTemp(s.ctlDir, "ssh-err-*.log"); err == nil {
+		errPath = f.Name()
+		_ = f.Close()
+		defer os.Remove(errPath)
+	}
+
+	args := []string{
+		"-M", "-N", "-f",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=10",
+		"-o", "ServerAliveInterval=30",
+		"-o", "ControlMaster=yes",
+		"-o", "ControlPersist=10m",
+		"-o", "ControlPath=" + ctl,
+	}
+	if errPath != "" {
+		args = append(args, "-E", errPath)
+	}
+	if s.sshConfig != "" {
+		args = append(args, "-F", s.sshConfig)
+	}
+	args = append(args, alias)
+
+	cmd := exec.CommandContext(ctx, "ssh", args...)
+	cmd.Env = augmentedRemoteEnv()
+	// Critically keep Stdin/Stdout/Stderr disconnected from Go pipes (os.DevNull).
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return errors.New("SSH connection timed out")
+		}
+		if errPath != "" {
+			if raw, rErr := os.ReadFile(errPath); rErr == nil {
+				if msg := strings.TrimSpace(string(raw)); msg != "" {
+					return errors.New(msg)
+				}
+			}
+		}
+		return err
+	}
+	return nil
+}
+
 func (s *Service) runSSH(ctx context.Context, alias string, stdin []byte, remoteCmd string, timeout time.Duration) (string, string, error) {
 	if !isValidHostAlias(alias) {
 		return "", "", fmt.Errorf("invalid SSH host alias %q", alias)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+
+	if err := s.ensureControlMaster(ctx, alias); err != nil {
+		return "", "", err
+	}
 
 	args := append(s.sshBaseArgs(alias), alias, remoteCmd)
 	cmd := exec.CommandContext(ctx, "ssh", args...)
