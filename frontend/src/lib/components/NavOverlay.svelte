@@ -1,0 +1,410 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { ide } from "../state/ide.svelte";
+
+  let query = $state("");
+  let selectedIdx = $state(0);
+  let inputEl: HTMLInputElement | undefined = $state();
+
+  $effect(() => {
+    if (ide.navOverlay) {
+      selectedIdx = 0;
+      if (ide.navOverlay.kind === "rename") {
+        query = ide.navOverlay.initialName;
+      } else {
+        query = "";
+      }
+      tick().then(() => {
+        inputEl?.focus();
+        inputEl?.select();
+      });
+    }
+  });
+
+  let filteredSymbols = $derived.by(() => {
+    const ov = ide.navOverlay;
+    if (!ov || ov.kind !== "outline") return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return ov.symbols;
+    return ov.symbols.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.kind.toLowerCase().includes(q)
+    );
+  });
+
+  let filteredRefs = $derived.by(() => {
+    const ov = ide.navOverlay;
+    if (!ov || ov.kind !== "references") return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return ov.refs;
+    return ov.refs.filter(
+      (r) => r.relPath.toLowerCase().includes(q) || r.preview.toLowerCase().includes(q)
+    );
+  });
+
+  function submitGoToLine() {
+    const tab = ide.activeTab;
+    if (!tab) return;
+    const raw = query.trim();
+    const parts = raw.split(":");
+    const ln = parseInt(parts[0], 10);
+    const col = parts[1] ? parseInt(parts[1], 10) : 1;
+    if (!Number.isFinite(ln) || ln < 1) return;
+    ide.closeNavOverlay();
+    void ide.openFileAt(tab.id, ln, Number.isFinite(col) && col > 0 ? col : 1);
+  }
+
+  function handleKeydown(e: KeyboardEvent) {
+    const ov = ide.navOverlay;
+    if (!ov) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      ide.closeNavOverlay();
+      return;
+    }
+
+    if (ov.kind === "goto-line") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitGoToLine();
+      }
+      return;
+    }
+
+    if (ov.kind === "rename") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (query.trim()) void ide.executeRenameSymbol(query.trim());
+      }
+      return;
+    }
+
+    const listLen = ov.kind === "outline" ? filteredSymbols.length : filteredRefs.length;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (listLen > 0) selectedIdx = (selectedIdx + 1) % listLen;
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (listLen > 0) selectedIdx = (selectedIdx - 1 + listLen) % listLen;
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (ov.kind === "outline") {
+        const sym = filteredSymbols[selectedIdx];
+        if (sym) {
+          ide.closeNavOverlay();
+          void ide.openFileAt(ov.filePath, sym.line, sym.col);
+        }
+      } else if (ov.kind === "references") {
+        const ref = filteredRefs[selectedIdx];
+        if (ref) {
+          ide.closeNavOverlay();
+          void ide.openFileAt(ref.filePath, ref.line, ref.col);
+        }
+      }
+    }
+  }
+
+  function kindShort(kind: string): string {
+    switch (kind) {
+      case "function":
+        return "fn";
+      case "method":
+        return "m";
+      case "class":
+        return "C";
+      case "type":
+        return "T";
+      case "section":
+        return "#";
+      default:
+        return "s";
+    }
+  }
+</script>
+
+{#if ide.navOverlay}
+  {@const ov = ide.navOverlay}
+  <div class="backdrop" role="presentation" onclick={() => ide.closeNavOverlay()}>
+    <div
+      class="modal"
+      class:compact={ov.kind === "goto-line" || ov.kind === "rename"}
+      role="dialog"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={handleKeydown}
+    >
+      <div class="hdr">
+        <span class="title">
+          {#if ov.kind === "goto-line"}
+            Go to Line / Column
+          {:else if ov.kind === "outline"}
+            File Structure — {ov.fileName}
+          {:else if ov.kind === "references"}
+            Usages ({ov.refs.length})
+          {:else}
+            Rename Symbol
+          {/if}
+        </span>
+        <kbd>
+          {#if ov.kind === "goto-line"}⌘L{:else if ov.kind === "outline"}⌘F12{:else if ov.kind === "references"}⇧F12{:else}⇧F6{/if}
+        </kbd>
+      </div>
+
+      <div class="input-row">
+        <input
+          bind:this={inputEl}
+          bind:value={query}
+          placeholder={ov.kind === "goto-line"
+            ? "Line or line:column (e.g. 120 or 120:15)"
+            : ov.kind === "outline"
+              ? "Filter symbols..."
+              : ov.kind === "references"
+                ? "Filter usages by path or code..."
+                : "New symbol name..."}
+          autocomplete="off"
+          spellcheck="false"
+        />
+        {#if ov.kind === "goto-line"}
+          <button type="button" class="go-btn" onclick={submitGoToLine}>Go</button>
+        {:else if ov.kind === "rename"}
+          <button
+            type="button"
+            class="go-btn"
+            disabled={!query.trim()}
+            onclick={() => void ide.executeRenameSymbol(query.trim())}
+          >
+            Rename
+          </button>
+        {/if}
+      </div>
+
+      {#if ov.kind === "outline"}
+        <div class="list">
+          {#if filteredSymbols.length === 0}
+            <div class="empty">No symbols found in this file.</div>
+          {:else}
+            {#each filteredSymbols as sym, idx (sym.name + ":" + sym.line)}
+              <button
+                type="button"
+                class="item"
+                class:selected={idx === selectedIdx}
+                onmouseenter={() => (selectedIdx = idx)}
+                onclick={() => {
+                  ide.closeNavOverlay();
+                  void ide.openFileAt(ov.filePath, sym.line, sym.col);
+                }}
+              >
+                <span class={`kbadge k-${sym.kind}`}>{kindShort(sym.kind)}</span>
+                <span class="name">{sym.name}</span>
+                {#if sym.detail}
+                  <span class="detail">{sym.detail}</span>
+                {/if}
+                <span class="loc">:{sym.line}</span>
+              </button>
+            {/each}
+          {/if}
+        </div>
+      {:else if ov.kind === "references"}
+        <div class="list">
+          {#if filteredRefs.length === 0}
+            <div class="empty">No matching usages.</div>
+          {:else}
+            {#each filteredRefs as ref, idx (ref.filePath + ":" + ref.line + ":" + ref.col)}
+              <button
+                type="button"
+                class="item ref-item"
+                class:selected={idx === selectedIdx}
+                onmouseenter={() => (selectedIdx = idx)}
+                onclick={() => {
+                  ide.closeNavOverlay();
+                  void ide.openFileAt(ref.filePath, ref.line, ref.col);
+                }}
+              >
+                <span class="ref-file">{ref.relPath}:{ref.line}</span>
+                <span class="ref-prev">{ref.preview}</span>
+              </button>
+            {/each}
+          {/if}
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 6, 10, 0.5);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 72px;
+    z-index: 160;
+  }
+
+  .modal {
+    width: min(580px, 90vw);
+    background: #1f2229;
+    border: 1px solid #383e4c;
+    border-radius: 8px;
+    box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72);
+    overflow: hidden;
+  }
+
+  .modal.compact {
+    width: min(420px, 88vw);
+  }
+
+  .hdr {
+    height: 28px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #252831;
+    border-bottom: 1px solid #303542;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .hdr kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .input-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid #2c313e;
+  }
+
+  input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text-primary);
+    user-select: text;
+  }
+
+  .go-btn {
+    height: 24px;
+    padding: 0 11px;
+    border-radius: 4px;
+    background: #366bd6;
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  .go-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .list {
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 5px;
+  }
+
+  .item {
+    width: 100%;
+    height: 27px;
+    padding: 0 9px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .item.selected {
+    background: #2e436e;
+  }
+
+  .kbadge {
+    width: 18px;
+    height: 16px;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .kbadge.k-function,
+  .kbadge.k-method {
+    background: rgba(107, 158, 255, 0.18);
+    color: #82b1ff;
+  }
+
+  .kbadge.k-class,
+  .kbadge.k-type {
+    background: rgba(216, 173, 94, 0.18);
+    color: #e6bf70;
+  }
+
+  .name {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .detail {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .loc {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .ref-item {
+    gap: 10px;
+  }
+
+  .ref-file {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #82b1ff;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .ref-prev {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .empty {
+    padding: 18px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+</style>

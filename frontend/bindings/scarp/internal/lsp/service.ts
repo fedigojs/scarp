@@ -57,6 +57,14 @@ export function DidSave(workspaceRoot: string, language: string, filePath: strin
 }
 
 /**
+ * DocumentSymbols returns the symbol outline of filePath for Cmd+F12 File Structure.
+ * Uses LSP `textDocument/documentSymbol` when available, with a fast built-in parser fallback.
+ */
+export function DocumentSymbols(workspaceRoot: string, language: string, filePath: string): $CancellablePromise<$models.DocumentSymbolEntry[] | null> {
+    return $Call.ByID(3499627373, workspaceRoot, language, filePath);
+}
+
+/**
  * EnsureServer starts (or reuses) the LSP server for (workspaceRoot, language) and returns its status.
  */
 export function EnsureServer(workspaceRoot: string, language: string): $CancellablePromise<$models.ServerStatus | null> {
@@ -64,8 +72,22 @@ export function EnsureServer(workspaceRoot: string, language: string): $Cancella
 }
 
 /**
+ * FindReferences queries `textDocument/references` on the running LSP server for the symbol at (line0, char0).
+ */
+export function FindReferences(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number): $CancellablePromise<$models.ReferenceLocation[] | null> {
+    return $Call.ByID(2749965368, workspaceRoot, language, filePath, line0, char0);
+}
+
+/**
  * Hover queries textDocument/hover at 0-based (line, character).
  */
 export function Hover(workspaceRoot: string, language: string, filePath: string, line: number, character: number): $CancellablePromise<$models.HoverResult | null> {
     return $Call.ByID(1418793177, workspaceRoot, language, filePath, line, character);
+}
+
+/**
+ * RenameSymbol executes `textDocument/rename` on the active LSP server and applies the resulting WorkspaceEdit to disk.
+ */
+export function RenameSymbol(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number, newName: string): $CancellablePromise<$models.RenameResult | null> {
+    return $Call.ByID(3793952599, workspaceRoot, language, filePath, line0, char0, newName);
 }

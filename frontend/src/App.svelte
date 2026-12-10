@@ -14,6 +14,7 @@
   import PushModal from "./lib/components/PushModal.svelte";
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
+  import NavOverlay from "./lib/components/NavOverlay.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
@@ -141,7 +142,8 @@
       !ide.rebaseDialog &&
       !ide.pushDialog &&
       !ide.conflictsDialogOpen &&
-      !ide.settingsOpen
+      !ide.settingsOpen &&
+      !ide.navOverlay
     ) {
       if (ide.activeConflict) {
         ide.closeConflict();
@@ -151,6 +153,29 @@
         ide.closeDiff();
         return;
       }
+    }
+
+    // Shift+F12 / Alt+F7 -> Find Usages; Shift+F6 -> Rename Symbol (without Cmd)
+    if (e.shiftKey && e.key === "F12" && !e.metaKey && !e.ctrlKey) {
+      if (ide.activeTab && !ide.activeTab.isBinary) {
+        e.preventDefault();
+        void ide.lspFindReferences(ide.activeTab.id, ide.activeTab.language, cursor.line - 1, cursor.col - 1);
+      }
+      return;
+    }
+    if (e.altKey && e.key === "F7") {
+      if (ide.activeTab && !ide.activeTab.isBinary) {
+        e.preventDefault();
+        void ide.lspFindReferences(ide.activeTab.id, ide.activeTab.language, cursor.line - 1, cursor.col - 1);
+      }
+      return;
+    }
+    if (e.shiftKey && e.key === "F6" && !e.metaKey && !e.ctrlKey) {
+      if (ide.activeTab && !ide.activeTab.isBinary) {
+        e.preventDefault();
+        ide.openRenameSymbol(ide.activeTab.id, ide.activeTab.language, cursor.line - 1, cursor.col - 1);
+      }
+      return;
     }
 
     const mod = e.metaKey || e.ctrlKey;
@@ -187,6 +212,18 @@
     } else if (e.shiftKey && (e.code === "BracketRight" || key === "]")) {
       e.preventDefault();
       ide.nextProject();
+    } else if (!e.shiftKey && (e.code === "BracketLeft" || key === "[")) {
+      e.preventDefault();
+      void ide.navigateBack();
+    } else if (!e.shiftKey && (e.code === "BracketRight" || key === "]")) {
+      e.preventDefault();
+      void ide.navigateForward();
+    } else if (key === "l") {
+      e.preventDefault();
+      ide.openGoToLine();
+    } else if (e.key === "F12") {
+      e.preventDefault();
+      void ide.openFileStructure();
     } else if (key === "b") {
       e.preventDefault();
       ide.sidebarVisible = !ide.sidebarVisible;
@@ -504,6 +541,7 @@
   <PushModal />
   <ConflictsModal />
   <SettingsModal />
+  <NavOverlay />
 </div>
 
 <style>

@@ -91,13 +91,47 @@
 
     if (ide.activeTab && !ide.activeTab.isBinary) {
       const rel = ide.activeTab.relPath;
-      items.push({
-        id: "act:local-history",
-        kind: "action",
-        title: "Local History: Show & Revert Current File",
-        subtitle: rel,
-        run: () => void ide.openFileHistory(rel, "local"),
-      });
+      items.push(
+        {
+          id: "act:goto-line",
+          kind: "action",
+          title: "Go to Line / Column...",
+          subtitle: rel,
+          shortcut: "⌘L",
+          run: () => ide.openGoToLine(),
+        },
+        {
+          id: "act:outline",
+          kind: "action",
+          title: "File Structure (Outline)...",
+          subtitle: rel,
+          shortcut: "⌘F12",
+          run: () => void ide.openFileStructure(),
+        },
+        {
+          id: "act:nav-back",
+          kind: "action",
+          title: "Navigate Back",
+          subtitle: "Previous cursor location",
+          shortcut: "⌘[",
+          run: () => void ide.navigateBack(),
+        },
+        {
+          id: "act:nav-fwd",
+          kind: "action",
+          title: "Navigate Forward",
+          subtitle: "Next cursor location",
+          shortcut: "⌘]",
+          run: () => void ide.navigateForward(),
+        },
+        {
+          id: "act:local-history",
+          kind: "action",
+          title: "Local History: Show & Revert Current File",
+          subtitle: rel,
+          run: () => void ide.openFileHistory(rel, "local"),
+        }
+      );
     }
 
     if (isGit) {

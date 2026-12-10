@@ -62,10 +62,64 @@ export interface DiagnosticsEvent {
 }
 
 /**
+ * DocumentSymbolEntry describes an outline item (function, method, class, type) for Cmd+F12 File Structure.
+ */
+export interface DocumentSymbolEntry {
+    "name": string;
+
+    /**
+     * "function" | "method" | "class" | "type" | "const"
+     */
+    "kind": string;
+
+    /**
+     * optional signature / parent
+     */
+    "detail": string;
+
+    /**
+     * 1-based
+     */
+    "line": number;
+
+    /**
+     * 1-based
+     */
+    "col": number;
+}
+
+/**
  * HoverResult holds markdown/plain hover documentation from an LSP server.
  */
 export interface HoverResult {
     "contents": string;
+}
+
+/**
+ * ReferenceLocation describes a single usage returned by LSP Find Usages (`textDocument/references`).
+ */
+export interface ReferenceLocation {
+    "filePath": string;
+    "relPath": string;
+
+    /**
+     * 1-based
+     */
+    "line": number;
+
+    /**
+     * 1-based
+     */
+    "col": number;
+    "preview": string;
+}
+
+/**
+ * RenameResult summarizes a workspace-wide LSP symbol rename.
+ */
+export interface RenameResult {
+    "filesChanged": string[] | null;
+    "editsCount": number;
 }
 
 /**

@@ -33,6 +33,8 @@ import type {
   CompletionItem,
   Diagnostic,
   DiagnosticsEvent,
+  DocumentSymbolEntry,
+  ReferenceLocation,
   ServerStatus,
 } from "../../../bindings/scarp/internal/lsp/models";
 
@@ -142,6 +144,18 @@ export interface ActivityItem {
   message: string;
 }
 
+export type NavOverlayState =
+  | { kind: "goto-line" }
+  | { kind: "outline"; fileName: string; filePath: string; symbols: DocumentSymbolEntry[] }
+  | { kind: "references"; refs: ReferenceLocation[] }
+  | { kind: "rename"; filePath: string; language: string; line0: number; char0: number; initialName: string };
+
+export interface NavLocation {
+  filePath: string;
+  line: number;
+  col: number;
+}
+
 export type SidebarTool = "files" | "search" | "git";
 export type BottomTab = "git" | "history" | "terminal" | "activity";
 
@@ -232,6 +246,10 @@ class IDEStore {
   pushDialog = $state<PushPreview | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
   conflictContext = $state<ConflictContext | null>(null);
+  navOverlay = $state<NavOverlayState | null>(null);
+  private navHistory: NavLocation[] = [];
+  private navIdx = -1;
+  private navSuppressRecord = false;
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
   settings = $state<AppSettings>({
@@ -772,14 +790,146 @@ class IDEStore {
     }
   }
 
+  recordNavLocation(filePath: string, line = 1, col = 1) {
+    if (this.navSuppressRecord || !filePath) return;
+    const cur = this.navHistory[this.navIdx];
+    if (cur && cur.filePath === filePath && Math.abs(cur.line - line) <= 2) {
+      cur.line = line;
+      cur.col = col;
+      return;
+    }
+    this.navHistory = this.navHistory.slice(0, this.navIdx + 1);
+    this.navHistory.push({ filePath, line, col });
+    if (this.navHistory.length > 80) {
+      this.navHistory.shift();
+    }
+    this.navIdx = this.navHistory.length - 1;
+  }
+
+  async navigateBack() {
+    if (this.navIdx <= 0) {
+      this.notify("No earlier navigation location");
+      return;
+    }
+    this.navIdx--;
+    const loc = this.navHistory[this.navIdx];
+    this.navSuppressRecord = true;
+    try {
+      await this.openFileAt(loc.filePath, loc.line, loc.col);
+    } finally {
+      this.navSuppressRecord = false;
+    }
+  }
+
+  async navigateForward() {
+    if (this.navIdx >= this.navHistory.length - 1) {
+      this.notify("No forward navigation location");
+      return;
+    }
+    this.navIdx++;
+    const loc = this.navHistory[this.navIdx];
+    this.navSuppressRecord = true;
+    try {
+      await this.openFileAt(loc.filePath, loc.line, loc.col);
+    } finally {
+      this.navSuppressRecord = false;
+    }
+  }
+
   async openFileAt(filePath: string, line: number, col = 1) {
+    if (!this.navSuppressRecord && this.activeTab && this.activeTab.id !== filePath) {
+      this.recordNavLocation(this.activeTab.id, 1, 1);
+    }
     await this.openFile(filePath);
+    this.recordNavLocation(filePath, Math.max(1, line), Math.max(1, col));
     this.pendingJump = {
       filePath,
       line: Math.max(1, line),
       col: Math.max(1, col),
       seq: this.jumpSeq++,
     };
+  }
+
+  closeNavOverlay() {
+    this.navOverlay = null;
+  }
+
+  openGoToLine() {
+    if (!this.activeTab || this.activeTab.isBinary) return;
+    this.navOverlay = { kind: "goto-line" };
+  }
+
+  async openFileStructure() {
+    const project = this.activeProject;
+    const tab = this.activeTab;
+    if (!project || !tab || tab.isBinary) return;
+    try {
+      const syms = await LSPService.DocumentSymbols(project.info.root, tab.language, tab.id);
+      this.navOverlay = {
+        kind: "outline",
+        fileName: tab.name,
+        filePath: tab.id,
+        symbols: syms ?? [],
+      };
+    } catch (err) {
+      this.notify(`File structure error: ${String(err)}`);
+    }
+  }
+
+  async lspFindReferences(filePath: string, language: string, line0: number, char0: number) {
+    const project = this.activeProject;
+    if (!project) return;
+    if (!project.lspStatuses[language]?.running) {
+      this.notify(`Start LSP server for ${language} to use Find Usages (see Settings -> Terminal & LSP)`);
+      return;
+    }
+    try {
+      const refs = await LSPService.FindReferences(project.info.root, language, filePath, line0, char0);
+      if (!refs || refs.length === 0) {
+        this.notify("No usages found");
+        return;
+      }
+      this.navOverlay = { kind: "references", refs };
+    } catch (err) {
+      this.notify(`Find Usages failed: ${String(err)}`);
+    }
+  }
+
+  openRenameSymbol(filePath: string, language: string, line0: number, char0: number, initialName = "") {
+    const project = this.activeProject;
+    if (!project) return;
+    if (!project.lspStatuses[language]?.running) {
+      this.notify(`Start LSP server for ${language} to use Rename Symbol (see Settings -> Terminal & LSP)`);
+      return;
+    }
+    this.navOverlay = { kind: "rename", filePath, language, line0, char0, initialName };
+  }
+
+  async executeRenameSymbol(newName: string) {
+    const project = this.activeProject;
+    const ov = this.navOverlay;
+    if (!project || !ov || ov.kind !== "rename") return;
+    this.navOverlay = null;
+    try {
+      const res = await LSPService.RenameSymbol(
+        project.info.root,
+        ov.language,
+        ov.filePath,
+        ov.line0,
+        ov.char0,
+        newName
+      );
+      if (res) {
+        for (const fp of res.filesChanged ?? []) {
+          const tab = project.tabs.find((t) => t.id === fp);
+          if (tab) await this.reloadTabFor(project, tab.id);
+        }
+        this.scheduleGitRefresh(project);
+        this.notify(`Renamed ${res.editsCount} occurrence(s) in ${(res.filesChanged ?? []).length} file(s)`);
+      }
+    } catch (err) {
+      this.notify(`Rename failed: ${String(err)}`);
+    }
   }
 
   async openRelFile(relPath: string) {

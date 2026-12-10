@@ -11,6 +11,9 @@ export type {
     DefinitionLocation,
     Diagnostic,
     DiagnosticsEvent,
+    DocumentSymbolEntry,
     HoverResult,
+    ReferenceLocation,
+    RenameResult,
     ServerStatus
 } from "./models.js";
