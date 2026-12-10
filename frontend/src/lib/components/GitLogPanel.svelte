@@ -261,7 +261,11 @@
 
   function openRightFileDiff(relPath: string) {
     if (ide.compareView) {
-      void ide.openRefWorkingDiff(ide.compareView.ref, relPath);
+      if (ide.compareView.kind === "stash") {
+        void ide.openStashFileDiff(ide.compareView.ref, relPath);
+      } else {
+        void ide.openRefWorkingDiff(ide.compareView.ref, relPath);
+      }
     } else if (detail) {
       void ide.openCommitDiff(detail.hash, relPath);
     }
@@ -784,13 +788,50 @@
             </button>
             {#if stashesOpen}
               {#each ide.gitStashes as st (st.ref)}
-                <div class="b-row stash-row" title={st.message}>
+                <div
+                  class="b-row stash-row"
+                  class:active={ide.compareView?.kind === "stash" && ide.compareView.ref === st.ref}
+                  role="button"
+                  tabindex="0"
+                  title={`${st.ref}: ${st.message} (${st.relDate}) — click to preview files`}
+                  onclick={() => void ide.inspectStash(st.ref, st.message)}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") void ide.inspectStash(st.ref, st.message);
+                  }}
+                >
                   <span class="b-name">{st.message}</span>
                   <div class="b-acts">
-                    <button type="button" class="bact" title="Pop stash" onclick={() => void ide.stashPop(st.ref)}>
+                    <button
+                      type="button"
+                      class="bact"
+                      title="Apply stash (keep in stash list)"
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        void ide.stashApply(st.ref);
+                      }}
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      class="bact"
+                      title="Pop stash"
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        void ide.stashPop(st.ref);
+                      }}
+                    >
                       Pop
                     </button>
-                    <button type="button" class="bact" title="Drop stash" onclick={() => void ide.stashDrop(st.ref)}>
+                    <button
+                      type="button"
+                      class="bact"
+                      title="Drop stash"
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        void ide.stashDrop(st.ref);
+                      }}
+                    >
                       ×
                     </button>
                   </div>
@@ -1000,7 +1041,11 @@
     <div class="detail-pane">
       <div class="sub-hdr">
         {#if ide.compareView}
-          <span class="cmp-title">Diff: {ide.compareView.label} ↔ Local ({rightPaneFiles.length})</span>
+          <span class="cmp-title">
+            {ide.compareView.kind === "stash"
+              ? `Stash: ${ide.compareView.ref} (${rightPaneFiles.length})`
+              : `Diff: ${ide.compareView.label} ↔ Local (${rightPaneFiles.length})`}
+          </span>
         {:else}
           <span>Changed Files ({rightPaneFiles.length})</span>
         {/if}

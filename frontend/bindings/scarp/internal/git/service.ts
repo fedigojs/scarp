@@ -80,6 +80,13 @@ export function CherryPick(repoRoot: string, hash: string): $CancellablePromise<
 }
 
 /**
+ * ClearConsoleLog clears the Git Console output buffer.
+ */
+export function ClearConsoleLog(): $CancellablePromise<void> {
+    return $Call.ByID(1844794912);
+}
+
+/**
  * Commit creates a new commit (or amends HEAD) with the given message.
  */
 export function Commit(repoRoot: string, message: string, amend: boolean): $CancellablePromise<string> {
@@ -214,6 +221,13 @@ export function GetConflictFile(repoRoot: string, relPath: string): $Cancellable
 }
 
 /**
+ * GetConsoleLog returns recent Git CLI command invocations (oldest -> newest) for the Git Console tab.
+ */
+export function GetConsoleLog(): $CancellablePromise<$models.ConsoleEntry[] | null> {
+    return $Call.ByID(3203427481);
+}
+
+/**
  * GetFileDiff returns side-by-side Old/New content and structured hunks for a working tree or staged file.
  */
 export function GetFileDiff(repoRoot: string, relPath: string, staged: boolean): $CancellablePromise<$models.FileDiff | null> {
@@ -274,6 +288,20 @@ export function GetRebaseTodoFromCommit(repoRoot: string, commitHash: string): $
  */
 export function GetRefWorkingFileDiff(repoRoot: string, ref: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
     return $Call.ByID(1330370281, repoRoot, ref, relPath);
+}
+
+/**
+ * GetStashFileDiff returns a Side-by-Side diff of a single file inside a stash entry.
+ */
+export function GetStashFileDiff(repoRoot: string, ref: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
+    return $Call.ByID(1849083408, repoRoot, ref, relPath);
+}
+
+/**
+ * GetStashFiles returns the list of changed files inside a stash entry (including untracked files if present).
+ */
+export function GetStashFiles(repoRoot: string, ref: string): $CancellablePromise<$models.CommitFileChange[] | null> {
+    return $Call.ByID(3899089728, repoRoot, ref);
 }
 
 /**
@@ -417,6 +445,13 @@ export function StageFiles(repoRoot: string, paths: string[] | null): $Cancellab
  */
 export function StageHunk(repoRoot: string, patch: string): $CancellablePromise<void> {
     return $Call.ByID(914426006, repoRoot, patch);
+}
+
+/**
+ * StashApply applies a stash entry WITHOUT removing it from the stash list.
+ */
+export function StashApply(repoRoot: string, ref: string): $CancellablePromise<void> {
+    return $Call.ByID(2801953423, repoRoot, ref);
 }
 
 /**

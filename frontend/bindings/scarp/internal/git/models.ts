@@ -146,6 +146,19 @@ export interface ConflictFile {
 }
 
 /**
+ * ConsoleEntry records one Git CLI command execution for PyCharm's Git Console tab.
+ */
+export interface ConsoleEntry {
+    "id": number;
+    "time": string;
+    "repo": string;
+    "command": string;
+    "stdout": string;
+    "stderr": string;
+    "failed": boolean;
+}
+
+/**
  * DiffHunk is a structured hunk from a unified diff with a ready-to-apply patch.
  */
 export interface DiffHunk {

@@ -39,7 +39,10 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
+	outStr := stdout.String()
+	errStr := stderr.String()
+	recordGitConsole(repoRoot, args, outStr, errStr, err)
+	return outStr, errStr, err
 }
 
 func runGitOK(repoRoot string, args ...string) (string, error) {

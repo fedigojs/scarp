@@ -11,13 +11,28 @@
   let stagedFiles = $derived<FileChange[]>(
     changes.filter((c) => !c.conflicted && (c.staged === "full" || c.staged === "partial"))
   );
-  let unstagedFiles = $derived<FileChange[]>(
-    changes.filter((c) => !c.conflicted && (c.staged === "none" || c.staged === "partial" || c.untracked))
+  let trackedChanges = $derived<FileChange[]>(
+    changes.filter((c) => !c.conflicted && !c.untracked && (c.staged === "none" || c.staged === "partial"))
+  );
+  let unversionedFiles = $derived<FileChange[]>(
+    changes.filter((c) => !c.conflicted && c.untracked)
   );
 
+  let groupByDir = $state(true);
+  let openStaged = $state(true);
+  let openTracked = $state(true);
+  let openUnversioned = $state(true);
+  let collapsedDirs = $state<Record<string, boolean>>({});
+
   let confirmDiscardPath = $state<string | null>(null);
+  let confirmRollbackAll = $state(false);
   let stashPromptOpen = $state(false);
   let stashMsg = $state("");
+
+  type DirBucket = {
+    dir: string;
+    files: FileChange[];
+  };
 
   function fileName(p: string): string {
     const idx = p.lastIndexOf("/");
@@ -29,6 +44,42 @@
     return idx === -1 ? "" : p.slice(0, idx);
   }
 
+  function groupFiles(files: FileChange[]): DirBucket[] {
+    const map = new Map<string, FileChange[]>();
+    for (const ch of files) {
+      const dir = dirName(ch.path) || ".";
+      const arr = map.get(dir);
+      if (arr) {
+        arr.push(ch);
+      } else {
+        map.set(dir, [ch]);
+      }
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => {
+        if (a === ".") return -1;
+        if (b === ".") return 1;
+        return a.localeCompare(b);
+      })
+      .map(([dir, list]) => ({
+        dir,
+        files: [...list].sort((a, b) => fileName(a.path).localeCompare(fileName(b.path))),
+      }));
+  }
+
+  let stagedBuckets = $derived(groupFiles(stagedFiles));
+  let trackedBuckets = $derived(groupFiles(trackedChanges));
+  let unversionedBuckets = $derived(groupFiles(unversionedFiles));
+
+  function toggleDir(scope: string, dir: string) {
+    const key = `${scope}:${dir}`;
+    collapsedDirs = { ...collapsedDirs, [key]: !collapsedDirs[key] };
+  }
+
+  function isDirCollapsed(scope: string, dir: string): boolean {
+    return !!collapsedDirs[`${scope}:${dir}`];
+  }
+
   function statusLetter(ch: FileChange, staged: boolean): string {
     if (ch.conflicted) return "U";
     if (ch.untracked) return "?";
@@ -38,8 +89,9 @@
   function statusColor(letter: string): string {
     switch (letter) {
       case "A":
-      case "?":
         return "var(--green)";
+      case "?":
+        return "#d47d6a";
       case "D":
         return "var(--red)";
       case "U":
@@ -64,13 +116,93 @@
     await ide.stashSave(stashMsg, true);
     stashMsg = "";
   }
+
+  async function rollbackAllTracked() {
+    if (!confirmRollbackAll) {
+      confirmRollbackAll = true;
+      return;
+    }
+    confirmRollbackAll = false;
+    const paths = trackedChanges.map((c) => c.path);
+    if (paths.length > 0) {
+      await ide.discardFiles(paths);
+    }
+  }
 </script>
+
+{#snippet fileRow(ch: FileChange, staged: boolean, allowDiscard: boolean, indented: boolean)}
+  {@const code = statusLetter(ch, staged)}
+  {@const active = ide.activeDiff?.kind === "working" && ide.activeDiff.relPath === ch.path && ide.activeDiff.staged === staged}
+  <div
+    class="file-row"
+    class:active
+    class:indented
+    role="button"
+    tabindex="0"
+    onclick={() => void ide.openWorkingDiff(ch.path, staged)}
+    onkeydown={(e) => {
+      if (e.key === "Enter") void ide.openWorkingDiff(ch.path, staged);
+    }}
+    onmouseleave={() => {
+      if (confirmDiscardPath === ch.path) confirmDiscardPath = null;
+    }}
+  >
+    <input
+      type="checkbox"
+      checked={staged}
+      onclick={(e) => e.stopPropagation()}
+      onchange={() => {
+        if (staged) {
+          void ide.unstageFiles([ch.path]);
+        } else {
+          void ide.stageFiles([ch.path]);
+        }
+      }}
+      title={staged ? "Unstage file" : "Stage file"}
+    />
+    <span class="fname" style:color={statusColor(code)}>{fileName(ch.path)}</span>
+    {#if !groupByDir && dirName(ch.path)}
+      <span class="fdir">{dirName(ch.path)}</span>
+    {/if}
+    {#if allowDiscard}
+      <div class="row-acts">
+        <button
+          type="button"
+          class="ract"
+          class:danger={confirmDiscardPath === ch.path}
+          title={confirmDiscardPath === ch.path ? "Click again to rollback/discard file" : "Rollback / Discard file"}
+          onclick={(e) => {
+            e.stopPropagation();
+            if (confirmDiscardPath !== ch.path) {
+              confirmDiscardPath = ch.path;
+              return;
+            }
+            confirmDiscardPath = null;
+            void ide.discardFiles([ch.path]);
+          }}
+        >
+          {confirmDiscardPath === ch.path ? "✓" : "↺"}
+        </button>
+      </div>
+    {/if}
+    <span class="fcode" style:color={statusColor(code)}>{code}</span>
+  </div>
+{/snippet}
 
 <div class="commit-panel">
   <div class="panel-header">
     <span class="title">Commit</span>
     {#if status?.isRepo}
       <div class="tools">
+        <button
+          type="button"
+          class="tbtn"
+          class:on={groupByDir}
+          title={groupByDir ? "Grouped by Directory (click for flat list)" : "Flat list (click to group by directory)"}
+          onclick={() => (groupByDir = !groupByDir)}
+        >
+          {groupByDir ? "Tree" : "Flat"}
+        </button>
         <button
           type="button"
           class="tbtn"
@@ -177,110 +309,172 @@
       {/if}
 
       <!-- Staged Changes -->
-      <div class="group">
-        <div class="group-hdr">
-          <span class="group-title">Staged Changes <span class="cnt">{stagedFiles.length}</span></span>
-          {#if stagedFiles.length > 0}
+      {#if stagedFiles.length > 0}
+        <div class="group">
+          <div class="group-hdr">
+            <button type="button" class="group-toggle" onclick={() => (openStaged = !openStaged)}>
+              <span class="chev">{openStaged ? "▾" : "▸"}</span>
+              <span class="group-title">Staged Changes <span class="cnt">{stagedFiles.length}</span></span>
+            </button>
             <button type="button" class="gact" onclick={() => void ide.unstageAll()} title="Unstage All">
               Unstage All
             </button>
+          </div>
+
+          {#if openStaged}
+            {#if groupByDir}
+              {#each stagedBuckets as bucket (bucket.dir)}
+                {@const collapsed = isDirCollapsed("staged", bucket.dir)}
+                {#if bucket.dir !== "."}
+                  <div class="dir-row">
+                    <button type="button" class="dir-chev" onclick={() => toggleDir("staged", bucket.dir)}>
+                      {collapsed ? "▸" : "▾"}
+                    </button>
+                    <input
+                      type="checkbox"
+                      checked={true}
+                      onchange={() => void ide.unstageFiles(bucket.files.map((f) => f.path))}
+                      title="Unstage directory"
+                    />
+                    <button type="button" class="dir-name" onclick={() => toggleDir("staged", bucket.dir)}>
+                      {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
+                    </button>
+                  </div>
+                {/if}
+                {#if !collapsed || bucket.dir === "."}
+                  {#each bucket.files as ch (ch.path + ":staged")}
+                    {@render fileRow(ch, true, false, bucket.dir !== ".")}
+                  {/each}
+                {/if}
+              {/each}
+            {:else}
+              {#each stagedFiles as ch (ch.path + ":staged")}
+                {@render fileRow(ch, true, false, false)}
+              {/each}
+            {/if}
           {/if}
         </div>
+      {/if}
 
-        {#each stagedFiles as ch (ch.path + ":staged")}
-          {@const code = statusLetter(ch, true)}
-          {@const active = ide.activeDiff?.kind === "working" && ide.activeDiff.relPath === ch.path && ide.activeDiff.staged}
-          <div
-            class="file-row"
-            class:active
-            role="button"
-            tabindex="0"
-            onclick={() => void ide.openWorkingDiff(ch.path, true)}
-            onkeydown={(e) => {
-              if (e.key === "Enter") void ide.openWorkingDiff(ch.path, true);
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={true}
-              onclick={(e) => e.stopPropagation()}
-              onchange={() => void ide.unstageFiles([ch.path])}
-              title="Unstage file"
-            />
-            <span class="fname" style:color={statusColor(code)}>{fileName(ch.path)}</span>
-            {#if dirName(ch.path)}
-              <span class="fdir">{dirName(ch.path)}</span>
-            {/if}
-            <span class="fcode" style:color={statusColor(code)}>{code}</span>
-          </div>
-        {/each}
-      </div>
-
-      <!-- Unstaged / Untracked Changes -->
+      <!-- Tracked Changes -->
       <div class="group">
         <div class="group-hdr">
-          <span class="group-title">Changes <span class="cnt">{unstagedFiles.length}</span></span>
-          {#if unstagedFiles.length > 0}
-            <button type="button" class="gact" onclick={() => void ide.stageAll()} title="Stage All">
-              Stage All
-            </button>
+          <button type="button" class="group-toggle" onclick={() => (openTracked = !openTracked)}>
+            <span class="chev">{openTracked ? "▾" : "▸"}</span>
+            <span class="group-title">Changes <span class="cnt">{trackedChanges.length}</span></span>
+          </button>
+          {#if trackedChanges.length > 0}
+            <div class="gacts">
+              <button
+                type="button"
+                class="gact"
+                class:danger={confirmRollbackAll}
+                onclick={() => void rollbackAllTracked()}
+                onmouseleave={() => (confirmRollbackAll = false)}
+                title={confirmRollbackAll ? "Click again to rollback all tracked changes" : "Rollback all tracked changes"}
+              >
+                {confirmRollbackAll ? "Confirm Rollback" : "Rollback"}
+              </button>
+              <button
+                type="button"
+                class="gact"
+                onclick={() => void ide.stageFiles(trackedChanges.map((c) => c.path))}
+                title="Stage all tracked changes"
+              >
+                Stage All
+              </button>
+            </div>
           {/if}
         </div>
 
-        {#if unstagedFiles.length === 0 && stagedFiles.length === 0}
+        {#if stagedFiles.length === 0 && trackedChanges.length === 0 && unversionedFiles.length === 0}
           <div class="clean-msg">Working tree clean.</div>
+        {:else if openTracked}
+          {#if groupByDir}
+            {#each trackedBuckets as bucket (bucket.dir)}
+              {@const collapsed = isDirCollapsed("tracked", bucket.dir)}
+              {#if bucket.dir !== "."}
+                <div class="dir-row">
+                  <button type="button" class="dir-chev" onclick={() => toggleDir("tracked", bucket.dir)}>
+                    {collapsed ? "▸" : "▾"}
+                  </button>
+                  <input
+                    type="checkbox"
+                    checked={false}
+                    onchange={() => void ide.stageFiles(bucket.files.map((f) => f.path))}
+                    title="Stage directory"
+                  />
+                  <button type="button" class="dir-name" onclick={() => toggleDir("tracked", bucket.dir)}>
+                    {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
+                  </button>
+                </div>
+              {/if}
+              {#if !collapsed || bucket.dir === "."}
+                {#each bucket.files as ch (ch.path + ":tracked")}
+                  {@render fileRow(ch, false, true, bucket.dir !== ".")}
+                {/each}
+              {/if}
+            {/each}
+          {:else}
+            {#each trackedChanges as ch (ch.path + ":tracked")}
+              {@render fileRow(ch, false, true, false)}
+            {/each}
+          {/if}
         {/if}
-
-        {#each unstagedFiles as ch (ch.path + ":work")}
-          {@const code = statusLetter(ch, false)}
-          {@const active = ide.activeDiff?.kind === "working" && ide.activeDiff.relPath === ch.path && !ide.activeDiff.staged}
-          <div
-            class="file-row"
-            class:active
-            role="button"
-            tabindex="0"
-            onclick={() => void ide.openWorkingDiff(ch.path, false)}
-            onkeydown={(e) => {
-              if (e.key === "Enter") void ide.openWorkingDiff(ch.path, false);
-            }}
-            onmouseleave={() => {
-              if (confirmDiscardPath === ch.path) confirmDiscardPath = null;
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={false}
-              onclick={(e) => e.stopPropagation()}
-              onchange={() => void ide.stageFiles([ch.path])}
-              title="Stage file"
-            />
-            <span class="fname" style:color={statusColor(code)}>{fileName(ch.path)}</span>
-            {#if dirName(ch.path)}
-              <span class="fdir">{dirName(ch.path)}</span>
-            {/if}
-            <div class="row-acts">
-              <button
-                type="button"
-                class="ract"
-                class:danger={confirmDiscardPath === ch.path}
-                title={confirmDiscardPath === ch.path ? "Click again to discard changes" : "Rollback / Discard file"}
-                onclick={(e) => {
-                  e.stopPropagation();
-                  if (confirmDiscardPath !== ch.path) {
-                    confirmDiscardPath = ch.path;
-                    return;
-                  }
-                  confirmDiscardPath = null;
-                  void ide.discardFiles([ch.path]);
-                }}
-              >
-                {confirmDiscardPath === ch.path ? "✓" : "↺"}
-              </button>
-            </div>
-            <span class="fcode" style:color={statusColor(code)}>{code}</span>
-          </div>
-        {/each}
       </div>
+
+      <!-- Unversioned Files (PyCharm-style separate section) -->
+      {#if unversionedFiles.length > 0}
+        <div class="group">
+          <div class="group-hdr">
+            <button type="button" class="group-toggle" onclick={() => (openUnversioned = !openUnversioned)}>
+              <span class="chev">{openUnversioned ? "▾" : "▸"}</span>
+              <span class="group-title unversioned-title">Unversioned Files <span class="cnt">{unversionedFiles.length}</span></span>
+            </button>
+            <button
+              type="button"
+              class="gact"
+              onclick={() => void ide.stageFiles(unversionedFiles.map((c) => c.path))}
+              title="Stage all unversioned files"
+            >
+              Add All
+            </button>
+          </div>
+
+          {#if openUnversioned}
+            {#if groupByDir}
+              {#each unversionedBuckets as bucket (bucket.dir)}
+                {@const collapsed = isDirCollapsed("unv", bucket.dir)}
+                {#if bucket.dir !== "."}
+                  <div class="dir-row">
+                    <button type="button" class="dir-chev" onclick={() => toggleDir("unv", bucket.dir)}>
+                      {collapsed ? "▸" : "▾"}
+                    </button>
+                    <input
+                      type="checkbox"
+                      checked={false}
+                      onchange={() => void ide.stageFiles(bucket.files.map((f) => f.path))}
+                      title="Stage directory"
+                    />
+                    <button type="button" class="dir-name" onclick={() => toggleDir("unv", bucket.dir)}>
+                      {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
+                    </button>
+                  </div>
+                {/if}
+                {#if !collapsed || bucket.dir === "."}
+                  {#each bucket.files as ch (ch.path + ":unv")}
+                    {@render fileRow(ch, false, true, bucket.dir !== ".")}
+                  {/each}
+                {/if}
+              {/each}
+            {:else}
+              {#each unversionedFiles as ch (ch.path + ":unv")}
+                {@render fileRow(ch, false, true, false)}
+              {/each}
+            {/if}
+          {/if}
+        </div>
+      {/if}
     </div>
 
     <!-- JetBrains-style bottom Commit composer -->
@@ -370,6 +564,12 @@
     border-color: var(--border-subtle);
   }
 
+  .tbtn.on {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: rgba(74, 136, 240, 0.35);
+  }
+
   .stash-bar {
     display: flex;
     gap: 4px;
@@ -416,10 +616,33 @@
 
   .group-hdr {
     height: 22px;
-    padding: 0 10px;
+    padding: 0 8px 0 6px;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 4px;
+  }
+
+  .group-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 4px;
+    border-radius: 2px;
+    color: var(--text-secondary);
+    min-width: 0;
+  }
+
+  .group-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .chev {
+    font-size: 9px;
+    width: 10px;
+    text-align: center;
+    color: var(--text-muted);
   }
 
   .group-title {
@@ -431,21 +654,87 @@
     gap: 6px;
   }
 
+  .unversioned-title {
+    color: #d47d6a;
+  }
+
   .cnt {
     font-family: var(--font-mono);
     font-size: 10px;
     color: var(--text-muted);
   }
 
+  .gacts {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
   .gact {
     font-size: 10.5px;
     color: var(--accent);
-    padding: 1px 4px;
+    padding: 1px 5px;
     border-radius: 2px;
+    white-space: nowrap;
   }
 
   .gact:hover {
     background: var(--accent-soft);
+  }
+
+  .gact.danger {
+    color: var(--red);
+    background: rgba(222, 93, 104, 0.16);
+  }
+
+  .dir-row {
+    height: 22px;
+    padding: 0 8px 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  .dir-row:hover {
+    background: var(--bg-hover);
+  }
+
+  .dir-row input[type="checkbox"] {
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .dir-chev {
+    width: 12px;
+    height: 16px;
+    font-size: 9px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .dir-name {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dcnt {
+    margin-left: 4px;
+    font-size: 10px;
+    color: var(--text-muted);
   }
 
   .file-row {
@@ -456,6 +745,10 @@
     gap: 6px;
     cursor: pointer;
     font-size: 12px;
+  }
+
+  .file-row.indented {
+    padding-left: 26px;
   }
 
   .file-row:hover {

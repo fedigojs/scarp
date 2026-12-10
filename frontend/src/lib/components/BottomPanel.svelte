@@ -47,6 +47,20 @@
       <button
         type="button"
         class="tab"
+        class:active={ide.bottomTab === "console"}
+        onclick={() => {
+          ide.bottomTab = "console";
+          void ide.refreshGitConsole();
+        }}
+      >
+        Git Console
+        {#if ide.gitConsole.length > 0}
+          <span class="pill">{ide.gitConsole.length}</span>
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="tab"
         class:active={ide.bottomTab === "terminal"}
         onclick={() => {
           ide.bottomTab = "terminal";
@@ -100,6 +114,34 @@
     {#if ide.bottomTab === "git"}
       <div class="tab-pane">
         <GitLogPanel />
+      </div>
+    {:else if ide.bottomTab === "console"}
+      <div class="console-view">
+        <div class="hist-hdr">
+          <span class="h-path">Git Command Output (stdout / stderr)</span>
+          <button type="button" class="lbl-btn" onclick={() => void ide.clearGitConsole()}>Clear</button>
+        </div>
+        <div class="console-scroll">
+          {#if ide.gitConsole.length === 0}
+            <div class="empty">No Git commands executed yet. Commit, Push, Pull, Rebase, Merge, and Stash outputs appear here.</div>
+          {:else}
+            {#each ide.gitConsole as entry (entry.id)}
+              <div class="c-block" class:failed={entry.failed}>
+                <div class="c-cmd">
+                  <span class="time">{entry.time}</span>
+                  <span class="prompt">&gt;</span>
+                  <code>{entry.command}</code>
+                </div>
+                {#if entry.stdout}
+                  <pre class="c-out">{entry.stdout}</pre>
+                {/if}
+                {#if entry.stderr}
+                  <pre class="c-err" class:is-err={entry.failed}>{entry.stderr}</pre>
+                {/if}
+              </div>
+            {/each}
+          {/if}
+        </div>
       </div>
     {:else if ide.bottomTab === "history"}
       <div class="history-view">
@@ -550,5 +592,56 @@
     font-size: 11px;
     outline: none;
     user-select: text;
+  }
+
+  .console-view {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .console-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px 10px;
+    background: #101216;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    user-select: text;
+  }
+
+  .c-block {
+    padding: 5px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  }
+
+  .c-cmd {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #9dc0ff;
+  }
+
+  .c-block.failed .c-cmd {
+    color: #f08992;
+  }
+
+  .c-cmd .prompt {
+    color: var(--text-muted);
+  }
+
+  .c-out,
+  .c-err {
+    margin: 3px 0 0 58px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+
+  .c-err.is-err {
+    color: #f08992;
   }
 </style>

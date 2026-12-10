@@ -8,15 +8,15 @@
     cwd: string;
   }
 
-  let nextId = 1;
+  let nextId = 2;
   let tabs = $state<TermTab[]>([
     {
-      id: nextId++,
+      id: 1,
       title: "Local",
       cwd: ide.workspace?.root || ide.defaultFolder || "",
     },
   ]);
-  let activeId = $state<number>(tabs[0].id);
+  let activeId = $state<number>(1);
   let paneRefs = $state<Record<number, ReturnType<typeof TerminalPane> | undefined>>({});
 
   function addTab() {

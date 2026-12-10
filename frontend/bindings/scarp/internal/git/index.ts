@@ -16,6 +16,7 @@ export type {
     ConflictChunk,
     ConflictContext,
     ConflictFile,
+    ConsoleEntry,
     DiffHunk,
     FileChange,
     FileDiff,

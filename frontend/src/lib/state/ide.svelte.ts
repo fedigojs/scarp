@@ -19,6 +19,7 @@ import type {
   CommitFileChange,
   ConflictContext,
   ConflictFile,
+  ConsoleEntry,
   FileChange,
   FileDiff,
   GutterHunk,
@@ -111,7 +112,7 @@ export interface ProjectSession {
   recentFiles: QuickOpenEntry[];
   selectedCommitHash: string | null;
   selectedCommitDetail: CommitDetail | null;
-  compareView: { ref: string; label: string; files: CommitFileChange[] } | null;
+  compareView: { kind?: "compare" | "stash"; ref: string; label: string; files: CommitFileChange[] } | null;
   commitMessage: string;
   commitAmend: boolean;
   activeDiff: ActiveDiffTab | null;
@@ -158,7 +159,7 @@ export interface NavLocation {
 }
 
 export type SidebarTool = "files" | "search" | "git";
-export type BottomTab = "git" | "history" | "terminal" | "activity";
+export type BottomTab = "git" | "console" | "problems" | "history" | "terminal" | "activity";
 
 function parentDirOf(filePath: string): string {
   const normalized = filePath.replace(/\/+$/, "");
@@ -248,6 +249,7 @@ class IDEStore {
   pushDialog = $state<PushPreview | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
   conflictContext = $state<ConflictContext | null>(null);
+  gitConsole = $state<ConsoleEntry[]>([]);
   navOverlay = $state<NavOverlayState | null>(null);
   private navHistory: NavLocation[] = [];
   private navIdx = -1;
@@ -1497,17 +1499,19 @@ class IDEStore {
       const status = await GitService.GetStatus(project.info.root);
       project.gitStatus = status;
       if (status?.isRepo) {
-        const [branches, tags, stashes, authors, cctx] = await Promise.all([
+        const [branches, tags, stashes, authors, cctx, consoleEntries] = await Promise.all([
           GitService.GetBranches(project.info.root),
           GitService.GetTags(project.info.root),
           GitService.GetStashList(project.info.root),
           GitService.GetAuthors(project.info.root),
           status.state !== "normal" ? GitService.GetConflictContext(project.info.root) : Promise.resolve(null),
+          GitService.GetConsoleLog(),
         ]);
         project.gitBranches = branches ?? [];
         project.gitTags = tags ?? [];
         project.gitStashes = stashes ?? [];
         project.gitAuthors = authors ?? [];
+        this.gitConsole = consoleEntries ?? [];
         if (project.info.root === this.activeProjectRoot) {
           this.conflictContext = cctx ?? null;
         }
@@ -2605,6 +2609,66 @@ class IDEStore {
       await this.refreshGitFor(project);
     } catch (err) {
       this.notify(`Stash failed: ${String(err)}`);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async refreshGitConsole() {
+    try {
+      const entries = await GitService.GetConsoleLog();
+      this.gitConsole = entries ?? [];
+    } catch {
+      // ignore
+    }
+  }
+
+  async clearGitConsole() {
+    try {
+      await GitService.ClearConsoleLog();
+      this.gitConsole = [];
+    } catch {
+      // ignore
+    }
+  }
+
+  async inspectStash(ref: string, label: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const files = await GitService.GetStashFiles(project.info.root, ref);
+      project.compareView = { kind: "stash", ref, label: `${ref}: ${label}`, files: files ?? [] };
+      this.bottomTab = "git";
+      this.bottomVisible = true;
+    } catch (err) {
+      this.notify(`Stash preview failed: ${String(err)}`);
+    }
+  }
+
+  async openStashFileDiff(ref: string, relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    project.activeConflict = null;
+    try {
+      const diff = await GitService.GetStashFileDiff(project.info.root, ref, relPath);
+      if (!diff) return;
+      project.activeDiff = { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff };
+    } catch (err) {
+      this.notify(`Stash diff error: ${String(err)}`);
+    }
+  }
+
+  async stashApply(ref: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.StashApply(project.info.root, ref);
+      this.notify(`Applied ${ref} (stash kept)`);
+      await this.refreshGitFor(project);
+      await this.reloadAllTabsFor(project);
+    } catch (err) {
+      this.notify(`Stash apply failed: ${String(err)}`);
     } finally {
       this.gitBusy = false;
     }
