@@ -2,6 +2,15 @@ import * as WorkspaceService from "../../../bindings/scarp/internal/workspace/se
 import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
+import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
+import type {
+  ContainerInspect,
+  DockerLogEvent,
+  DockerResources,
+  HostConnectionInfo,
+  RemoteFileEntry,
+  SSHHost,
+} from "../../../bindings/scarp/internal/remote/models";
 import type {
   AppSettings,
   FileChangeEvent,
@@ -42,7 +51,7 @@ import type {
 } from "../../../bindings/scarp/internal/lsp/models";
 
 export interface OpenTab {
-  id: string; // absolute file path
+  id: string; // absolute file path (or ssh://<host><path> / ssh-config://local)
   name: string;
   relPath: string;
   content: string;
@@ -54,6 +63,8 @@ export interface OpenTab {
   docRev: number;
   externalChange: boolean;
   size: number;
+  remoteHost?: string; // SSH host alias, or "__ssh_config__" for ~/.ssh/config
+  remotePath?: string; // absolute path on the remote host
 }
 
 export interface ActiveDiffTab {
@@ -190,8 +201,47 @@ export interface NavLocation {
   col: number;
 }
 
-export type SidebarTool = "files" | "search" | "git";
-export type BottomTab = "git" | "console" | "problems" | "history" | "terminal" | "activity";
+export type SidebarTool = "files" | "search" | "git" | "remote" | "docker";
+export type BottomTab = "git" | "console" | "problems" | "history" | "terminal" | "docker-logs" | "activity";
+
+export interface DockerLogStreamState {
+  streamId: string;
+  host: string;
+  container: string;
+  lines: string[];
+  closed: boolean;
+  paused: boolean;
+}
+
+export interface PendingTerminalCmd {
+  seq: number;
+  title: string;
+  program: "ssh" | "docker";
+  args: string[];
+}
+
+function inferLanguageFromName(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower === "dockerfile" || lower.startsWith("dockerfile.")) return "dockerfile";
+  if (lower === "makefile" || lower === "gnumakefile") return "makefile";
+  if (lower.endsWith(".go") || lower === "go.mod") return "go";
+  if (lower.endsWith(".tsx")) return "tsx";
+  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) return "typescript";
+  if (lower.endsWith(".jsx")) return "jsx";
+  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return "javascript";
+  if (lower.endsWith(".svelte")) return "svelte";
+  if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xml")) return "html";
+  if (lower.endsWith(".css") || lower.endsWith(".scss") || lower.endsWith(".less")) return "css";
+  if (lower.endsWith(".json") || lower.endsWith(".jsonc")) return "json";
+  if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "markdown";
+  if (lower.endsWith(".py") || lower.endsWith(".pyi")) return "python";
+  if (lower.endsWith(".rs")) return "rust";
+  if (lower.endsWith(".yml") || lower.endsWith(".yaml")) return "yaml";
+  if (lower.endsWith(".sql")) return "sql";
+  if (lower.endsWith(".toml")) return "toml";
+  if (lower.endsWith(".sh") || lower.endsWith(".bash") || lower.endsWith(".zsh") || lower.endsWith(".env")) return "shell";
+  return "plaintext";
+}
 
 function parentDirOf(filePath: string): string {
   const normalized = filePath.replace(/\/+$/, "");
@@ -282,6 +332,21 @@ class IDEStore {
   conflictsDialogOpen = $state<boolean>(false);
   conflictContext = $state<ConflictContext | null>(null);
   gitConsole = $state<ConsoleEntry[]>([]);
+
+  // Remote SSH & Docker state
+  sshHosts = $state<SSHHost[]>([]);
+  sshConnectedInfo = $state<Record<string, HostConnectionInfo>>({});
+  activeRemoteHost = $state<string | null>(null);
+  remoteDirPath = $state<string>("~");
+  remoteDirEntries = $state<RemoteFileEntry[]>([]);
+  remoteBusy = $state<boolean>(false);
+  dockerTargetHost = $state<string>(""); // "" = Local Docker, or SSH host alias
+  dockerResources = $state<DockerResources | null>(null);
+  dockerBusy = $state<boolean>(false);
+  dockerInspect = $state<ContainerInspect | null>(null);
+  dockerLogStream = $state<DockerLogStreamState | null>(null);
+  pendingTerminalCmd = $state<PendingTerminalCmd | null>(null);
+  private termCmdSeq = 1;
   navOverlay = $state<NavOverlayState | null>(null);
   private navHistory = $state<NavLocation[]>([]);
   private navIdx = $state<number>(-1);
@@ -862,8 +927,10 @@ class IDEStore {
   }
 
   private persistTabsFor(project: ProjectSession) {
-    const paths = project.tabs.map((t) => t.id);
-    const active = project.activeTabId ?? "";
+    if (project.info.root === "__remote__") return;
+    const paths = project.tabs.filter((t) => !t.remoteHost).map((t) => t.id);
+    const activeTab = project.tabs.find((t) => t.id === project.activeTabId);
+    const active = activeTab && !activeTab.remoteHost ? activeTab.id : "";
     void WorkspaceService.SaveProjectTabs(project.info.root, paths, active).catch(() => {});
   }
 
@@ -1324,6 +1391,8 @@ class IDEStore {
     tab.content = nextContent;
     tab.dirty = nextContent !== tab.savedContent;
     tab.docRev += 1;
+    // Do not send remote SSH files to local LSP or auto-save live remote server files mid-typing.
+    if (tab.remoteHost) return;
     this.scheduleLSPDidChange(project, tab);
     if (this.settings.autoSaveOnIdle && tab.dirty) {
       if (this.autoSaveTimer) clearTimeout(this.autoSaveTimer);
@@ -1349,6 +1418,8 @@ class IDEStore {
     for (const p of this.projects) {
       for (const tab of p.tabs) {
         if (tab.dirty && !tab.isBinary) {
+          // Never silently auto-save remote SSH files on focus loss or idle timer (avoid half-edited server configs).
+          if (silent && tab.remoteHost) continue;
           await this.saveTab(p, tab.id, silent);
           count++;
         }
@@ -1387,6 +1458,47 @@ class IDEStore {
     }
 
     try {
+      // Handle ~/.ssh/config tab
+      if (tab.remoteHost === "__ssh_config__") {
+        await RemoteService.WriteSSHConfig(toWrite);
+        tab.savedContent = toWrite;
+        tab.dirty = tab.content !== tab.savedContent;
+        tab.externalChange = false;
+        tab.size = toWrite.length;
+        if (!silent) {
+          this.log("save", "Saved ~/.ssh/config");
+          this.pushNotification({
+            type: "success",
+            title: "SSH Config Saved",
+            body: "Updated ~/.ssh/config and reloaded host list.",
+            group: "Remote SSH",
+          });
+        }
+        await this.refreshSSHHosts();
+        return;
+      }
+
+      // Handle remote SSH file tab
+      if (tab.remoteHost && tab.remotePath) {
+        const host = tab.remoteHost;
+        const rpath = tab.remotePath;
+        const saved = await this.runBackgroundTask(
+          `Uploading ${tab.name} to ${host}...`,
+          () => RemoteService.WriteRemoteFile(host, rpath, toWrite),
+          rpath
+        );
+        if (!saved) return;
+        tab.savedContent = saved.content;
+        tab.dirty = tab.content !== tab.savedContent;
+        tab.externalChange = false;
+        tab.size = saved.size;
+        if (!silent) {
+          this.log("save", `[ssh:${host}] Saved ${rpath}`);
+          this.notify(`Saved [${host}] ${tab.name}`);
+        }
+        return;
+      }
+
       const saved = await WorkspaceService.WriteFile(project.info.root, tab.id, toWrite);
       if (!saved) return;
       tab.savedContent = saved.content;
@@ -1423,6 +1535,29 @@ class IDEStore {
     const tab = project.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     try {
+      if (tab.remoteHost === "__ssh_config__") {
+        const content = await RemoteService.ReadSSHConfig();
+        tab.content = content;
+        tab.savedContent = content;
+        tab.dirty = false;
+        tab.externalChange = false;
+        tab.size = content.length;
+        tab.version += 1;
+        tab.docRev += 1;
+        return;
+      }
+      if (tab.remoteHost && tab.remotePath) {
+        const fc = await RemoteService.ReadRemoteFile(tab.remoteHost, tab.remotePath);
+        if (!fc) return;
+        tab.content = fc.content;
+        tab.savedContent = fc.content;
+        tab.dirty = false;
+        tab.externalChange = false;
+        tab.size = fc.size;
+        tab.version += 1;
+        tab.docRev += 1;
+        return;
+      }
       const fc = await WorkspaceService.ReadFile(project.info.root, tab.id);
       if (!fc) return;
       tab.content = fc.content;
@@ -3791,6 +3926,539 @@ class IDEStore {
     } finally {
       this.gitBusy = false;
     }
+  }
+
+  // ==================== Remote SSH & Docker ====================
+
+  private ensureSessionForRemoteTabs(): ProjectSession {
+    if (this.activeProject) return this.activeProject;
+    const existing = this.projects.find((p) => p.info.root === "__remote__");
+    if (existing) {
+      this.activeProjectRoot = "__remote__";
+      return existing;
+    }
+    const virtual = createProjectSession({
+      root: "__remote__",
+      name: "Remote",
+      isGitRepo: false,
+    });
+    virtual.loaded = true;
+    this.projects = [...this.projects, virtual];
+    this.activeProjectRoot = "__remote__";
+    return virtual;
+  }
+
+  async refreshSSHHosts() {
+    try {
+      const hosts = await RemoteService.ListSSHHosts();
+      this.sshHosts = hosts ?? [];
+    } catch (err) {
+      this.log("error", `ListSSHHosts: ${this.cleanErr(err)}`);
+    }
+  }
+
+  async saveSSHHost(host: SSHHost, originalAlias = "") {
+    try {
+      await RemoteService.SaveSSHHost(host, originalAlias);
+      await this.refreshSSHHosts();
+      this.pushNotification({
+        type: "success",
+        title: originalAlias ? "SSH Host Updated" : "SSH Host Added",
+        body: `Saved "${host.alias}" to ~/.ssh/config.`,
+        group: "Remote SSH",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Save SSH Host Failed",
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+      throw err;
+    }
+  }
+
+  async deleteSSHHost(alias: string) {
+    try {
+      await RemoteService.DeleteSSHHost(alias);
+      if (this.activeRemoteHost === alias) {
+        this.activeRemoteHost = null;
+        this.remoteDirEntries = [];
+      }
+      const nextInfo = { ...this.sshConnectedInfo };
+      delete nextInfo[alias];
+      this.sshConnectedInfo = nextInfo;
+      await this.refreshSSHHosts();
+      this.pushNotification({
+        type: "info",
+        title: "SSH Host Removed",
+        body: `Removed "${alias}" from ~/.ssh/config.`,
+        group: "Remote SSH",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Delete SSH Host Failed",
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  async openSSHConfigFile() {
+    try {
+      const content = await RemoteService.ReadSSHConfig();
+      const cfgPath = (await RemoteService.GetSSHConfigPath()) || "~/.ssh/config";
+      const project = this.ensureSessionForRemoteTabs();
+      project.activeDiff = null;
+      project.activeConflict = null;
+      const tabId = "ssh-config://local";
+      const existing = project.tabs.find((t) => t.id === tabId);
+      if (existing) {
+        existing.content = content;
+        existing.savedContent = content;
+        existing.dirty = false;
+        existing.version += 1;
+        project.activeTabId = existing.id;
+      } else {
+        project.tabs = [
+          ...project.tabs,
+          {
+            id: tabId,
+            name: "ssh/config",
+            relPath: cfgPath,
+            content,
+            savedContent: content,
+            language: "shell",
+            isBinary: false,
+            dirty: false,
+            version: 1,
+            docRev: 1,
+            externalChange: false,
+            size: content.length,
+            remoteHost: "__ssh_config__",
+            remotePath: cfgPath,
+          },
+        ];
+        project.activeTabId = tabId;
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Cannot Open ~/.ssh/config",
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  async connectSSHHost(alias: string) {
+    this.remoteBusy = true;
+    try {
+      const info = await this.runBackgroundTask(
+        `Connecting to ${alias}...`,
+        () => RemoteService.ConnectHost(alias),
+        "OpenSSH ControlMaster"
+      );
+      if (!info) return;
+      this.sshConnectedInfo = { ...this.sshConnectedInfo, [alias]: info };
+      this.activeRemoteHost = alias;
+      await this.refreshSSHHosts();
+      await this.browseRemoteDir(alias, info.homeDir || "~");
+      this.pushNotification({
+        type: "success",
+        title: `Connected to ${alias}`,
+        body: `${info.hostname || alias} · ${info.osInfo || "Linux"} (${info.latencyMs}ms)${info.hasDocker ? " · Docker ready" : ""}`,
+        group: "Remote SSH",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `SSH Connect Failed (${alias})`,
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    } finally {
+      this.remoteBusy = false;
+    }
+  }
+
+  async disconnectSSHHost(alias: string) {
+    try {
+      await RemoteService.DisconnectHost(alias);
+      const nextInfo = { ...this.sshConnectedInfo };
+      delete nextInfo[alias];
+      this.sshConnectedInfo = nextInfo;
+      if (this.activeRemoteHost === alias) {
+        this.activeRemoteHost = null;
+        this.remoteDirEntries = [];
+      }
+      await this.refreshSSHHosts();
+      this.notify(`Disconnected from ${alias}`);
+    } catch (err) {
+      this.log("error", `DisconnectHost(${alias}): ${this.cleanErr(err)}`);
+    }
+  }
+
+  async browseRemoteDir(alias: string, dirPath: string) {
+    this.remoteBusy = true;
+    try {
+      const listing = await RemoteService.ListRemoteDir(alias, dirPath);
+      if (!listing) return;
+      this.activeRemoteHost = alias;
+      this.remoteDirPath = listing.path || dirPath;
+      this.remoteDirEntries = listing.entries ?? [];
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Remote Browse Failed (${alias})`,
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    } finally {
+      this.remoteBusy = false;
+    }
+  }
+
+  async openRemoteFile(alias: string, remotePath: string) {
+    try {
+      const fc = await this.runBackgroundTask(
+        `Reading ${remotePath.split("/").pop() || remotePath}...`,
+        () => RemoteService.ReadRemoteFile(alias, remotePath),
+        `ssh://${alias}`
+      );
+      if (!fc) return;
+      const project = this.ensureSessionForRemoteTabs();
+      project.activeDiff = null;
+      project.activeConflict = null;
+      const tabId = `ssh://${alias}${fc.path}`;
+      const existing = project.tabs.find((t) => t.id === tabId);
+      if (existing) {
+        if (!existing.dirty) {
+          existing.content = fc.content;
+          existing.savedContent = fc.content;
+          existing.size = fc.size;
+          existing.isBinary = fc.isBinary;
+          existing.version += 1;
+        }
+        project.activeTabId = existing.id;
+      } else {
+        project.tabs = [
+          ...project.tabs,
+          {
+            id: tabId,
+            name: fc.name,
+            relPath: `[${alias}] ${fc.path}`,
+            content: fc.content,
+            savedContent: fc.content,
+            language: inferLanguageFromName(fc.name),
+            isBinary: fc.isBinary,
+            dirty: false,
+            version: 1,
+            docRev: 1,
+            externalChange: false,
+            size: fc.size,
+            remoteHost: alias,
+            remotePath: fc.path,
+          },
+        ];
+        project.activeTabId = tabId;
+      }
+      this.log("fs", `[ssh:${alias}] Opened ${fc.path}`);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Cannot Read Remote File`,
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  async createRemoteEntry(alias: string, dirPath: string, name: string, isDir: boolean) {
+    const clean = name.trim().replace(/^\/+|\/+$/g, "");
+    if (!clean) return;
+    const base = dirPath.endsWith("/") ? dirPath.slice(0, -1) : dirPath;
+    const targetPath = `${base}/${clean}`;
+    try {
+      await RemoteService.CreateRemoteEntry(alias, targetPath, isDir);
+      await this.browseRemoteDir(alias, dirPath);
+      if (!isDir) {
+        await this.openRemoteFile(alias, targetPath);
+      }
+      this.notify(`Created ${isDir ? "folder" : "file"} ${clean} on ${alias}`);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Remote Create Failed",
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  async renameRemoteEntry(alias: string, oldPath: string, newName: string) {
+    const clean = newName.trim().replace(/^\/+|\/+$/g, "");
+    if (!clean) return;
+    const parent = parentDirOf(oldPath);
+    const newPath = parent === "/" ? `/${clean}` : `${parent}/${clean}`;
+    try {
+      await RemoteService.RenameRemoteEntry(alias, oldPath, newPath);
+      await this.browseRemoteDir(alias, this.remoteDirPath);
+      this.notify(`Renamed to ${clean} on ${alias}`);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Remote Rename Failed",
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  async deleteRemoteEntry(alias: string, targetPath: string) {
+    try {
+      await RemoteService.DeleteRemoteEntry(alias, targetPath);
+      await this.browseRemoteDir(alias, this.remoteDirPath);
+      this.notify(`Deleted ${targetPath.split("/").pop() || targetPath} on ${alias}`);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Remote Delete Failed",
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  openSSHTerminal(alias: string) {
+    this.bottomTab = "terminal";
+    this.bottomVisible = true;
+    this.pendingTerminalCmd = {
+      seq: this.termCmdSeq++,
+      title: `ssh: ${alias}`,
+      program: "ssh",
+      args: [alias],
+    };
+  }
+
+  openDockerExecTerminal(hostAlias: string, container: string) {
+    this.bottomTab = "terminal";
+    this.bottomVisible = true;
+    const isRemote = hostAlias.trim() !== "" && hostAlias !== "local";
+    if (!isRemote) {
+      this.pendingTerminalCmd = {
+        seq: this.termCmdSeq++,
+        title: `exec: ${container}`,
+        program: "docker",
+        args: ["exec", "-it", container, "sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"],
+      };
+    } else {
+      const safeName = container.replace(/'/g, "'\\''");
+      this.pendingTerminalCmd = {
+        seq: this.termCmdSeq++,
+        title: `exec: ${hostAlias}/${container}`,
+        program: "ssh",
+        args: [
+          "-t",
+          hostAlias,
+          `docker exec -it -- '${safeName}' sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'`,
+        ],
+      };
+    }
+  }
+
+  async refreshDocker(hostAlias?: string) {
+    if (hostAlias !== undefined) {
+      this.dockerTargetHost = hostAlias;
+    }
+    const target = this.dockerTargetHost;
+    this.dockerBusy = true;
+    try {
+      const res = await this.runBackgroundTask(
+        `Loading Docker (${target || "Local"})...`,
+        () => RemoteService.ListDockerResources(target),
+        target ? `ssh://${target}` : "local docker"
+      );
+      this.dockerResources = res;
+    } catch (err) {
+      this.dockerResources = {
+        host: target,
+        available: false,
+        error: this.cleanErr(err),
+        containers: [],
+        images: [],
+        volumes: [],
+      };
+    } finally {
+      this.dockerBusy = false;
+    }
+  }
+
+  async dockerContainerAction(container: string, action: "start" | "stop" | "restart" | "pause" | "unpause" | "rm") {
+    const target = this.dockerTargetHost;
+    this.dockerBusy = true;
+    try {
+      await this.runBackgroundTask(
+        `Docker ${action}: ${container}...`,
+        () => RemoteService.ContainerAction(target, container, action),
+        target || "Local Docker"
+      );
+      await this.refreshDocker(target);
+      this.pushNotification({
+        type: "success",
+        title: `Container ${action}`,
+        body: `${container} (${target || "Local"})`,
+        group: "Docker",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Docker ${action} Failed`,
+        body: this.cleanErr(err),
+        group: "Docker",
+      });
+    } finally {
+      this.dockerBusy = false;
+    }
+  }
+
+  async dockerComposeAction(project: string, action: "start" | "stop" | "restart") {
+    const target = this.dockerTargetHost;
+    this.dockerBusy = true;
+    try {
+      await this.runBackgroundTask(
+        `Compose ${action}: ${project}...`,
+        () => RemoteService.ComposeAction(target, project, action),
+        target || "Local Docker"
+      );
+      await this.refreshDocker(target);
+      this.pushNotification({
+        type: "success",
+        title: `Compose Stack ${action}`,
+        body: `${project} (${target || "Local"})`,
+        group: "Docker",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Compose ${action} Failed`,
+        body: this.cleanErr(err),
+        group: "Docker",
+      });
+    } finally {
+      this.dockerBusy = false;
+    }
+  }
+
+  async inspectDockerContainer(container: string) {
+    const target = this.dockerTargetHost;
+    try {
+      const info = await RemoteService.InspectContainer(target, container);
+      this.dockerInspect = info;
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Docker Inspect Failed",
+        body: this.cleanErr(err),
+        group: "Docker",
+      });
+    }
+  }
+
+  async removeDockerImage(id: string, force = false) {
+    const target = this.dockerTargetHost;
+    try {
+      await RemoteService.RemoveDockerImage(target, id, force);
+      await this.refreshDocker(target);
+      this.notify(`Removed image ${id}`);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Remove Image Failed",
+        body: this.cleanErr(err),
+        group: "Docker",
+      });
+    }
+  }
+
+  async removeDockerVolume(name: string) {
+    const target = this.dockerTargetHost;
+    try {
+      await RemoteService.RemoveDockerVolume(target, name);
+      await this.refreshDocker(target);
+      this.notify(`Removed volume ${name}`);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Remove Volume Failed",
+        body: this.cleanErr(err),
+        group: "Docker",
+      });
+    }
+  }
+
+  async openDockerLogs(container: string, tailLines = 250) {
+    const target = this.dockerTargetHost;
+    if (this.dockerLogStream?.streamId) {
+      void RemoteService.StopContainerLogs(this.dockerLogStream.streamId).catch(() => {});
+    }
+    this.bottomTab = "docker-logs";
+    this.bottomVisible = true;
+    try {
+      const streamId = await RemoteService.StartContainerLogs(target, container, tailLines);
+      this.dockerLogStream = {
+        streamId,
+        host: target,
+        container,
+        lines: [],
+        closed: false,
+        paused: false,
+      };
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Docker Logs Failed",
+        body: this.cleanErr(err),
+        group: "Docker",
+      });
+    }
+  }
+
+  async stopDockerLogs() {
+    const cur = this.dockerLogStream;
+    if (!cur) return;
+    if (cur.streamId) {
+      await RemoteService.StopContainerLogs(cur.streamId).catch(() => {});
+    }
+    cur.closed = true;
+  }
+
+  clearDockerLogs() {
+    if (this.dockerLogStream) {
+      this.dockerLogStream.lines = [];
+    }
+  }
+
+  toggleDockerLogsPause() {
+    if (this.dockerLogStream) {
+      this.dockerLogStream.paused = !this.dockerLogStream.paused;
+    }
+  }
+
+  handleDockerLogEvent(ev: DockerLogEvent) {
+    const cur = this.dockerLogStream;
+    if (!cur || cur.streamId !== ev.streamId) return;
+    if (ev.closed) {
+      cur.closed = true;
+      if (ev.error) {
+        cur.lines = [...cur.lines, `[stream closed: ${ev.error}]`];
+      }
+      return;
+    }
+    if (cur.paused) return;
+    const next = cur.lines.length >= 4000 ? cur.lines.slice(-3000) : cur.lines;
+    cur.lines = [...next, ev.line];
   }
 }
 

@@ -29,6 +29,14 @@ export function CloseSession(sessionID: string): $CancellablePromise<void> {
 }
 
 /**
+ * CreateCommandSession spawns an interactive PTY for an allowlisted CLI tool ("ssh" or "docker"),
+ * used for live SSH shells and `docker exec -it` container terminals.
+ */
+export function CreateCommandSession(cwd: string, program: string, args: string[] | null, cols: number, rows: number): $CancellablePromise<$models.SessionInfo | null> {
+    return $Call.ByID(2361615801, cwd, program, args, cols, rows);
+}
+
+/**
  * CreateSession spawns an interactive shell inside cwd with the given initial cols/rows.
  */
 export function CreateSession(cwd: string, cols: number, rows: number): $CancellablePromise<$models.SessionInfo | null> {

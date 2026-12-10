@@ -7,10 +7,26 @@
   let terminalMounted = $state(false);
   let labelOpen = $state(false);
   let labelText = $state("");
+  let dockerLogFilter = $state("");
+  let dockerLogEl: HTMLDivElement | undefined = $state();
+
+  let filteredDockerLogLines = $derived.by(() => {
+    const lines = ide.dockerLogStream?.lines ?? [];
+    const q = dockerLogFilter.trim().toLowerCase();
+    if (!q) return lines;
+    return lines.filter((l) => l.toLowerCase().includes(q));
+  });
 
   $effect(() => {
     if (ide.bottomVisible && ide.bottomTab === "terminal") {
       terminalMounted = true;
+    }
+  });
+
+  $effect(() => {
+    const count = filteredDockerLogLines.length;
+    if (count > 0 && ide.bottomTab === "docker-logs" && dockerLogEl && !ide.dockerLogStream?.paused) {
+      dockerLogEl.scrollTop = dockerLogEl.scrollHeight;
     }
   });
 
@@ -84,6 +100,21 @@
       >
         Terminal
       </button>
+      {#if ide.dockerLogStream || ide.bottomTab === "docker-logs"}
+        <button
+          type="button"
+          class="tab"
+          class:active={ide.bottomTab === "docker-logs"}
+          onclick={() => (ide.bottomTab = "docker-logs")}
+        >
+          Docker Logs
+          {#if ide.dockerLogStream}
+            <span class="pill" class:live-pill={!ide.dockerLogStream.closed}>
+              {ide.dockerLogStream.container}
+            </span>
+          {/if}
+        </button>
+      {/if}
       <button
         type="button"
         class="tab"
@@ -324,6 +355,66 @@
             </div>
           {/if}
         {/if}
+      </div>
+    {:else if ide.bottomTab === "docker-logs"}
+      <div class="console-view">
+        <div class="hist-hdr">
+          <span class="h-path">
+            {#if ide.dockerLogStream}
+              <code>{ide.dockerLogStream.host || "local"} / {ide.dockerLogStream.container}</code>
+              {#if ide.dockerLogStream.closed}
+                <span class="pill">stopped</span>
+              {:else if ide.dockerLogStream.paused}
+                <span class="pill warn-pill">paused</span>
+              {:else}
+                <span class="pill live-pill">live</span>
+              {/if}
+            {:else}
+              No container log stream active.
+            {/if}
+          </span>
+          <div class="dlog-tools">
+            <input
+              class="dlog-filter"
+              bind:value={dockerLogFilter}
+              placeholder="Filter logs..."
+            />
+            {#if ide.dockerLogStream}
+              <button
+                type="button"
+                class="lbl-btn"
+                onclick={() => ide.toggleDockerLogsPause()}
+              >
+                {ide.dockerLogStream.paused ? "Resume" : "Pause"}
+              </button>
+              <button
+                type="button"
+                class="lbl-btn"
+                onclick={() => ide.clearDockerLogs()}
+              >
+                Clear
+              </button>
+              {#if !ide.dockerLogStream.closed}
+                <button
+                  type="button"
+                  class="lbl-btn"
+                  onclick={() => void ide.stopDockerLogs()}
+                >
+                  Stop
+                </button>
+              {/if}
+            {/if}
+          </div>
+        </div>
+        <div class="console-scroll" bind:this={dockerLogEl}>
+          {#if filteredDockerLogLines.length === 0}
+            <div class="empty">Waiting for container logs...</div>
+          {:else}
+            {#each filteredDockerLogLines as line, idx (idx)}
+              <div class="dlog-line">{line}</div>
+            {/each}
+          {/if}
+        </div>
       </div>
     {:else if ide.bottomTab === "activity"}
       <div class="activity-scroll">
@@ -873,5 +964,41 @@
     font-size: 10.5px;
     color: var(--text-muted);
     flex-shrink: 0;
+  }
+
+  .live-pill {
+    color: #6cd192;
+    background: rgba(79, 184, 120, 0.16);
+  }
+
+  .dlog-tools {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .dlog-filter {
+    height: 20px;
+    width: 170px;
+    padding: 0 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-editor);
+    color: var(--text-primary);
+    font-size: 11px;
+    outline: none;
+    user-select: text;
+  }
+
+  .dlog-filter:focus {
+    border-color: var(--accent);
+  }
+
+  .dlog-line {
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.45;
+    color: var(--text-secondary);
   }
 </style>

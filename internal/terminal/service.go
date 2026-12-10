@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -118,6 +120,99 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 	go s.readLoop(sess)
 
 	return &info, nil
+}
+
+// CreateCommandSession spawns an interactive PTY for an allowlisted CLI tool ("ssh" or "docker"),
+// used for live SSH shells and `docker exec -it` container terminals.
+func (s *Service) CreateCommandSession(cwd string, program string, args []string, cols int, rows int) (*SessionInfo, error) {
+	if program != "ssh" && program != "docker" {
+		return nil, fmt.Errorf("unsupported terminal command %q", program)
+	}
+	if cwd == "" {
+		cwd, _ = os.UserHomeDir()
+	}
+	if cols <= 0 {
+		cols = 100
+	}
+	if rows <= 0 {
+		rows = 24
+	}
+
+	env := augmentedTermEnv()
+	bin := program
+	if found, err := lookPathInEnv(program, env); err == nil {
+		bin = found
+	}
+
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = cwd
+	cmd.Env = append(env,
+		"TERM=xterm-256color",
+		"COLORTERM=truecolor",
+		"TERM_PROGRAM=scarp",
+	)
+
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{
+		Rows: uint16(rows),
+		Cols: uint16(cols),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start %s pty: %w", program, err)
+	}
+
+	id := fmt.Sprintf("term-%d", s.seq.Add(1))
+	info := SessionInfo{
+		ID:    id,
+		Cwd:   cwd,
+		Shell: program,
+	}
+
+	sess := &ptySession{
+		info: info,
+		ptmx: ptmx,
+		cmd:  cmd,
+	}
+
+	s.mu.Lock()
+	s.sessions[id] = sess
+	s.mu.Unlock()
+
+	go s.readLoop(sess)
+
+	return &info, nil
+}
+
+func augmentedTermEnv() []string {
+	env := os.Environ()
+	home, _ := os.UserHomeDir()
+	extra := strings.Join([]string{
+		"/opt/homebrew/bin",
+		"/usr/local/bin",
+		filepath.Join(home, ".orbstack", "bin"),
+		filepath.Join(home, ".docker", "bin"),
+		filepath.Join(home, ".local", "bin"),
+	}, ":")
+	for i, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			env[i] = kv + ":" + extra
+			return env
+		}
+	}
+	return append(env, "PATH="+extra)
+}
+
+func lookPathInEnv(program string, env []string) (string, error) {
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			for _, dir := range filepath.SplitList(strings.TrimPrefix(kv, "PATH=")) {
+				cand := filepath.Join(dir, program)
+				if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+					return cand, nil
+				}
+			}
+		}
+	}
+	return exec.LookPath(program)
 }
 
 // Write sends user keystrokes/input into an active PTY session.

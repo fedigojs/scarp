@@ -11,9 +11,11 @@
   interface Props {
     cwd: string;
     active: boolean;
+    program?: "ssh" | "docker";
+    args?: string[];
   }
 
-  let { cwd, active }: Props = $props();
+  let { cwd, active, program, args }: Props = $props();
 
   let hostEl: HTMLDivElement | undefined = $state();
   let sessionId = $state<string | null>(null);
@@ -41,11 +43,19 @@
     fitAddon.fit();
     const targetCwd = nextCwd || cwd || ide.workspace?.root || ide.defaultFolder || "";
     try {
-      const info = await TerminalService.CreateSession(
-        targetCwd,
-        term.cols || 100,
-        term.rows || 20
-      );
+      const info = program
+        ? await TerminalService.CreateCommandSession(
+            targetCwd,
+            program,
+            args ?? [],
+            term.cols || 100,
+            term.rows || 20
+          )
+        : await TerminalService.CreateSession(
+            targetCwd,
+            term.cols || 100,
+            term.rows || 20
+          );
       if (info) {
         sessionId = info.id;
       }

@@ -6,6 +6,8 @@
     id: number;
     title: string;
     cwd: string;
+    program?: "ssh" | "docker";
+    args?: string[];
   }
 
   let nextId = 2;
@@ -18,6 +20,23 @@
   ]);
   let activeId = $state<number>(1);
   let paneRefs = $state<Record<number, ReturnType<typeof TerminalPane> | undefined>>({});
+  let activeTab = $derived(tabs.find((t) => t.id === activeId));
+
+  $effect(() => {
+    const cmd = ide.pendingTerminalCmd;
+    if (!cmd) return;
+    ide.pendingTerminalCmd = null;
+    const cwd = ide.workspace?.root || ide.defaultFolder || "";
+    const created: TermTab = {
+      id: nextId++,
+      title: cmd.title,
+      cwd,
+      program: cmd.program,
+      args: cmd.args,
+    };
+    tabs = [...tabs, created];
+    activeId = created.id;
+  });
 
   function addTab() {
     const cwd = ide.workspace?.root || ide.defaultFolder || "";
@@ -84,9 +103,9 @@
       <button
         type="button"
         class="tbtn"
-        onclick={() => void paneRefs[activeId]?.restart(ide.workspace?.root)}
+        onclick={() => void paneRefs[activeId]?.restart(activeTab?.program ? undefined : ide.workspace?.root)}
       >
-        Restart in {ide.workspace?.name || "cwd"}
+        {activeTab?.program ? "Reconnect" : `Restart in ${ide.workspace?.name || "cwd"}`}
       </button>
     </div>
   </div>
@@ -97,6 +116,8 @@
         bind:this={paneRefs[t.id]}
         cwd={t.cwd}
         active={t.id === activeId}
+        program={t.program}
+        args={t.args}
       />
     {/each}
   </div>

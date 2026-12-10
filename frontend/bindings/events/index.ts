@@ -29,6 +29,11 @@ export const LspIndexProgress = "lsp:index-progress";
 export const MenuCommand = "menu:command";
 
 /**
+ * Name of the custom event "remote:docker-log".
+ */
+export const RemoteDockerLog = "remote:docker-log";
+
+/**
  * Name of the custom event "terminal:data".
  */
 export const TerminalData = "terminal:data";

@@ -21,6 +21,7 @@
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
   import type { DiagnosticsEvent, IndexProgressEvent } from "../bindings/scarp/internal/lsp/models";
+  import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
@@ -426,6 +427,14 @@
       })
     );
 
+    unsubs.push(
+      Events.On("remote:docker-log", (ev: { data?: DockerLogEvent }) => {
+        if (ev?.data) {
+          ide.handleDockerLogEvent(ev.data);
+        }
+      })
+    );
+
     window.addEventListener("keydown", handleGlobalKeydown);
   });
 
@@ -501,6 +510,57 @@
         {#if gitChangesCount > 0}
           <span class="rail-badge">{gitChangesCount > 99 ? "99" : gitChangesCount}</span>
         {/if}
+      </button>
+
+      <button
+        type="button"
+        class="rail-btn"
+        class:active={ide.sidebarVisible && ide.sidebarTool === "remote"}
+        title="Remote SSH (~/.ssh/config & Remote Files)"
+        onclick={() => {
+          if (ide.sidebarVisible && ide.sidebarTool === "remote") {
+            ide.sidebarVisible = false;
+          } else {
+            ide.sidebarTool = "remote";
+            ide.sidebarVisible = true;
+            void ide.refreshSSHHosts();
+          }
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35">
+          <rect x="2" y="2.5" width="12" height="4.2" rx="1" />
+          <rect x="2" y="9.3" width="12" height="4.2" rx="1" />
+          <circle cx="4.4" cy="4.6" r="0.6" fill="currentColor" />
+          <circle cx="4.4" cy="11.4" r="0.6" fill="currentColor" />
+          <path d="M8.5 4.6h3.2M8.5 11.4h3.2" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="rail-btn"
+        class:active={ide.sidebarVisible && ide.sidebarTool === "docker"}
+        title="Docker Containers (Local & Remote SSH)"
+        onclick={() => {
+          if (ide.sidebarVisible && ide.sidebarTool === "docker") {
+            ide.sidebarVisible = false;
+          } else {
+            ide.sidebarTool = "docker";
+            ide.sidebarVisible = true;
+            void ide.refreshSSHHosts();
+            void ide.refreshDocker();
+          }
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3">
+          <rect x="2.2" y="6.8" width="2.5" height="2.4" rx="0.3" />
+          <rect x="5.4" y="6.8" width="2.5" height="2.4" rx="0.3" />
+          <rect x="8.6" y="6.8" width="2.5" height="2.4" rx="0.3" />
+          <rect x="5.4" y="3.8" width="2.5" height="2.4" rx="0.3" />
+          <rect x="8.6" y="3.8" width="2.5" height="2.4" rx="0.3" />
+          <path d="M1.6 10.2h11.6c.4 1.9-1.1 3.5-4.3 3.5H5.2c-2.2 0-3.6-1.3-3.6-3.5Z" />
+          <path d="M13.2 9.4c.7-.3 1.2-.8 1.3-1.4-.5-.2-1.1-.1-1.6.2" stroke-linecap="round" />
+        </svg>
       </button>
 
       <div class="rail-spacer"></div>

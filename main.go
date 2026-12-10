@@ -10,6 +10,7 @@ import (
 	"scarp/internal/git"
 	"scarp/internal/history"
 	"scarp/internal/lsp"
+	"scarp/internal/remote"
 	"scarp/internal/terminal"
 	"scarp/internal/workspace"
 
@@ -33,6 +34,7 @@ func init() {
 	application.RegisterEvent[terminal.ExitEvent](terminal.EventExit)
 	application.RegisterEvent[lsp.DiagnosticsEvent](lsp.EventDiagnostics)
 	application.RegisterEvent[lsp.IndexProgressEvent](lsp.EventIndexProgress)
+	application.RegisterEvent[remote.DockerLogEvent](remote.EventDockerLog)
 }
 
 func main() {
@@ -41,6 +43,7 @@ func main() {
 	gitService := git.NewService()
 	termService := terminal.NewService()
 	lspService := lsp.NewService()
+	remoteService := remote.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -76,6 +79,7 @@ func main() {
 			application.NewService(historyService),
 			application.NewService(termService),
 			application.NewService(lspService),
+			application.NewService(remoteService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -89,6 +93,7 @@ func main() {
 		wsService.Close()
 		termService.CloseAll()
 		lspService.CloseAll()
+		remoteService.CloseAll()
 	})
 
 	app.Menu.SetApplicationMenu(buildMenu(app))

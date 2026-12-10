@@ -10,6 +10,9 @@ import type { Events } from "@wailsio/runtime";
 import type * as lsp$0 from "../../../../../scarp/internal/lsp/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as remote$0 from "../../../../../scarp/internal/remote/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as terminal$0 from "../../../../../scarp/internal/terminal/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -22,6 +25,7 @@ declare module "@wailsio/runtime" {
             "lsp:diagnostics": lsp$0.DiagnosticsEvent;
             "lsp:index-progress": lsp$0.IndexProgressEvent;
             "menu:command": string;
+            "remote:docker-log": remote$0.DockerLogEvent;
             "terminal:data": terminal$0.DataEvent;
             "terminal:exit": terminal$0.ExitEvent;
             "workspace:fs-change": workspace$0.FileChangeEvent;

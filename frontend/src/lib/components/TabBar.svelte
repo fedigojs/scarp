@@ -80,6 +80,9 @@
           }}
         >
           <FileIcon name={tab.name} size={15} />
+          {#if tab.remoteHost && tab.remoteHost !== "__ssh_config__"}
+            <span class="remote-pill" title={`Remote SSH: ${tab.remoteHost}`}>{tab.remoteHost}</span>
+          {/if}
           <span class="label">{tab.name}</span>
           {#if tab.dirty}
             <span class="dirty" title="Unsaved changes"></span>
@@ -113,7 +116,7 @@
 
         <div class="crumb-actions">
           {#if !ide.activeTab.isBinary}
-            {#if ide.gitStatus?.isRepo}
+            {#if ide.gitStatus?.isRepo && !ide.activeTab.remoteHost}
               <button
                 type="button"
                 class="crumb-btn"
@@ -133,14 +136,16 @@
             >
               Split
             </button>
-            <button
-              type="button"
-              class="crumb-btn"
-              title="Show Local History & Git File History"
-              onclick={() => void ide.openFileHistory(ide.activeTab!.relPath, "local")}
-            >
-              History
-            </button>
+            {#if !ide.activeTab.remoteHost}
+              <button
+                type="button"
+                class="crumb-btn"
+                title="Show Local History & Git File History"
+                onclick={() => void ide.openFileHistory(ide.activeTab!.relPath, "local")}
+              >
+                History
+              </button>
+            {/if}
           {/if}
 
           {#if ide.activeTab.dirty}
@@ -376,5 +381,17 @@
     color: #0b0e14;
     border-color: transparent;
     font-weight: 500;
+  }
+
+  .remote-pill {
+    font-size: 9.5px;
+    font-family: var(--font-mono);
+    padding: 0 4px;
+    height: 15px;
+    line-height: 15px;
+    border-radius: 2px;
+    background: rgba(78, 142, 247, 0.18);
+    color: #8ab4f8;
+    flex-shrink: 0;
   }
 </style>

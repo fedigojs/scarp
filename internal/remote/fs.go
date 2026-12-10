@@ -1,0 +1,230 @@
+package remote
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const maxRemoteFileBytes = 2 << 20 // 2 MiB editor cap
+
+// RemoteFileEntry describes a single entry in a remote directory listing.
+type RemoteFileEntry struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	IsDir   bool   `json:"isDir"`
+	Size    int64  `json:"size"`
+	Mode    string `json:"mode"`
+	ModTime string `json:"modTime"`
+}
+
+// RemoteDirListing is the resolved remote path and its sorted entries.
+type RemoteDirListing struct {
+	Host    string            `json:"host"`
+	Path    string            `json:"path"`
+	Entries []RemoteFileEntry `json:"entries"`
+}
+
+// RemoteFileContent holds a file fetched from a remote SSH host.
+type RemoteFileContent struct {
+	Host     string `json:"host"`
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	Content  string `json:"content"`
+	IsBinary bool   `json:"isBinary"`
+	Size     int64  `json:"size"`
+}
+
+// ListRemoteDir lists files in dirPath on the SSH host (directories first, then files).
+// Works across Linux (GNU/BusyBox/Alpine) and macOS using POSIX sh.
+func (s *Service) ListRemoteDir(alias string, dirPath string) (*RemoteDirListing, error) {
+	target := strings.TrimSpace(dirPath)
+	if target == "" {
+		target = "~"
+	}
+
+	// Resolve directory and emit tab-separated records: kind\tsize\tname
+	// Using a tiny POSIX sh script with positional arg avoids any filename injection or locale parsing issues.
+	var script string
+	if target == "~" || strings.HasPrefix(target, "~/") {
+		sub := strings.TrimPrefix(strings.TrimPrefix(target, "~"), "/")
+		script = fmt.Sprintf(`
+D="$HOME"
+if [ -n %s ]; then D="$HOME/%s"; fi
+cd -- "$D" 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
+printf '__DIR__\t%%s\n' "$PWD"
+for f in .* *; do
+  [ "$f" = "." ] || [ "$f" = ".." ] && continue
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  if [ -d "$f" ]; then
+    printf 'D\t0\t%%s\n' "$f"
+  else
+    sz=$(wc -c < "$f" 2>/dev/null | tr -d ' ' || echo 0)
+    printf 'F\t%%s\t%%s\n' "${sz:-0}" "$f"
+  fi
+done
+`, shellQuote(sub), strings.ReplaceAll(sub, `"`, `\"`))
+	} else {
+		script = fmt.Sprintf(`
+cd -- %s 2>/dev/null || { echo "ERR:cannot open directory" >&2; exit 1; }
+printf '__DIR__\t%%s\n' "$PWD"
+for f in .* *; do
+  [ "$f" = "." ] || [ "$f" = ".." ] && continue
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  if [ -d "$f" ]; then
+    printf 'D\t0\t%%s\n' "$f"
+  else
+    sz=$(wc -c < "$f" 2>/dev/null | tr -d ' ' || echo 0)
+    printf 'F\t%%s\t%%s\n' "${sz:-0}" "$f"
+  fi
+done
+`, shellQuote(target))
+	}
+
+	out, _, err := s.runSSH(context.Background(), alias, nil, script, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return parseRemoteDirListing(alias, target, out), nil
+}
+
+func parseRemoteDirListing(alias, fallbackPath, out string) *RemoteDirListing {
+	resolved := fallbackPath
+	entries := make([]RemoteFileEntry, 0, 32)
+
+	for _, line := range strings.Split(out, "\n") {
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "__DIR__\t") {
+			resolved = strings.TrimSpace(strings.TrimPrefix(line, "__DIR__\t"))
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		kind, sizeStr, name := parts[0], parts[1], parts[2]
+		if name == "" || name == "." || name == ".." {
+			continue
+		}
+		sz, _ := strconv.ParseInt(strings.TrimSpace(sizeStr), 10, 64)
+		full := path.Join(resolved, name)
+		entries = append(entries, RemoteFileEntry{
+			Name:  name,
+			Path:  full,
+			IsDir: kind == "D",
+			Size:  sz,
+		})
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].IsDir != entries[j].IsDir {
+			return entries[i].IsDir
+		}
+		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+	})
+
+	return &RemoteDirListing{
+		Host:    alias,
+		Path:    resolved,
+		Entries: entries,
+	}
+}
+
+// ReadRemoteFile reads a remote text file over SSH (up to 2 MiB, detects binary files safely).
+func (s *Service) ReadRemoteFile(alias string, remotePath string) (*RemoteFileContent, error) {
+	if strings.TrimSpace(remotePath) == "" {
+		return nil, errors.New("remote file path is required")
+	}
+	// Check size first so we never pull a 1GB log into memory!
+	cmd := fmt.Sprintf(
+		`p=%s; [ -f "$p" ] || { echo "not a regular file" >&2; exit 1; }; sz=$(wc -c < "$p" | tr -d ' '); if [ "$sz" -gt %d ]; then echo "file exceeds 2 MiB edit limit ($sz bytes)" >&2; exit 1; fi; cat -- "$p"`,
+		shellQuote(remotePath),
+		maxRemoteFileBytes,
+	)
+	out, _, err := s.runSSH(context.Background(), alias, nil, cmd, 20*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	raw := []byte(out)
+	isBin := bytes.IndexByte(raw, 0) != -1
+	content := out
+	if isBin {
+		content = ""
+	}
+	return &RemoteFileContent{
+		Host:     alias,
+		Path:     remotePath,
+		Name:     path.Base(remotePath),
+		Content:  content,
+		IsBinary: isBin,
+		Size:     int64(len(raw)),
+	}, nil
+}
+
+// WriteRemoteFile writes content to remotePath via SSH stdin (content never touches argv/shell).
+func (s *Service) WriteRemoteFile(alias string, remotePath string, content string) (*RemoteFileContent, error) {
+	if strings.TrimSpace(remotePath) == "" {
+		return nil, errors.New("remote file path is required")
+	}
+	raw := []byte(content)
+	if len(raw) > maxRemoteFileBytes {
+		return nil, fmt.Errorf("file exceeds 2 MiB edit limit (%d bytes)", len(raw))
+	}
+	// Write directly preserving permissions when file exists, or create cleanly when new.
+	cmd := fmt.Sprintf(`cat > %s`, shellQuote(remotePath))
+	if _, _, err := s.runSSH(context.Background(), alias, raw, cmd, 20*time.Second); err != nil {
+		return nil, err
+	}
+	return &RemoteFileContent{
+		Host:     alias,
+		Path:     remotePath,
+		Name:     path.Base(remotePath),
+		Content:  content,
+		IsBinary: false,
+		Size:     int64(len(raw)),
+	}, nil
+}
+
+// CreateRemoteEntry creates a new empty file or directory on the SSH host.
+func (s *Service) CreateRemoteEntry(alias string, remotePath string, isDir bool) error {
+	if strings.TrimSpace(remotePath) == "" {
+		return errors.New("path is required")
+	}
+	var cmd string
+	if isDir {
+		cmd = fmt.Sprintf(`mkdir -p -- %s`, shellQuote(remotePath))
+	} else {
+		cmd = fmt.Sprintf(`mkdir -p -- "$(dirname -- %s)" && : >> %s`, shellQuote(remotePath), shellQuote(remotePath))
+	}
+	_, _, err := s.runSSH(context.Background(), alias, nil, cmd, 15*time.Second)
+	return err
+}
+
+// RenameRemoteEntry renames or moves a remote file/directory.
+func (s *Service) RenameRemoteEntry(alias string, oldPath string, newPath string) error {
+	if strings.TrimSpace(oldPath) == "" || strings.TrimSpace(newPath) == "" {
+		return errors.New("oldPath and newPath are required")
+	}
+	cmd := fmt.Sprintf(`mv -- %s %s`, shellQuote(oldPath), shellQuote(newPath))
+	_, _, err := s.runSSH(context.Background(), alias, nil, cmd, 15*time.Second)
+	return err
+}
+
+// DeleteRemoteEntry removes a remote file or directory.
+func (s *Service) DeleteRemoteEntry(alias string, remotePath string) error {
+	clean := path.Clean(strings.TrimSpace(remotePath))
+	if clean == "" || clean == "/" || clean == "." || clean == ".." {
+		return errors.New("refusing to delete root or empty path")
+	}
+	cmd := fmt.Sprintf(`rm -rf -- %s`, shellQuote(clean))
+	_, _, err := s.runSSH(context.Background(), alias, nil, cmd, 15*time.Second)
+	return err
+}

@@ -99,6 +99,36 @@
         },
       },
       {
+        id: "act:remote-ssh",
+        kind: "action",
+        title: "Open Remote SSH Servers",
+        subtitle: "Manage ~/.ssh/config, browse remote files & SSH terminal",
+        run: () => {
+          ide.sidebarTool = "remote";
+          ide.sidebarVisible = true;
+          void ide.refreshSSHHosts();
+        },
+      },
+      {
+        id: "act:edit-ssh-config",
+        kind: "action",
+        title: "Edit ~/.ssh/config",
+        subtitle: "Open OpenSSH client configuration in editor",
+        run: () => void ide.openSSHConfigFile(),
+      },
+      {
+        id: "act:docker",
+        kind: "action",
+        title: "Open Docker Containers (Local & Remote)",
+        subtitle: "Compose stacks, logs, exec shell, images & volumes",
+        run: () => {
+          ide.sidebarTool = "docker";
+          ide.sidebarVisible = true;
+          void ide.refreshSSHHosts();
+          void ide.refreshDocker();
+        },
+      },
+      {
         id: "act:reindex",
         kind: "action",
         title: "Reindex Project Symbols",

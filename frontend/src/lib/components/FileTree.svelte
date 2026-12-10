@@ -4,6 +4,8 @@
   import FileTreeNode from "./FileTreeNode.svelte";
   import GitCommitPanel from "./GitCommitPanel.svelte";
   import SearchPanel from "./SearchPanel.svelte";
+  import RemoteSSHPanel from "./RemoteSSHPanel.svelte";
+  import DockerPanel from "./DockerPanel.svelte";
 
   let rootEntries = $derived(
     ide.workspace ? (ide.treeMap[ide.workspace.root] ?? []) : []
@@ -110,6 +112,10 @@
     {/if}
   {:else if ide.sidebarTool === "search"}
     <SearchPanel />
+  {:else if ide.sidebarTool === "remote"}
+    <RemoteSSHPanel />
+  {:else if ide.sidebarTool === "docker"}
+    <DockerPanel />
   {:else}
     <GitCommitPanel />
   {/if}
