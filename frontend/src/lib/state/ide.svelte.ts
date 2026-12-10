@@ -293,14 +293,19 @@ class IDEStore {
   settings = $state<AppSettings>({
     editorFontSize: 13,
     editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
+    editorLineHeight: 1.5,
     tabSize: 2,
     insertSpaces: true,
     wordWrap: false,
     showLineNumbers: true,
+    highlightActiveLine: true,
+    autoCloseBrackets: true,
     trimTrailingWhitespace: false,
+    ensureFinalNewline: true,
     autoSaveOnFocusChange: true,
     autoSaveOnIdle: true,
     autoSaveIdleSeconds: 2,
+    autoSaveBeforeGit: true,
     gitUpdateStrategy: "rebase",
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
@@ -774,11 +779,13 @@ class IDEStore {
     }
     if (minutes > 0) {
       this.autoFetchTimer = setInterval(() => {
-        const p = this.activeProject;
-        if (p && p.gitStatus?.isRepo && !this.gitBusy) {
-          void GitService.Fetch(p.info.root)
-            .then(() => this.refreshGitFor(p))
-            .catch(() => {});
+        if (this.gitBusy) return;
+        for (const p of this.projects) {
+          if (p.gitStatus?.isRepo) {
+            void GitService.Fetch(p.info.root)
+              .then(() => this.refreshGitFor(p))
+              .catch(() => {});
+          }
         }
       }, minutes * 60 * 1000);
     }
@@ -910,6 +917,9 @@ class IDEStore {
 
   private async ensureProjectLoaded(project: ProjectSession) {
     project.loaded = true;
+    if (this.settings.gitBlameByDefault) {
+      project.blameEnabled = true;
+    }
     await Promise.all([
       this.loadDirFor(project, project.info.root),
       this.refreshGitFor(project),
@@ -981,6 +991,7 @@ class IDEStore {
 
   async switchProject(root: string) {
     if (this.activeProjectRoot === root) return;
+    await this.handleFocusLossAutoSave();
     const target = this.projects.find((p) => p.info.root === root);
     if (!target) {
       await this.openFolder(root);
@@ -1020,6 +1031,16 @@ class IDEStore {
   }
 
   async closeProject(root: string) {
+    if (this.settings.autoSaveOnFocusChange) {
+      const proj = this.projects.find((p) => p.info.root === root);
+      if (proj) {
+        for (const tab of proj.tabs) {
+          if (tab.dirty && !tab.isBinary) {
+            await this.saveTab(proj, tab.id, true);
+          }
+        }
+      }
+    }
     try {
       const snap = await WorkspaceService.CloseWorkspace(root);
       if (snap) await this.syncSnapshot(snap);
@@ -1305,10 +1326,9 @@ class IDEStore {
     this.scheduleLSPDidChange(project, tab);
     if (this.settings.autoSaveOnIdle && tab.dirty) {
       if (this.autoSaveTimer) clearTimeout(this.autoSaveTimer);
-      const targetTabId = tab.id;
       const delayMs = Math.max(1, this.settings.autoSaveIdleSeconds || 2) * 1000;
       this.autoSaveTimer = setTimeout(() => {
-        void this.saveTab(project, targetTabId, true);
+        void this.saveAllDirtyTabs(true);
       }, delayMs);
     }
   }
@@ -1318,13 +1338,23 @@ class IDEStore {
     await this.saveAllDirtyTabs(true);
   }
 
+  async ensureSavedBeforeGit() {
+    if (!this.settings.autoSaveBeforeGit) return;
+    await this.saveAllDirtyTabs(true);
+  }
+
   async saveAllDirtyTabs(silent = true) {
+    let count = 0;
     for (const p of this.projects) {
       for (const tab of p.tabs) {
         if (tab.dirty && !tab.isBinary) {
           await this.saveTab(p, tab.id, silent);
+          count++;
         }
       }
+    }
+    if (!silent && count > 0) {
+      this.notify(`Saved ${count} file${count === 1 ? "" : "s"}`);
     }
   }
 
@@ -1340,11 +1370,17 @@ class IDEStore {
 
     let toWrite = tab.content;
     // Never mutate editor buffer mid-typing during silent auto-save (keeps cursor & focus 100% stable!)
-    if (!silent && this.settings.trimTrailingWhitespace) {
-      const trimmed = toWrite.replace(/[ \t]+$/gm, "");
-      if (trimmed !== toWrite) {
-        toWrite = trimmed;
-        tab.content = trimmed;
+    if (!silent) {
+      let modified = toWrite;
+      if (this.settings.trimTrailingWhitespace) {
+        modified = modified.replace(/[ \t]+$/gm, "");
+      }
+      if (this.settings.ensureFinalNewline && modified.length > 0 && !modified.endsWith("\n")) {
+        modified = modified + "\n";
+      }
+      if (modified !== toWrite) {
+        toWrite = modified;
+        tab.content = modified;
         tab.version += 1;
       }
     }
@@ -1430,6 +1466,10 @@ class IDEStore {
   private closeTabFor(project: ProjectSession, tabId: string) {
     const idx = project.tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return;
+    const closing = project.tabs[idx];
+    if (this.settings.autoSaveOnFocusChange && closing && closing.dirty && !closing.isBinary) {
+      void this.saveTab(project, closing.id, true);
+    }
     const nextTabs = project.tabs.filter((t) => t.id !== tabId);
     project.tabs = nextTabs;
 
@@ -2161,6 +2201,7 @@ class IDEStore {
   async mergeBranch(targetBranch: string) {
     const project = this.activeProject;
     if (!project) return;
+    await this.ensureSavedBeforeGit();
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
@@ -2616,6 +2657,7 @@ class IDEStore {
   async stageFiles(paths: string[]) {
     const project = this.activeProject;
     if (!project || paths.length === 0) return;
+    await this.ensureSavedBeforeGit();
     try {
       await GitService.StageFiles(project.info.root, paths);
       await this.refreshGitStatusFor(project);
@@ -2638,6 +2680,7 @@ class IDEStore {
   async stageAll() {
     const project = this.activeProject;
     if (!project) return;
+    await this.ensureSavedBeforeGit();
     try {
       await GitService.StageAll(project.info.root);
       await this.refreshGitStatusFor(project);
@@ -2730,6 +2773,7 @@ class IDEStore {
 
     this.gitBusy = true;
     try {
+      await this.ensureSavedBeforeGit();
       await this.runBackgroundTask(
         isAmend ? "Amending commit..." : "Committing changes...",
         () => GitService.Commit(project.info.root, msg, isAmend),
@@ -2765,6 +2809,7 @@ class IDEStore {
   async checkoutBranch(name: string) {
     const project = this.activeProject;
     if (!project) return;
+    await this.ensureSavedBeforeGit();
     this.gitBusy = true;
     try {
       await this.runBackgroundTask(
@@ -3262,6 +3307,7 @@ class IDEStore {
   async updateBranch(branchName = "") {
     const project = this.activeProject;
     if (!project) return;
+    await this.ensureSavedBeforeGit();
     const strategy = this.settings.gitUpdateStrategy || "rebase";
     const autoStash = this.settings.gitAutoStash;
     const label = branchName || project.gitStatus?.branch || "HEAD";
@@ -3404,6 +3450,7 @@ class IDEStore {
   async rebaseOnto(target: string) {
     const project = this.activeProject;
     if (!project) return;
+    await this.ensureSavedBeforeGit();
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
@@ -3454,6 +3501,7 @@ class IDEStore {
   async checkoutAndRebase(branch: string, onto: string) {
     const project = this.activeProject;
     if (!project) return;
+    await this.ensureSavedBeforeGit();
     this.gitBusy = true;
     try {
       const res = await this.runBackgroundTask(
@@ -3584,6 +3632,7 @@ class IDEStore {
   async stashSave(message = "", includeUntracked = true) {
     const project = this.activeProject;
     if (!project) return;
+    await this.ensureSavedBeforeGit();
     this.gitBusy = true;
     try {
       await this.runBackgroundTask(

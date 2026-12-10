@@ -207,6 +207,7 @@
 
   function buildSettingsExtension(): Extension {
     const s = ide.settings;
+    const lh = s.editorLineHeight || 1.5;
     const exts: Extension[] = [
       EditorState.tabSize.of(s.tabSize || 2),
       indentUnit.of(s.insertSpaces ? " ".repeat(s.tabSize || 2) : "\t"),
@@ -217,14 +218,28 @@
         },
         ".cm-content": {
           fontFamily: s.editorFontFamily || "JetBrains Mono, SF Mono, Menlo, monospace",
+          lineHeight: String(lh),
+        },
+        ".cm-line": {
+          lineHeight: String(lh),
         },
         ".cm-gutters": {
           fontSize: `${Math.max(10, (s.editorFontSize || 13) - 1)}px`,
+          lineHeight: String(lh),
         },
       }),
     ];
     if (s.showLineNumbers) {
-      exts.push(lineNumbers(), highlightActiveLineGutter());
+      exts.push(lineNumbers());
+      if (s.highlightActiveLine !== false) {
+        exts.push(highlightActiveLineGutter());
+      }
+    }
+    if (s.highlightActiveLine !== false) {
+      exts.push(highlightActiveLine());
+    }
+    if (s.autoCloseBrackets !== false) {
+      exts.push(closeBrackets());
     }
     if (s.wordWrap) {
       exts.push(EditorView.lineWrapping);
@@ -386,7 +401,6 @@
         settingsCompartment.of(buildSettingsExtension()),
         cmdLinkField,
         lintGutter(),
-        highlightActiveLine(),
         history(),
         foldGutter(),
         drawSelection(),
@@ -394,7 +408,6 @@
         EditorState.allowMultipleSelections.of(true),
         indentOnInput(),
         bracketMatching(),
-        closeBrackets(),
         autocompletion({
           override: [createLSPCompletionSource(forTabId, lang)],
         }),
@@ -607,10 +620,13 @@
     // Re-apply editor settings live whenever any editor preference changes
     void ide.settings.editorFontSize;
     void ide.settings.editorFontFamily;
+    void ide.settings.editorLineHeight;
     void ide.settings.tabSize;
     void ide.settings.insertSpaces;
     void ide.settings.wordWrap;
     void ide.settings.showLineNumbers;
+    void ide.settings.highlightActiveLine;
+    void ide.settings.autoCloseBrackets;
     if (!view) return;
     view.dispatch({
       effects: settingsCompartment.reconfigure(buildSettingsExtension()),

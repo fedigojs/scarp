@@ -14,16 +14,21 @@ import (
 	"scarp/internal/workspace"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
-const eventMenuCommand = "menu:command"
+const (
+	eventMenuCommand = "menu:command"
+	eventFocusLost   = "app:focus-lost"
+)
 
 func init() {
 	application.RegisterEvent[workspace.FileChangeEvent](workspace.EventFSChange)
 	application.RegisterEvent[string](eventMenuCommand)
+	application.RegisterEvent[string](eventFocusLost)
 	application.RegisterEvent[terminal.DataEvent](terminal.EventData)
 	application.RegisterEvent[terminal.ExitEvent](terminal.EventExit)
 	application.RegisterEvent[lsp.DiagnosticsEvent](lsp.EventDiagnostics)
@@ -88,7 +93,15 @@ func main() {
 
 	app.Menu.SetApplicationMenu(buildMenu(app))
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	// Native macOS app deactivation / hide hooks -> guaranteed PyCharm-style Autosave on focus change!
+	app.Event.OnApplicationEvent(events.Mac.ApplicationDidResignActive, func(_ *application.ApplicationEvent) {
+		app.Event.Emit(eventFocusLost, "app-resign")
+	})
+	app.Event.OnApplicationEvent(events.Mac.ApplicationWillHide, func(_ *application.ApplicationEvent) {
+		app.Event.Emit(eventFocusLost, "app-hide")
+	})
+
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "scarp",
 		Width:     1400,
 		Height:    880,
@@ -109,6 +122,16 @@ func main() {
 		},
 		BackgroundColour: application.NewRGB(14, 15, 18),
 		URL:              "/",
+	})
+
+	win.OnWindowEvent(events.Common.WindowLostFocus, func(_ *application.WindowEvent) {
+		app.Event.Emit(eventFocusLost, "window-blur")
+	})
+	win.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
+		app.Event.Emit(eventFocusLost, "window-minimize")
+	})
+	win.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
+		app.Event.Emit(eventFocusLost, "window-closing")
 	})
 
 	if err := app.Run(); err != nil {
@@ -132,6 +155,13 @@ func buildMenu(app *application.App) *application.Menu {
 	fileMenu.Add("Save").SetAccelerator("CmdOrCtrl+S").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "save")
 	})
+	fileMenu.Add("Save All").SetAccelerator("CmdOrCtrl+Alt+S").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "save-all")
+	})
+	fileMenu.Add("Settings...").SetAccelerator("CmdOrCtrl+,").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "settings")
+	})
+	fileMenu.AddSeparator()
 	fileMenu.Add("Close Tab").SetAccelerator("CmdOrCtrl+W").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "close-tab")
 	})
@@ -141,10 +171,31 @@ func buildMenu(app *application.App) *application.Menu {
 
 	menu.AddRole(application.EditMenu)
 
-	viewMenu := menu.AddSubmenu("View")
-	viewMenu.Add("Quick Open...").SetAccelerator("CmdOrCtrl+P").OnClick(func(_ *application.Context) {
+	navMenu := menu.AddSubmenu("Navigate")
+	navMenu.Add("Search Everywhere...").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "search-everywhere")
+	})
+	navMenu.Add("Go to File...").SetAccelerator("CmdOrCtrl+P").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "quick-open")
 	})
+	navMenu.Add("Go to Symbol...").SetAccelerator("CmdOrCtrl+Alt+O").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "goto-symbol")
+	})
+	navMenu.Add("Go to Line...").SetAccelerator("CmdOrCtrl+L").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "goto-line")
+	})
+	navMenu.Add("File Structure").SetAccelerator("CmdOrCtrl+F12").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "file-structure")
+	})
+	navMenu.AddSeparator()
+	navMenu.Add("Back").SetAccelerator("CmdOrCtrl+[").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "nav-back")
+	})
+	navMenu.Add("Forward").SetAccelerator("CmdOrCtrl+]").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "nav-forward")
+	})
+
+	viewMenu := menu.AddSubmenu("View")
 	viewMenu.Add("Find in Project...").SetAccelerator("CmdOrCtrl+Shift+F").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "find-in-project")
 	})
@@ -156,8 +207,8 @@ func buildMenu(app *application.App) *application.Menu {
 		app.Event.Emit(eventMenuCommand, "next-project")
 	})
 	viewMenu.AddSeparator()
-	viewMenu.Add("Toggle Sidebar").SetAccelerator("CmdOrCtrl+B").OnClick(func(_ *application.Context) {
-		app.Event.Emit(eventMenuCommand, "toggle-sidebar")
+	viewMenu.Add("Project Tool Window").SetAccelerator("CmdOrCtrl+1").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "toggle-project")
 	})
 	viewMenu.Add("Toggle Bottom Panel").SetAccelerator("CmdOrCtrl+J").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "toggle-bottom")

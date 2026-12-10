@@ -9,6 +9,11 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "app:focus-lost".
+ */
+export const AppFocusLost = "app:focus-lost";
+
+/**
  * Name of the custom event "lsp:diagnostics".
  */
 export const LspDiagnostics = "lsp:diagnostics";

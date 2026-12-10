@@ -33,6 +33,7 @@
   });
 
   function openCommitPanel() {
+    void ide.handleFocusLossAutoSave();
     ide.sidebarTool = "git";
     ide.sidebarVisible = true;
     void ide.refreshGit();
@@ -42,6 +43,7 @@
     if (ide.bottomVisible && ide.bottomTab === "git") {
       ide.bottomVisible = false;
     } else {
+      void ide.handleFocusLossAutoSave();
       ide.bottomTab = "git";
       ide.bottomVisible = true;
       void ide.refreshGitLog();
@@ -74,6 +76,12 @@
       case "save":
         void ide.saveActiveTab();
         break;
+      case "save-all":
+        void ide.saveAllDirtyTabs(false);
+        break;
+      case "settings":
+        ide.openSettings();
+        break;
       case "close-tab":
         ide.closeActiveTab();
         break;
@@ -86,11 +94,37 @@
       case "next-project":
         ide.nextProject();
         break;
+      case "search-everywhere":
+        void ide.openQuickOpen("all");
+        break;
       case "quick-open":
-        void ide.openQuickOpen();
+        void ide.openQuickOpen("files");
+        break;
+      case "goto-symbol":
+        void ide.openQuickOpen("symbols");
+        break;
+      case "goto-line":
+        ide.openGoToLine();
+        break;
+      case "file-structure":
+        void ide.openFileStructure();
+        break;
+      case "nav-back":
+        void ide.navigateBack();
+        break;
+      case "nav-forward":
+        void ide.navigateForward();
         break;
       case "find-in-project":
         openSearchPanel();
+        break;
+      case "toggle-project":
+        if (ide.sidebarVisible && ide.sidebarTool === "files") {
+          ide.sidebarVisible = false;
+        } else {
+          ide.sidebarTool = "files";
+          ide.sidebarVisible = true;
+        }
         break;
       case "toggle-sidebar":
         ide.sidebarVisible = !ide.sidebarVisible;
@@ -205,6 +239,9 @@
     } else if (key === "o") {
       e.preventDefault();
       void ide.openFolderDialog();
+    } else if (key === "s" && e.altKey) {
+      e.preventDefault();
+      void ide.saveAllDirtyTabs(false);
     } else if (key === "s") {
       e.preventDefault();
       void ide.saveActiveTab();
@@ -340,10 +377,21 @@
       }
     };
     window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("pagehide", onWindowBlur);
+    window.addEventListener("beforeunload", onWindowBlur);
     document.addEventListener("visibilitychange", onVisibilityChange);
     unsubs.push(
       () => window.removeEventListener("blur", onWindowBlur),
+      () => window.removeEventListener("pagehide", onWindowBlur),
+      () => window.removeEventListener("beforeunload", onWindowBlur),
       () => document.removeEventListener("visibilitychange", onVisibilityChange)
+    );
+
+    // Native macOS application/window focus-loss hook (guaranteed even when focus wasn't inside an input!)
+    unsubs.push(
+      Events.On("app:focus-lost", () => {
+        void ide.handleFocusLossAutoSave();
+      })
     );
 
     unsubs.push(

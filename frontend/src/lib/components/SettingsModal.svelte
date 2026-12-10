@@ -226,6 +226,27 @@
 
             <div class="row">
               <div class="r-info">
+                <div class="r-lbl">Line Height</div>
+                <div class="r-desc">Vertical spacing between lines of code in the editor.</div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={String(s.editorLineHeight || 1.5)}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    editorLineHeight: Number((e.currentTarget as HTMLSelectElement).value),
+                  })}
+              >
+                <option value="1.3">1.3 (Compact)</option>
+                <option value="1.45">1.45</option>
+                <option value="1.5">1.5 (Default)</option>
+                <option value="1.65">1.65 (Relaxed)</option>
+                <option value="1.8">1.8 (Spacious)</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
                 <div class="r-lbl">Tab Size</div>
                 <div class="r-desc">Number of spaces per indentation level.</div>
               </div>
@@ -293,8 +314,40 @@
 
             <div class="row">
               <div class="r-info">
+                <div class="r-lbl">Highlight Active Line</div>
+                <div class="r-desc">Subtly highlight the line where the cursor is currently located.</div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.highlightActiveLine}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    highlightActiveLine: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Auto-close Brackets &amp; Quotes</div>
+                <div class="r-desc">Automatically insert matching closing brackets and quotes while typing.</div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.autoCloseBrackets}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    autoCloseBrackets: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
                 <div class="r-lbl">Trim Trailing Whitespace on Save</div>
-                <div class="r-desc">Strip trailing spaces and tabs from every line when saving.</div>
+                <div class="r-desc">Strip trailing spaces and tabs from every line on explicit Save (⌘S).</div>
               </div>
               <input
                 type="checkbox"
@@ -307,12 +360,28 @@
               />
             </div>
 
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Ensure Final Newline on Save</div>
+                <div class="r-desc">End every saved file with a newline character (prevents Git EOF warnings).</div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.ensureFinalNewline}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    ensureFinalNewline: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
             <div class="sub-hdr">Autosave (PyCharm-style)</div>
 
             <div class="row">
               <div class="r-info">
-                <div class="r-lbl">Save files when switching apps, minimizing, or opening Terminal</div>
-                <div class="r-desc">Silently saves dirty files on window blur / tab switch without stealing focus.</div>
+                <div class="r-lbl">Save files on focus change (app switch, minimize, tabs &amp; projects)</div>
+                <div class="r-desc">Uses native macOS app/window focus events — silently saves dirty files without losing cursor or focus.</div>
               </div>
               <input
                 type="checkbox"
@@ -321,6 +390,22 @@
                 onchange={(e) =>
                   void ide.saveSettings({
                     autoSaveOnFocusChange: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Save files before Git operations</div>
+                <div class="r-desc">Automatically flush modified files to disk before Commit, Stage, Stash, Rebase, or Update.</div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.autoSaveBeforeGit}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    autoSaveBeforeGit: (e.currentTarget as HTMLInputElement).checked,
                   })}
               />
             </div>

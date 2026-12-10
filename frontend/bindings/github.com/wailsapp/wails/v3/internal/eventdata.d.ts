@@ -18,6 +18,7 @@ import type * as workspace$0 from "../../../../../scarp/internal/workspace/model
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "app:focus-lost": string;
             "lsp:diagnostics": lsp$0.DiagnosticsEvent;
             "lsp:index-progress": lsp$0.IndexProgressEvent;
             "menu:command": string;

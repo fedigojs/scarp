@@ -10,15 +10,23 @@ export interface AppSettings {
      */
     "editorFontSize": number;
     "editorFontFamily": string;
+
+    /**
+     * 1.2..2.0 (default 1.5)
+     */
+    "editorLineHeight": number;
     "tabSize": number;
     "insertSpaces": boolean;
     "wordWrap": boolean;
     "showLineNumbers": boolean;
+    "highlightActiveLine": boolean;
+    "autoCloseBrackets": boolean;
     "trimTrailingWhitespace": boolean;
+    "ensureFinalNewline": boolean;
 
     /**
      * Autosave (PyCharm-style)
-     * save on app blur / minimize / tab or terminal switch
+     * save on app blur / minimize / tab, project or terminal switch
      */
     "autoSaveOnFocusChange": boolean;
 
@@ -31,6 +39,11 @@ export interface AppSettings {
      * 1..60 seconds (default 2)
      */
     "autoSaveIdleSeconds": number;
+
+    /**
+     * save dirty files before Commit / Stage / Stash / Rebase / Update
+     */
+    "autoSaveBeforeGit": boolean;
 
     /**
      * Git

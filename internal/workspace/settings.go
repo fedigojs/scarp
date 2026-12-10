@@ -9,18 +9,23 @@ import (
 // AppSettings holds persistent user preferences for Scarp (stored in settings.json).
 type AppSettings struct {
 	// Editor
-	EditorFontSize         int    `json:"editorFontSize"`
-	EditorFontFamily       string `json:"editorFontFamily"`
-	TabSize                int    `json:"tabSize"`
-	InsertSpaces           bool   `json:"insertSpaces"`
-	WordWrap               bool   `json:"wordWrap"`
-	ShowLineNumbers        bool   `json:"showLineNumbers"`
-	TrimTrailingWhitespace bool `json:"trimTrailingWhitespace"`
+	EditorFontSize         int     `json:"editorFontSize"`
+	EditorFontFamily       string  `json:"editorFontFamily"`
+	EditorLineHeight       float64 `json:"editorLineHeight"` // 1.2..2.0 (default 1.5)
+	TabSize                int     `json:"tabSize"`
+	InsertSpaces           bool    `json:"insertSpaces"`
+	WordWrap               bool    `json:"wordWrap"`
+	ShowLineNumbers        bool    `json:"showLineNumbers"`
+	HighlightActiveLine    bool    `json:"highlightActiveLine"`
+	AutoCloseBrackets      bool    `json:"autoCloseBrackets"`
+	TrimTrailingWhitespace bool    `json:"trimTrailingWhitespace"`
+	EnsureFinalNewline     bool    `json:"ensureFinalNewline"`
 
 	// Autosave (PyCharm-style)
-	AutoSaveOnFocusChange bool `json:"autoSaveOnFocusChange"` // save on app blur / minimize / tab or terminal switch
+	AutoSaveOnFocusChange bool `json:"autoSaveOnFocusChange"` // save on app blur / minimize / tab, project or terminal switch
 	AutoSaveOnIdle        bool `json:"autoSaveOnIdle"`        // save after idle delay without stealing focus
 	AutoSaveIdleSeconds   int  `json:"autoSaveIdleSeconds"`   // 1..60 seconds (default 2)
+	AutoSaveBeforeGit     bool `json:"autoSaveBeforeGit"`     // save dirty files before Commit / Stage / Stash / Rebase / Update
 
 	// Git
 	GitUpdateStrategy   string `json:"gitUpdateStrategy"`   // "rebase" | "merge"
@@ -40,14 +45,19 @@ func DefaultSettings() AppSettings {
 	return AppSettings{
 		EditorFontSize:         13,
 		EditorFontFamily:       "JetBrains Mono, SF Mono, Menlo, monospace",
+		EditorLineHeight:       1.5,
 		TabSize:                2,
 		InsertSpaces:           true,
 		WordWrap:               false,
 		ShowLineNumbers:        true,
+		HighlightActiveLine:    true,
+		AutoCloseBrackets:      true,
 		TrimTrailingWhitespace: false,
+		EnsureFinalNewline:     true,
 		AutoSaveOnFocusChange:  true,
 		AutoSaveOnIdle:         true,
 		AutoSaveIdleSeconds:    2,
+		AutoSaveBeforeGit:      true,
 
 		GitUpdateStrategy:   "rebase",
 		GitAutoStash:        true,
@@ -68,6 +78,9 @@ func (cfg *AppSettings) normalize() {
 	}
 	if cfg.EditorFontFamily == "" {
 		cfg.EditorFontFamily = def.EditorFontFamily
+	}
+	if cfg.EditorLineHeight < 1.15 || cfg.EditorLineHeight > 2.2 {
+		cfg.EditorLineHeight = def.EditorLineHeight
 	}
 	if cfg.TabSize != 2 && cfg.TabSize != 4 && cfg.TabSize != 8 {
 		cfg.TabSize = def.TabSize
