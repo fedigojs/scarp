@@ -131,13 +131,20 @@
   }
 </script>
 
-{#snippet fileRow(ch: FileChange, staged: boolean, allowDiscard: boolean, indented: boolean)}
+{#snippet chevSvg(open: boolean)}
+  <svg class="chev-svg" class:open viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5">
+    <path d="M4.25 2.5 7.75 6l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
+
+{#snippet fileRow(ch: FileChange, staged: boolean, allowDiscard: boolean, indentLevel: 0 | 1 | 2)}
   {@const code = statusLetter(ch, staged)}
   {@const active = ide.activeDiff?.kind === "working" && ide.activeDiff.relPath === ch.path && ide.activeDiff.staged === staged}
   <div
     class="file-row"
     class:active
-    class:indented
+    class:indent-1={indentLevel === 1}
+    class:indent-2={indentLevel === 2}
     role="button"
     tabindex="0"
     onclick={() => void ide.openWorkingDiff(ch.path, staged)}
@@ -161,7 +168,7 @@
       }}
       title={staged ? "Unstage file" : "Stage file"}
     />
-    <FileIcon name={fileName(ch.path)} size={14} />
+    <FileIcon name={fileName(ch.path)} size={15} />
     <span class="fname" style:color={statusColor(code)}>{fileName(ch.path)}</span>
     {#if !groupByDir && dirName(ch.path)}
       <span class="fdir">{dirName(ch.path)}</span>
@@ -314,8 +321,16 @@
       {#if stagedFiles.length > 0}
         <div class="group">
           <div class="group-hdr">
+            <button type="button" class="chev-btn" onclick={() => (openStaged = !openStaged)} aria-label="Toggle Staged Changes">
+              {@render chevSvg(openStaged)}
+            </button>
+            <input
+              type="checkbox"
+              checked={true}
+              onchange={() => void ide.unstageAll()}
+              title="Unstage all files"
+            />
             <button type="button" class="group-toggle" onclick={() => (openStaged = !openStaged)}>
-              <span class="chev">{openStaged ? "▾" : "▸"}</span>
               <span class="group-title">Staged Changes <span class="cnt">{stagedFiles.length}</span></span>
             </button>
             <button type="button" class="gact" onclick={() => void ide.unstageAll()} title="Unstage All">
@@ -329,8 +344,8 @@
                 {@const collapsed = isDirCollapsed("staged", bucket.dir)}
                 {#if bucket.dir !== "."}
                   <div class="dir-row">
-                    <button type="button" class="dir-chev" onclick={() => toggleDir("staged", bucket.dir)}>
-                      {collapsed ? "▸" : "▾"}
+                    <button type="button" class="chev-btn" onclick={() => toggleDir("staged", bucket.dir)} aria-label="Toggle folder">
+                      {@render chevSvg(!collapsed)}
                     </button>
                     <input
                       type="checkbox"
@@ -338,7 +353,7 @@
                       onchange={() => void ide.unstageFiles(bucket.files.map((f) => f.path))}
                       title="Unstage directory"
                     />
-                    <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={14} />
+                    <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={15} />
                     <button type="button" class="dir-name" onclick={() => toggleDir("staged", bucket.dir)}>
                       {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                     </button>
@@ -346,13 +361,13 @@
                 {/if}
                 {#if !collapsed || bucket.dir === "."}
                   {#each bucket.files as ch (ch.path + ":staged")}
-                    {@render fileRow(ch, true, false, bucket.dir !== ".")}
+                    {@render fileRow(ch, true, false, bucket.dir !== "." ? 2 : 1)}
                   {/each}
                 {/if}
               {/each}
             {:else}
               {#each stagedFiles as ch (ch.path + ":staged")}
-                {@render fileRow(ch, true, false, false)}
+                {@render fileRow(ch, true, false, 0)}
               {/each}
             {/if}
           {/if}
@@ -362,8 +377,17 @@
       <!-- Tracked Changes -->
       <div class="group">
         <div class="group-hdr">
+          <button type="button" class="chev-btn" onclick={() => (openTracked = !openTracked)} aria-label="Toggle Changes">
+            {@render chevSvg(openTracked)}
+          </button>
+          <input
+            type="checkbox"
+            checked={false}
+            disabled={trackedChanges.length === 0}
+            onchange={() => void ide.stageFiles(trackedChanges.map((c) => c.path))}
+            title="Stage all tracked changes"
+          />
           <button type="button" class="group-toggle" onclick={() => (openTracked = !openTracked)}>
-            <span class="chev">{openTracked ? "▾" : "▸"}</span>
             <span class="group-title">Changes <span class="cnt">{trackedChanges.length}</span></span>
           </button>
           {#if trackedChanges.length > 0}
@@ -398,8 +422,8 @@
               {@const collapsed = isDirCollapsed("tracked", bucket.dir)}
               {#if bucket.dir !== "."}
                 <div class="dir-row">
-                  <button type="button" class="dir-chev" onclick={() => toggleDir("tracked", bucket.dir)}>
-                    {collapsed ? "▸" : "▾"}
+                  <button type="button" class="chev-btn" onclick={() => toggleDir("tracked", bucket.dir)} aria-label="Toggle folder">
+                    {@render chevSvg(!collapsed)}
                   </button>
                   <input
                     type="checkbox"
@@ -407,7 +431,7 @@
                     onchange={() => void ide.stageFiles(bucket.files.map((f) => f.path))}
                     title="Stage directory"
                   />
-                  <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={14} />
+                  <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={15} />
                   <button type="button" class="dir-name" onclick={() => toggleDir("tracked", bucket.dir)}>
                     {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                   </button>
@@ -415,13 +439,13 @@
               {/if}
               {#if !collapsed || bucket.dir === "."}
                 {#each bucket.files as ch (ch.path + ":tracked")}
-                  {@render fileRow(ch, false, true, bucket.dir !== ".")}
+                  {@render fileRow(ch, false, true, bucket.dir !== "." ? 2 : 1)}
                 {/each}
               {/if}
             {/each}
           {:else}
             {#each trackedChanges as ch (ch.path + ":tracked")}
-              {@render fileRow(ch, false, true, false)}
+              {@render fileRow(ch, false, true, 0)}
             {/each}
           {/if}
         {/if}
@@ -431,8 +455,16 @@
       {#if unversionedFiles.length > 0}
         <div class="group">
           <div class="group-hdr">
+            <button type="button" class="chev-btn" onclick={() => (openUnversioned = !openUnversioned)} aria-label="Toggle Unversioned Files">
+              {@render chevSvg(openUnversioned)}
+            </button>
+            <input
+              type="checkbox"
+              checked={false}
+              onchange={() => void ide.stageFiles(unversionedFiles.map((c) => c.path))}
+              title="Stage all unversioned files"
+            />
             <button type="button" class="group-toggle" onclick={() => (openUnversioned = !openUnversioned)}>
-              <span class="chev">{openUnversioned ? "▾" : "▸"}</span>
               <span class="group-title unversioned-title">Unversioned Files <span class="cnt">{unversionedFiles.length}</span></span>
             </button>
             <button
@@ -451,8 +483,8 @@
                 {@const collapsed = isDirCollapsed("unv", bucket.dir)}
                 {#if bucket.dir !== "."}
                   <div class="dir-row">
-                    <button type="button" class="dir-chev" onclick={() => toggleDir("unv", bucket.dir)}>
-                      {collapsed ? "▸" : "▾"}
+                    <button type="button" class="chev-btn" onclick={() => toggleDir("unv", bucket.dir)} aria-label="Toggle folder">
+                      {@render chevSvg(!collapsed)}
                     </button>
                     <input
                       type="checkbox"
@@ -460,7 +492,7 @@
                       onchange={() => void ide.stageFiles(bucket.files.map((f) => f.path))}
                       title="Stage directory"
                     />
-                    <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={14} />
+                    <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={15} />
                     <button type="button" class="dir-name" onclick={() => toggleDir("unv", bucket.dir)}>
                       {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                     </button>
@@ -468,13 +500,13 @@
                 {/if}
                 {#if !collapsed || bucket.dir === "."}
                   {#each bucket.files as ch (ch.path + ":unv")}
-                    {@render fileRow(ch, false, true, bucket.dir !== ".")}
+                    {@render fileRow(ch, false, true, bucket.dir !== "." ? 2 : 1)}
                   {/each}
                 {/if}
               {/each}
             {:else}
               {#each unversionedFiles as ch (ch.path + ":unv")}
-                {@render fileRow(ch, false, true, false)}
+                {@render fileRow(ch, false, true, 0)}
               {/each}
             {/if}
           {/if}
@@ -620,38 +652,60 @@
   }
 
   .group-hdr {
-    height: 22px;
+    height: 26px;
     padding: 0 8px 0 6px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 4px;
+    gap: 6px;
+  }
+
+  .group-hdr:hover {
+    background: rgba(255, 255, 255, 0.025);
   }
 
   .group-toggle {
+    flex: 1;
+    min-width: 0;
     display: inline-flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 4px;
-    padding: 1px 4px;
+    padding: 1px 2px;
     border-radius: 2px;
     color: var(--text-secondary);
-    min-width: 0;
+    text-align: left;
   }
 
   .group-toggle:hover {
-    background: var(--bg-hover);
     color: var(--text-primary);
   }
 
-  .chev {
-    font-size: 9px;
-    width: 10px;
-    text-align: center;
+  .chev-btn {
+    width: 15px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: var(--text-muted);
+    flex-shrink: 0;
+    border-radius: 2px;
+  }
+
+  .chev-btn:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .chev-svg {
+    transition: transform 0.1s ease;
+  }
+
+  .chev-svg.open {
+    transform: rotate(90deg);
   }
 
   .group-title {
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
     color: var(--text-secondary);
     display: inline-flex;
@@ -665,7 +719,8 @@
 
   .cnt {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 10.5px;
+    font-weight: 500;
     color: var(--text-muted);
   }
 
@@ -673,6 +728,7 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    flex-shrink: 0;
   }
 
   .gact {
@@ -681,6 +737,7 @@
     padding: 1px 5px;
     border-radius: 2px;
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .gact:hover {
@@ -693,12 +750,12 @@
   }
 
   .dir-row {
-    height: 22px;
-    padding: 0 8px 0 12px;
+    height: 25px;
+    padding: 0 8px 0 22px;
     display: flex;
     align-items: center;
-    gap: 5px;
-    font-size: 11.5px;
+    gap: 7px;
+    font-size: 12px;
     color: var(--text-secondary);
   }
 
@@ -706,30 +763,11 @@
     background: var(--bg-hover);
   }
 
-  .dir-row input[type="checkbox"] {
-    margin: 0;
-    accent-color: var(--accent);
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-
-  .dir-chev {
-    width: 12px;
-    height: 16px;
-    font-size: 9px;
-    color: var(--text-muted);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-
   .dir-name {
     flex: 1;
     min-width: 0;
     text-align: left;
-    font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -737,23 +775,28 @@
   }
 
   .dcnt {
-    margin-left: 4px;
-    font-size: 10px;
+    margin-left: 5px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
     color: var(--text-muted);
   }
 
   .file-row {
-    height: 23px;
-    padding: 0 8px 0 10px;
+    height: 25px;
+    padding: 0 8px 0 27px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     cursor: pointer;
     font-size: 12px;
   }
 
-  .file-row.indented {
-    padding-left: 26px;
+  .file-row.indent-1 {
+    padding-left: 44px;
+  }
+
+  .file-row.indent-2 {
+    padding-left: 62px;
   }
 
   .file-row:hover {
