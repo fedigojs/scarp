@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
   import type { FileChange } from "../../../bindings/scarp/internal/git/models";
+  import FileIcon from "./FileIcon.svelte";
 
   let status = $derived(ide.gitStatus);
   let changes = $derived(status?.changes ?? []);
@@ -160,6 +161,7 @@
       }}
       title={staged ? "Unstage file" : "Stage file"}
     />
+    <FileIcon name={fileName(ch.path)} size={14} />
     <span class="fname" style:color={statusColor(code)}>{fileName(ch.path)}</span>
     {#if !groupByDir && dirName(ch.path)}
       <span class="fdir">{dirName(ch.path)}</span>
@@ -336,6 +338,7 @@
                       onchange={() => void ide.unstageFiles(bucket.files.map((f) => f.path))}
                       title="Unstage directory"
                     />
+                    <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={14} />
                     <button type="button" class="dir-name" onclick={() => toggleDir("staged", bucket.dir)}>
                       {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                     </button>
@@ -404,6 +407,7 @@
                     onchange={() => void ide.stageFiles(bucket.files.map((f) => f.path))}
                     title="Stage directory"
                   />
+                  <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={14} />
                   <button type="button" class="dir-name" onclick={() => toggleDir("tracked", bucket.dir)}>
                     {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                   </button>
@@ -456,6 +460,7 @@
                       onchange={() => void ide.stageFiles(bucket.files.map((f) => f.path))}
                       title="Stage directory"
                     />
+                    <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={14} />
                     <button type="button" class="dir-name" onclick={() => toggleDir("unv", bucket.dir)}>
                       {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                     </button>

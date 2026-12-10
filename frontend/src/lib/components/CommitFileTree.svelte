@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CommitFileChange } from "../../../bindings/scarp/internal/git/models";
   import CommitFileTree from "./CommitFileTree.svelte";
+  import FileIcon from "./FileIcon.svelte";
 
   export interface FileTreeGroup {
     key: string;
@@ -66,9 +67,7 @@
     onclick={() => (collapsed = !collapsed)}
   >
     <span class="chev" class:open={!collapsed}>▸</span>
-    <svg class="ficon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.35">
-      <path d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z" />
-    </svg>
+    <FileIcon name={node.name} isDir={true} open={!collapsed} size={14} />
     <span class="dname">{node.name}</span>
     <span class="dcnt">{node.totalFiles} {node.totalFiles === 1 ? "file" : "files"}</span>
   </button>
@@ -96,8 +95,9 @@
       onclick={() => onSelectFile(f.path)}
       ondblclick={() => onDoubleClickFile?.(f.path)}
     >
-      <span class="fst" style:color={statusColor(f.status)}>{f.status}</span>
+      <FileIcon name={baseName(f.path)} size={14} />
       <span class="fname" style:color={statusColor(f.status)}>{baseName(f.path)}</span>
+      <span class="fst" style:color={statusColor(f.status)}>{f.status}</span>
       {#if f.additions > 0 || f.deletions > 0}
         <span class="fstat">
           {#if f.additions > 0}<span class="add">+{f.additions}</span>{/if}
@@ -143,11 +143,6 @@
 
   .chev.open {
     transform: rotate(90deg);
-  }
-
-  .ficon {
-    color: #778199;
-    flex-shrink: 0;
   }
 
   .dname {

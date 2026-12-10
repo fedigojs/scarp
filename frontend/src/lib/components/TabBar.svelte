@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
-  import { getFileBadgeColor } from "../editor/languages";
+  import FileIcon from "./FileIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
   let breadcrumbs = $derived(
@@ -79,7 +79,7 @@
             if (e.key === "Enter") ide.activeTabId = tab.id;
           }}
         >
-          <span class="dot" style:background={getFileBadgeColor(tab.name)}></span>
+          <FileIcon name={tab.name} size={14} />
           <span class="label">{tab.name}</span>
           {#if tab.dirty}
             <span class="dirty" title="Unsaved changes"></span>
@@ -104,6 +104,9 @@
         {#each breadcrumbs as part, i}
           {#if i > 0}
             <span class="crumb-sep">/</span>
+          {/if}
+          {#if i === breadcrumbs.length - 1}
+            <FileIcon name={part} size={13} />
           {/if}
           <span class="crumb" class:leaf={i === breadcrumbs.length - 1}>{part}</span>
         {/each}
@@ -222,13 +225,6 @@
     bottom: 0;
     height: 2px;
     background: var(--accent);
-  }
-
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
   }
 
   .label {

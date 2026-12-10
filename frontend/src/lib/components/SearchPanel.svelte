@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+  import FileIcon from "./FileIcon.svelte";
 
   let showReplace = $state(false);
   let confirmReplaceAll = $state(false);
@@ -121,6 +122,7 @@
       {#each ide.activeProject.searchResults?.files ?? [] as fileRes (fileRes.path)}
         <div class="file-group">
           <div class="file-hdr" title={fileRes.relPath}>
+            <FileIcon name={fileRes.name} size={14} />
             <span class="fname">{fileRes.name}</span>
             <span class="fpath">{fileRes.relPath}</span>
             <span class="fcnt">{(fileRes.matches ?? []).length}</span>

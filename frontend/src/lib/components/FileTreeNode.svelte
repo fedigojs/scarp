@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
-  import { getFileBadgeColor } from "../editor/languages";
   import type { FileEntry } from "../../../bindings/scarp/internal/workspace/models";
   import FileTreeNode from "./FileTreeNode.svelte";
+  import FileIcon from "./FileIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
   interface Props {
@@ -175,12 +175,10 @@
           <path d="M4.25 2.5 7.75 6l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
-      <svg class="folder-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
-        <path d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z" />
-      </svg>
+      <FileIcon name={entry.name} isDir={true} open={isExpanded} size={15} />
     {:else}
       <span class="chevron spacer"></span>
-      <span class="file-dot" style:background={getFileBadgeColor(entry.name)}></span>
+      <FileIcon name={entry.name} isDir={false} size={15} />
     {/if}
 
     {#if renaming}
@@ -315,19 +313,6 @@
 
   .chevron.spacer {
     width: 11px;
-  }
-
-  .folder-icon {
-    color: #79839a;
-    flex-shrink: 0;
-  }
-
-  .file-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    margin: 0 3px;
   }
 
   .name {

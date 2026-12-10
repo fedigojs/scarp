@@ -2,6 +2,7 @@
   import { ide } from "../state/ide.svelte";
   import GitLogPanel from "./GitLogPanel.svelte";
   import TerminalPanel from "./TerminalPanel.svelte";
+  import FileIcon from "./FileIcon.svelte";
 
   let terminalMounted = $state(false);
   let labelOpen = $state(false);
@@ -193,6 +194,7 @@
             {#each ide.projectProblems as grp (grp.filePath)}
               <div class="p-group">
                 <div class="p-file-hdr">
+                  <FileIcon name={grp.fileName} size={14} />
                   <span class="p-fname">{grp.fileName}</span>
                   <span class="p-frel">{grp.relPath}</span>
                   <span class="pill">{grp.items.length}</span>

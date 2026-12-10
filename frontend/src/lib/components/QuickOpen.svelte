@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
-  import { getFileBadgeColor } from "../editor/languages";
+  import FileIcon from "./FileIcon.svelte";
 
   type TabMode = "all" | "files" | "actions" | "recent";
 
@@ -298,7 +298,6 @@
           kind: "file",
           title: f.name,
           subtitle: f.relPath,
-          color: getFileBadgeColor(f.name),
           run: () => void ide.openFile(f.path),
         }));
       }
@@ -315,7 +314,6 @@
               kind: "file",
               title: f.name,
               subtitle: f.relPath,
-              color: getFileBadgeColor(f.name),
               run: () => void ide.openFile(f.path),
             },
           });
@@ -347,7 +345,6 @@
           kind: "file",
           title: f.name,
           subtitle: f.relPath,
-          color: getFileBadgeColor(f.name),
           run: () => void ide.openFile(f.path),
         });
       }
@@ -503,7 +500,7 @@
               onclick={() => choose(item)}
             >
               {#if item.kind === "file"}
-                <span class="dot" style:background={item.color}></span>
+                <FileIcon name={item.title} size={14} />
               {:else if item.kind === "project"}
                 <span class="kind-badge proj">PROJ</span>
               {:else}
@@ -632,13 +629,6 @@
 
   .item.selected {
     background: #2e436e;
-  }
-
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
   }
 
   .kind-badge {
