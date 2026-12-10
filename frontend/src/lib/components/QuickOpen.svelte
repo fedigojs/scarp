@@ -126,14 +126,9 @@
       {
         id: "act:docker",
         kind: "action",
-        title: "Open Docker Containers (Local & Remote)",
-        subtitle: "Compose stacks, logs, exec shell, images & volumes",
-        run: () => {
-          ide.sidebarTool = "docker";
-          ide.sidebarVisible = true;
-          void ide.refreshSSHHosts();
-          void ide.refreshDocker(ide.activeProject?.remoteHost ?? "");
-        },
+        title: "Open Docker Services (Local & Remote)",
+        subtitle: "Compose stacks, live logs, exec shell, inspect, images & volumes",
+        run: () => ide.openDockerPanel(),
       },
       {
         id: "act:reindex",

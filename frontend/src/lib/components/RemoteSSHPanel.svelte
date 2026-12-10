@@ -288,11 +288,7 @@
               type="button"
               class="mini-btn"
               title="Manage Docker on this Server"
-              onclick={() => {
-                ide.sidebarTool = "docker";
-                ide.sidebarVisible = true;
-                void ide.refreshDocker(h.alias);
-              }}
+              onclick={() => ide.openDockerPanel(h.alias)}
             >
               Docker
             </button>

@@ -207,8 +207,8 @@ export interface NavLocation {
   col: number;
 }
 
-export type SidebarTool = "files" | "search" | "git" | "remote" | "docker";
-export type BottomTab = "git" | "console" | "problems" | "history" | "terminal" | "docker-logs" | "activity";
+export type SidebarTool = "files" | "search" | "git" | "remote";
+export type BottomTab = "git" | "console" | "problems" | "history" | "terminal" | "docker" | "activity";
 
 export interface DockerLogStreamState {
   streamId: string;
@@ -4954,13 +4954,19 @@ class IDEStore {
     }
   }
 
-  async openDockerLogs(container: string, tailLines = 250) {
+  openDockerPanel(hostAlias?: string) {
+    this.bottomTab = "docker";
+    this.bottomVisible = true;
+    const target = hostAlias !== undefined ? hostAlias : (this.activeProject?.remoteHost ?? "");
+    void this.refreshSSHHosts();
+    void this.refreshDocker(target);
+  }
+
+  async streamDockerLogsInline(container: string, tailLines = 250) {
     const target = this.dockerTargetHost;
     if (this.dockerLogStream?.streamId) {
       void RemoteService.StopContainerLogs(this.dockerLogStream.streamId).catch(() => {});
     }
-    this.bottomTab = "docker-logs";
-    this.bottomVisible = true;
     try {
       const streamId = await RemoteService.StartContainerLogs(target, container, tailLines);
       this.dockerLogStream = {
@@ -4979,6 +4985,12 @@ class IDEStore {
         group: "Docker",
       });
     }
+  }
+
+  async openDockerLogs(container: string, tailLines = 250) {
+    this.bottomTab = "docker";
+    this.bottomVisible = true;
+    await this.streamDockerLogsInline(container, tailLines);
   }
 
   async stopDockerLogs() {
