@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import { ide } from "../state/ide.svelte";
   import FileIcon from "./FileIcon.svelte";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import type { SSHHost } from "../../../bindings/scarp/internal/remote/models";
 
+  let filterText = $state("");
   let formOpen = $state(false);
   let editingAlias = $state("");
   let fAlias = $state("");
@@ -15,7 +17,7 @@
   let fForwardAgent = $state(false);
   let savingHost = $state(false);
 
-  let confirmDeleteHost = $state<string | null>(null);
+  let ctxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   let confirmDeleteFile = $state<string | null>(null);
 
   let pathInput = $state("~");
@@ -23,6 +25,17 @@
   let createName = $state("");
   let renamingPath = $state<string | null>(null);
   let renameValue = $state("");
+
+  let filteredHosts = $derived.by(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return ide.sshHosts;
+    return ide.sshHosts.filter(
+      (h) =>
+        h.alias.toLowerCase().includes(q) ||
+        h.hostName.toLowerCase().includes(q) ||
+        h.user.toLowerCase().includes(q)
+    );
+  });
 
   $effect(() => {
     pathInput = ide.remoteDirPath || "~";
@@ -79,13 +92,49 @@
     }
   }
 
-  function handleDeleteHost(alias: string) {
-    if (confirmDeleteHost === alias) {
-      confirmDeleteHost = null;
-      void ide.deleteSSHHost(alias);
-    } else {
-      confirmDeleteHost = alias;
-    }
+  function openHostMenu(e: MouseEvent, h: SSHHost) {
+    e.preventDefault();
+    const items: ContextMenuItem[] = [
+      {
+        label: "Connect in New Project Tab",
+        action: () => void ide.connectRemoteTab(h.alias),
+      },
+      {
+        label: "Choose Folder...",
+        action: () => ide.openRemoteFolderPicker(h.alias),
+      },
+      {
+        label: "Open SSH Terminal",
+        action: () => ide.openSSHTerminal(h.alias),
+      },
+      {
+        label: "Open Docker Services",
+        action: () => ide.openDockerPanel(h.alias),
+      },
+      {
+        label: "Quick Browse Files in Sidebar",
+        action: () => void ide.connectSSHHost(h.alias),
+      },
+      { divider: true },
+      ...(h.connected
+        ? [
+            {
+              label: "Disconnect Session",
+              action: () => void ide.disconnectSSHHost(h.alias),
+            },
+          ]
+        : []),
+      {
+        label: "Edit Host...",
+        action: () => startEditHost(h),
+      },
+      {
+        label: "Remove from ~/.ssh/config",
+        danger: true,
+        action: () => void ide.deleteSSHHost(h.alias),
+      },
+    ];
+    ctxMenu = { x: e.clientX, y: e.clientY, items };
   }
 
   function goParentDir() {
@@ -137,16 +186,21 @@
   <div class="panel-header">
     <span class="title">REMOTE SSH</span>
     <div class="tools">
-      <button type="button" class="tool-btn" title="Add SSH Host" onclick={startAddHost}>
-        + Host
+      <button type="button" class="icon-btn" title="Add SSH Host" onclick={startAddHost}>
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M8 3.2v9.6M3.2 8h9.6" stroke-linecap="round" />
+        </svg>
       </button>
       <button
         type="button"
-        class="tool-btn"
-        title="Edit ~/.ssh/config in Editor"
+        class="icon-btn"
+        title="Edit ~/.ssh/config"
         onclick={() => void ide.openSSHConfigFile()}
       >
-        Config
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.35">
+          <path d="M4 2h5.2L12.5 5.3V14H4V2Z" />
+          <path d="M6.2 8h3.6M6.2 10.6h2.6" stroke-linecap="round" />
+        </svg>
       </button>
       <button
         type="button"
@@ -154,14 +208,22 @@
         title="Reload ~/.ssh/config"
         onclick={() => void ide.refreshSSHHosts()}
       >
-        ↻
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M13 8a5 5 0 1 1-1.35-3.42M13 3v2.5h-2.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </button>
     </div>
   </div>
 
+  {#if ide.sshHosts.length > 5 && !formOpen}
+    <div class="filter-wrap">
+      <input class="filter-input" bind:value={filterText} placeholder="Filter servers..." />
+    </div>
+  {/if}
+
   {#if formOpen}
     <div class="host-form">
-      <div class="form-title">{editingAlias ? `Edit Host: ${editingAlias}` : "New SSH Host (~/.ssh/config)"}</div>
+      <div class="form-title">{editingAlias ? `Edit Host: ${editingAlias}` : "New SSH Host"}</div>
       <div class="field-row">
         <label class="field">
           <span>Alias</span>
@@ -173,8 +235,8 @@
         </label>
       </div>
       <label class="field">
-        <span>HostName (IP / Domain)</span>
-        <input bind:value={fHostName} placeholder="10.0.1.42 or server.example.com" />
+        <span>HostName</span>
+        <input bind:value={fHostName} placeholder="10.0.1.42 or host.example.com" />
       </label>
       <label class="field">
         <span>User</span>
@@ -200,7 +262,7 @@
           disabled={savingHost || !fAlias.trim() || !fHostName.trim()}
           onclick={() => void submitHost()}
         >
-          {savingHost ? "Saving..." : "Save Host"}
+          {savingHost ? "Saving..." : "Save"}
         </button>
       </div>
     </div>
@@ -209,100 +271,84 @@
   <div class="hosts-section" class:split={!!ide.activeRemoteHost}>
     {#if ide.sshHosts.length === 0}
       <div class="empty">
-        No hosts in <code>~/.ssh/config</code>. Click <strong>+ Host</strong> or open <strong>Config</strong> to add a server.
+        No hosts in <code>~/.ssh/config</code>. Click <strong>+</strong> to add a server.
       </div>
+    {:else if filteredHosts.length === 0}
+      <div class="empty">No matching servers.</div>
     {:else}
-      {#each ide.sshHosts as h (h.alias)}
+      {#each filteredHosts as h (h.alias)}
         {@const info = ide.sshConnectedInfo[h.alias]}
-        {@const isActive = ide.activeRemoteHost === h.alias}
+        {@const isOpenTab = ide.projects.some((p) => p.remoteHost === h.alias)}
         {@const savedDirs = ide.remoteRecentByHost[h.alias] ?? []}
-        <div class="host-card" class:active={isActive}>
+        <div class="host-group" class:connected={h.connected || isOpenTab}>
           <div
-            class="host-main"
+            class="host-row"
+            class:active={ide.activeProject?.remoteHost === h.alias}
             role="button"
             tabindex="0"
+            title={`Click to connect · Right-click for options\n${h.user ? `${h.user}@` : ""}${h.hostName}${h.port && h.port !== 22 ? `:${h.port}` : ""}`}
             onclick={() => void ide.connectRemoteTab(h.alias)}
+            oncontextmenu={(e) => openHostMenu(e, h)}
             onkeydown={(e) => {
               if (e.key === "Enter") void ide.connectRemoteTab(h.alias);
             }}
           >
             <span class="dot" class:online={h.connected}></span>
-            <div class="host-meta">
-              <div class="host-name-row">
+            <div class="host-text">
+              <div class="host-line1">
                 <span class="host-alias">{h.alias}</span>
                 {#if info?.latencyMs}
                   <span class="latency">{info.latencyMs}ms</span>
                 {/if}
-                {#if info?.hasDocker}
-                  <span class="badge">Docker</span>
-                {/if}
               </div>
               <div class="host-sub">
                 {h.user ? `${h.user}@` : ""}{h.hostName}{h.port && h.port !== 22 ? `:${h.port}` : ""}
-                {#if h.proxyJump}
-                  · via {h.proxyJump}
-                {/if}
               </div>
             </div>
-          </div>
 
-          <div class="host-actions">
-            <button
-              type="button"
-              class="mini-btn accent"
-              disabled={ide.remoteBusy}
-              title="Connect in a new Project Tab (then choose or restore folder)"
-              onclick={() => void ide.connectRemoteTab(h.alias)}
-            >
-              Connect
-            </button>
-            {#if h.connected}
+            <div class="hover-acts">
               <button
                 type="button"
-                class="mini-btn"
-                title="Disconnect ControlMaster session"
-                onclick={() => void ide.disconnectSSHHost(h.alias)}
+                class="hact"
+                title="Open SSH Terminal"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  ide.openSSHTerminal(h.alias);
+                }}
               >
-                Disconnect
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.45">
+                  <path d="M2.5 4.5 6.2 8 2.5 11.5M7.5 11.5h6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
               </button>
-            {:else}
               <button
                 type="button"
-                class="mini-btn"
-                disabled={ide.remoteBusy}
-                title="Quick Browse in Sidebar"
-                onclick={() => void ide.connectSSHHost(h.alias)}
+                class="hact"
+                title="Open Docker Services"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  ide.openDockerPanel(h.alias);
+                }}
               >
-                Browse
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3">
+                  <rect x="2.4" y="6.8" width="2.4" height="2.3" rx="0.2" />
+                  <rect x="5.5" y="6.8" width="2.4" height="2.3" rx="0.2" />
+                  <rect x="8.6" y="6.8" width="2.4" height="2.3" rx="0.2" />
+                  <rect x="5.5" y="3.9" width="2.4" height="2.3" rx="0.2" />
+                  <path d="M1.8 10.2h11.2c.4 1.8-1 3.3-4.1 3.3H5.2c-2.1 0-3.4-1.2-3.4-3.3Z" />
+                </svg>
               </button>
-            {/if}
-            <button
-              type="button"
-              class="mini-btn"
-              title="Open Interactive SSH Terminal"
-              onclick={() => ide.openSSHTerminal(h.alias)}
-            >
-              &gt;_
-            </button>
-            <button
-              type="button"
-              class="mini-btn"
-              title="Manage Docker on this Server"
-              onclick={() => ide.openDockerPanel(h.alias)}
-            >
-              Docker
-            </button>
-            <button type="button" class="mini-btn" title="Edit Host" onclick={() => startEditHost(h)}>
-              Edit
-            </button>
-            <button
-              type="button"
-              class="mini-btn danger"
-              title={confirmDeleteHost === h.alias ? "Click again to confirm delete" : "Remove Host from ~/.ssh/config"}
-              onclick={() => handleDeleteHost(h.alias)}
-            >
-              {confirmDeleteHost === h.alias ? "Sure?" : "×"}
-            </button>
+              <button
+                type="button"
+                class="hact"
+                title="More Actions..."
+                onclick={(e) => {
+                  e.stopPropagation();
+                  openHostMenu(e, h);
+                }}
+              >
+                ⋯
+              </button>
+            </div>
           </div>
 
           {#if savedDirs.length > 0}
@@ -312,7 +358,7 @@
                   <button
                     type="button"
                     class="saved-dir-btn"
-                    title={`Open ${h.alias}:${dir} in Project Tab`}
+                    title={`Open ${h.alias}:${dir}`}
                     onclick={() => void ide.openRemoteProject(h.alias, dir)}
                   >
                     <FileIcon name={dir} isDir={true} size={12} />
@@ -392,7 +438,6 @@
           type="button"
           class="open-proj-btn"
           disabled={ide.remoteBusy}
-          title={`Open ${ide.activeRemoteHost}:${ide.remoteDirPath} in a full Scarp project tab`}
           onclick={() => void ide.openRemoteProject(ide.activeRemoteHost!, ide.remoteDirPath)}
         >
           Open Folder as Project Tab
@@ -400,9 +445,7 @@
       </div>
 
       <div class="path-bar">
-        <button type="button" class="up-btn" title="Parent Directory" onclick={goParentDir}>
-          ↑
-        </button>
+        <button type="button" class="up-btn" title="Parent Directory" onclick={goParentDir}>↑</button>
         <input
           class="path-input"
           bind:value={pathInput}
@@ -454,7 +497,7 @@
                 <button
                   type="button"
                   class="file-main"
-                  title={`${entry.path} (${entry.mode})`}
+                  title={entry.path}
                   onclick={() => {
                     if (entry.isDir) {
                       void ide.browseRemoteDir(ide.activeRemoteHost!, entry.path);
@@ -474,7 +517,7 @@
                     <button
                       type="button"
                       class="row-btn"
-                      title="Open this folder as a Remote Project Tab"
+                      title="Open folder as Remote Project Tab"
                       onclick={() => void ide.openRemoteProject(ide.activeRemoteHost!, entry.path)}
                     >
                       ↗
@@ -516,6 +559,15 @@
   {/if}
 </div>
 
+{#if ctxMenu}
+  <ContextMenu
+    x={ctxMenu.x}
+    y={ctxMenu.y}
+    items={ctxMenu.items}
+    onClose={() => (ctxMenu = null)}
+  />
+{/if}
+
 <style>
   .remote-panel {
     height: 100%;
@@ -527,8 +579,8 @@
 
   .panel-header,
   .explorer-header {
-    height: 30px;
-    padding: 0 8px 0 10px;
+    height: 31px;
+    padding: 0 6px 0 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -538,10 +590,10 @@
 
   .title,
   .exp-title {
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.05em;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -550,28 +602,12 @@
   .tools {
     display: flex;
     align-items: center;
-    gap: 4px;
-  }
-
-  .tool-btn {
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 3px;
-    font-size: 10.5px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-secondary);
-  }
-
-  .tool-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
+    gap: 2px;
   }
 
   .icon-btn {
-    min-width: 20px;
-    height: 20px;
-    padding: 0 4px;
+    width: 21px;
+    height: 21px;
     border-radius: 3px;
     font-size: 11px;
     color: var(--text-muted);
@@ -583,6 +619,28 @@
   .icon-btn:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .filter-wrap {
+    padding: 5px 6px 3px;
+    flex-shrink: 0;
+  }
+
+  .filter-input {
+    width: 100%;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-editor);
+    color: var(--text-primary);
+    font-size: 11px;
+    outline: none;
+    user-select: text;
+  }
+
+  .filter-input:focus {
+    border-color: var(--accent);
   }
 
   .host-form {
@@ -624,7 +682,7 @@
   }
 
   .field input {
-    height: 24px;
+    height: 23px;
     padding: 0 6px;
     border-radius: 3px;
     border: 1px solid var(--border-strong);
@@ -657,7 +715,7 @@
 
   .btn-primary,
   .btn-secondary {
-    height: 23px;
+    height: 22px;
     padding: 0 9px;
     border-radius: 3px;
     font-size: 11px;
@@ -671,7 +729,6 @@
 
   .btn-primary:disabled {
     opacity: 0.5;
-    cursor: default;
   }
 
   .btn-secondary {
@@ -684,10 +741,10 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 6px;
+    padding: 4px 4px 12px;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 1px;
   }
 
   .hosts-section.split {
@@ -696,56 +753,60 @@
     flex-shrink: 0;
   }
 
-  .host-card {
-    border: 1px solid var(--border-subtle);
-    border-radius: 4px;
-    background: var(--bg-editor);
-    padding: 6px 7px;
+  .host-group {
     display: flex;
     flex-direction: column;
-    gap: 5px;
   }
 
-  .host-card.active {
-    border-color: rgba(78, 142, 247, 0.55);
-    background: rgba(78, 142, 247, 0.07);
-  }
-
-  .host-main {
+  .host-row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 7px;
+    padding: 4px 6px 4px 8px;
+    border-radius: 4px;
     cursor: pointer;
+    position: relative;
+  }
+
+  .host-row:hover {
+    background: var(--bg-hover);
+  }
+
+  .host-row.active {
+    background: var(--bg-active);
   }
 
   .dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
-    background: #555e70;
-    margin-top: 4px;
+    background: #4e5668;
     flex-shrink: 0;
   }
 
   .dot.online {
     background: #4fb878;
-    box-shadow: 0 0 6px rgba(79, 184, 120, 0.55);
+    box-shadow: 0 0 5px rgba(79, 184, 120, 0.55);
   }
 
-  .host-meta {
+  .host-text {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
   }
 
-  .host-name-row {
+  .host-line1 {
     display: flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
   }
 
   .host-alias {
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -755,19 +816,12 @@
   .latency {
     font-size: 9.5px;
     font-family: var(--font-mono);
-    color: var(--text-muted);
-  }
-
-  .badge {
-    font-size: 9.5px;
-    padding: 0 4px;
-    border-radius: 2px;
-    background: rgba(78, 142, 247, 0.18);
-    color: #8ab4f8;
+    color: #6cd192;
+    flex-shrink: 0;
   }
 
   .host-sub {
-    font-size: 10.5px;
+    font-size: 10px;
     font-family: var(--font-mono);
     color: var(--text-muted);
     overflow: hidden;
@@ -775,24 +829,43 @@
     white-space: nowrap;
   }
 
-  .host-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+  .hover-acts {
+    display: none;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .host-row:hover .hover-acts {
+    display: inline-flex;
+  }
+
+  .hact {
+    width: 20px;
+    height: 20px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  .hact:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
   }
 
   .saved-dirs {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding-top: 4px;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    padding: 0 4px 2px 21px;
   }
 
   .saved-dir-row {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
     height: 20px;
     border-radius: 3px;
   }
@@ -812,7 +885,7 @@
     text-align: left;
     font-family: var(--font-mono);
     font-size: 10.5px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .saved-dir-btn:hover {
@@ -843,33 +916,6 @@
     background: rgba(222, 93, 104, 0.18);
   }
 
-  .mini-btn {
-    height: 19px;
-    padding: 0 6px;
-    border-radius: 3px;
-    font-size: 10px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-secondary);
-  }
-
-  .mini-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .mini-btn.accent {
-    background: rgba(78, 142, 247, 0.16);
-    border-color: rgba(78, 142, 247, 0.4);
-    color: #8ab4f8;
-  }
-
-  .mini-btn.danger:hover {
-    background: rgba(222, 93, 104, 0.2);
-    border-color: rgba(222, 93, 104, 0.5);
-    color: #f08992;
-  }
-
   .explorer-section {
     flex: 1;
     min-height: 0;
@@ -879,15 +925,6 @@
     overflow: hidden;
   }
 
-  .path-bar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 5px 6px;
-    border-bottom: 1px solid var(--border-subtle);
-    background: var(--bg-bar);
-  }
-
   .open-proj-bar {
     padding: 6px 6px 2px;
     background: var(--bg-bar);
@@ -895,7 +932,7 @@
 
   .open-proj-btn {
     width: 100%;
-    height: 24px;
+    height: 23px;
     border-radius: 4px;
     font-size: 11px;
     font-weight: 600;
@@ -907,31 +944,44 @@
     background: #4278e6;
   }
 
-  .open-proj-btn:disabled {
-    opacity: 0.5;
+  .path-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-bar);
   }
 
   .up-btn,
-  .go-btn {
-    height: 22px;
+  .go-btn,
+  .mini-btn {
+    height: 21px;
     padding: 0 6px;
     border-radius: 3px;
-    font-size: 11px;
+    font-size: 10.5px;
     background: var(--bg-elevated);
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
   }
 
   .up-btn:hover,
-  .go-btn:hover {
+  .go-btn:hover,
+  .mini-btn:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .mini-btn.accent {
+    background: rgba(78, 142, 247, 0.16);
+    border-color: rgba(78, 142, 247, 0.4);
+    color: #8ab4f8;
   }
 
   .path-input {
     flex: 1;
     min-width: 0;
-    height: 22px;
+    height: 21px;
     padding: 0 6px;
     border-radius: 3px;
     border: 1px solid var(--border-subtle);
@@ -979,7 +1029,7 @@
   .file-row {
     display: flex;
     align-items: center;
-    height: 24px;
+    height: 23px;
     padding: 0 6px 0 8px;
   }
 
