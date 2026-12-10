@@ -17,5 +17,6 @@ export type {
     RemoteDirListing,
     RemoteFileContent,
     RemoteFileEntry,
+    RemoteProjectInfo,
     SSHHost
 } from "./models.js";

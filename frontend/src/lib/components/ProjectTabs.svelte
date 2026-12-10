@@ -55,6 +55,11 @@
           </button>
 
           <span class="tab-center">
+            {#if project.remoteHost}
+              <span class="ssh-badge" title={`SSH Remote Project (${project.remoteHost}:${project.remoteRoot})`}>
+                SSH:{project.remoteHost}
+              </span>
+            {/if}
             <span class="title">{tabTitle(project)}</span>
             {#if dirty}
               <span class="dirty-dot" title="Unsaved files"></span>
@@ -210,5 +215,19 @@
   .add-btn:hover {
     background: rgba(255, 255, 255, 0.07);
     color: var(--text-primary);
+  }
+
+  .ssh-badge {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 0 5px;
+    height: 15px;
+    line-height: 15px;
+    border-radius: 3px;
+    background: rgba(79, 184, 120, 0.18);
+    border: 1px solid rgba(79, 184, 120, 0.42);
+    color: #7de0a8;
+    flex-shrink: 0;
   }
 </style>

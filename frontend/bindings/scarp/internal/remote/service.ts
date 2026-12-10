@@ -12,6 +12,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as git$0 from "../git/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as workspace$0 from "../workspace/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -107,6 +114,14 @@ export function ListSSHHosts(): $CancellablePromise<$models.SSHHost[] | null> {
 }
 
 /**
+ * QuickOpenRemoteFiles lists up to limit project files under remoteRoot on alias for Cmd+P / Double Shift.
+ * Entry paths are returned in canonical "ssh://<alias><absPath>" form so ide.openFile opens them seamlessly.
+ */
+export function QuickOpenRemoteFiles(alias: string, remoteRoot: string, limit: number): $CancellablePromise<workspace$0.QuickOpenEntry[] | null> {
+    return $Call.ByID(272793164, alias, remoteRoot, limit);
+}
+
+/**
  * ReadRemoteFile reads a remote text file over SSH (up to 2 MiB, detects binary files safely).
  */
 export function ReadRemoteFile(alias: string, remotePath: string): $CancellablePromise<$models.RemoteFileContent | null> {
@@ -118,6 +133,84 @@ export function ReadRemoteFile(alias: string, remotePath: string): $CancellableP
  */
 export function ReadSSHConfig(): $CancellablePromise<string> {
     return $Call.ByID(979044136);
+}
+
+/**
+ * RemoteGitBranches lists local and remote branches on the SSH host.
+ */
+export function RemoteGitBranches(alias: string, remoteRoot: string): $CancellablePromise<git$0.BranchInfo[] | null> {
+    return $Call.ByID(439464646, alias, remoteRoot);
+}
+
+export function RemoteGitCheckout(alias: string, remoteRoot: string, branch: string): $CancellablePromise<void> {
+    return $Call.ByID(3894226098, alias, remoteRoot, branch);
+}
+
+export function RemoteGitCommit(alias: string, remoteRoot: string, message: string, amend: boolean): $CancellablePromise<string> {
+    return $Call.ByID(250912651, alias, remoteRoot, message, amend);
+}
+
+/**
+ * RemoteGitCommitDetail fetches full commit metadata and touched files on the remote server.
+ */
+export function RemoteGitCommitDetail(alias: string, remoteRoot: string, hash: string): $CancellablePromise<git$0.CommitDetail | null> {
+    return $Call.ByID(4021692986, alias, remoteRoot, hash);
+}
+
+/**
+ * RemoteGitCommitFileDiff returns side-by-side before/after file content for a single file in a remote commit.
+ */
+export function RemoteGitCommitFileDiff(alias: string, remoteRoot: string, hash: string, relPath: string): $CancellablePromise<git$0.FileDiff | null> {
+    return $Call.ByID(3725393914, alias, remoteRoot, hash, relPath);
+}
+
+export function RemoteGitCreateBranch(alias: string, remoteRoot: string, name: string, startPoint: string): $CancellablePromise<void> {
+    return $Call.ByID(584430498, alias, remoteRoot, name, startPoint);
+}
+
+export function RemoteGitDiscard(alias: string, remoteRoot: string, paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2431386840, alias, remoteRoot, paths);
+}
+
+export function RemoteGitFetch(alias: string, remoteRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(1950038290, alias, remoteRoot);
+}
+
+/**
+ * RemoteGitLog returns recent commit history from the remote repository.
+ */
+export function RemoteGitLog(alias: string, remoteRoot: string, branchFilter: string, search: string, limit: number): $CancellablePromise<git$0.CommitEntry[] | null> {
+    return $Call.ByID(2426200532, alias, remoteRoot, branchFilter, search, limit);
+}
+
+export function RemoteGitPull(alias: string, remoteRoot: string, rebase: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2524709741, alias, remoteRoot, rebase);
+}
+
+export function RemoteGitPush(alias: string, remoteRoot: string, force: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2428722454, alias, remoteRoot, force);
+}
+
+export function RemoteGitStage(alias: string, remoteRoot: string, paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2541999752, alias, remoteRoot, paths);
+}
+
+/**
+ * RemoteGitStatus inspects Git status in remoteRoot on an SSH host.
+ */
+export function RemoteGitStatus(alias: string, remoteRoot: string): $CancellablePromise<git$0.RepoStatus | null> {
+    return $Call.ByID(4145991904, alias, remoteRoot);
+}
+
+export function RemoteGitUnstage(alias: string, remoteRoot: string, paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3206336325, alias, remoteRoot, paths);
+}
+
+/**
+ * RemoteGitWorkingDiff returns side-by-side before/after file content for a working/staged change on the remote host.
+ */
+export function RemoteGitWorkingDiff(alias: string, remoteRoot: string, relPath: string, staged: boolean): $CancellablePromise<git$0.FileDiff | null> {
+    return $Call.ByID(4012210154, alias, remoteRoot, relPath, staged);
 }
 
 /**
@@ -142,11 +235,25 @@ export function RenameRemoteEntry(alias: string, oldPath: string, newPath: strin
 }
 
 /**
+ * ResolveRemoteProject resolves remotePath (supporting ~), checks that it is a directory, and detects Git.
+ */
+export function ResolveRemoteProject(alias: string, remotePath: string): $CancellablePromise<$models.RemoteProjectInfo | null> {
+    return $Call.ByID(4003854587, alias, remotePath);
+}
+
+/**
  * SaveSSHHost adds a new Host block or updates an existing Host block in ~/.ssh/config,
  * preserving all other blocks, comments, and global rules intact.
  */
 export function SaveSSHHost(host: $models.SSHHost, originalAlias: string): $CancellablePromise<void> {
     return $Call.ByID(1288674115, host, originalAlias);
+}
+
+/**
+ * SearchRemoteInProject runs ripgrep (or POSIX grep fallback) across remoteRoot on alias.
+ */
+export function SearchRemoteInProject(alias: string, remoteRoot: string, query: string, isRegex: boolean, caseSensitive: boolean, includeGlob: string, maxResults: number): $CancellablePromise<workspace$0.SearchResponse | null> {
+    return $Call.ByID(210192062, alias, remoteRoot, query, isRegex, caseSensitive, includeGlob, maxResults);
 }
 
 /**

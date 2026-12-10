@@ -29,8 +29,13 @@
 <aside class="sidebar">
   {#if ide.sidebarTool === "files"}
     <div class="sidebar-header">
-      <span class="title" title={ide.workspace?.root ?? ""}>
-        {ide.workspace ? ide.workspace.name : "Project"}
+      <span class="title-wrap" title={ide.workspace?.root ?? ""}>
+        {#if ide.activeProject?.remoteHost}
+          <span class="ssh-tag">SSH</span>
+        {/if}
+        <span class="title">
+          {ide.workspace ? ide.workspace.name : "Project"}
+        </span>
       </span>
       {#if ide.workspace}
         <div class="tools">
@@ -150,6 +155,27 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .ssh-tag {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    padding: 0 4px;
+    height: 14px;
+    line-height: 14px;
+    border-radius: 2px;
+    background: rgba(79, 184, 120, 0.18);
+    border: 1px solid rgba(79, 184, 120, 0.45);
+    color: #7de0a8;
+    flex-shrink: 0;
   }
 
   .tools {

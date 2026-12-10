@@ -49,6 +49,9 @@
           <span class="avatar" style:background={activeAvatar.bg} style:color={activeAvatar.fg}>
             {activeAvatar.initials}
           </span>
+          {#if ide.activeProject?.remoteHost}
+            <span class="ssh-pill">SSH:{ide.activeProject.remoteHost}</span>
+          {/if}
           <span class="proj-name">{ide.workspace.name}</span>
         {:else}
           <span class="proj-name">scarp</span>
@@ -417,6 +420,20 @@
     width: 17px;
     height: 17px;
     font-size: 9px;
+  }
+
+  .ssh-pill {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 0 5px;
+    height: 16px;
+    line-height: 16px;
+    border-radius: 3px;
+    background: rgba(79, 184, 120, 0.18);
+    border: 1px solid rgba(79, 184, 120, 0.42);
+    color: #7de0a8;
+    flex-shrink: 0;
   }
 
   .proj-name {

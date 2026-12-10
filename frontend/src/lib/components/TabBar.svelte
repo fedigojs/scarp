@@ -80,7 +80,7 @@
           }}
         >
           <FileIcon name={tab.name} size={15} />
-          {#if tab.remoteHost && tab.remoteHost !== "__ssh_config__"}
+          {#if tab.remoteHost && tab.remoteHost !== "__ssh_config__" && ide.activeProject?.remoteHost !== tab.remoteHost}
             <span class="remote-pill" title={`Remote SSH: ${tab.remoteHost}`}>{tab.remoteHost}</span>
           {/if}
           <span class="label">{tab.name}</span>

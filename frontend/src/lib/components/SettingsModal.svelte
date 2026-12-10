@@ -650,15 +650,39 @@
               <div class="usage-loading">Measuring memory and disk cache...</div>
             {:else}
               {@const mem = u.memory}
-              {@const projRows = (u.projects ?? []).map((p) => {
+              {@const localRows = (u.projects ?? []).map((p) => {
                 const ui = ide.estimateProjectUIBufferBytes(p.root);
                 return {
                   ...p,
+                  remoteHost: "",
                   uiTabs: ui.tabsCount,
                   uiBytes: ui.bytes,
                   combinedRam: p.totalRamBytes + ui.bytes,
                 };
               })}
+              {@const remoteRows = ide.projects
+                .filter((rp) => !!rp.remoteHost)
+                .map((rp) => {
+                  const ui = ide.estimateProjectUIBufferBytes(rp.info.root);
+                  return {
+                    root: rp.info.root,
+                    name: rp.info.name,
+                    active: rp.info.root === ide.activeProjectRoot,
+                    remoteHost: rp.remoteHost ?? "",
+                    indexFiles: 0,
+                    indexSymbols: 0,
+                    indexRamBytes: 0,
+                    lspServers: [],
+                    lspRamBytes: 0,
+                    totalRamBytes: 0,
+                    historyDiskBytes: 0,
+                    historySnapshots: 0,
+                    uiTabs: ui.tabsCount,
+                    uiBytes: ui.bytes,
+                    combinedRam: ui.bytes,
+                  };
+                })}
+              {@const projRows = [...localRows, ...remoteRows]}
               {@const maxProjRam = Math.max(1, ...projRows.map((r) => r.combinedRam))}
 
               <div class="kpi-grid">

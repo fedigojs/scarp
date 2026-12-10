@@ -249,6 +249,15 @@
           </div>
 
           <div class="host-actions">
+            <button
+              type="button"
+              class="mini-btn accent"
+              disabled={ide.remoteBusy}
+              title="Open Server Folder as Full Project Tab"
+              onclick={() => void ide.openRemoteProject(h.alias, "~")}
+            >
+              Open Project
+            </button>
             {#if h.connected}
               <button
                 type="button"
@@ -261,12 +270,12 @@
             {:else}
               <button
                 type="button"
-                class="mini-btn accent"
+                class="mini-btn"
                 disabled={ide.remoteBusy}
-                title="Connect & Browse Remote Files"
+                title="Browse Remote Directories"
                 onclick={() => void ide.connectSSHHost(h.alias)}
               >
-                Connect
+                Browse
               </button>
             {/if}
             <button
@@ -347,6 +356,18 @@
         </div>
       </div>
 
+      <div class="open-proj-bar">
+        <button
+          type="button"
+          class="open-proj-btn"
+          disabled={ide.remoteBusy}
+          title={`Open ${ide.activeRemoteHost}:${ide.remoteDirPath} in a full Scarp project tab`}
+          onclick={() => void ide.openRemoteProject(ide.activeRemoteHost!, ide.remoteDirPath)}
+        >
+          Open Folder as Project Tab
+        </button>
+      </div>
+
       <div class="path-bar">
         <button type="button" class="up-btn" title="Parent Directory" onclick={goParentDir}>
           ↑
@@ -418,6 +439,16 @@
                   {/if}
                 </button>
                 <div class="row-acts">
+                  {#if entry.isDir}
+                    <button
+                      type="button"
+                      class="row-btn"
+                      title="Open this folder as a Remote Project Tab"
+                      onclick={() => void ide.openRemoteProject(ide.activeRemoteHost!, entry.path)}
+                    >
+                      ↗
+                    </button>
+                  {/if}
                   <button
                     type="button"
                     class="row-btn"
@@ -756,6 +787,29 @@
     padding: 5px 6px;
     border-bottom: 1px solid var(--border-subtle);
     background: var(--bg-bar);
+  }
+
+  .open-proj-bar {
+    padding: 6px 6px 2px;
+    background: var(--bg-bar);
+  }
+
+  .open-proj-btn {
+    width: 100%;
+    height: 24px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    background: #366bd6;
+    color: #ffffff;
+  }
+
+  .open-proj-btn:hover:not(:disabled) {
+    background: #4278e6;
+  }
+
+  .open-proj-btn:disabled {
+    opacity: 0.5;
   }
 
   .up-btn,

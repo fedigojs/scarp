@@ -131,6 +131,8 @@ export interface BackgroundTask {
 
 export interface ProjectSession {
   info: WorkspaceInfo;
+  remoteHost?: string; // SSH alias when opened as a Remote SSH Project tab
+  remoteRoot?: string; // resolved POSIX path on remote host
   treeMap: Record<string, FileEntry[]>;
   expandedDirs: Record<string, boolean>;
   selectedTreePath: string | null;
@@ -250,6 +252,25 @@ function parentDirOf(filePath: string): string {
   const idx = normalized.lastIndexOf("/");
   if (idx <= 0) return "/";
   return normalized.slice(0, idx);
+}
+
+function remotePathOf(project: ProjectSession, fullId: string): string {
+  if (!project.remoteHost) return fullId;
+  const prefix = `ssh://${project.remoteHost}`;
+  if (fullId.startsWith(prefix)) {
+    const sub = fullId.slice(prefix.length);
+    return sub || "/";
+  }
+  return fullId;
+}
+
+function remoteRelPathOf(project: ProjectSession, absRemotePath: string): string {
+  const base = (project.remoteRoot || "/").replace(/\/+$/, "");
+  if (absRemotePath === base) return "";
+  if (absRemotePath.startsWith(base + "/")) {
+    return absRemotePath.slice(base.length + 1);
+  }
+  return absRemotePath;
 }
 
 function nowStamp(): string {
@@ -910,6 +931,9 @@ class IDEStore {
 
   private async syncSnapshot(snap: WorkspacesSnapshot) {
     const existingByRoot = new Map(this.projects.map((p) => [p.info.root, p]));
+    const remoteProjects = this.projects.filter((p) => !!p.remoteHost);
+    const activeIsRemote = !!this.activeProject?.remoteHost;
+    const prevActiveRoot = this.activeProjectRoot;
     const nextProjects: ProjectSession[] = [];
 
     for (const wsInfo of snap.workspaces ?? []) {
@@ -921,10 +945,17 @@ class IDEStore {
         nextProjects.push(createProjectSession(wsInfo));
       }
     }
+    for (const rp of remoteProjects) {
+      nextProjects.push(rp);
+    }
 
     this.projects = nextProjects;
     this.recentProjects = snap.recent ?? [];
-    this.activeProjectRoot = snap.activeRoot || nextProjects[0]?.info.root || null;
+    if (activeIsRemote && prevActiveRoot && nextProjects.some((p) => p.info.root === prevActiveRoot)) {
+      this.activeProjectRoot = prevActiveRoot;
+    } else {
+      this.activeProjectRoot = snap.activeRoot || nextProjects[0]?.info.root || null;
+    }
 
     for (const p of this.projects) {
       if (!p.gitStatus && p.info.isGitRepo) {
@@ -938,7 +969,7 @@ class IDEStore {
   }
 
   private persistTabsFor(project: ProjectSession) {
-    if (project.info.root === "__remote__") return;
+    if (project.remoteHost || project.info.root === "__remote__") return;
     const paths = project.tabs.filter((t) => !t.remoteHost).map((t) => t.id);
     const activeTab = project.tabs.find((t) => t.id === project.activeTabId);
     const active = activeTab && !activeTab.remoteHost ? activeTab.id : "";
@@ -1079,10 +1110,12 @@ class IDEStore {
 
     this.activeProjectRoot = root;
     this.quickOpenVisible = false;
-    try {
-      await WorkspaceService.SwitchWorkspace(root);
-    } catch (err) {
-      this.log("error", `SwitchWorkspace: ${String(err)}`);
+    if (!target.remoteHost) {
+      try {
+        await WorkspaceService.SwitchWorkspace(root);
+      } catch (err) {
+        this.log("error", `SwitchWorkspace: ${String(err)}`);
+      }
     }
 
     if (!target.loaded) {
@@ -1110,11 +1143,21 @@ class IDEStore {
   }
 
   async closeProject(root: string) {
+    const proj = this.projects.find((p) => p.info.root === root);
+    if (proj?.remoteHost || root === "__remote__") {
+      const idx = this.projects.findIndex((p) => p.info.root === root);
+      const next = this.projects.filter((p) => p.info.root !== root);
+      this.projects = next;
+      if (this.activeProjectRoot === root) {
+        const fallback = next[Math.max(0, idx - 1)] ?? next[0] ?? null;
+        this.activeProjectRoot = fallback?.info.root ?? null;
+      }
+      return;
+    }
     if (this.settings.autoSaveOnFocusChange) {
-      const proj = this.projects.find((p) => p.info.root === root);
       if (proj) {
         for (const tab of proj.tabs) {
-          if (tab.dirty && !tab.isBinary) {
+          if (tab.dirty && !tab.isBinary && !tab.remoteHost) {
             await this.saveTab(proj, tab.id, true);
           }
         }
@@ -1139,6 +1182,25 @@ class IDEStore {
 
   private async loadDirFor(project: ProjectSession, dirPath: string) {
     try {
+      if (project.remoteHost && project.remoteRoot) {
+        const remoteDir = remotePathOf(project, dirPath);
+        const listing = await RemoteService.ListRemoteDir(project.remoteHost, remoteDir);
+        const entries: FileEntry[] = (listing?.entries ?? [])
+          .filter((e) => this.showHidden || !e.name.startsWith("."))
+          .map((e) => ({
+            name: e.name,
+            path: `ssh://${project.remoteHost}${e.path}`,
+            relPath: remoteRelPathOf(project, e.path),
+            isDir: e.isDir,
+            size: e.size,
+            modTime: 0,
+          }));
+        project.treeMap = {
+          ...project.treeMap,
+          [dirPath]: entries,
+        };
+        return;
+      }
       const entries = await WorkspaceService.ListDir(project.info.root, dirPath, this.showHidden);
       project.treeMap = {
         ...project.treeMap,
@@ -1202,11 +1264,50 @@ class IDEStore {
         relPath: existing.relPath,
       });
       if (project.blameEnabled) void this.loadBlameFor(project, existing.relPath);
-      if (!existing.isBinary) {
+      if (!existing.isBinary && !existing.remoteHost) {
         void this.syncLSPForTab(project, existing);
         void this.loadGutterFor(project, existing.relPath);
       }
       this.persistTabsFor(project);
+      return;
+    }
+
+    if (project.remoteHost && project.remoteRoot) {
+      const remotePath = remotePathOf(project, filePath);
+      try {
+        const fc = await this.runBackgroundTask(
+          `Opening ${remotePath.split("/").pop() || remotePath}...`,
+          () => RemoteService.ReadRemoteFile(project.remoteHost!, remotePath),
+          `ssh://${project.remoteHost}`
+        );
+        if (!fc) return;
+        const tabId = `ssh://${project.remoteHost}${fc.path}`;
+        const rel = remoteRelPathOf(project, fc.path);
+        const newTab: OpenTab = {
+          id: tabId,
+          name: fc.name,
+          relPath: rel || fc.path,
+          content: fc.content,
+          savedContent: fc.content,
+          language: inferLanguageFromName(fc.name),
+          isBinary: fc.isBinary,
+          dirty: false,
+          version: 1,
+          docRev: 1,
+          externalChange: false,
+          size: fc.size,
+          remoteHost: project.remoteHost,
+          remotePath: fc.path,
+        };
+        project.tabs = [...project.tabs, newTab];
+        project.activeTabId = newTab.id;
+        project.selectedTreePath = tabId;
+        this.recordRecentFile(project, { name: newTab.name, path: newTab.id, relPath: newTab.relPath });
+        this.log("fs", `[ssh:${project.remoteHost}] Opened ${newTab.relPath}`);
+      } catch (err) {
+        this.notify(`Cannot open remote file: ${this.cleanErr(err)}`);
+        this.log("error", `ReadRemoteFile(${remotePath}): ${this.cleanErr(err)}`);
+      }
       return;
     }
 
@@ -1676,6 +1777,26 @@ class IDEStore {
     const trimmed = name.trim();
     if (!req || !trimmed) return;
 
+    if (project.remoteHost && project.remoteRoot) {
+      const parentRemote = remotePathOf(project, req.parentDir).replace(/\/+$/, "");
+      const targetRemote = `${parentRemote}/${trimmed}`;
+      const targetId = `ssh://${project.remoteHost}${targetRemote}`;
+      try {
+        await RemoteService.CreateRemoteEntry(project.remoteHost, targetRemote, req.kind === "dir");
+        await this.loadDirFor(project, req.parentDir);
+        if (req.kind === "file") {
+          await this.openFile(targetId);
+        } else {
+          project.expandedDirs = { ...project.expandedDirs, [targetId]: true };
+          await this.loadDirFor(project, targetId);
+        }
+        this.scheduleGitRefresh(project);
+      } catch (err) {
+        this.notify(`Remote create failed: ${this.cleanErr(err)}`);
+      }
+      return;
+    }
+
     try {
       if (req.kind === "file") {
         const entry = await WorkspaceService.CreateFile(project.info.root, req.parentDir, trimmed);
@@ -1705,6 +1826,28 @@ class IDEStore {
     if (!project) return;
     const trimmed = newName.trim();
     if (!trimmed) return;
+    if (project.remoteHost && project.remoteRoot) {
+      const oldRemote = remotePathOf(project, oldPath);
+      const parentRemote = parentDirOf(oldRemote);
+      const newRemote = parentRemote === "/" ? `/${trimmed}` : `${parentRemote}/${trimmed}`;
+      const newId = `ssh://${project.remoteHost}${newRemote}`;
+      try {
+        await RemoteService.RenameRemoteEntry(project.remoteHost, oldRemote, newRemote);
+        await this.loadDirFor(project, parentDirOf(oldPath));
+        const tab = project.tabs.find((t) => t.id === oldPath);
+        if (tab) {
+          tab.id = newId;
+          tab.name = trimmed;
+          tab.remotePath = newRemote;
+          tab.relPath = remoteRelPathOf(project, newRemote) || newRemote;
+          if (project.activeTabId === oldPath) project.activeTabId = newId;
+        }
+        this.scheduleGitRefresh(project);
+      } catch (err) {
+        this.notify(`Remote rename failed: ${this.cleanErr(err)}`);
+      }
+      return;
+    }
     try {
       const updated = await WorkspaceService.RenamePath(project.info.root, oldPath, trimmed);
       if (!updated) return;
@@ -1727,6 +1870,19 @@ class IDEStore {
   async deleteEntry(targetPath: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (project.remoteHost && project.remoteRoot) {
+      try {
+        await RemoteService.DeleteRemoteEntry(project.remoteHost, remotePathOf(project, targetPath));
+        await this.loadDirFor(project, parentDirOf(targetPath));
+        const prefix = targetPath + "/";
+        const toClose = project.tabs.filter((t) => t.id === targetPath || t.id.startsWith(prefix));
+        for (const t of toClose) this.closeTabFor(project, t.id);
+        this.scheduleGitRefresh(project);
+      } catch (err) {
+        this.notify(`Remote delete failed: ${this.cleanErr(err)}`);
+      }
+      return;
+    }
     try {
       await WorkspaceService.DeletePath(project.info.root, targetPath);
       await this.loadDirFor(project, parentDirOf(targetPath));
@@ -1752,7 +1908,10 @@ class IDEStore {
     }
     this.quickOpenLoading = true;
     try {
-      const files = await WorkspaceService.ListAllFiles(project.info.root, 5000);
+      const files =
+        project.remoteHost && project.remoteRoot
+          ? await RemoteService.QuickOpenRemoteFiles(project.remoteHost, project.remoteRoot, 3000)
+          : await WorkspaceService.ListAllFiles(project.info.root, 5000);
       this.quickOpenFiles = files ?? [];
     } catch (err) {
       this.log("error", `ListAllFiles: ${String(err)}`);
@@ -1785,7 +1944,10 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || query.trim().length < 2) return [];
     try {
-      const res = await WorkspaceService.SearchInWorkspace(project.info.root, query.trim(), false, false, "", 60);
+      const res =
+        project.remoteHost && project.remoteRoot
+          ? await RemoteService.SearchRemoteInProject(project.remoteHost, project.remoteRoot, query.trim(), false, false, "", 60)
+          : await WorkspaceService.SearchInWorkspace(project.info.root, query.trim(), false, false, "", 60);
       if (!res || !res.files) return [];
       const out: Array<{ filePath: string; relPath: string; fileName: string; line: number; col: number; lineText: string }> = [];
       for (const f of res.files) {
@@ -1816,14 +1978,25 @@ class IDEStore {
     }
     this.searchBusy = true;
     try {
-      const resp = await WorkspaceService.SearchInWorkspace(
-        project.info.root,
-        project.searchQuery,
-        project.searchRegex,
-        project.searchCase,
-        project.searchGlob,
-        1500
-      );
+      const resp =
+        project.remoteHost && project.remoteRoot
+          ? await RemoteService.SearchRemoteInProject(
+              project.remoteHost,
+              project.remoteRoot,
+              project.searchQuery,
+              project.searchRegex,
+              project.searchCase,
+              project.searchGlob,
+              500
+            )
+          : await WorkspaceService.SearchInWorkspace(
+              project.info.root,
+              project.searchQuery,
+              project.searchRegex,
+              project.searchCase,
+              project.searchGlob,
+              1500
+            );
       project.searchResults = resp;
     } catch (err) {
       this.notify(`Search error: ${String(err)}`);
@@ -2089,6 +2262,26 @@ class IDEStore {
 
   private async refreshGitStatusFor(project: ProjectSession) {
     try {
+      if (project.remoteHost && project.remoteRoot) {
+        const status = await RemoteService.RemoteGitStatus(project.remoteHost, project.remoteRoot);
+        project.gitStatus = status;
+        project.info.isGitRepo = !!status?.isRepo;
+        if (status?.isRepo) {
+          const branches = await RemoteService.RemoteGitBranches(project.remoteHost, project.remoteRoot);
+          project.gitBranches = branches ?? [];
+        } else {
+          project.gitBranches = [];
+        }
+        project.gitTags = [];
+        project.gitStashes = [];
+        project.gitAuthors = [];
+        if (project.activeDiff?.kind === "working") {
+          const cur = project.activeDiff;
+          const fresh = await RemoteService.RemoteGitWorkingDiff(project.remoteHost, project.remoteRoot, cur.relPath, cur.staged);
+          if (fresh) project.activeDiff = { ...cur, diff: fresh };
+        }
+        return;
+      }
       const status = await GitService.GetStatus(project.info.root);
       project.gitStatus = status;
       if (status?.isRepo) {
@@ -2142,17 +2335,26 @@ class IDEStore {
   private async refreshGitLogFor(project: ProjectSession) {
     if (!project.info.isGitRepo && !project.gitStatus?.isRepo) return;
     try {
-      const entries = await GitService.GetLog(
-        project.info.root,
-        project.gitLogBranchFilter,
-        project.gitLogSearch,
-        project.gitLogRegex,
-        project.gitLogCase,
-        project.gitLogAuthor,
-        project.gitLogSince,
-        project.gitLogPath,
-        this.settings.gitLogLimit || 200
-      );
+      const entries =
+        project.remoteHost && project.remoteRoot
+          ? await RemoteService.RemoteGitLog(
+              project.remoteHost,
+              project.remoteRoot,
+              project.gitLogBranchFilter,
+              project.gitLogSearch,
+              this.settings.gitLogLimit || 150
+            )
+          : await GitService.GetLog(
+              project.info.root,
+              project.gitLogBranchFilter,
+              project.gitLogSearch,
+              project.gitLogRegex,
+              project.gitLogCase,
+              project.gitLogAuthor,
+              project.gitLogSince,
+              project.gitLogPath,
+              this.settings.gitLogLimit || 200
+            );
       project.gitLog = entries ?? [];
       if (
         project.selectedCommitHash &&
@@ -2199,7 +2401,10 @@ class IDEStore {
     project.selectedCommitHash = hash;
     project.compareView = null;
     try {
-      const detail = await GitService.GetCommitDetail(project.info.root, hash);
+      const detail =
+        project.remoteHost && project.remoteRoot
+          ? await RemoteService.RemoteGitCommitDetail(project.remoteHost, project.remoteRoot, hash)
+          : await GitService.GetCommitDetail(project.info.root, hash);
       if (project.selectedCommitHash === hash) {
         project.selectedCommitDetail = detail;
       }
@@ -2221,7 +2426,10 @@ class IDEStore {
     if (!project) return;
     project.activeConflict = null;
     try {
-      const diff = await GitService.GetFileDiff(project.info.root, relPath, staged);
+      const diff =
+        project.remoteHost && project.remoteRoot
+          ? await RemoteService.RemoteGitWorkingDiff(project.remoteHost, project.remoteRoot, relPath, staged)
+          : await GitService.GetFileDiff(project.info.root, relPath, staged);
       if (!diff) return;
       project.activeDiff = { kind: "working", repoRoot: project.info.root, relPath, staged, diff };
     } catch (err) {
@@ -2234,7 +2442,10 @@ class IDEStore {
     if (!project) return;
     project.activeConflict = null;
     try {
-      const diff = await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
+      const diff =
+        project.remoteHost && project.remoteRoot
+          ? await RemoteService.RemoteGitCommitFileDiff(project.remoteHost, project.remoteRoot, hash, relPath)
+          : await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
       if (!diff) return;
       project.activeDiff = { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: hash, diff };
     } catch (err) {
@@ -2806,7 +3017,11 @@ class IDEStore {
     if (!project || paths.length === 0) return;
     await this.ensureSavedBeforeGit();
     try {
-      await GitService.StageFiles(project.info.root, paths);
+      if (project.remoteHost && project.remoteRoot) {
+        await RemoteService.RemoteGitStage(project.remoteHost, project.remoteRoot, paths);
+      } else {
+        await GitService.StageFiles(project.info.root, paths);
+      }
       await this.refreshGitStatusFor(project);
     } catch (err) {
       this.notify(`Stage failed: ${String(err)}`);
@@ -2817,7 +3032,11 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || paths.length === 0) return;
     try {
-      await GitService.UnstageFiles(project.info.root, paths);
+      if (project.remoteHost && project.remoteRoot) {
+        await RemoteService.RemoteGitUnstage(project.remoteHost, project.remoteRoot, paths);
+      } else {
+        await GitService.UnstageFiles(project.info.root, paths);
+      }
       await this.refreshGitStatusFor(project);
     } catch (err) {
       this.notify(`Unstage failed: ${String(err)}`);
@@ -2829,7 +3048,11 @@ class IDEStore {
     if (!project) return;
     await this.ensureSavedBeforeGit();
     try {
-      await GitService.StageAll(project.info.root);
+      if (project.remoteHost && project.remoteRoot) {
+        await RemoteService.RemoteGitStage(project.remoteHost, project.remoteRoot, []);
+      } else {
+        await GitService.StageAll(project.info.root);
+      }
       await this.refreshGitStatusFor(project);
     } catch (err) {
       this.notify(`Stage all failed: ${String(err)}`);
@@ -2840,7 +3063,11 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      await GitService.UnstageAll(project.info.root);
+      if (project.remoteHost && project.remoteRoot) {
+        await RemoteService.RemoteGitUnstage(project.remoteHost, project.remoteRoot, []);
+      } else {
+        await GitService.UnstageAll(project.info.root);
+      }
       await this.refreshGitStatusFor(project);
     } catch (err) {
       this.notify(`Unstage all failed: ${String(err)}`);
@@ -2851,7 +3078,11 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || paths.length === 0) return;
     try {
-      await GitService.DiscardFiles(project.info.root, paths);
+      if (project.remoteHost && project.remoteRoot) {
+        await RemoteService.RemoteGitDiscard(project.remoteHost, project.remoteRoot, paths);
+      } else {
+        await GitService.DiscardFiles(project.info.root, paths);
+      }
       await this.refreshGitStatusFor(project);
       for (const rel of paths) {
         const abs = `${project.info.root}/${rel}`;
@@ -2923,7 +3154,10 @@ class IDEStore {
       await this.ensureSavedBeforeGit();
       await this.runBackgroundTask(
         isAmend ? "Amending commit..." : "Committing changes...",
-        () => GitService.Commit(project.info.root, msg, isAmend),
+        () =>
+          project.remoteHost && project.remoteRoot
+            ? RemoteService.RemoteGitCommit(project.remoteHost, project.remoteRoot, msg, isAmend)
+            : GitService.Commit(project.info.root, msg, isAmend),
         project.info.name
       );
       project.commitMessage = "";
@@ -2961,7 +3195,10 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Checking out '${name}'...`,
-        () => GitService.CheckoutBranch(project.info.root, name),
+        () =>
+          project.remoteHost && project.remoteRoot
+            ? RemoteService.RemoteGitCheckout(project.remoteHost, project.remoteRoot, name)
+            : GitService.CheckoutBranch(project.info.root, name),
         project.info.name
       );
       await this.refreshGitFor(project);
@@ -2992,7 +3229,10 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Creating branch '${name}'...`,
-        () => GitService.CreateBranch(project.info.root, name, startPoint, checkout),
+        () =>
+          project.remoteHost && project.remoteRoot
+            ? RemoteService.RemoteGitCreateBranch(project.remoteHost, project.remoteRoot, name, startPoint)
+            : GitService.CreateBranch(project.info.root, name, startPoint, checkout),
         project.info.name
       );
       await this.refreshGitFor(project);
@@ -3202,6 +3442,31 @@ class IDEStore {
   async openPushDialog(branch = "") {
     const project = this.activeProject;
     if (!project || !project.gitStatus?.isRepo) return;
+    if (project.remoteHost && project.remoteRoot) {
+      this.gitBusy = true;
+      try {
+        const res = await this.runBackgroundTask(
+          `Pushing ${project.info.name} (${project.remoteHost})...`,
+          () => RemoteService.RemoteGitPush(project.remoteHost!, project.remoteRoot!, false),
+          `ssh://${project.remoteHost}`
+        );
+        await this.refreshGitFor(project);
+        this.pushNotification({
+          type: /up-to-date/i.test(res) ? "info" : "success",
+          title: /up-to-date/i.test(res) ? "Nothing to Push" : "Remote Push Successful",
+          body: res || `Pushed ${project.gitStatus?.branch || "HEAD"} on ${project.remoteHost}.`,
+        });
+      } catch (err) {
+        this.pushNotification({
+          type: "error",
+          title: "Remote Push Failed",
+          body: this.cleanErr(err),
+        });
+      } finally {
+        this.gitBusy = false;
+      }
+      return;
+    }
     try {
       const preview = await this.runBackgroundTask(
         "Preparing push preview...",
@@ -3413,7 +3678,10 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         "Fetching remotes...",
-        () => GitService.Fetch(project.info.root),
+        () =>
+          project.remoteHost && project.remoteRoot
+            ? RemoteService.RemoteGitFetch(project.remoteHost, project.remoteRoot)
+            : GitService.Fetch(project.info.root),
         project.info.name
       );
       await this.refreshGitFor(project);
@@ -3462,7 +3730,10 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Updating '${label}' (${strategy})...`,
-        () => GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash),
+        () =>
+          project.remoteHost && project.remoteRoot
+            ? RemoteService.RemoteGitPull(project.remoteHost, project.remoteRoot, strategy === "rebase")
+            : GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash),
         project.info.name
       );
       await this.refreshGitFor(project);
@@ -4242,15 +4513,90 @@ class IDEStore {
     }
   }
 
-  openSSHTerminal(alias: string) {
+  async openRemoteProject(alias: string, remotePath = "~") {
+    this.remoteBusy = true;
+    try {
+      const [connInfo, projInfo] = await this.runBackgroundTask(
+        `Opening ${alias}:${remotePath}...`,
+        async () => {
+          const ci = await RemoteService.ConnectHost(alias);
+          const pi = await RemoteService.ResolveRemoteProject(alias, remotePath);
+          return [ci, pi] as const;
+        },
+        `ssh://${alias}`
+      );
+      if (connInfo) {
+        this.sshConnectedInfo = { ...this.sshConnectedInfo, [alias]: connInfo };
+      }
+      if (!projInfo) return;
+
+      const rootId = `ssh://${alias}${projInfo.root}`;
+      const existing = this.projects.find((p) => p.info.root === rootId);
+      if (existing) {
+        this.activeProjectRoot = existing.info.root;
+        this.sidebarTool = "files";
+        this.sidebarVisible = true;
+        await this.refreshTree();
+        return;
+      }
+
+      const session = createProjectSession({
+        root: rootId,
+        name: projInfo.name,
+        isGitRepo: projInfo.isGitRepo,
+      });
+      session.remoteHost = alias;
+      session.remoteRoot = projInfo.root;
+      session.loaded = true;
+
+      this.projects = [...this.projects, session];
+      this.activeProjectRoot = rootId;
+      this.sidebarTool = "files";
+      this.sidebarVisible = true;
+
+      await Promise.all([
+        this.loadDirFor(session, rootId),
+        this.refreshGitFor(session),
+        this.refreshSSHHosts(),
+      ]);
+
+      this.pushNotification({
+        type: "success",
+        title: `Opened Remote Project`,
+        body: `[SSH: ${alias}] ${projInfo.root}`,
+        group: "Remote SSH",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Cannot Open Remote Project (${alias})`,
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    } finally {
+      this.remoteBusy = false;
+    }
+  }
+
+  openSSHTerminal(alias: string, remoteDir?: string) {
     this.bottomTab = "terminal";
     this.bottomVisible = true;
-    this.pendingTerminalCmd = {
-      seq: this.termCmdSeq++,
-      title: `ssh: ${alias}`,
-      program: "ssh",
-      args: [alias],
-    };
+    if (remoteDir && remoteDir.trim() !== "") {
+      const safeDir = remoteDir.replace(/'/g, "'\\''");
+      this.pendingTerminalCmd = {
+        seq: this.termCmdSeq++,
+        title: `ssh: ${alias}`,
+        program: "ssh",
+        args: ["-t", alias, `cd -- '${safeDir}' && exec "\${SHELL:-/bin/sh}" -l`],
+      };
+    } else {
+      this.pendingTerminalCmd = {
+        seq: this.termCmdSeq++,
+        title: `ssh: ${alias}`,
+        program: "ssh",
+        args: [alias],
+      };
+    }
   }
 
   openDockerExecTerminal(hostAlias: string, container: string) {

@@ -107,3 +107,25 @@ func TestParseRemoteDirAndDockerParsers(t *testing.T) {
 		t.Fatalf("unexpected inspect: %+v", insp)
 	}
 }
+
+func TestRemoteProjectSearchQuickOpenAndGitParsers(t *testing.T) {
+	qo := parseQuickOpenRemote("prod", "/srv/app", "./main.go\nsrc/api/handler.py\n")
+	if len(qo) != 2 || qo[0].Path != "ssh://prod/srv/app/main.go" || qo[1].RelPath != "src/api/handler.py" {
+		t.Fatalf("unexpected quick open: %+v", qo)
+	}
+
+	searchOut := "./src/app.py:14:5:def create_order(payload):\n./README.md:3:create_order example\n"
+	sr := parseRemoteSearchOutput("prod", "/srv/app", "create_order", false, searchOut, 100)
+	if sr.TotalMatches != 2 || len(sr.Files) != 2 || sr.Files[0].Path != "ssh://prod/srv/app/src/app.py" {
+		t.Fatalf("unexpected search response: %+v", sr)
+	}
+
+	gitOut := "# branch.oid abc1234\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n1 M. N... 100644 100644 100644 aaa bbb src/app.py\n? notes.txt\n"
+	st := parseRemoteGitStatus("/srv/app", gitOut)
+	if !st.IsRepo || st.Branch != "main" || st.Ahead != 2 || st.Behind != 1 || len(st.Changes) != 2 {
+		t.Fatalf("unexpected remote git status: %+v", st)
+	}
+	if st.Changes[0].Staged != "full" || !st.Changes[1].Untracked {
+		t.Fatalf("unexpected changes flags: %+v", st.Changes)
+	}
+}

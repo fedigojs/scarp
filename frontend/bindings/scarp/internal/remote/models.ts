@@ -135,6 +135,20 @@ export interface RemoteFileEntry {
 }
 
 /**
+ * RemoteProjectInfo describes a resolved directory on an SSH host opened as a full Scarp project tab.
+ */
+export interface RemoteProjectInfo {
+    "host": string;
+
+    /**
+     * resolved absolute POSIX path on remote host
+     */
+    "root": string;
+    "name": string;
+    "isGitRepo": boolean;
+}
+
+/**
  * SSHHost represents one concrete `Host` entry parsed from ~/.ssh/config.
  */
 export interface SSHHost {

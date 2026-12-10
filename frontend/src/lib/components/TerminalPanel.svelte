@@ -39,6 +39,11 @@
   });
 
   function addTab() {
+    const activeProj = ide.activeProject;
+    if (activeProj?.remoteHost && activeProj.remoteRoot) {
+      ide.openSSHTerminal(activeProj.remoteHost, activeProj.remoteRoot);
+      return;
+    }
     const cwd = ide.workspace?.root || ide.defaultFolder || "";
     const label = ide.workspace?.name ? `Local (${ide.workspace.name})` : `Local (${tabs.length + 1})`;
     const created: TermTab = { id: nextId++, title: label, cwd };
@@ -99,6 +104,16 @@
     </div>
 
     <div class="acts">
+      {#if ide.activeProject?.remoteHost && ide.activeProject.remoteRoot}
+        <button
+          type="button"
+          class="tbtn"
+          title={`Open SSH shell in ${ide.activeProject.remoteHost}:${ide.activeProject.remoteRoot}`}
+          onclick={() => ide.openSSHTerminal(ide.activeProject!.remoteHost!, ide.activeProject!.remoteRoot!)}
+        >
+          + SSH ({ide.activeProject.remoteHost})
+        </button>
+      {/if}
       <button type="button" class="tbtn" onclick={() => paneRefs[activeId]?.clear()}>Clear</button>
       <button
         type="button"
