@@ -135,7 +135,7 @@ func (s *Service) ListDockerResources(hostAlias string) (*DockerResources, error
 		Volumes:    []DockerVolume{},
 	}
 
-	psFmt := `{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.CreatedSince}}`
+	psFmt := `{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.RunningFor}}`
 	imgFmt := `{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}`
 	volFmt := `{{.Name}}\t{{.Driver}}`
 

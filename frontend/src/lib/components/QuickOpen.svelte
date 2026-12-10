@@ -132,7 +132,7 @@
           ide.sidebarTool = "docker";
           ide.sidebarVisible = true;
           void ide.refreshSSHHosts();
-          void ide.refreshDocker();
+          void ide.refreshDocker(ide.activeProject?.remoteHost ?? "");
         },
       },
       {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import type { DockerContainer } from "../../../bindings/scarp/internal/remote/models";
 
@@ -62,11 +62,25 @@
     return volumes.filter((v) => v.name.toLowerCase().includes(q));
   });
 
+  let lastSyncedProjectRoot = "";
+
   onMount(() => {
     void ide.refreshSSHHosts();
-    if (!ide.dockerResources) {
-      void ide.refreshDocker();
-    }
+  });
+
+  // Automatically follow the active project's host: SSH server Docker when in a Remote SSH project, Local Docker otherwise.
+  $effect(() => {
+    const projRoot = ide.activeProjectRoot ?? "";
+    const host = ide.activeProject?.remoteHost ?? "";
+    untrack(() => {
+      if (projRoot === lastSyncedProjectRoot && ide.dockerResources && ide.dockerResources.host === ide.dockerTargetHost) {
+        return;
+      }
+      lastSyncedProjectRoot = projRoot;
+      if (ide.dockerTargetHost !== host || !ide.dockerResources || ide.dockerResources.host !== host) {
+        void ide.refreshDocker(host);
+      }
+    });
   });
 
   function toggleStack(project: string) {
@@ -95,7 +109,12 @@
 
 <div class="docker-panel">
   <div class="panel-header">
-    <span class="title">DOCKER</span>
+    <span class="title-wrap">
+      {#if ide.dockerTargetHost}
+        <span class="ssh-tag">SSH</span>
+      {/if}
+      <span class="title">DOCKER</span>
+    </span>
     <div class="tools">
       <button
         type="button"
@@ -442,6 +461,25 @@
     font-weight: 600;
     letter-spacing: 0.05em;
     color: var(--text-muted);
+  }
+
+  .title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .ssh-tag {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    padding: 0 4px;
+    height: 14px;
+    line-height: 14px;
+    border-radius: 2px;
+    background: rgba(79, 184, 120, 0.18);
+    border: 1px solid rgba(79, 184, 120, 0.45);
+    color: #7de0a8;
   }
 
   .icon-btn {
