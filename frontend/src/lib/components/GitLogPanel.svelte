@@ -82,8 +82,37 @@
   let searchInput = $state("");
   let searchRegex = $state(false);
   let searchCase = $state(false);
+  let authorFilter = $state("");
+  let sinceFilter = $state("");
+  let pathFilter = $state("");
   let fileTreeMode = $state<"tree" | "flat">("tree");
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  let hasExtraFilters = $derived(
+    !!searchInput.trim() || !!authorFilter || !!sinceFilter || !!pathFilter.trim()
+  );
+
+  function applyFilters() {
+    void ide.setGitLogFilter(
+      activeFilter,
+      searchInput,
+      searchRegex,
+      searchCase,
+      authorFilter,
+      sinceFilter,
+      pathFilter
+    );
+  }
+
+  function clearFilters() {
+    searchInput = "";
+    searchRegex = false;
+    searchCase = false;
+    authorFilter = "";
+    sinceFilter = "";
+    pathFilter = "";
+    applyFilters();
+  }
 
   // Context menu state
   let ctxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
@@ -131,18 +160,18 @@
   function onSearchInput() {
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
-      void ide.setGitLogFilter(activeFilter, searchInput, searchRegex, searchCase);
+      applyFilters();
     }, 200);
   }
 
   function toggleRegex() {
     searchRegex = !searchRegex;
-    void ide.setGitLogFilter(activeFilter, searchInput, searchRegex, searchCase);
+    applyFilters();
   }
 
   function toggleCase() {
     searchCase = !searchCase;
-    void ide.setGitLogFilter(activeFilter, searchInput, searchRegex, searchCase);
+    applyFilters();
   }
 
   function laneX(lane: number): number {
@@ -806,6 +835,48 @@
             Cc
           </button>
         </div>
+        <select
+          class="flt-select"
+          class:active={!!authorFilter}
+          title="Filter by User (Author)"
+          bind:value={authorFilter}
+          onchange={applyFilters}
+        >
+          <option value="">User</option>
+          {#each ide.gitAuthors as author}
+            <option value={author}>{author}</option>
+          {/each}
+        </select>
+
+        <select
+          class="flt-select"
+          class:active={!!sinceFilter}
+          title="Filter by Date"
+          bind:value={sinceFilter}
+          onchange={applyFilters}
+        >
+          <option value="">Date</option>
+          <option value="24 hours ago">Last 24h</option>
+          <option value="7 days ago">Last 7 days</option>
+          <option value="30 days ago">Last 30 days</option>
+          <option value="1 year ago">Last year</option>
+        </select>
+
+        <input
+          class="flt-path"
+          class:active={!!pathFilter.trim()}
+          bind:value={pathFilter}
+          oninput={onSearchInput}
+          placeholder="Paths..."
+          title="Filter commits touching a file or folder path"
+        />
+
+        {#if hasExtraFilters}
+          <button type="button" class="mini-btn" title="Clear Filters" onclick={clearFilters}>
+            ✕
+          </button>
+        {/if}
+
         <span class="filter-pill">{activeFilter === "ALL" ? "All" : activeFilter}</span>
         <button
           type="button"
@@ -1431,6 +1502,52 @@
   .sflag.active {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+
+  .flt-select {
+    height: 21px;
+    max-width: 110px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    outline: none;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .flt-select:hover {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+  }
+
+  .flt-select.active {
+    background: rgba(54, 107, 214, 0.22);
+    border-color: rgba(107, 158, 255, 0.45);
+    color: #9dc0ff;
+  }
+
+  .flt-path {
+    height: 21px;
+    width: 96px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--bg-editor);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    outline: none;
+    user-select: text;
+    flex-shrink: 0;
+  }
+
+  .flt-path:focus,
+  .flt-path.active {
+    border-color: var(--accent);
+    width: 135px;
   }
 
   .filter-pill {

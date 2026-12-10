@@ -140,7 +140,7 @@ func TestGitServiceStatusHunkStagingLogAndBranches(t *testing.T) {
 	}
 
 	// Check Log & CommitDetail & CommitFileDiff.
-	logEntries, err := svc.GetLog(repo, "ALL", "", false, false, 50)
+	logEntries, err := svc.GetLog(repo, "ALL", "", false, false, "", "", "", 50)
 	if err != nil || len(logEntries) != 3 {
 		t.Fatalf("expected 3 commits in log, got %d err=%v", len(logEntries), err)
 	}

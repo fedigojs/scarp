@@ -148,7 +148,7 @@ func TestBlameHistoryAndInteractiveRebase(t *testing.T) {
 		t.Fatalf("ExecuteInteractiveRebase failed: res=%q err=%v", res, err)
 	}
 
-	afterLog, err := svc.GetLog(repo, "main", "", false, false, 20)
+	afterLog, err := svc.GetLog(repo, "main", "", false, false, "", "", "", 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestRebaseOntoAndCheckoutAndRebase(t *testing.T) {
 		t.Fatalf("expected branch feat after CheckoutAndRebase, got %+v err=%v", status, err)
 	}
 	// feat should now have both main2.txt and feat.txt in linear history (3 commits on feat)
-	logEntries, err := svc.GetLog(repo, "feat", "", false, false, 10)
+	logEntries, err := svc.GetLog(repo, "feat", "", false, false, "", "", "", 10)
 	if err != nil || len(logEntries) != 3 {
 		t.Fatalf("expected 3 linear commits on feat, got %d err=%v", len(logEntries), err)
 	}
@@ -253,7 +253,7 @@ func TestGetRebaseTodoFromCommitAndMultiSquash(t *testing.T) {
 		t.Fatalf("ExecuteInteractiveRebase multi-squash failed: res=%q err=%v", res, err)
 	}
 
-	entries, err := svc.GetLog(repo, "main", "", false, false, 10)
+	entries, err := svc.GetLog(repo, "main", "", false, false, "", "", "", 10)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("expected 2 commits after 3-way squash, got %d err=%v", len(entries), err)
 	}

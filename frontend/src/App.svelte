@@ -117,7 +117,24 @@
     }
   }
 
+  let lastShiftTapAt = 0;
+
   function handleGlobalKeydown(e: KeyboardEvent) {
+    // PyCharm-style Double Shift -> Search Everywhere
+    if (e.key === "Shift" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+      const now = Date.now();
+      if (now - lastShiftTapAt < 340) {
+        lastShiftTapAt = 0;
+        e.preventDefault();
+        void ide.openQuickOpen("all");
+        return;
+      }
+      lastShiftTapAt = now;
+      return;
+    } else if (e.key !== "Shift") {
+      lastShiftTapAt = 0;
+    }
+
     if (
       e.key === "Escape" &&
       !ide.quickOpenVisible &&
@@ -142,7 +159,16 @@
 
     if (key === "p") {
       e.preventDefault();
-      void ide.openQuickOpen();
+      void ide.openQuickOpen("files");
+    } else if (key === "a" && e.shiftKey) {
+      e.preventDefault();
+      void ide.openQuickOpen("actions");
+    } else if (key === "e") {
+      e.preventDefault();
+      void ide.openQuickOpen("recent");
+    } else if (key === "o" && e.shiftKey) {
+      e.preventDefault();
+      void ide.openQuickOpen("files");
     } else if (key === "o") {
       e.preventDefault();
       void ide.openFolderDialog();

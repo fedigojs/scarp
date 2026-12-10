@@ -55,12 +55,14 @@
     {/if}
 
     <div class="shortcuts">
-      <div class="row"><span>Quick Open</span><kbd>⌘P</kbd></div>
+      <div class="row"><span>Search Everywhere</span><kbd>Double ⇧</kbd></div>
+      <div class="row"><span>Go to File</span><kbd>⌘P</kbd></div>
+      <div class="row"><span>Recent Files</span><kbd>⌘E</kbd></div>
+      <div class="row"><span>Find Action</span><kbd>⇧⌘A</kbd></div>
       <div class="row"><span>Commit Panel</span><kbd>⌘K</kbd></div>
       <div class="row"><span>Git Log</span><kbd>⌘9</kbd></div>
-      <div class="row"><span>Open Project</span><kbd>⌘O</kbd></div>
-      <div class="row"><span>Switch Project</span><kbd>⇧⌘[ / ]</kbd></div>
-      <div class="row"><span>Save File</span><kbd>⌘S</kbd></div>
+      <div class="row"><span>Push Commits</span><kbd>⇧⌘K</kbd></div>
+      <div class="row"><span>Settings</span><kbd>⌘,</kbd></div>
     </div>
   </div>
 </div>

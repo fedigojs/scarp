@@ -96,10 +96,15 @@ export interface ProjectSession {
   gitTags: TagInfo[];
   gitLog: CommitEntry[];
   gitStashes: StashEntry[];
+  gitAuthors: string[];
   gitLogBranchFilter: string;
   gitLogSearch: string;
   gitLogRegex: boolean;
   gitLogCase: boolean;
+  gitLogAuthor: string;
+  gitLogSince: string;
+  gitLogPath: string;
+  recentFiles: QuickOpenEntry[];
   selectedCommitHash: string | null;
   selectedCommitDetail: CommitDetail | null;
   compareView: { ref: string; label: string; files: CommitFileChange[] } | null;
@@ -165,10 +170,15 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     gitTags: [],
     gitLog: [],
     gitStashes: [],
+    gitAuthors: [],
     gitLogBranchFilter: "ALL",
     gitLogSearch: "",
     gitLogRegex: false,
     gitLogCase: false,
+    gitLogAuthor: "",
+    gitLogSince: "",
+    gitLogPath: "",
+    recentFiles: [],
     selectedCommitHash: null,
     selectedCommitDetail: null,
     compareView: null,
@@ -212,6 +222,7 @@ class IDEStore {
 
   // Overlays
   quickOpenVisible = $state<boolean>(false);
+  quickOpenMode = $state<"all" | "files" | "actions" | "recent">("files");
   quickOpenFiles = $state<QuickOpenEntry[]>([]);
   quickOpenLoading = $state<boolean>(false);
   rebaseDialog = $state<RebaseDialogState | null>(null);
@@ -275,6 +286,8 @@ class IDEStore {
   gitTags = $derived<TagInfo[]>(this.activeProject?.gitTags ?? []);
   gitLog = $derived<CommitEntry[]>(this.activeProject?.gitLog ?? []);
   gitStashes = $derived<StashEntry[]>(this.activeProject?.gitStashes ?? []);
+  gitAuthors = $derived<string[]>(this.activeProject?.gitAuthors ?? []);
+  recentFiles = $derived<QuickOpenEntry[]>(this.activeProject?.recentFiles ?? []);
   compareView = $derived(this.activeProject?.compareView ?? null);
   activeDiff = $derived<ActiveDiffTab | null>(this.activeProject?.activeDiff ?? null);
   activeConflict = $derived<ActiveConflictTab | null>(this.activeProject?.activeConflict ?? null);
@@ -623,6 +636,13 @@ class IDEStore {
     await this.refreshGitStatusFor(project);
   }
 
+  private recordRecentFile(project: ProjectSession, entry: QuickOpenEntry) {
+    project.recentFiles = [
+      entry,
+      ...project.recentFiles.filter((f) => f.path !== entry.path),
+    ].slice(0, 40);
+  }
+
   async openFile(filePath: string) {
     const project = this.activeProject;
     if (!project) return;
@@ -634,6 +654,11 @@ class IDEStore {
     if (existing) {
       project.activeTabId = existing.id;
       project.selectedTreePath = filePath;
+      this.recordRecentFile(project, {
+        name: existing.name,
+        path: existing.id,
+        relPath: existing.relPath,
+      });
       if (project.blameEnabled) void this.loadBlameFor(project, existing.relPath);
       if (!existing.isBinary) void this.syncLSPForTab(project, existing);
       return;
@@ -661,6 +686,11 @@ class IDEStore {
       project.tabs = [...project.tabs, tab];
       project.activeTabId = tab.id;
       project.selectedTreePath = tab.id;
+      this.recordRecentFile(project, {
+        name: tab.name,
+        path: tab.id,
+        relPath: tab.relPath,
+      });
       if (!tab.isBinary) {
         if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
         void this.syncLSPForTab(project, tab);
@@ -921,10 +951,15 @@ class IDEStore {
     }
   }
 
-  async openQuickOpen() {
-    const project = this.activeProject;
-    if (!project) return;
+  async openQuickOpen(mode: "all" | "files" | "actions" | "recent" = "files") {
+    this.quickOpenMode = mode;
     this.quickOpenVisible = true;
+    const project = this.activeProject;
+    if (!project) {
+      this.quickOpenFiles = [];
+      this.quickOpenLoading = false;
+      return;
+    }
     this.quickOpenLoading = true;
     try {
       const files = await WorkspaceService.ListAllFiles(project.info.root, 5000);
@@ -1208,15 +1243,17 @@ class IDEStore {
       const status = await GitService.GetStatus(project.info.root);
       project.gitStatus = status;
       if (status?.isRepo) {
-        const [branches, tags, stashes, cctx] = await Promise.all([
+        const [branches, tags, stashes, authors, cctx] = await Promise.all([
           GitService.GetBranches(project.info.root),
           GitService.GetTags(project.info.root),
           GitService.GetStashList(project.info.root),
+          GitService.GetAuthors(project.info.root),
           status.state !== "normal" ? GitService.GetConflictContext(project.info.root) : Promise.resolve(null),
         ]);
         project.gitBranches = branches ?? [];
         project.gitTags = tags ?? [];
         project.gitStashes = stashes ?? [];
+        project.gitAuthors = authors ?? [];
         if (project.info.root === this.activeProjectRoot) {
           this.conflictContext = cctx ?? null;
         }
@@ -1224,6 +1261,7 @@ class IDEStore {
         project.gitBranches = [];
         project.gitTags = [];
         project.gitStashes = [];
+        project.gitAuthors = [];
         if (project.info.root === this.activeProjectRoot) {
           this.conflictContext = null;
         }
@@ -1253,6 +1291,9 @@ class IDEStore {
         project.gitLogSearch,
         project.gitLogRegex,
         project.gitLogCase,
+        project.gitLogAuthor,
+        project.gitLogSince,
+        project.gitLogPath,
         this.settings.gitLogLimit || 200
       );
       project.gitLog = entries ?? [];
@@ -1275,7 +1316,10 @@ class IDEStore {
     branchFilter: string,
     searchQuery?: string,
     isRegex?: boolean,
-    caseSensitive?: boolean
+    caseSensitive?: boolean,
+    authorFilter?: string,
+    sinceFilter?: string,
+    pathFilter?: string
   ) {
     const project = this.activeProject;
     if (!project) return;
@@ -1283,6 +1327,9 @@ class IDEStore {
     if (searchQuery !== undefined) project.gitLogSearch = searchQuery;
     if (isRegex !== undefined) project.gitLogRegex = isRegex;
     if (caseSensitive !== undefined) project.gitLogCase = caseSensitive;
+    if (authorFilter !== undefined) project.gitLogAuthor = authorFilter;
+    if (sinceFilter !== undefined) project.gitLogSince = sinceFilter;
+    if (pathFilter !== undefined) project.gitLogPath = pathFilter;
     await this.refreshGitLogFor(project);
   }
 
@@ -1812,12 +1859,11 @@ class IDEStore {
       project.commitMessage = "";
       project.commitAmend = false;
       this.notify("Committed");
-      if (andPush) {
-        await GitService.Push(project.info.root);
-        this.notify("Committed & pushed");
-      }
       if (project.activeDiff?.kind === "working") project.activeDiff = null;
       await this.refreshGitFor(project);
+      if (andPush) {
+        await this.openPushDialog();
+      }
     } catch (err) {
       this.notify(`Commit failed: ${String(err)}`);
     } finally {

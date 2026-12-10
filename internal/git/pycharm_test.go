@@ -77,7 +77,7 @@ func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 	}
 
 	// Verify GetLog marks c3 & c2 as Unpushed=true, c1 as Unpushed=false!
-	entries, err := svc.GetLog(repo, "ALL", "", false, false, 20)
+	entries, err := svc.GetLog(repo, "ALL", "", false, false, "", "", "", 20)
 	if err != nil || len(entries) != 3 {
 		t.Fatalf("expected 3 log entries, got %d err=%v", len(entries), err)
 	}
@@ -102,7 +102,7 @@ func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 	if _, err := svc.PushUpToCommit(repo, entries[1].Hash, "main", "origin"); err != nil {
 		t.Fatalf("PushUpToCommit failed: %v", err)
 	}
-	entriesAfter, _ := svc.GetLog(repo, "ALL", "", false, false, 20)
+	entriesAfter, _ := svc.GetLog(repo, "ALL", "", false, false, "", "", "", 20)
 	if !entriesAfter[0].Unpushed || entriesAfter[1].Unpushed {
 		t.Fatalf("expected only c3 unpushed after PushUpTo(c2), got c3=%v c2=%v", entriesAfter[0].Unpushed, entriesAfter[1].Unpushed)
 	}
@@ -111,7 +111,7 @@ func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 	if _, err := svc.RewordCommit(repo, entriesAfter[0].Hash, "c3 reworded"); err != nil {
 		t.Fatalf("RewordCommit failed: %v", err)
 	}
-	entriesReword, _ := svc.GetLog(repo, "main", "", false, false, 5)
+	entriesReword, _ := svc.GetLog(repo, "main", "", false, false, "", "", "", 5)
 	if entriesReword[0].Subject != "c3 reworded" {
 		t.Fatalf("expected 'c3 reworded', got %q", entriesReword[0].Subject)
 	}
@@ -187,7 +187,7 @@ func TestUpdateNonCurrentBranchWithoutCheckout(t *testing.T) {
 	if status.Branch != "dev" {
 		t.Fatalf("expected to stay on branch dev, got %q", status.Branch)
 	}
-	entries, err := svc.GetLog(repo1, "main", "", false, false, 10)
+	entries, err := svc.GetLog(repo1, "main", "", false, false, "", "", "", 10)
 	if err != nil || len(entries) != 2 || entries[0].Subject != "c2 from remote" {
 		t.Fatalf("expected main to be updated to c2, got %+v err=%v", entries, err)
 	}

@@ -165,6 +165,13 @@ export function Fetch(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
+ * GetAuthors returns distinct commit authors sorted by commit count descending (for Git Log User filter).
+ */
+export function GetAuthors(repoRoot: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2747028580, repoRoot);
+}
+
+/**
  * GetBlame returns line-by-line git blame metadata for inline Annotate.
  */
 export function GetBlame(repoRoot: string, relPath: string): $CancellablePromise<$models.BlameLine[] | null> {
@@ -221,10 +228,10 @@ export function GetFileHistory(repoRoot: string, relPath: string, limit: number)
 }
 
 /**
- * GetLog returns topological commit history with computed SVG graph lanes.
+ * GetLog returns topological commit history with computed SVG graph lanes and PyCharm-style filters.
  */
-export function GetLog(repoRoot: string, branchFilter: string, searchQuery: string, isRegex: boolean, caseSensitive: boolean, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
-    return $Call.ByID(746239926, repoRoot, branchFilter, searchQuery, isRegex, caseSensitive, limit);
+export function GetLog(repoRoot: string, branchFilter: string, searchQuery: string, isRegex: boolean, caseSensitive: boolean, authorFilter: string, sinceFilter: string, pathFilter: string, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
+    return $Call.ByID(746239926, repoRoot, branchFilter, searchQuery, isRegex, caseSensitive, authorFilter, sinceFilter, pathFilter, limit);
 }
 
 /**

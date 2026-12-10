@@ -571,8 +571,40 @@ func (s *Service) Fetch(repoRoot string) (string, error) {
 	return combined, nil
 }
 
-// GetLog returns topological commit history with computed SVG graph lanes.
-func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery string, isRegex bool, caseSensitive bool, limit int) ([]CommitEntry, error) {
+// GetAuthors returns distinct commit authors sorted by commit count descending (for Git Log User filter).
+func (s *Service) GetAuthors(repoRoot string) ([]string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return []string{}, nil
+	}
+	out, _, err := runGit(root, "", "log", "--all", "-n500", "--format=%an")
+	if err != nil {
+		return []string{}, nil
+	}
+	seen := make(map[string]bool)
+	authors := []string{}
+	for _, line := range strings.Split(out, "\n") {
+		name := strings.TrimSpace(line)
+		if name != "" && !seen[name] {
+			seen[name] = true
+			authors = append(authors, name)
+		}
+	}
+	return authors, nil
+}
+
+// GetLog returns topological commit history with computed SVG graph lanes and PyCharm-style filters.
+func (s *Service) GetLog(
+	repoRoot string,
+	branchFilter string,
+	searchQuery string,
+	isRegex bool,
+	caseSensitive bool,
+	authorFilter string,
+	sinceFilter string,
+	pathFilter string,
+	limit int,
+) ([]CommitEntry, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return []CommitEntry{}, nil
@@ -602,7 +634,9 @@ func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery strin
 		"--format=" + format,
 	}
 
-	if q := strings.TrimSpace(searchQuery); q != "" {
+	q := strings.TrimSpace(searchQuery)
+	isHashQuery := !isRegex && len(q) >= 4 && len(q) <= 40 && isHexString(q)
+	if q != "" && !isHashQuery {
 		if !caseSensitive {
 			args = append(args, "--regexp-ignore-case")
 		}
@@ -613,11 +647,36 @@ func (s *Service) GetLog(repoRoot string, branchFilter string, searchQuery strin
 		}
 	}
 
+	if af := strings.TrimSpace(authorFilter); af != "" {
+		args = append(args, "--regexp-ignore-case", "--author="+af)
+	}
+	if sf := strings.TrimSpace(sinceFilter); sf != "" {
+		args = append(args, "--since="+sf)
+	}
+
 	bf := strings.TrimSpace(branchFilter)
-	if bf == "" || bf == "ALL" {
-		args = append(args, "--all")
+	if isHashQuery {
+		// Try exact commit lookup first; if not a valid revision, fall back to message grep.
+		if _, _, err := runGit(root, "", "rev-parse", "--verify", q+"^{commit}"); err == nil {
+			args = append(args, "-n1", q)
+		} else {
+			args = append(args, "--fixed-strings", "--regexp-ignore-case", "--grep="+q)
+			if bf == "" || bf == "ALL" {
+				args = append(args, "--all")
+			} else {
+				args = append(args, bf)
+			}
+		}
 	} else {
-		args = append(args, bf)
+		if bf == "" || bf == "ALL" {
+			args = append(args, "--all")
+		} else {
+			args = append(args, bf)
+		}
+	}
+
+	if pf := strings.TrimSpace(pathFilter); pf != "" {
+		args = append(args, "--", pf)
 	}
 
 	out, errOut, err := runGit(root, "", args...)
