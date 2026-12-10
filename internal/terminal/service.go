@@ -67,6 +67,19 @@ func (s *Service) setEmitters(onData func(DataEvent), onExit func(ExitEvent)) {
 	s.emitExit = onExit
 }
 
+func safeLocalCwd(cwd string) string {
+	trimmed := strings.TrimSpace(cwd)
+	if trimmed != "" && !strings.HasPrefix(trimmed, "ssh://") {
+		if info, err := os.Stat(trimmed); err == nil && info.IsDir() {
+			return trimmed
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return home
+	}
+	return "/"
+}
+
 // CreateSession spawns an interactive shell inside cwd with the given initial cols/rows.
 func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, error) {
 	shell := os.Getenv("SHELL")
@@ -74,9 +87,7 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 		shell = "/bin/zsh"
 	}
 
-	if cwd == "" {
-		cwd, _ = os.UserHomeDir()
-	}
+	cwd = safeLocalCwd(cwd)
 	if cols <= 0 {
 		cols = 100
 	}
@@ -128,9 +139,7 @@ func (s *Service) CreateCommandSession(cwd string, program string, args []string
 	if program != "ssh" && program != "docker" {
 		return nil, fmt.Errorf("unsupported terminal command %q", program)
 	}
-	if cwd == "" {
-		cwd, _ = os.UserHomeDir()
-	}
+	cwd = safeLocalCwd(cwd)
 	if cols <= 0 {
 		cols = 100
 	}

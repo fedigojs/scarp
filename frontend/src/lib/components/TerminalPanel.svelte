@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import TerminalPane from "./TerminalPane.svelte";
 
@@ -6,42 +7,87 @@
     id: number;
     title: string;
     cwd: string;
+    projectKey?: string;
     program?: "ssh" | "docker";
     args?: string[];
   }
 
-  let nextId = 2;
-  let tabs = $state<TermTab[]>([
-    {
+  function makeRemoteTab(id: number, host: string, remoteRoot?: string): TermTab {
+    const dir = (remoteRoot || "").trim();
+    const args = dir
+      ? ["-t", host, `cd -- '${dir.replace(/'/g, "'\\''")}' && exec "\${SHELL:-/bin/sh}" -l`]
+      : [host];
+    return {
+      id,
+      title: `ssh: ${host}`,
+      cwd: dir ? `${host}:${dir}` : host,
+      projectKey: `ssh://${host}${dir}`,
+      program: "ssh",
+      args,
+    };
+  }
+
+  function makeInitialTab(): TermTab {
+    const active = ide.activeProject;
+    if (active?.remoteHost) {
+      return makeRemoteTab(1, active.remoteHost, active.remoteRoot);
+    }
+    return {
       id: 1,
-      title: "Local",
+      title: ide.workspace?.name ? `Local (${ide.workspace.name})` : "Local",
       cwd: ide.workspace?.root || ide.defaultFolder || "",
-    },
-  ]);
+    };
+  }
+
+  let nextId = 2;
+  let tabs = $state<TermTab[]>([makeInitialTab()]);
   let activeId = $state<number>(1);
   let paneRefs = $state<Record<number, ReturnType<typeof TerminalPane> | undefined>>({});
   let activeTab = $derived(tabs.find((t) => t.id === activeId));
 
+  // Auto-open or focus an SSH terminal in the remote project folder whenever Terminal is opened on a remote project.
+  $effect(() => {
+    const visible = ide.bottomVisible && ide.bottomTab === "terminal";
+    const proj = ide.activeProject;
+    if (!visible || !proj?.remoteHost) return;
+    const host = proj.remoteHost;
+    const root = proj.remoteRoot || "";
+    const key = `ssh://${host}${root}`;
+    untrack(() => {
+      const existing = tabs.find((t) => t.projectKey === key);
+      if (existing) {
+        activeId = existing.id;
+        return;
+      }
+      const created = makeRemoteTab(nextId++, host, root);
+      tabs = [...tabs, created];
+      activeId = created.id;
+    });
+  });
+
   $effect(() => {
     const cmd = ide.pendingTerminalCmd;
     if (!cmd) return;
-    ide.pendingTerminalCmd = null;
-    const cwd = ide.workspace?.root || ide.defaultFolder || "";
-    const created: TermTab = {
-      id: nextId++,
-      title: cmd.title,
-      cwd,
-      program: cmd.program,
-      args: cmd.args,
-    };
-    tabs = [...tabs, created];
-    activeId = created.id;
+    untrack(() => {
+      ide.pendingTerminalCmd = null;
+      const created: TermTab = {
+        id: nextId++,
+        title: cmd.title,
+        cwd: ide.defaultFolder || "",
+        program: cmd.program,
+        args: cmd.args,
+      };
+      tabs = [...tabs, created];
+      activeId = created.id;
+    });
   });
 
   function addTab() {
     const activeProj = ide.activeProject;
-    if (activeProj?.remoteHost && activeProj.remoteRoot) {
-      ide.openSSHTerminal(activeProj.remoteHost, activeProj.remoteRoot);
+    if (activeProj?.remoteHost) {
+      const created = makeRemoteTab(nextId++, activeProj.remoteHost, activeProj.remoteRoot);
+      tabs = [...tabs, created];
+      activeId = created.id;
       return;
     }
     const cwd = ide.workspace?.root || ide.defaultFolder || "";
@@ -54,7 +100,8 @@
   function closeTab(id: number) {
     if (tabs.length <= 1) {
       // Keep at least one terminal tab; restart it instead.
-      void paneRefs[id]?.restart(ide.workspace?.root);
+      const t = tabs[0];
+      void paneRefs[id]?.restart(t?.program ? undefined : ide.workspace?.root);
       return;
     }
     const idx = tabs.findIndex((t) => t.id === id);

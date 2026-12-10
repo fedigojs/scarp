@@ -865,9 +865,9 @@ class IDEStore {
         }
         if (added) {
           this.projects = next;
-          if (!this.activeProjectRoot && next.length > 0) {
-            this.activeProjectRoot = next[0].info.root;
-            await this.ensureProjectLoaded(next[0]);
+          if (!this.activeProjectRoot && this.projects.length > 0) {
+            this.activeProjectRoot = this.projects[0].info.root;
+            await this.ensureProjectLoaded(this.projects[0]);
           }
         }
       }
@@ -4278,7 +4278,7 @@ class IDEStore {
     virtual.loaded = true;
     this.projects = [...this.projects, virtual];
     this.activeProjectRoot = "__remote__";
-    return virtual;
+    return this.projects.find((p) => p.info.root === "__remote__") ?? virtual;
   }
 
   async refreshSSHHosts() {
@@ -4632,6 +4632,7 @@ class IDEStore {
       session.remoteRoot = "";
       session.loaded = true;
       this.projects = [...this.projects, session];
+      session = this.projects.find((p) => p.info.root === tabRoot) ?? session;
     }
     session.remoteStatus = "connecting";
     session.remoteError = "";
@@ -4751,9 +4752,10 @@ class IDEStore {
       this.sidebarVisible = true;
       this.persistOpenRemoteProjects();
 
+      const reactiveSession = this.projects.find((p) => p.info.root === rootId) ?? session;
       await Promise.all([
-        this.loadDirFor(session, rootId),
-        this.refreshGitFor(session),
+        this.loadDirFor(reactiveSession, rootId),
+        this.refreshGitFor(reactiveSession),
         this.refreshSSHHosts(),
       ]);
 
