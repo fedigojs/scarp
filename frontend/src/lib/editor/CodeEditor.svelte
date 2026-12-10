@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { Compartment, EditorState, type Extension } from "@codemirror/state";
+  import { Compartment, EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
   import {
+    Decoration,
+    type DecorationSet,
     EditorView,
     GutterMarker,
     gutter,
@@ -99,6 +101,57 @@
   const blameCompartment = new Compartment();
   const vcsGutterCompartment = new Compartment();
   const settingsCompartment = new Compartment();
+
+  // JetBrains-style Cmd+Hover link underline for Go to Declaration / Usages
+  const setCmdLinkEffect = StateEffect.define<{ from: number; to: number } | null>();
+  const cmdLinkMark = Decoration.mark({ class: "cm-scarp-cmd-link" });
+  const cmdLinkField = StateField.define<DecorationSet>({
+    create() {
+      return Decoration.none;
+    },
+    update(decos, tr) {
+      for (const e of tr.effects) {
+        if (e.is(setCmdLinkEffect)) {
+          if (!e.value || e.value.from >= e.value.to) return Decoration.none;
+          return Decoration.set([cmdLinkMark.range(e.value.from, e.value.to)]);
+        }
+      }
+      if (tr.docChanged) return Decoration.none;
+      return decos;
+    },
+    provide: (f) => EditorView.decorations.from(f),
+  });
+
+  function identRangeAt(state: EditorState, pos: number): { from: number; to: number } | null {
+    const line = state.doc.lineAt(pos);
+    const text = line.text;
+    let idx = pos - line.from;
+    if (idx < 0 || idx > text.length) return null;
+    const isIdent = (ch: string) => /[A-Za-z0-9_$]/.test(ch);
+    if (idx === text.length || !isIdent(text[idx])) {
+      if (idx > 0 && isIdent(text[idx - 1])) idx--;
+      else return null;
+    }
+    let start = idx;
+    while (start > 0 && isIdent(text[start - 1])) start--;
+    let end = idx + 1;
+    while (end < text.length && isIdent(text[end])) end++;
+    const word = text.slice(start, end);
+    if (word.length < 2 || /^\d+$/.test(word)) return null;
+    return { from: line.from + start, to: line.from + end };
+  }
+
+  let activeCmdRange: { from: number; to: number } | null = null;
+  function updateCmdLink(v: EditorView, next: { from: number; to: number } | null) {
+    if (
+      activeCmdRange?.from === next?.from &&
+      activeCmdRange?.to === next?.to
+    ) {
+      return;
+    }
+    activeCmdRange = next;
+    v.dispatch({ effects: setCmdLinkEffect.of(next) });
+  }
 
   let activeHunkPopover = $state<{ hunk: GutterHunk; x: number; y: number } | null>(null);
 
@@ -331,6 +384,7 @@
         blameCompartment.of(buildBlameExtension(blameEnabled, blameLines)),
         vcsGutterCompartment.of(buildVCSGutterExtension(gutterHunks)),
         settingsCompartment.of(buildSettingsExtension()),
+        cmdLinkField,
         lintGutter(),
         highlightActiveLine(),
         history(),
@@ -350,11 +404,36 @@
         highlightSelectionMatches(),
         search({ top: true }),
         EditorView.domEventHandlers({
+          mousemove(e, v) {
+            if ((e.metaKey || e.ctrlKey) && onLSPDefinition) {
+              const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+              const range = pos !== null ? identRangeAt(v.state, pos) : null;
+              updateCmdLink(v, range);
+            } else if (activeCmdRange) {
+              updateCmdLink(v, null);
+            }
+            return false;
+          },
+          mouseleave(_e, v) {
+            if (activeCmdRange) updateCmdLink(v, null);
+            return false;
+          },
+          keyup(e, v) {
+            if (activeCmdRange && (e.key === "Meta" || e.key === "Control")) {
+              updateCmdLink(v, null);
+            }
+            return false;
+          },
+          blur(_e, v) {
+            if (activeCmdRange) updateCmdLink(v, null);
+            return false;
+          },
           mousedown(e, v) {
             if ((e.metaKey || e.ctrlKey) && e.button === 0 && onLSPDefinition) {
               const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
               if (pos !== null) {
                 e.preventDefault();
+                updateCmdLink(v, null);
                 const lineObj = v.state.doc.lineAt(pos);
                 onLSPDefinition(forTabId, lang, lineObj.number - 1, pos - lineObj.from);
                 return true;
@@ -368,6 +447,16 @@
             key: "Mod-s",
             run: () => {
               onSave();
+              return true;
+            },
+          },
+          {
+            key: "Mod-b",
+            run: (v) => {
+              if (!onLSPDefinition) return false;
+              const head = v.state.selection.main.head;
+              const lineObj = v.state.doc.lineAt(head);
+              onLSPDefinition(forTabId, lang, lineObj.number - 1, head - lineObj.from);
               return true;
             },
           },
@@ -832,5 +921,12 @@
     padding: 8px 10px;
     font-size: 11.5px;
     color: var(--text-muted);
+  }
+
+  :global(.cm-scarp-cmd-link) {
+    color: #6ea8ff !important;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer !important;
   }
 </style>

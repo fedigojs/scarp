@@ -177,7 +177,7 @@ export interface ActivityItem {
 export type NavOverlayState =
   | { kind: "goto-line" }
   | { kind: "outline"; fileName: string; filePath: string; symbols: DocumentSymbolEntry[] }
-  | { kind: "references"; refs: ReferenceLocation[] }
+  | { kind: "references"; title?: string; refs: ReferenceLocation[] }
   | { kind: "rename"; filePath: string; language: string; line0: number; char0: number; initialName: string };
 
 export interface NavLocation {
@@ -279,9 +279,11 @@ class IDEStore {
   conflictContext = $state<ConflictContext | null>(null);
   gitConsole = $state<ConsoleEntry[]>([]);
   navOverlay = $state<NavOverlayState | null>(null);
-  private navHistory: NavLocation[] = [];
-  private navIdx = -1;
+  private navHistory = $state<NavLocation[]>([]);
+  private navIdx = $state<number>(-1);
   private navSuppressRecord = false;
+  canNavigateBack = $derived<boolean>(this.navIdx > 0);
+  canNavigateForward = $derived<boolean>(this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1);
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
   settings = $state<AppSettings>({
@@ -302,6 +304,7 @@ class IDEStore {
     gitBlameByDefault: false,
     showHiddenFiles: true,
     terminalFontSize: 12,
+    uiScale: 100,
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -702,11 +705,31 @@ class IDEStore {
     this.settings = { ...cfg };
     this.showHidden = cfg.showHiddenFiles;
     if (typeof document !== "undefined") {
-      document.documentElement.style.setProperty("--editor-font-size", `${cfg.editorFontSize}px`);
-      document.documentElement.style.setProperty("--editor-font-family", cfg.editorFontFamily);
-      document.documentElement.style.setProperty("--terminal-font-size", `${cfg.terminalFontSize}px`);
+      const scale = Math.min(125, Math.max(90, cfg.uiScale || 100)) / 100;
+      const root = document.documentElement.style;
+      root.setProperty("--editor-font-size", `${cfg.editorFontSize}px`);
+      root.setProperty("--editor-font-family", cfg.editorFontFamily);
+      root.setProperty("--terminal-font-size", `${cfg.terminalFontSize}px`);
+      root.setProperty("--ui-scale", `${scale}`);
+      root.setProperty("--ui-font-size", `${(13 * scale).toFixed(1)}px`);
+      root.setProperty("--titlebar-h", `${Math.round(36 * scale)}px`);
+      root.setProperty("--statusbar-h", `${Math.round(25 * scale)}px`);
+      root.setProperty("--rail-w", `${Math.round(38 * scale)}px`);
     }
     this.configureAutoFetch(cfg.gitAutoFetchMinutes);
+  }
+
+  async adjustUIScale(delta: number) {
+    const curScale = this.settings.uiScale || 100;
+    const nextScale = Math.min(125, Math.max(90, curScale + delta));
+    const nextEditorFont = Math.min(24, Math.max(11, (this.settings.editorFontSize || 13) + (delta > 0 ? 1 : -1)));
+    await this.saveSettings({ uiScale: nextScale, editorFontSize: nextEditorFont });
+    this.notify(`Scale ${nextScale}% · Editor ${nextEditorFont}px`);
+  }
+
+  async resetUIScale() {
+    await this.saveSettings({ uiScale: 100, editorFontSize: 13 });
+    this.notify("Reset UI scale to 100%");
   }
 
   private configureAutoFetch(minutes: number) {
@@ -1146,17 +1169,14 @@ class IDEStore {
   async lspFindReferences(filePath: string, language: string, line0: number, char0: number) {
     const project = this.activeProject;
     if (!project) return;
-    if (!project.lspStatuses[language]?.running) {
-      this.notify(`Start LSP server for ${language} to use Find Usages (see Settings -> Terminal & LSP)`);
-      return;
-    }
     try {
       const refs = await LSPService.FindReferences(project.info.root, language, filePath, line0, char0);
       if (!refs || refs.length === 0) {
         this.notify("No usages found");
         return;
       }
-      this.navOverlay = { kind: "references", refs };
+      this.recordNavLocation(filePath, line0 + 1, char0 + 1);
+      this.navOverlay = { kind: "references", title: "Usages", refs };
     } catch (err) {
       this.notify(`Find Usages failed: ${String(err)}`);
     }
@@ -1624,16 +1644,35 @@ class IDEStore {
 
   async lspGotoDefinition(filePath: string, language: string, line0: number, char0: number) {
     const project = this.activeProject;
-    if (!project || !project.lspStatuses[language]?.running) return;
+    if (!project) return;
     try {
-      const loc = await LSPService.Definition(project.info.root, language, filePath, line0, char0);
-      if (loc && loc.filePath) {
-        await this.openFileAt(loc.filePath, loc.line, loc.col);
-      } else {
-        this.notify("No definition found");
+      const res = await LSPService.NavigateSymbol(project.info.root, language, filePath, line0, char0);
+      if (!res || res.kind === "none" || !res.locations || res.locations.length === 0) {
+        if (res?.symbol) {
+          this.notify(`No declaration found for '${res.symbol}'`);
+        }
+        return;
       }
+
+      // Always record the exact origin line/col so Cmd+[ (Back) returns right where you clicked!
+      this.recordNavLocation(filePath, line0 + 1, char0 + 1);
+
+      if (res.kind === "definition" && res.locations.length === 1) {
+        const loc = res.locations[0];
+        await this.openFileAt(loc.filePath, loc.line, loc.col);
+        return;
+      }
+
+      this.navOverlay = {
+        kind: "references",
+        title:
+          res.kind === "definition"
+            ? `Declarations of '${res.symbol}'`
+            : `Usages of '${res.symbol}'`,
+        refs: res.locations,
+      };
     } catch (err) {
-      this.log("error", `LSP Definition: ${String(err)}`);
+      this.log("error", `NavigateSymbol: ${String(err)}`);
     }
   }
 

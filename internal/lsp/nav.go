@@ -36,70 +36,70 @@ type RenameResult struct {
 	EditsCount   int      `json:"editsCount"`
 }
 
-// FindReferences queries `textDocument/references` on the running LSP server for the symbol at (line0, char0).
+// FindReferences queries `textDocument/references` on the running LSP server for the symbol at (line0, char0),
+// falling back to fast workspace-wide word search when LSP is unavailable or returns nothing.
 func (s *Service) FindReferences(workspaceRoot string, language string, filePath string, line0 int, char0 int) ([]ReferenceLocation, error) {
 	cl := s.getClient(workspaceRoot, language)
-	if cl == nil {
-		return []ReferenceLocation{}, errors.New("no LSP server running for " + language)
+	if cl != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		raw, err := cl.call(ctx, "textDocument/references", map[string]any{
+			"textDocument": map[string]any{"uri": pathToURI(filePath)},
+			"position":     map[string]any{"line": line0, "character": char0},
+			"context":      map[string]any{"includeDeclaration": true},
+		})
+		cancel()
+		if err == nil && len(raw) > 0 && string(raw) != "null" {
+			var locs []struct {
+				URI   string `json:"uri"`
+				Range struct {
+					Start struct {
+						Line      int `json:"line"`
+						Character int `json:"character"`
+					} `json:"start"`
+				} `json:"range"`
+			}
+			if json.Unmarshal(raw, &locs) == nil && len(locs) > 0 {
+				lineCache := make(map[string][]string)
+				readLine := func(fp string, ln1 int) string {
+					lines, ok := lineCache[fp]
+					if !ok {
+						if rawBytes, rErr := os.ReadFile(fp); rErr == nil {
+							lines = strings.Split(string(rawBytes), "\n")
+						}
+						lineCache[fp] = lines
+					}
+					if ln1 >= 1 && ln1 <= len(lines) {
+						return strings.TrimSpace(lines[ln1-1])
+					}
+					return ""
+				}
+
+				result := make([]ReferenceLocation, 0, len(locs))
+				for _, l := range locs {
+					fp := uriToPath(l.URI)
+					rel := fp
+					if r, rErr := filepath.Rel(workspaceRoot, fp); rErr == nil {
+						rel = filepath.ToSlash(r)
+					}
+					ln := l.Range.Start.Line + 1
+					result = append(result, ReferenceLocation{
+						FilePath: fp,
+						RelPath:  rel,
+						Line:     ln,
+						Col:      l.Range.Start.Character + 1,
+						Preview:  readLine(fp, ln),
+					})
+				}
+				return result, nil
+			}
+		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	raw, err := cl.call(ctx, "textDocument/references", map[string]any{
-		"textDocument": map[string]any{"uri": pathToURI(filePath)},
-		"position":     map[string]any{"line": line0, "character": char0},
-		"context":      map[string]any{"includeDeclaration": true},
-	})
-	if err != nil || len(raw) == 0 || string(raw) == "null" {
-		return []ReferenceLocation{}, err
-	}
-
-	var locs []struct {
-		URI   string `json:"uri"`
-		Range struct {
-			Start struct {
-				Line      int `json:"line"`
-				Character int `json:"character"`
-			} `json:"start"`
-		} `json:"range"`
-	}
-	if err := json.Unmarshal(raw, &locs); err != nil {
+	symbol, _ := extractSymbolAt(filePath, line0, char0)
+	if symbol == "" || len(symbol) < 2 || navKeywords[symbol] {
 		return []ReferenceLocation{}, nil
 	}
-
-	lineCache := make(map[string][]string)
-	readLine := func(fp string, ln1 int) string {
-		lines, ok := lineCache[fp]
-		if !ok {
-			if rawBytes, err := os.ReadFile(fp); err == nil {
-				lines = strings.Split(string(rawBytes), "\n")
-			}
-			lineCache[fp] = lines
-		}
-		if ln1 >= 1 && ln1 <= len(lines) {
-			return strings.TrimSpace(lines[ln1-1])
-		}
-		return ""
-	}
-
-	result := make([]ReferenceLocation, 0, len(locs))
-	for _, l := range locs {
-		fp := uriToPath(l.URI)
-		rel := fp
-		if r, err := filepath.Rel(workspaceRoot, fp); err == nil {
-			rel = filepath.ToSlash(r)
-		}
-		ln := l.Range.Start.Line + 1
-		result = append(result, ReferenceLocation{
-			FilePath: fp,
-			RelPath:  rel,
-			Line:     ln,
-			Col:      l.Range.Start.Character + 1,
-			Preview:  readLine(fp, ln),
-		})
-	}
-	return result, nil
+	return searchWorkspaceUsages(workspaceRoot, filePath, language, symbol, 150), nil
 }
 
 // RenameSymbol executes `textDocument/rename` on the active LSP server and applies the resulting WorkspaceEdit to disk.

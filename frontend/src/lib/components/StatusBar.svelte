@@ -185,7 +185,7 @@
     padding: 0 8px;
     background: var(--bg-bar);
     border-top: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--text-secondary);
     flex-shrink: 0;
   }

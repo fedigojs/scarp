@@ -13,6 +13,7 @@ export type {
     DiagnosticsEvent,
     DocumentSymbolEntry,
     HoverResult,
+    NavigateResult,
     ReferenceLocation,
     RenameResult,
     ServerStatus

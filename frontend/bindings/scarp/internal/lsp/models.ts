@@ -96,6 +96,18 @@ export interface HoverResult {
 }
 
 /**
+ * NavigateResult is returned by NavigateSymbol (JetBrains-style "Go to Declaration or Usages").
+ */
+export interface NavigateResult {
+    /**
+     * "definition" | "usages" | "none"
+     */
+    "kind": string;
+    "symbol": string;
+    "locations": ReferenceLocation[] | null;
+}
+
+/**
  * ReferenceLocation describes a single usage returned by LSP Find Usages (`textDocument/references`).
  */
 export interface ReferenceLocation {

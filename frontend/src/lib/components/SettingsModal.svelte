@@ -376,16 +376,46 @@
               />
             </div>
 
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">UI Scale</div>
+                <div class="r-desc">Adjust interface sizing (shortcuts: ⌘+, ⌘-, ⌘0).</div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={String(s.uiScale || 100)}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    uiScale: Number((e.currentTarget as HTMLSelectElement).value),
+                  })}
+              >
+                <option value="90">90% (Compact)</option>
+                <option value="95">95%</option>
+                <option value="100">100% (Default)</option>
+                <option value="105">105%</option>
+                <option value="110">110% (Large)</option>
+                <option value="115">115%</option>
+                <option value="120">120%</option>
+                <option value="125">125%</option>
+              </select>
+            </div>
+
             <div class="info-box">
               <div class="ib-hdr">Key Shortcuts</div>
-              <div class="kv"><span>Settings</span><kbd>⌘,</kbd></div>
+              <div class="kv"><span>Go to Declaration / Usages</span><kbd>⌘Click / ⌘B</kbd></div>
+              <div class="kv"><span>Navigate Back / Forward</span><kbd>⌘[ / ⌘]</kbd></div>
+              <div class="kv"><span>File Structure (Outline)</span><kbd>⌘F12</kbd></div>
+              <div class="kv"><span>Search Everywhere</span><kbd>Double ⇧</kbd></div>
               <div class="kv"><span>Quick Open File</span><kbd>⌘P</kbd></div>
               <div class="kv"><span>Search in Project</span><kbd>⇧⌘F</kbd></div>
+              <div class="kv"><span>Project View</span><kbd>⌘1</kbd></div>
               <div class="kv"><span>Commit Panel</span><kbd>⌘K</kbd></div>
               <div class="kv"><span>Push Commits</span><kbd>⇧⌘K</kbd></div>
               <div class="kv"><span>Update Project</span><kbd>⌘T</kbd></div>
               <div class="kv"><span>Git Log</span><kbd>⌘9</kbd></div>
               <div class="kv"><span>Terminal</span><kbd>⌘`</kbd></div>
+              <div class="kv"><span>Zoom In / Out / Reset</span><kbd>⌘+ / ⌘- / ⌘0</kbd></div>
+              <div class="kv"><span>Settings</span><kbd>⌘,</kbd></div>
             </div>
           {:else if activeSection === "terminal"}
             <div class="sec-title">Terminal &amp; Language Servers (LSP)</div>

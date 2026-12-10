@@ -232,9 +232,31 @@
     } else if (e.key === "F12") {
       e.preventDefault();
       void ide.openFileStructure();
+    } else if (key === "1") {
+      e.preventDefault();
+      if (ide.sidebarVisible && ide.sidebarTool === "files") {
+        ide.sidebarVisible = false;
+      } else {
+        ide.sidebarTool = "files";
+        ide.sidebarVisible = true;
+      }
     } else if (key === "b") {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".cm-editor")) {
+        // Inside the editor, let Cmd+B perform PyCharm-style Go to Declaration / Usages
+        return;
+      }
       e.preventDefault();
       ide.sidebarVisible = !ide.sidebarVisible;
+    } else if (key === "=" || key === "+") {
+      e.preventDefault();
+      void ide.adjustUIScale(5);
+    } else if (key === "-") {
+      e.preventDefault();
+      void ide.adjustUIScale(-5);
+    } else if (key === "0") {
+      e.preventDefault();
+      void ide.resetUIScale();
     } else if (key === "j") {
       e.preventDefault();
       ide.bottomVisible = !ide.bottomVisible;

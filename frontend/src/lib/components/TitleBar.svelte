@@ -171,14 +171,37 @@
         <button
           type="button"
           class="icon-btn"
+          disabled={!ide.canNavigateBack}
+          onclick={() => void ide.navigateBack()}
+          title="Navigate Back (⌘[)"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M10.5 3.5 6 8l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          disabled={!ide.canNavigateForward}
+          onclick={() => void ide.navigateForward()}
+          title="Navigate Forward (⌘])"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M5.5 3.5 10 8l-4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="icon-btn"
           onclick={() => {
             ide.sidebarTool = "git";
             ide.sidebarVisible = true;
             void ide.refreshGit();
           }}
-          title="Commit... (Cmd+K)"
+          title="Commit... (⌘K)"
         >
-          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45">
             <circle cx="8" cy="8" r="2.75" />
             <path d="M1.5 8h3.75M10.75 8h3.75" stroke-linecap="round" />
           </svg>
@@ -187,10 +210,21 @@
           type="button"
           class="icon-btn"
           disabled={ide.gitBusy}
-          onclick={() => void ide.updateBranch("")}
-          title={`Update Project (${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"}) (Cmd+T)`}
+          onclick={() => void ide.fetchRepo()}
+          title="Fetch All Remotes (download remote changes without modifying local branch)"
         >
-          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45">
+            <path d="M13 8a5 5 0 1 1-1.35-3.42M13 3v2.7h-2.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          disabled={ide.gitBusy}
+          onclick={() => void ide.updateBranch("")}
+          title={`Update Project — Fetch + ${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"} (⌘T)`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45">
             <path d="M8 2.5v9M4.75 8.5 8 11.75 11.25 8.5M3 13.5h10" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
@@ -199,10 +233,35 @@
           class="icon-btn"
           disabled={ide.gitBusy}
           onclick={() => void ide.openPushDialog()}
-          title="Push Commits... (Cmd+Shift+K)"
+          title="Push Commits... (⇧⌘K)"
         >
-          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45">
             <path d="M8 12.5v-9M4.75 6.5 8 3.25 11.25 6.5M3 13.5h10" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    {:else if ide.workspace}
+      <div class="git-icons">
+        <button
+          type="button"
+          class="icon-btn"
+          disabled={!ide.canNavigateBack}
+          onclick={() => void ide.navigateBack()}
+          title="Navigate Back (⌘[)"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M10.5 3.5 6 8l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          disabled={!ide.canNavigateForward}
+          onclick={() => void ide.navigateForward()}
+          title="Navigate Forward (⌘])"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M5.5 3.5 10 8l-4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
       </div>
@@ -322,15 +381,15 @@
 
   .widget-btn {
     --wails-draggable: no-drag;
-    height: 24px;
+    height: 26px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 0 7px;
+    padding: 0 8px;
     border-radius: 5px;
     background: transparent;
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 500;
     transition: background 0.1s;
     flex-shrink: 0;
@@ -583,6 +642,13 @@
 
   .notif-dot.err {
     background: var(--red);
+  }
+
+  .tb-sep {
+    width: 1px;
+    height: 14px;
+    background: #2b303c;
+    margin: 0 2px;
   }
 
   .pm-path {

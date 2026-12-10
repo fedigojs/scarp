@@ -80,13 +80,13 @@
 <style>
   /* Native macOS / PyCharm window-tab strip */
   .project-bar {
-    height: 29px;
+    height: 33px;
     background: #1a1c21;
-    border-bottom: 1px solid #22252d;
+    border-bottom: 1px solid #232730;
     display: flex;
     align-items: center;
-    padding: 0 6px;
-    gap: 4px;
+    padding: 0 7px;
+    gap: 5px;
     flex-shrink: 0;
   }
 
@@ -98,6 +98,7 @@
     height: 100%;
     overflow-x: auto;
     scrollbar-width: none;
+    gap: 3px;
   }
 
   .project-tabs::-webkit-scrollbar {
@@ -106,36 +107,37 @@
 
   .tab-sep {
     width: 1px;
-    height: 12px;
+    height: 14px;
     background: #2b2f3a;
     flex-shrink: 0;
   }
 
   .project-tab {
     flex: 1 1 0;
-    min-width: 120px;
-    height: 22px;
+    min-width: 130px;
+    height: 25px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 6px;
+    padding: 0 8px;
     border-radius: 6px;
     border: 1px solid transparent;
-    color: #7c8496;
-    font-size: 11.5px;
+    color: #838c9e;
+    font-size: 12.5px;
     cursor: pointer;
     transition: background 0.1s, color 0.1s, border-color 0.1s;
   }
 
   .project-tab:hover:not(.active) {
-    background: rgba(255, 255, 255, 0.04);
-    color: #adb5c7;
+    background: rgba(255, 255, 255, 0.05);
+    color: #bcc4d6;
   }
 
   .project-tab.active {
-    background: #121418;
-    border-color: #272b35;
-    color: #e2e6f0;
+    background: #232732;
+    border-color: #363d4f;
+    color: #edf1f8;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
   }
 
   .tab-center {

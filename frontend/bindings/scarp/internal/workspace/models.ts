@@ -59,6 +59,11 @@ export interface AppSettings {
      */
     "showHiddenFiles": boolean;
     "terminalFontSize": number;
+
+    /**
+     * 90..125 (default 100)
+     */
+    "uiScale": number;
 }
 
 /**

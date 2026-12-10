@@ -32,6 +32,7 @@ type AppSettings struct {
 	// Interface & Terminal
 	ShowHiddenFiles  bool `json:"showHiddenFiles"`
 	TerminalFontSize int  `json:"terminalFontSize"`
+	UIScale          int  `json:"uiScale"` // 90..125 (default 100)
 }
 
 // DefaultSettings returns sensible, PyCharm-inspired defaults.
@@ -56,6 +57,7 @@ func DefaultSettings() AppSettings {
 
 		ShowHiddenFiles:  true,
 		TerminalFontSize: 12,
+		UIScale:          100,
 	}
 }
 
@@ -84,6 +86,9 @@ func (cfg *AppSettings) normalize() {
 	}
 	if cfg.AutoSaveIdleSeconds < 1 || cfg.AutoSaveIdleSeconds > 60 {
 		cfg.AutoSaveIdleSeconds = def.AutoSaveIdleSeconds
+	}
+	if cfg.UIScale < 90 || cfg.UIScale > 125 {
+		cfg.UIScale = def.UIScale
 	}
 }
 

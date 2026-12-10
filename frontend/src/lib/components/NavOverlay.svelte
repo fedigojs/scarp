@@ -139,7 +139,7 @@
           {:else if ov.kind === "outline"}
             File Structure — {ov.fileName}
           {:else if ov.kind === "references"}
-            Usages ({ov.refs.length})
+            {ov.title || "Usages"} ({ov.refs.length})
           {:else}
             Rename Symbol
           {/if}

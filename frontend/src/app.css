@@ -35,9 +35,11 @@
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
 
-  --titlebar-h: 32px;
-  --statusbar-h: 22px;
-  --rail-w: 36px;
+  --titlebar-h: 36px;
+  --statusbar-h: 25px;
+  --rail-w: 38px;
+  --ui-scale: 1;
+  --ui-font-size: 13px;
   --radius-sm: 3px;
   --radius-md: 4px;
 }
@@ -59,7 +61,7 @@ body,
   background: var(--bg-editor);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--ui-font-size);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   user-select: none;

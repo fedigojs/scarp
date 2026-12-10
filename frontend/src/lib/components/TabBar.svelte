@@ -79,7 +79,7 @@
             if (e.key === "Enter") ide.activeTabId = tab.id;
           }}
         >
-          <FileIcon name={tab.name} size={14} />
+          <FileIcon name={tab.name} size={15} />
           <span class="label">{tab.name}</span>
           {#if tab.dirty}
             <span class="dirty" title="Unsaved changes"></span>
@@ -181,11 +181,12 @@
   }
 
   .tabs {
-    height: 31px;
+    height: 35px;
     display: flex;
     align-items: stretch;
     overflow-x: auto;
     scrollbar-width: none;
+    background: #13151a;
   }
 
   .tabs::-webkit-scrollbar {
@@ -195,26 +196,28 @@
   .tab {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 0 8px 0 10px;
-    min-width: 90px;
-    max-width: 200px;
+    gap: 7px;
+    padding: 0 10px 0 12px;
+    min-width: 104px;
+    max-width: 230px;
     border-right: 1px solid var(--border-subtle);
-    color: var(--text-muted);
-    font-size: 12px;
+    color: #848da1;
+    font-size: 12.5px;
+    font-weight: 500;
     cursor: pointer;
     position: relative;
     flex-shrink: 0;
+    transition: background 0.1s, color 0.1s;
   }
 
   .tab:hover {
-    background: var(--bg-surface);
-    color: var(--text-secondary);
+    background: #181b21;
+    color: #c2c9d9;
   }
 
   .tab.active {
-    background: var(--bg-editor);
-    color: var(--text-primary);
+    background: #1a1e26;
+    color: #eff3fa;
   }
 
   .tab.active::after {
@@ -223,7 +226,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    height: 2px;
+    height: 2.5px;
     background: var(--accent);
   }
 
@@ -235,44 +238,45 @@
   }
 
   .dirty {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--dirty);
     flex-shrink: 0;
   }
 
   .close {
-    width: 16px;
-    height: 16px;
-    border-radius: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 13px;
+    font-size: 14px;
     color: var(--text-muted);
     opacity: 0;
   }
 
   .tab:hover .close,
   .tab.active .close {
-    opacity: 1;
+    opacity: 0.85;
   }
 
   .close:hover {
-    background: rgba(255, 255, 255, 0.08);
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.1);
     color: var(--text-primary);
   }
 
   .breadcrumbs {
-    height: 23px;
+    height: 26px;
     padding: 0 10px 0 12px;
     display: flex;
     align-items: center;
     gap: 5px;
     background: var(--bg-editor);
     border-top: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: 11.5px;
     font-family: var(--font-mono);
     color: var(--text-muted);
   }
@@ -294,10 +298,10 @@
 
   .crumb-btn {
     font-family: var(--font-ui);
-    font-size: 10.5px;
-    padding: 0 6px;
-    height: 17px;
-    border-radius: 2px;
+    font-size: 11px;
+    padding: 0 7px;
+    height: 20px;
+    border-radius: 3px;
     color: var(--text-muted);
     border: 1px solid transparent;
   }

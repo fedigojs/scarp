@@ -175,10 +175,10 @@
           <path d="M4.25 2.5 7.75 6l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
-      <FileIcon name={entry.name} isDir={true} open={isExpanded} size={15} />
+      <FileIcon name={entry.name} isDir={true} open={isExpanded} size={16} />
     {:else}
       <span class="chevron spacer"></span>
-      <FileIcon name={entry.name} isDir={false} size={15} />
+      <FileIcon name={entry.name} isDir={false} size={16} />
     {/if}
 
     {#if renaming}
@@ -271,10 +271,10 @@
 
 <style>
   .row {
-    height: 23px;
+    height: 26px;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     padding-right: 6px;
     cursor: pointer;
     color: var(--text-secondary);
@@ -321,7 +321,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .name.muted {

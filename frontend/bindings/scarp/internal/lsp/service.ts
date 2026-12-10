@@ -72,7 +72,8 @@ export function EnsureServer(workspaceRoot: string, language: string): $Cancella
 }
 
 /**
- * FindReferences queries `textDocument/references` on the running LSP server for the symbol at (line0, char0).
+ * FindReferences queries `textDocument/references` on the running LSP server for the symbol at (line0, char0),
+ * falling back to fast workspace-wide word search when LSP is unavailable or returns nothing.
  */
 export function FindReferences(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number): $CancellablePromise<$models.ReferenceLocation[] | null> {
     return $Call.ByID(2749965368, workspaceRoot, language, filePath, line0, char0);
@@ -83,6 +84,16 @@ export function FindReferences(workspaceRoot: string, language: string, filePath
  */
 export function Hover(workspaceRoot: string, language: string, filePath: string, line: number, character: number): $CancellablePromise<$models.HoverResult | null> {
     return $Call.ByID(1418793177, workspaceRoot, language, filePath, line, character);
+}
+
+/**
+ * NavigateSymbol performs JetBrains-style "Go to Declaration or Usages" at 0-based (line0, char0).
+ * 1. Tries running LSP textDocument/definition first.
+ * 2. Falls back to fast workspace-wide AST-like regex symbol resolution (works in monorepos & without LSP).
+ * 3. If the cursor is already on the symbol's declaration, returns Usages instead!
+ */
+export function NavigateSymbol(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number): $CancellablePromise<$models.NavigateResult | null> {
+    return $Call.ByID(2905088730, workspaceRoot, language, filePath, line0, char0);
 }
 
 /**
