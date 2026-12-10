@@ -352,6 +352,45 @@ class IDEStore {
       : null
   );
 
+  projectLSPStatuses = $derived<ServerStatus[]>(
+    this.activeProject ? Object.values(this.activeProject.lspStatuses) : []
+  );
+
+  projectProblems = $derived.by(() => {
+    const p = this.activeProject;
+    if (!p) return [] as { filePath: string; relPath: string; fileName: string; items: Diagnostic[] }[];
+    const rootPrefix = p.info.root.endsWith("/") ? p.info.root : `${p.info.root}/`;
+    const groups: { filePath: string; relPath: string; fileName: string; items: Diagnostic[] }[] = [];
+    for (const [filePath, list] of Object.entries(p.diagnosticsByFile)) {
+      if (!list || list.length === 0) continue;
+      const relPath = filePath.startsWith(rootPrefix) ? filePath.slice(rootPrefix.length) : filePath;
+      const idx = relPath.lastIndexOf("/");
+      const fileName = idx === -1 ? relPath : relPath.slice(idx + 1);
+      const sorted = [...list].sort((a, b) => {
+        const rank = (s: string) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
+        return rank(a.severity) - rank(b.severity) || a.line - b.line || a.col - b.col;
+      });
+      groups.push({ filePath, relPath, fileName, items: sorted });
+    }
+    return groups.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  });
+
+  totalProblemErrors = $derived.by(() => {
+    let n = 0;
+    for (const g of this.projectProblems) {
+      for (const d of g.items) if (d.severity === "error") n++;
+    }
+    return n;
+  });
+
+  totalProblemWarnings = $derived.by(() => {
+    let n = 0;
+    for (const g of this.projectProblems) {
+      for (const d of g.items) if (d.severity === "warning") n++;
+    }
+    return n;
+  });
+
   gitStatusByRelPath = $derived.by<Record<string, FileChange>>(() => {
     const map: Record<string, FileChange> = {};
     for (const ch of this.activeProject?.gitStatus?.changes ?? []) {

@@ -34,6 +34,42 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:package"
 
+  install:
+    summary: Builds Scarp.app, installs it to /Applications/Scarp.app, and installs the `scarp` CLI (~/.local/bin/scarp)
+    platforms: [darwin]
+    deps:
+      - task: package
+    cmds:
+      - rm -rf /Applications/Scarp.app
+      - ditto "{{.BIN_DIR}}/{{.APP_NAME}}.app" /Applications/Scarp.app
+      - mkdir -p "$HOME/.local/bin"
+      - |
+        cat > "$HOME/.local/bin/scarp" <<'EOF'
+        #!/usr/bin/env bash
+        set -euo pipefail
+        APP="/Applications/Scarp.app"
+        if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+          echo "Usage: scarp [directory_or_file]"
+          echo "Opens Scarp.app in the given project folder (e.g. 'scarp .')."
+          exit 0
+        fi
+        if [[ ! -d "$APP" ]]; then
+          echo "Scarp.app not found at $APP. Run 'task install' in the scarp repository." >&2
+          exit 1
+        fi
+        if [[ $# -eq 0 ]]; then
+          open -a "$APP"
+        else
+          TARGET="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+          if [[ -d "$1" ]]; then
+            TARGET="$(cd "$1" && pwd)"
+          fi
+          open -na "$APP" --args "$TARGET"
+        fi
+        EOF
+        chmod +x "$HOME/.local/bin/scarp"
+      - echo "Installed /Applications/Scarp.app and $HOME/.local/bin/scarp"
+
   run:
     summary: Runs the application
     cmds:

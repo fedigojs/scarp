@@ -74,6 +74,35 @@
         },
       },
       {
+        id: "act:problems",
+        kind: "action",
+        title: "Open Problems (LSP Diagnostics)",
+        subtitle: "Errors & warnings across open files",
+        run: () => {
+          ide.bottomTab = "problems";
+          ide.bottomVisible = true;
+        },
+      },
+      {
+        id: "act:git-console",
+        kind: "action",
+        title: "Open Git Console",
+        subtitle: "Executed git commands stdout / stderr",
+        run: () => {
+          ide.bottomTab = "console";
+          ide.bottomVisible = true;
+          void ide.refreshGitConsole();
+        },
+      },
+      {
+        id: "act:split-right",
+        kind: "action",
+        title: "Split Editor Right",
+        subtitle: "Open active file side-by-side",
+        shortcut: "⌘\\",
+        run: () => ide.splitTabRight(),
+      },
+      {
         id: "act:word-wrap",
         kind: "action",
         title: ide.settings.wordWrap ? "Disable Word Wrap" : "Enable Word Wrap",

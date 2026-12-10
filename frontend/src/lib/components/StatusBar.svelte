@@ -13,12 +13,8 @@
     ide.activeTab ? getLanguageMeta(ide.activeTab.language) : null
   );
   let changesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
-  let errCount = $derived(
-    ide.activeTabDiagnostics.filter((d) => d.severity === "error").length
-  );
-  let warnCount = $derived(
-    ide.activeTabDiagnostics.filter((d) => d.severity === "warning").length
-  );
+  let errCount = $derived(ide.totalProblemErrors);
+  let warnCount = $derived(ide.totalProblemWarnings);
 </script>
 
 <footer class="statusbar">
@@ -75,10 +71,18 @@
 
     {#if errCount > 0 || warnCount > 0}
       <span class="sep"></span>
-      <span class="status-item mono">
+      <button
+        type="button"
+        class="status-item git-chip mono"
+        title="Open Problems panel"
+        onclick={() => {
+          ide.bottomTab = "problems";
+          ide.bottomVisible = true;
+        }}
+      >
         {#if errCount > 0}<span class="err">✕ {errCount}</span>{/if}
         {#if warnCount > 0}<span class="warn">▲ {warnCount}</span>{/if}
-      </span>
+      </button>
     {/if}
 
     {#if ide.toast}
@@ -124,7 +128,7 @@
       <span class="sep"></span>
       <span class="status-item">LF</span>
     {:else}
-      <span class="status-item muted mono">scarp 0.4</span>
+      <span class="status-item muted mono">scarp 1.0</span>
     {/if}
   </div>
 </footer>

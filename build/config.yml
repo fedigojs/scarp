@@ -6,12 +6,12 @@ version: '3'
 # This information is used to generate the build assets.
 info:
   companyName: "scarp"
-  productName: "scarp"
+  productName: "Scarp"
   productIdentifier: "dev.scarp.ide"
   description: "Fast Go + Svelte code editor with JetBrains-grade Git"
-  copyright: "(c) 2026, scarp"
-  comments: "scarp IDE"
-  version: "0.1.0"
+  copyright: "(c) 2026, Scarp"
+  comments: "Scarp IDE"
+  version: "1.0.0"
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"

@@ -4,6 +4,8 @@ import (
 	"embed"
 	"log"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"scarp/internal/git"
 	"scarp/internal/history"
@@ -34,16 +36,28 @@ func main() {
 	termService := terminal.NewService()
 	lspService := lsp.NewService()
 
-	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev`).
+	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
+	// Skip macOS LaunchServices flags like `-psn_0_12345`.
 	initialDir := ""
-	if len(os.Args) > 1 {
-		initialDir = os.Args[1]
-	} else if envDir := os.Getenv("SCARP_OPEN_DIR"); envDir != "" {
-		initialDir = envDir
+	for _, arg := range os.Args[1:] {
+		if arg == "" || strings.HasPrefix(arg, "-") {
+			continue
+		}
+		initialDir = arg
+		break
+	}
+	if initialDir == "" {
+		initialDir = os.Getenv("SCARP_OPEN_DIR")
 	}
 	if initialDir != "" {
-		if info, err := os.Stat(initialDir); err == nil && info.IsDir() {
-			_, _ = wsService.OpenFolder(initialDir)
+		if abs, err := filepath.Abs(initialDir); err == nil {
+			if info, statErr := os.Stat(abs); statErr == nil {
+				targetDir := abs
+				if !info.IsDir() {
+					targetDir = filepath.Dir(abs)
+				}
+				_, _ = wsService.OpenFolder(targetDir)
+			}
 		}
 	}
 

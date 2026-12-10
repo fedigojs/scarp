@@ -4,17 +4,19 @@
         <key>CFBundlePackageType</key>
             <string>APPL</string>
         <key>CFBundleName</key>
-            <string>My Product</string>
+            <string>Scarp</string>
+        <key>CFBundleDisplayName</key>
+            <string>Scarp</string>
         <key>CFBundleExecutable</key>
             <string>scarp</string>
         <key>CFBundleIdentifier</key>
-            <string>com.example.scarp</string>
+            <string>dev.scarp.ide</string>
         <key>CFBundleVersion</key>
-            <string>0.1.0</string>
+            <string>1.0.0</string>
         <key>CFBundleGetInfoString</key>
-            <string>This is a comment</string>
+            <string>Scarp — Fast Go + Svelte code editor with JetBrains-grade Git</string>
         <key>CFBundleShortVersionString</key>
-            <string>0.1.0</string>
+            <string>1.0.0</string>
         <key>CFBundleIconFile</key>
             <string>icons</string>
         <key>CFBundleIconName</key>
@@ -24,6 +26,6 @@
         <key>NSHighResolutionCapable</key>
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
-            <string>© 2026, My Company</string>
+            <string>© 2026 Scarp</string>
     </dict>
 </plist>

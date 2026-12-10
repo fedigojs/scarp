@@ -61,6 +61,20 @@
       <button
         type="button"
         class="tab"
+        class:active={ide.bottomTab === "problems"}
+        onclick={() => (ide.bottomTab = "problems")}
+      >
+        Problems
+        {#if ide.totalProblemErrors > 0}
+          <span class="pill err-pill">✕ {ide.totalProblemErrors}</span>
+        {/if}
+        {#if ide.totalProblemWarnings > 0}
+          <span class="pill warn-pill">▲ {ide.totalProblemWarnings}</span>
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="tab"
         class:active={ide.bottomTab === "terminal"}
         onclick={() => {
           ide.bottomTab = "terminal";
@@ -138,6 +152,67 @@
                 {#if entry.stderr}
                   <pre class="c-err" class:is-err={entry.failed}>{entry.stderr}</pre>
                 {/if}
+              </div>
+            {/each}
+          {/if}
+        </div>
+      </div>
+    {:else if ide.bottomTab === "problems"}
+      <div class="problems-view">
+        <div class="hist-hdr">
+          <span class="h-path">
+            Project Diagnostics ·
+            <span class="p-err">{ide.totalProblemErrors} errors</span>,
+            <span class="p-warn">{ide.totalProblemWarnings} warnings</span>
+          </span>
+          <div class="lsp-strip">
+            {#each ide.projectLSPStatuses as st (st.language)}
+              <span
+                class="lsp-chip"
+                class:on={st.running}
+                title={st.running ? `${st.serverName} running` : `${st.serverName} not installed: ${st.installHint}`}
+              >
+                <span class="lsp-dot"></span>
+                {st.serverName}
+              </span>
+            {/each}
+            <button type="button" class="lbl-btn" onclick={() => ide.openSettings()}>
+              LSP Settings
+            </button>
+          </div>
+        </div>
+        <div class="problems-scroll">
+          {#if ide.projectProblems.length === 0}
+            <div class="empty">
+              No problems detected in open files.
+              {#if ide.projectLSPStatuses.some((s) => !s.running)}
+                Open <strong>LSP Settings</strong> to see language server install commands (<code>gopls</code>, <code>pyright-langserver</code>, <code>typescript-language-server</code>).
+              {/if}
+            </div>
+          {:else}
+            {#each ide.projectProblems as grp (grp.filePath)}
+              <div class="p-group">
+                <div class="p-file-hdr">
+                  <span class="p-fname">{grp.fileName}</span>
+                  <span class="p-frel">{grp.relPath}</span>
+                  <span class="pill">{grp.items.length}</span>
+                </div>
+                {#each grp.items as d, idx (idx)}
+                  <button
+                    type="button"
+                    class="p-row"
+                    onclick={() => void ide.openFileAt(grp.filePath, d.line, d.col)}
+                  >
+                    <span class="p-sev" class:err={d.severity === "error"} class:warn={d.severity === "warning"}>
+                      {d.severity === "error" ? "✕" : d.severity === "warning" ? "▲" : "i"}
+                    </span>
+                    <span class="p-msg">{d.message}</span>
+                    {#if d.source}
+                      <span class="p-src">{d.source}</span>
+                    {/if}
+                    <span class="p-loc">:{d.line}:{d.col}</span>
+                  </button>
+                {/each}
               </div>
             {/each}
           {/if}
@@ -643,5 +718,158 @@
 
   .c-err.is-err {
     color: #f08992;
+  }
+
+  .err-pill {
+    color: #f08992;
+    background: rgba(222, 93, 104, 0.16);
+  }
+
+  .warn-pill {
+    color: var(--yellow);
+    background: rgba(229, 192, 123, 0.16);
+  }
+
+  .problems-view {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg-editor);
+  }
+
+  .p-err {
+    color: var(--red);
+    font-weight: 600;
+  }
+
+  .p-warn {
+    color: var(--yellow);
+    font-weight: 600;
+  }
+
+  .lsp-strip {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .lsp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 6px;
+    height: 18px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.04);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .lsp-chip.on {
+    color: var(--text-secondary);
+  }
+
+  .lsp-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--text-muted);
+  }
+
+  .lsp-chip.on .lsp-dot {
+    background: var(--green);
+  }
+
+  .problems-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 0;
+  }
+
+  .p-group {
+    margin-bottom: 6px;
+  }
+
+  .p-file-hdr {
+    height: 22px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  }
+
+  .p-fname {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .p-frel {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .p-row {
+    width: 100%;
+    min-height: 23px;
+    padding: 2px 10px 2px 22px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .p-row:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .p-sev {
+    width: 12px;
+    text-align: center;
+    font-size: 10.5px;
+    flex-shrink: 0;
+    color: var(--blue);
+  }
+
+  .p-sev.err {
+    color: var(--red);
+  }
+
+  .p-sev.warn {
+    color: var(--yellow);
+  }
+
+  .p-msg {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .p-src {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .p-loc {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
   }
 </style>
