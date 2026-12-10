@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { ide } from "../state/ide.svelte";
   import { getLanguageMeta } from "../editor/languages";
   import type { CursorInfo } from "../editor/CodeEditor.svelte";
@@ -15,6 +16,20 @@
   let changesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
   let errCount = $derived(ide.totalProblemErrors);
   let warnCount = $derived(ide.totalProblemWarnings);
+  let appRamLabel = $derived.by(() => {
+    const bytes = ide.resourceUsage?.memory?.totalAppBytes ?? 0;
+    if (bytes <= 0) return "";
+    const mb = bytes / (1024 * 1024);
+    return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
+  });
+
+  onMount(() => {
+    void ide.refreshResourceUsage(true);
+    const timer = setInterval(() => {
+      void ide.refreshResourceUsage(true);
+    }, 10000);
+    return () => clearInterval(timer);
+  });
 </script>
 
 <footer class="statusbar">
@@ -177,6 +192,18 @@
     {:else}
       <span class="status-item muted mono">scarp 1.0</span>
     {/if}
+
+    {#if appRamLabel}
+      <span class="sep"></span>
+      <button
+        type="button"
+        class="status-item git-chip mono mem-chip"
+        title="Memory & Storage Usage (click to inspect per-project RAM & cache)"
+        onclick={() => ide.openSettings("usage")}
+      >
+        {appRamLabel}
+      </button>
+    {/if}
   </div>
 </footer>
 
@@ -219,6 +246,10 @@
   .git-chip:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .mem-chip {
+    color: var(--text-muted);
   }
 
   .ab {

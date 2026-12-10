@@ -327,3 +327,30 @@ func (s *Service) sendExit(ev ExitEvent) {
 		app.Event.Emit(EventExit, ev)
 	}
 }
+
+// SessionProc describes a live PTY session process for resource diagnostics.
+type SessionProc struct {
+	ID    string
+	Shell string
+	Cwd   string
+	PID   int
+}
+
+// SnapshotRunningSessions returns PIDs and metadata for all currently running PTY sessions.
+func (s *Service) SnapshotRunningSessions() []SessionProc {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]SessionProc, 0, len(s.sessions))
+	for _, sess := range s.sessions {
+		if sess == nil || sess.cmd == nil || sess.cmd.Process == nil {
+			continue
+		}
+		out = append(out, SessionProc{
+			ID:    sess.info.ID,
+			Shell: sess.info.Shell,
+			Cwd:   sess.info.Cwd,
+			PID:   sess.cmd.Process.Pid,
+		})
+	}
+	return out
+}

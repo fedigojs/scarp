@@ -1,9 +1,46 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
 
-  type Section = "editor" | "git" | "interface" | "terminal";
+  type Section = "editor" | "git" | "interface" | "terminal" | "usage";
 
-  let activeSection = $state<Section>("git");
+  let livePoll = $state(true);
+  let confirmClearKey = $state<string | null>(null);
+
+  $effect(() => {
+    if (!ide.settingsOpen || ide.settingsSection !== "usage") return;
+    void ide.refreshResourceUsage();
+    if (!livePoll) return;
+    const timer = setInterval(() => {
+      void ide.refreshResourceUsage(true);
+    }, 3000);
+    return () => clearInterval(timer);
+  });
+
+  function formatBytes(bytes: number): string {
+    if (!bytes || bytes <= 0) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function pct(part: number, total: number): number {
+    if (!total || total <= 0 || !part || part <= 0) return 0;
+    return Math.min(100, Math.max(1.5, (part / total) * 100));
+  }
+
+  function confirmAction(key: string, fn: () => void) {
+    if (confirmClearKey === key) {
+      confirmClearKey = null;
+      fn();
+    } else {
+      confirmClearKey = key;
+    }
+  }
+
+  function setSection(sec: Section) {
+    ide.settingsSection = sec;
+  }
 
   const FONT_PRESETS = [
     { label: "JetBrains Mono", value: "JetBrains Mono, SF Mono, Menlo, monospace" },
@@ -57,39 +94,48 @@
           <button
             type="button"
             class="nav-item"
-            class:active={activeSection === "git"}
-            onclick={() => (activeSection = "git")}
+            class:active={ide.settingsSection === "git"}
+            onclick={() => setSection("git")}
           >
             Git &amp; Version Control
           </button>
           <button
             type="button"
             class="nav-item"
-            class:active={activeSection === "editor"}
-            onclick={() => (activeSection = "editor")}
+            class:active={ide.settingsSection === "editor"}
+            onclick={() => setSection("editor")}
           >
             Editor
           </button>
           <button
             type="button"
             class="nav-item"
-            class:active={activeSection === "interface"}
-            onclick={() => (activeSection = "interface")}
+            class:active={ide.settingsSection === "interface"}
+            onclick={() => setSection("interface")}
           >
             Files &amp; Interface
           </button>
           <button
             type="button"
             class="nav-item"
-            class:active={activeSection === "terminal"}
-            onclick={() => (activeSection = "terminal")}
+            class:active={ide.settingsSection === "terminal"}
+            onclick={() => setSection("terminal")}
           >
             Terminal &amp; LSP
+          </button>
+          <div class="nav-sep"></div>
+          <button
+            type="button"
+            class="nav-item"
+            class:active={ide.settingsSection === "usage"}
+            onclick={() => setSection("usage")}
+          >
+            Memory &amp; Storage
           </button>
         </nav>
 
         <div class="content">
-          {#if activeSection === "git"}
+          {#if ide.settingsSection === "git"}
             <div class="sec-title">Git &amp; Version Control</div>
 
             <div class="row">
@@ -181,7 +227,7 @@
                   })}
               />
             </div>
-          {:else if activeSection === "editor"}
+          {:else if ide.settingsSection === "editor"}
             <div class="sec-title">Editor</div>
 
             <div class="row">
@@ -442,7 +488,7 @@
                 </select>
               </div>
             </div>
-          {:else if activeSection === "interface"}
+          {:else if ide.settingsSection === "interface"}
             <div class="sec-title">Files &amp; Interface</div>
 
             <div class="row">
@@ -518,7 +564,7 @@
               <div class="kv"><span>Zoom In / Out / Reset</span><kbd>⌘+ / ⌘- / ⌘0</kbd></div>
               <div class="kv"><span>Settings</span><kbd>⌘,</kbd></div>
             </div>
-          {:else if activeSection === "terminal"}
+          {:else if ide.settingsSection === "terminal"}
             <div class="sec-title">Terminal &amp; Language Servers (LSP)</div>
 
             <div class="row">
@@ -572,6 +618,228 @@
                 </div>
               {/each}
             </div>
+          {:else if ide.settingsSection === "usage"}
+            {@const u = ide.resourceUsage}
+            <div class="usage-hdr">
+              <div class="sec-title" style="margin-bottom:0">Memory &amp; Storage Diagnostics</div>
+              <div class="usage-tools">
+                <label class="live-chk">
+                  <input type="checkbox" bind:checked={livePoll} />
+                  <span>Live (3s)</span>
+                </label>
+                <button
+                  type="button"
+                  class="copy-btn"
+                  disabled={ide.usageLoading}
+                  onclick={() => void ide.runMemoryGC()}
+                >
+                  Run GC
+                </button>
+                <button
+                  type="button"
+                  class="copy-btn"
+                  disabled={ide.usageLoading}
+                  onclick={() => void ide.refreshResourceUsage()}
+                >
+                  {ide.usageLoading ? "..." : "↻ Refresh"}
+                </button>
+              </div>
+            </div>
+
+            {#if !u}
+              <div class="usage-loading">Measuring memory and disk cache...</div>
+            {:else}
+              {@const mem = u.memory}
+              {@const projRows = (u.projects ?? []).map((p) => {
+                const ui = ide.estimateProjectUIBufferBytes(p.root);
+                return {
+                  ...p,
+                  uiTabs: ui.tabsCount,
+                  uiBytes: ui.bytes,
+                  combinedRam: p.totalRamBytes + ui.bytes,
+                };
+              })}
+              {@const maxProjRam = Math.max(1, ...projRows.map((r) => r.combinedRam))}
+
+              <div class="kpi-grid">
+                <div class="kpi-card">
+                  <div class="kpi-lbl">Total App RAM (RSS)</div>
+                  <div class="kpi-val">{formatBytes(mem.totalAppBytes)}</div>
+                  <div class="kpi-sub">PID {mem.mainPid} · {mem.goroutines} goroutines</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-lbl">Go Heap / Allocated</div>
+                  <div class="kpi-val">{formatBytes(mem.goHeapAllocBytes)}</div>
+                  <div class="kpi-sub">Inuse {formatBytes(mem.goHeapInuseBytes)} · Sys {formatBytes(mem.goSysBytes)}</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-lbl">Total App Disk Cache</div>
+                  <div class="kpi-val">{formatBytes(u.totalDiskBytes)}</div>
+                  <div class="kpi-sub">History + Config + WebKit + SSH</div>
+                </div>
+              </div>
+
+              <div class="ram-bar-box">
+                <div class="ram-bar" title="Total process-tree RAM breakdown">
+                  {#if mem.mainProcessBytes > 0}
+                    <div class="seg seg-core" style:width={`${pct(mem.mainProcessBytes, mem.totalAppBytes)}%`}></div>
+                  {/if}
+                  {#if mem.webViewBytes > 0}
+                    <div class="seg seg-web" style:width={`${pct(mem.webViewBytes, mem.totalAppBytes)}%`}></div>
+                  {/if}
+                  {#if mem.lspServersBytes > 0}
+                    <div class="seg seg-lsp" style:width={`${pct(mem.lspServersBytes, mem.totalAppBytes)}%`}></div>
+                  {/if}
+                  {#if mem.terminalsBytes > 0}
+                    <div class="seg seg-term" style:width={`${pct(mem.terminalsBytes, mem.totalAppBytes)}%`}></div>
+                  {/if}
+                </div>
+                <div class="ram-legend">
+                  <span><i class="lg-dot seg-core"></i>Scarp Core: <strong>{formatBytes(mem.mainProcessBytes)}</strong></span>
+                  <span><i class="lg-dot seg-web"></i>WebView: <strong>{formatBytes(mem.webViewBytes)}</strong></span>
+                  <span><i class="lg-dot seg-lsp"></i>LSP Servers: <strong>{formatBytes(mem.lspServersBytes)}</strong></span>
+                  <span><i class="lg-dot seg-term"></i>Terminals: <strong>{formatBytes(mem.terminalsBytes)}</strong></span>
+                </div>
+              </div>
+
+              <div class="sub-hdr">Open Projects ({projRows.length})</div>
+              {#if projRows.length === 0}
+                <div class="usage-empty">No open projects.</div>
+              {:else}
+                <div class="proj-list">
+                  {#each projRows as p (p.root)}
+                    <div class="proj-card" class:active={p.active}>
+                      <div class="proj-top">
+                        <div class="proj-id">
+                          <span class="proj-name">{p.name}</span>
+                          {#if p.active}
+                            <span class="active-pill">Active</span>
+                          {/if}
+                          <span class="proj-path" title={p.root}>{p.root}</span>
+                        </div>
+                        <div class="proj-total">{formatBytes(p.combinedRam)} RAM</div>
+                      </div>
+
+                      <div class="proj-meter">
+                        <div class="proj-meter-fill" style:width={`${pct(p.combinedRam, maxProjRam)}%`}></div>
+                      </div>
+
+                      <div class="proj-metrics">
+                        <div class="pm-item">
+                          <span class="pm-k">LSP Servers</span>
+                          <span class="pm-v">
+                            {formatBytes(p.lspRamBytes)}
+                            {#if (p.lspServers ?? []).length > 0}
+                              <span class="pm-dim">
+                                ({(p.lspServers ?? []).map((s) => `${s.serverName} ${formatBytes(s.rssBytes)}`).join(", ")})
+                              </span>
+                            {:else}
+                              <span class="pm-dim">(none running)</span>
+                            {/if}
+                          </span>
+                        </div>
+
+                        <div class="pm-item">
+                          <span class="pm-k">Symbol Index</span>
+                          <span class="pm-v">
+                            {formatBytes(p.indexRamBytes)}
+                            <span class="pm-dim">({p.indexFiles} files · {p.indexSymbols} symbols)</span>
+                            {#if p.indexRamBytes > 0}
+                              <button
+                                type="button"
+                                class="inline-act"
+                                onclick={() => void ide.clearProjectIndexCache(p.root, p.name)}
+                              >
+                                Drop Index
+                              </button>
+                            {/if}
+                          </span>
+                        </div>
+
+                        <div class="pm-item">
+                          <span class="pm-k">Editor Buffers</span>
+                          <span class="pm-v">
+                            {formatBytes(p.uiBytes)}
+                            <span class="pm-dim">({p.uiTabs} open {p.uiTabs === 1 ? "tab" : "tabs"} + tree/git state)</span>
+                          </span>
+                        </div>
+
+                        <div class="pm-item">
+                          <span class="pm-k">Disk (Local History)</span>
+                          <span class="pm-v">
+                            {formatBytes(p.historyDiskBytes)}
+                            <span class="pm-dim">({p.historySnapshots} snapshots)</span>
+                            {#if p.historyDiskBytes > 0}
+                              <button
+                                type="button"
+                                class="inline-act danger"
+                                onclick={() =>
+                                  confirmAction(`hist:${p.root}`, () =>
+                                    void ide.clearProjectHistoryCache(p.root, p.name)
+                                  )
+                                }
+                              >
+                                {confirmClearKey === `hist:${p.root}` ? "Confirm?" : "Clear"}
+                              </button>
+                            {/if}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+
+              <div class="sub-hdr">Application Cache &amp; Storage</div>
+              <div class="cache-list">
+                {#each u.caches ?? [] as c (c.key)}
+                  <div class="cache-row">
+                    <div class="cache-info">
+                      <div class="cache-lbl">
+                        {c.label}
+                        <span class="pm-dim">({c.fileCount} {c.key === "local-history" ? "snapshots" : "files"})</span>
+                        {#if c.key === "local-history" && u.closedHistoryBytes > 0}
+                          <span class="pm-dim">· closed projects: {formatBytes(u.closedHistoryBytes)}</span>
+                        {/if}
+                      </div>
+                      <div class="cache-path" title={c.path}>{c.path || "—"}</div>
+                    </div>
+                    <div class="cache-right">
+                      <span class="cache-size">{formatBytes(c.bytes)}</span>
+                      {#if c.clearable && c.bytes > 0}
+                        <button
+                          type="button"
+                          class="copy-btn danger-btn"
+                          onclick={() =>
+                            confirmAction(`cache:${c.key}`, () => {
+                              if (c.key === "local-history") void ide.clearAllHistoryCache();
+                              if (c.key === "webkit-cache") void ide.clearWebKitDiskCache();
+                            })
+                          }
+                        >
+                          {confirmClearKey === `cache:${c.key}` ? "Sure?" : "Clear"}
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+
+              {#if (u.terminals ?? []).length > 0}
+                <div class="sub-hdr">Active Terminals &amp; SSH Sessions ({(u.terminals ?? []).length})</div>
+                <div class="cache-list">
+                  {#each u.terminals ?? [] as t (t.id)}
+                    <div class="cache-row">
+                      <div class="cache-info">
+                        <div class="cache-lbl">{t.shell} <span class="pm-dim">PID {t.pid}</span></div>
+                        <div class="cache-path">{t.cwd}</div>
+                      </div>
+                      <span class="cache-size">{formatBytes(t.rssBytes)}</span>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            {/if}
           {/if}
         </div>
       </div>
@@ -600,8 +868,8 @@
   }
 
   .modal {
-    width: min(740px, 90vw);
-    height: min(520px, 80vh);
+    width: min(820px, 92vw);
+    height: min(580px, 84vh);
     display: flex;
     flex-direction: column;
     background: #1e2025;
@@ -941,5 +1209,325 @@
 
   .btn.primary:hover {
     background: #4278e6;
+  }
+
+  .nav-sep {
+    height: 1px;
+    margin: 6px 4px;
+    background: #2b303a;
+  }
+
+  .usage-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .usage-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .live-chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-right: 4px;
+  }
+
+  .usage-loading,
+  .usage-empty {
+    font-size: 12px;
+    color: var(--text-muted);
+    padding: 10px 0;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .kpi-card {
+    padding: 9px 11px;
+    border-radius: 5px;
+    background: #16181d;
+    border: 1px solid #292e39;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .kpi-lbl {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .kpi-val {
+    font-family: var(--font-mono);
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .kpi-sub {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ram-bar-box {
+    padding: 8px 10px;
+    border-radius: 5px;
+    background: #16181d;
+    border: 1px solid #292e39;
+    margin-bottom: 12px;
+  }
+
+  .ram-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: #252932;
+    overflow: hidden;
+    display: flex;
+    margin-bottom: 7px;
+  }
+
+  .seg {
+    height: 100%;
+  }
+
+  .seg-core {
+    background: #4e8ef7;
+  }
+
+  .seg-web {
+    background: #5cb9c9;
+  }
+
+  .seg-lsp {
+    background: #a77ef2;
+  }
+
+  .seg-term {
+    background: #4fb878;
+  }
+
+  .ram-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .ram-legend strong {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .lg-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 5px;
+  }
+
+  .proj-list,
+  .cache-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .proj-card {
+    padding: 8px 10px;
+    border-radius: 5px;
+    background: #16181d;
+    border: 1px solid #292e39;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .proj-card.active {
+    border-color: rgba(78, 142, 247, 0.45);
+  }
+
+  .proj-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .proj-id {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .proj-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    flex-shrink: 0;
+  }
+
+  .active-pill {
+    font-size: 9.5px;
+    padding: 0 5px;
+    height: 15px;
+    line-height: 15px;
+    border-radius: 2px;
+    background: rgba(78, 142, 247, 0.18);
+    color: #8ab4f8;
+    flex-shrink: 0;
+  }
+
+  .proj-path {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .proj-total {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: #8ab4f8;
+    flex-shrink: 0;
+  }
+
+  .proj-meter {
+    height: 4px;
+    border-radius: 2px;
+    background: #252932;
+    overflow: hidden;
+  }
+
+  .proj-meter-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #4e8ef7, #a77ef2);
+  }
+
+  .proj-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    font-size: 11px;
+  }
+
+  .pm-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .pm-k {
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .pm-v {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .pm-dim {
+    color: var(--text-muted);
+    font-size: 10px;
+  }
+
+  .inline-act {
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 2px;
+    font-family: var(--font-ui);
+    font-size: 9.5px;
+    background: #252a34;
+    border: 1px solid #394050;
+    color: var(--text-secondary);
+  }
+
+  .inline-act:hover {
+    background: #323846;
+    color: var(--text-primary);
+  }
+
+  .inline-act.danger:hover,
+  .danger-btn:hover {
+    background: rgba(222, 93, 104, 0.22);
+    border-color: rgba(222, 93, 104, 0.55);
+    color: #f08992;
+  }
+
+  .cache-row {
+    padding: 7px 10px;
+    border-radius: 4px;
+    background: #16181d;
+    border: 1px solid #292e39;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .cache-info {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .cache-lbl {
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .cache-path {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cache-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .cache-size {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
   }
 </style>

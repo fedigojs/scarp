@@ -51,6 +51,13 @@ export function Resize(sessionID: string, cols: number, rows: number): $Cancella
 }
 
 /**
+ * SnapshotRunningSessions returns PIDs and metadata for all currently running PTY sessions.
+ */
+export function SnapshotRunningSessions(): $CancellablePromise<$models.SessionProc[] | null> {
+    return $Call.ByID(874603772);
+}
+
+/**
  * Write sends user keystrokes/input into an active PTY session.
  */
 export function Write(sessionID: string, data: string): $CancellablePromise<void> {

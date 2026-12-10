@@ -528,3 +528,86 @@ func (s *Service) UpdateFileIndex(workspaceRoot string, filePath string) {
 		idx.updateFile(filePath)
 	}
 }
+
+// IndexMemoryInfo summarizes in-memory symbol index size for a single workspace.
+type IndexMemoryInfo struct {
+	WorkspaceRoot  string
+	Files          int
+	Symbols        int
+	EstimatedBytes int64
+}
+
+// RunningServerProc describes a live LSP child process spawned by Scarp.
+type RunningServerProc struct {
+	WorkspaceRoot string
+	ServerName    string
+	PID           int
+}
+
+// SnapshotIndexMemory returns memory estimates for all loaded workspace symbol indexes.
+func (s *Service) SnapshotIndexMemory() map[string]IndexMemoryInfo {
+	s.mu.Lock()
+	idxs := make(map[string]*workspaceIndex, len(s.indexes))
+	for k, v := range s.indexes {
+		idxs[k] = v
+	}
+	s.mu.Unlock()
+
+	out := make(map[string]IndexMemoryInfo, len(idxs))
+	for root, idx := range idxs {
+		idx.mu.RLock()
+		files := len(idx.byFile)
+		var syms int
+		var est int64
+		// Each IndexedSymbol struct header ~160 bytes + string payloads; stored in byFile, byName, and allSyms.
+		const symOverhead = 180
+		for fp, list := range idx.byFile {
+			est += int64(len(fp)) + 64
+			for _, sym := range list {
+				syms++
+				payload := int64(len(sym.Name) + len(sym.Lower) + len(sym.Kind) + len(sym.Detail) + len(sym.FilePath) + len(sym.RelPath) + len(sym.Family) + len(sym.Preview))
+				// Count struct copies across byFile, byName, and allSyms slices (string data is shared in Go).
+				est += payload + symOverhead*3
+			}
+		}
+		est += int64(len(idx.byName)) * 64
+		idx.mu.RUnlock()
+
+		out[root] = IndexMemoryInfo{
+			WorkspaceRoot:  root,
+			Files:          files,
+			Symbols:        syms,
+			EstimatedBytes: est,
+		}
+	}
+	return out
+}
+
+// SnapshotRunningServers returns active LSP child processes and their PIDs.
+func (s *Service) SnapshotRunningServers() []RunningServerProc {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]RunningServerProc, 0, len(s.clients))
+	for _, c := range s.clients {
+		if c == nil || c.cmd == nil || c.cmd.Process == nil {
+			continue
+		}
+		out = append(out, RunningServerProc{
+			WorkspaceRoot: filepath.Clean(c.workspaceRoot),
+			ServerName:    c.serverName,
+			PID:           c.cmd.Process.Pid,
+		})
+	}
+	return out
+}
+
+// DropWorkspaceIndex evicts the in-memory symbol index for workspaceRoot.
+func (s *Service) DropWorkspaceIndex(workspaceRoot string) {
+	if strings.TrimSpace(workspaceRoot) == "" {
+		return
+	}
+	clean := filepath.Clean(workspaceRoot)
+	s.mu.Lock()
+	delete(s.indexes, clean)
+	s.mu.Unlock()
+}

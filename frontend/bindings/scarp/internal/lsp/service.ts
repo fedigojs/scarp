@@ -65,6 +65,13 @@ export function DocumentSymbols(workspaceRoot: string, language: string, filePat
 }
 
 /**
+ * DropWorkspaceIndex evicts the in-memory symbol index for workspaceRoot.
+ */
+export function DropWorkspaceIndex(workspaceRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(2246068891, workspaceRoot);
+}
+
+/**
  * EnsureServer starts (or reuses) the LSP server for (workspaceRoot, language) and returns its status.
  */
 export function EnsureServer(workspaceRoot: string, language: string): $CancellablePromise<$models.ServerStatus | null> {
@@ -121,6 +128,20 @@ export function RenameSymbol(workspaceRoot: string, language: string, filePath: 
  */
 export function SearchWorkspaceSymbols(workspaceRoot: string, query: string, limit: number): $CancellablePromise<$models.WorkspaceSymbolEntry[] | null> {
     return $Call.ByID(3638179775, workspaceRoot, query, limit);
+}
+
+/**
+ * SnapshotIndexMemory returns memory estimates for all loaded workspace symbol indexes.
+ */
+export function SnapshotIndexMemory(): $CancellablePromise<{ [_ in string]?: $models.IndexMemoryInfo } | null> {
+    return $Call.ByID(3736376144);
+}
+
+/**
+ * SnapshotRunningServers returns active LSP child processes and their PIDs.
+ */
+export function SnapshotRunningServers(): $CancellablePromise<$models.RunningServerProc[] | null> {
+    return $Call.ByID(3632178400);
 }
 
 /**

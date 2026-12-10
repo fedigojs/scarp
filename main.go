@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"scarp/internal/diag"
 	"scarp/internal/git"
 	"scarp/internal/history"
 	"scarp/internal/lsp"
@@ -44,6 +45,7 @@ func main() {
 	termService := terminal.NewService()
 	lspService := lsp.NewService()
 	remoteService := remote.NewService()
+	diagService := diag.NewService(wsService, lspService, historyService, termService)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -80,6 +82,7 @@ func main() {
 			application.NewService(termService),
 			application.NewService(lspService),
 			application.NewService(remoteService),
+			application.NewService(diagService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

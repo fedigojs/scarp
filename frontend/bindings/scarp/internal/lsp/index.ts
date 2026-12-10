@@ -13,11 +13,13 @@ export type {
     DiagnosticsEvent,
     DocumentSymbolEntry,
     HoverResult,
+    IndexMemoryInfo,
     IndexProgressEvent,
     IndexStats,
     NavigateResult,
     ReferenceLocation,
     RenameResult,
+    RunningServerProc,
     ServerStatus,
     WorkspaceSymbolEntry
 } from "./models.js";

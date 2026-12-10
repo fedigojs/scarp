@@ -3,6 +3,8 @@ import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
+import * as DiagService from "../../../bindings/scarp/internal/diag/service";
+import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type {
   ContainerInspect,
   DockerLogEvent,
@@ -355,6 +357,9 @@ class IDEStore {
   canNavigateForward = $derived<boolean>(this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1);
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
+  settingsSection = $state<"git" | "editor" | "interface" | "terminal" | "usage">("git");
+  resourceUsage = $state<ResourceUsage | null>(null);
+  usageLoading = $state<boolean>(false);
   settings = $state<AppSettings>({
     editorFontSize: 13,
     editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
@@ -857,8 +862,14 @@ class IDEStore {
     }
   }
 
-  openSettings() {
+  openSettings(section?: "git" | "editor" | "interface" | "terminal" | "usage") {
+    if (section) {
+      this.settingsSection = section;
+    }
     this.settingsOpen = true;
+    if (this.settingsSection === "usage") {
+      void this.refreshResourceUsage();
+    }
   }
 
   closeSettings() {
@@ -4459,6 +4470,142 @@ class IDEStore {
     if (cur.paused) return;
     const next = cur.lines.length >= 4000 ? cur.lines.slice(-3000) : cur.lines;
     cur.lines = [...next, ev.line];
+  }
+
+  // ==================== Diagnostics: Memory & Storage ====================
+
+  estimateProjectUIBufferBytes(root: string): { tabsCount: number; bytes: number } {
+    const p = this.projects.find((item) => item.info.root === root);
+    if (!p) return { tabsCount: 0, bytes: 0 };
+    let bytes = 0;
+    for (const t of p.tabs) {
+      // JS UTF-16 strings use ~2 bytes per char; content + savedContent are kept in memory.
+      bytes += (t.content.length + t.savedContent.length) * 2 + 512;
+    }
+    for (const entries of Object.values(p.treeMap)) {
+      bytes += entries.length * 180;
+    }
+    bytes += p.gitLog.length * 260;
+    for (const lines of Object.values(p.blameByRelPath)) {
+      bytes += lines.length * 140;
+    }
+    for (const hunks of Object.values(p.gutterByRelPath)) {
+      bytes += hunks.length * 160;
+    }
+    for (const diags of Object.values(p.diagnosticsByFile)) {
+      bytes += diags.length * 180;
+    }
+    if (p.activeDiff?.diff) {
+      bytes += ((p.activeDiff.diff.oldContent?.length ?? 0) + (p.activeDiff.diff.newContent?.length ?? 0)) * 2;
+    }
+    return { tabsCount: p.tabs.length, bytes };
+  }
+
+  async refreshResourceUsage(silent = false) {
+    if (!silent) this.usageLoading = true;
+    try {
+      const res = await DiagService.GetResourceUsage();
+      if (res) this.resourceUsage = res;
+    } catch (err) {
+      if (!silent) this.log("error", `GetResourceUsage: ${this.cleanErr(err)}`);
+    } finally {
+      if (!silent) this.usageLoading = false;
+    }
+  }
+
+  async runMemoryGC() {
+    this.usageLoading = true;
+    try {
+      const res = await DiagService.RunGC();
+      if (res) this.resourceUsage = res;
+      this.notify("Garbage collection completed");
+    } catch (err) {
+      this.log("error", `RunGC: ${this.cleanErr(err)}`);
+    } finally {
+      this.usageLoading = false;
+    }
+  }
+
+  async clearProjectHistoryCache(root: string, name: string) {
+    this.usageLoading = true;
+    try {
+      const res = await DiagService.ClearProjectHistory(root);
+      if (res) this.resourceUsage = res;
+      this.pushNotification({
+        type: "success",
+        title: "Local History Cleared",
+        body: `Cleared snapshots for ${name}.`,
+        group: "Storage",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Failed to Clear History",
+        body: this.cleanErr(err),
+        group: "Storage",
+      });
+    } finally {
+      this.usageLoading = false;
+    }
+  }
+
+  async clearAllHistoryCache() {
+    this.usageLoading = true;
+    try {
+      const res = await DiagService.ClearAllHistory();
+      if (res) this.resourceUsage = res;
+      this.pushNotification({
+        type: "success",
+        title: "All Local History Cleared",
+        body: "Removed all Local History snapshots from disk.",
+        group: "Storage",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Failed to Clear Local History",
+        body: this.cleanErr(err),
+        group: "Storage",
+      });
+    } finally {
+      this.usageLoading = false;
+    }
+  }
+
+  async clearProjectIndexCache(root: string, name: string) {
+    this.usageLoading = true;
+    try {
+      const res = await DiagService.ClearProjectIndex(root);
+      if (res) this.resourceUsage = res;
+      this.notify(`Cleared in-memory symbol index for ${name}`);
+    } catch (err) {
+      this.log("error", `ClearProjectIndex: ${this.cleanErr(err)}`);
+    } finally {
+      this.usageLoading = false;
+    }
+  }
+
+  async clearWebKitDiskCache() {
+    this.usageLoading = true;
+    try {
+      const res = await DiagService.ClearWebKitCache();
+      if (res) this.resourceUsage = res;
+      this.pushNotification({
+        type: "success",
+        title: "WebView Cache Cleared",
+        body: "Removed WebKit/WebView disk cache files.",
+        group: "Storage",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Failed to Clear WebView Cache",
+        body: this.cleanErr(err),
+        group: "Storage",
+      });
+    } finally {
+      this.usageLoading = false;
+    }
   }
 }
 

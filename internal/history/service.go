@@ -235,6 +235,64 @@ func (s *Service) bucketDir(workspaceRoot string, relPath string) string {
 	return filepath.Join(s.baseDir, wsHash, fileHash)
 }
 
+// BaseDir returns the root directory where Local History snapshots are stored on disk.
+func (s *Service) BaseDir() string {
+	return s.baseDir
+}
+
+// ProjectDiskUsage calculates the total disk bytes and snapshot count stored for workspaceRoot.
+func (s *Service) ProjectDiskUsage(workspaceRoot string) (int64, int) {
+	if strings.TrimSpace(workspaceRoot) == "" {
+		return 0, 0
+	}
+	wsDir := filepath.Join(s.baseDir, shortHash(filepath.Clean(workspaceRoot)))
+	return measureHistoryDir(wsDir)
+}
+
+// TotalDiskUsage calculates total disk bytes and snapshot count across all projects in Local History.
+func (s *Service) TotalDiskUsage() (int64, int) {
+	return measureHistoryDir(s.baseDir)
+}
+
+// ClearProjectHistory deletes all Local History snapshots for a single workspace.
+func (s *Service) ClearProjectHistory(workspaceRoot string) error {
+	if strings.TrimSpace(workspaceRoot) == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wsDir := filepath.Join(s.baseDir, shortHash(filepath.Clean(workspaceRoot)))
+	return os.RemoveAll(wsDir)
+}
+
+// ClearAllHistory deletes all Local History snapshots across all workspaces.
+func (s *Service) ClearAllHistory() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.baseDir == "" {
+		return nil
+	}
+	return os.RemoveAll(s.baseDir)
+}
+
+func measureHistoryDir(root string) (int64, int) {
+	var totalBytes int64
+	var snapshots int
+	_ = filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, statErr := d.Info(); statErr == nil {
+			totalBytes += info.Size()
+		}
+		if strings.HasSuffix(d.Name(), ".blob") {
+			snapshots++
+		}
+		return nil
+	})
+	return totalBytes, snapshots
+}
+
 func (s *Service) readMetaLocked(bucket string) []snapshotMeta {
 	dirEntries, err := os.ReadDir(bucket)
 	if err != nil {

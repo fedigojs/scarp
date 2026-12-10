@@ -24,3 +24,13 @@ export interface SessionInfo {
     "cwd": string;
     "shell": string;
 }
+
+/**
+ * SessionProc describes a live PTY session process for resource diagnostics.
+ */
+export interface SessionProc {
+    "ID": string;
+    "Shell": string;
+    "Cwd": string;
+    "PID": number;
+}

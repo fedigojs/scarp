@@ -96,6 +96,16 @@ export interface HoverResult {
 }
 
 /**
+ * IndexMemoryInfo summarizes in-memory symbol index size for a single workspace.
+ */
+export interface IndexMemoryInfo {
+    "WorkspaceRoot": string;
+    "Files": number;
+    "Symbols": number;
+    "EstimatedBytes": number;
+}
+
+/**
  * IndexProgressEvent streams real-time workspace indexing progress to the frontend.
  */
 export interface IndexProgressEvent {
@@ -152,6 +162,15 @@ export interface ReferenceLocation {
 export interface RenameResult {
     "filesChanged": string[] | null;
     "editsCount": number;
+}
+
+/**
+ * RunningServerProc describes a live LSP child process spawned by Scarp.
+ */
+export interface RunningServerProc {
+    "WorkspaceRoot": string;
+    "ServerName": string;
+    "PID": number;
 }
 
 /**

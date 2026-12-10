@@ -15,6 +15,27 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * BaseDir returns the root directory where Local History snapshots are stored on disk.
+ */
+export function BaseDir(): $CancellablePromise<string> {
+    return $Call.ByID(4225296424);
+}
+
+/**
+ * ClearAllHistory deletes all Local History snapshots across all workspaces.
+ */
+export function ClearAllHistory(): $CancellablePromise<void> {
+    return $Call.ByID(1831481504);
+}
+
+/**
+ * ClearProjectHistory deletes all Local History snapshots for a single workspace.
+ */
+export function ClearProjectHistory(workspaceRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(260939002, workspaceRoot);
+}
+
+/**
  * GetSnapshotDiff returns the historical snapshot content alongside the current file on disk.
  */
 export function GetSnapshotDiff(workspaceRoot: string, relPath: string, snapshotID: string): $CancellablePromise<$models.SnapshotDiff | null> {
@@ -26,6 +47,13 @@ export function GetSnapshotDiff(workspaceRoot: string, relPath: string, snapshot
  */
 export function ListSnapshots(workspaceRoot: string, relPath: string): $CancellablePromise<$models.SnapshotEntry[] | null> {
     return $Call.ByID(3094944841, workspaceRoot, relPath);
+}
+
+/**
+ * ProjectDiskUsage calculates the total disk bytes and snapshot count stored for workspaceRoot.
+ */
+export function ProjectDiskUsage(workspaceRoot: string): $CancellablePromise<[number, number]> {
+    return $Call.ByID(818285295, workspaceRoot);
 }
 
 /**
@@ -48,4 +76,11 @@ export function RecordSnapshot(workspaceRoot: string, relPath: string, content: 
  */
 export function RestoreSnapshot(workspaceRoot: string, relPath: string, snapshotID: string): $CancellablePromise<string> {
     return $Call.ByID(3641319178, workspaceRoot, relPath, snapshotID);
+}
+
+/**
+ * TotalDiskUsage calculates total disk bytes and snapshot count across all projects in Local History.
+ */
+export function TotalDiskUsage(): $CancellablePromise<[number, number]> {
+    return $Call.ByID(2687102458);
 }

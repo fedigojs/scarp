@@ -64,6 +64,13 @@
         run: () => ide.openSettings(),
       },
       {
+        id: "act:usage",
+        kind: "action",
+        title: "Memory & Storage Usage",
+        subtitle: "Inspect total app RAM, per-project footprint, LSP & disk cache",
+        run: () => ide.openSettings("usage"),
+      },
+      {
         id: "act:open-project",
         kind: "action",
         title: "Open Project in New Tab...",
