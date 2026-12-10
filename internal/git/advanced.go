@@ -867,6 +867,10 @@ func (s *Service) RebaseOnto(repoRoot string, upstream string) (string, error) {
 		}
 		return "", errors.New(combined)
 	}
+	combined := strings.ToLower(out + "\n" + errOut)
+	if strings.Contains(combined, "is up to date") {
+		return "up-to-date", nil
+	}
 	return "ok", nil
 }
 

@@ -255,6 +255,21 @@
     </button>
     <button
       type="button"
+      class="icon-btn notif-btn"
+      class:active={ide.notificationsDrawerOpen}
+      onclick={() => ide.toggleNotificationsDrawer()}
+      title="Notifications"
+    >
+      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+        <path d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6v2.3c0 .8-.3 1.5-.9 2.1l-.3.3h9.6l-.3-.3c-.6-.6-.9-1.3-.9-2.1V5.8A3.6 3.6 0 0 0 8 2.2Z" stroke-linejoin="round" />
+        <path d="M6.4 12.2a1.7 1.7 0 0 0 3.2 0" stroke-linecap="round" />
+      </svg>
+      {#if ide.unreadNotificationCount > 0}
+        <span class="notif-dot" class:err={ide.hasUnreadError}></span>
+      {/if}
+    </button>
+    <button
+      type="button"
       class="icon-btn"
       class:active={ide.settingsOpen}
       onclick={() => ide.openSettings()}
@@ -549,6 +564,25 @@
     font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--text-muted);
+  }
+
+  .notif-btn {
+    position: relative;
+  }
+
+  .notif-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px #1a1c21;
+  }
+
+  .notif-dot.err {
+    background: var(--red);
   }
 
   .pm-path {

@@ -15,6 +15,7 @@
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
   import NavOverlay from "./lib/components/NavOverlay.svelte";
+  import NotificationCenter from "./lib/components/NotificationCenter.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
@@ -145,6 +146,10 @@
       !ide.settingsOpen &&
       !ide.navOverlay
     ) {
+      if (ide.notificationsDrawerOpen) {
+        ide.notificationsDrawerOpen = false;
+        return;
+      }
       if (ide.activeConflict) {
         ide.closeConflict();
         return;
@@ -582,6 +587,7 @@
   <ConflictsModal />
   <SettingsModal />
   <NavOverlay />
+  <NotificationCenter />
 </div>
 
 <style>

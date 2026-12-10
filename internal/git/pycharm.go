@@ -443,6 +443,7 @@ func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, 
 		remote = strings.TrimSpace(remOut)
 	}
 
+	beforeHash, _, _ := runGit(root, "", "rev-parse", "refs/heads/"+target)
 	refspec := fmt.Sprintf("refs/heads/%s:refs/heads/%s", remoteBranch, target)
 	out, errOut, err := runGit(root, "", "fetch", remote, refspec)
 	if err != nil {
@@ -454,6 +455,10 @@ func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, 
 	}
 	// Also refresh the remote-tracking ref so incoming/outgoing badges update immediately.
 	_, _, _ = runGit(root, "", "fetch", remote, fmt.Sprintf("refs/heads/%s:refs/remotes/%s/%s", remoteBranch, remote, remoteBranch))
+	afterHash, _, _ := runGit(root, "", "rev-parse", "refs/heads/"+target)
+	if strings.TrimSpace(beforeHash) != "" && strings.TrimSpace(beforeHash) == strings.TrimSpace(afterHash) {
+		return fmt.Sprintf("Branch '%s' is already up to date with %s/%s", target, remote, remoteBranch), nil
+	}
 	return fmt.Sprintf("Updated '%s' from %s/%s", target, remote, remoteBranch), nil
 }
 

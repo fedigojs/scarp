@@ -84,6 +84,34 @@ export interface EditorJump {
   seq: number;
 }
 
+export type NotificationType = "info" | "success" | "warning" | "error";
+
+export interface NotificationAction {
+  label: string;
+  run: () => void;
+}
+
+export interface NotificationItem {
+  id: number;
+  type: NotificationType;
+  title: string;
+  body: string;
+  group: string;
+  time: string;
+  unread: boolean;
+  balloonVisible: boolean;
+  sticky: boolean;
+  timeoutMs: number;
+  actions: NotificationAction[];
+}
+
+export interface BackgroundTask {
+  id: number;
+  title: string;
+  detail: string;
+  startedAt: number;
+}
+
 export interface ProjectSession {
   info: WorkspaceInfo;
   treeMap: Record<string, FileEntry[]>;
@@ -285,13 +313,30 @@ class IDEStore {
   gitBusy = $state<boolean>(false);
   searchBusy = $state<boolean>(false);
 
-  // Status & logs
+  // Status, notifications & background tasks (PyCharm-style)
   toast = $state<string | null>(null);
   activity = $state<ActivityItem[]>([]);
+  notifications = $state<NotificationItem[]>([]);
+  notificationsDrawerOpen = $state<boolean>(false);
+  backgroundTasks = $state<BackgroundTask[]>([]);
+  backgroundPopupOpen = $state<boolean>(false);
   private nextActivityId = 1;
+  private nextNotificationId = 1;
+  private nextTaskId = 1;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private balloonTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private gitRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private lspChangeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  visibleBalloons = $derived<NotificationItem[]>(
+    this.notifications.filter((n) => n.balloonVisible).slice(0, 4)
+  );
+  unreadNotificationCount = $derived<number>(
+    this.notifications.filter((n) => n.unread).length
+  );
+  hasUnreadError = $derived<boolean>(
+    this.notifications.some((n) => n.unread && n.type === "error")
+  );
 
   // Derived views for active project
   activeProject = $derived<ProjectSession | null>(
@@ -461,6 +506,179 @@ class IDEStore {
     this.toastTimer = setTimeout(() => {
       this.toast = null;
     }, 3200);
+  }
+
+  pushNotification(opts: {
+    type?: NotificationType;
+    title: string;
+    body?: string;
+    group?: string;
+    sticky?: boolean;
+    timeoutMs?: number;
+    actions?: NotificationAction[];
+  }): number {
+    const type: NotificationType = opts.type ?? "info";
+    const sticky = opts.sticky ?? type === "error";
+    const timeoutMs = opts.timeoutMs ?? (type === "warning" ? 10000 : 7500);
+    const id = this.nextNotificationId++;
+    const item: NotificationItem = {
+      id,
+      type,
+      title: opts.title,
+      body: (opts.body ?? "").trim(),
+      group: opts.group ?? "Git",
+      time: nowStamp(),
+      unread: !this.notificationsDrawerOpen,
+      balloonVisible: true,
+      sticky,
+      timeoutMs,
+      actions: opts.actions ?? [],
+    };
+    this.notifications = [item, ...this.notifications.slice(0, 79)];
+    this.log(
+      type === "error" ? "error" : opts.group === "LSP" ? "lsp" : "git",
+      item.body ? `${item.title}: ${item.body}` : item.title
+    );
+    if (!sticky) {
+      this.scheduleBalloonDismiss(id, timeoutMs);
+    }
+    return id;
+  }
+
+  private scheduleBalloonDismiss(id: number, ms: number) {
+    const prev = this.balloonTimers.get(id);
+    if (prev) clearTimeout(prev);
+    const t = setTimeout(() => {
+      this.balloonTimers.delete(id);
+      this.dismissBalloon(id);
+    }, ms);
+    this.balloonTimers.set(id, t);
+  }
+
+  pauseBalloonTimer(id: number) {
+    const t = this.balloonTimers.get(id);
+    if (t) {
+      clearTimeout(t);
+      this.balloonTimers.delete(id);
+    }
+  }
+
+  resumeBalloonTimer(id: number) {
+    const item = this.notifications.find((n) => n.id === id);
+    if (!item || !item.balloonVisible || item.sticky) return;
+    this.scheduleBalloonDismiss(id, 4000);
+  }
+
+  dismissBalloon(id: number) {
+    const t = this.balloonTimers.get(id);
+    if (t) {
+      clearTimeout(t);
+      this.balloonTimers.delete(id);
+    }
+    const item = this.notifications.find((n) => n.id === id);
+    if (item) {
+      item.balloonVisible = false;
+    }
+  }
+
+  removeNotification(id: number) {
+    this.dismissBalloon(id);
+    this.notifications = this.notifications.filter((n) => n.id !== id);
+  }
+
+  markAllNotificationsRead() {
+    for (const n of this.notifications) {
+      n.unread = false;
+    }
+  }
+
+  clearNotifications() {
+    for (const t of this.balloonTimers.values()) clearTimeout(t);
+    this.balloonTimers.clear();
+    this.notifications = [];
+  }
+
+  toggleNotificationsDrawer() {
+    this.notificationsDrawerOpen = !this.notificationsDrawerOpen;
+    if (this.notificationsDrawerOpen) {
+      this.markAllNotificationsRead();
+    }
+  }
+
+  async runBackgroundTask<T>(title: string, fn: () => Promise<T>, detail = ""): Promise<T> {
+    const id = this.nextTaskId++;
+    const task: BackgroundTask = {
+      id,
+      title,
+      detail: detail || this.workspace?.name || "",
+      startedAt: Date.now(),
+    };
+    this.backgroundTasks = [...this.backgroundTasks, task];
+    try {
+      return await fn();
+    } finally {
+      this.backgroundTasks = this.backgroundTasks.filter((t) => t.id !== id);
+      if (this.backgroundTasks.length === 0) {
+        this.backgroundPopupOpen = false;
+      }
+    }
+  }
+
+  private actOpenGitLog(): NotificationAction {
+    return {
+      label: "Open Git Log",
+      run: () => {
+        this.bottomTab = "git";
+        this.bottomVisible = true;
+        void this.refreshGitLog();
+      },
+    };
+  }
+
+  private actOpenGitConsole(): NotificationAction {
+    return {
+      label: "View Console",
+      run: () => {
+        this.bottomTab = "console";
+        this.bottomVisible = true;
+        void this.refreshGitConsole();
+      },
+    };
+  }
+
+  private actResolveConflicts(): NotificationAction {
+    return {
+      label: "Resolve Conflicts...",
+      run: () => {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.openConflictsDialog();
+      },
+    };
+  }
+
+  private actAbortOperation(label = "Abort"): NotificationAction {
+    return {
+      label,
+      run: () => {
+        void this.abortCurrentOperation();
+      },
+    };
+  }
+
+  private actOpenPush(): NotificationAction {
+    return {
+      label: "Push...",
+      run: () => {
+        void this.openPushDialog();
+      },
+    };
+  }
+
+  private cleanErr(err: unknown): string {
+    const raw = String(err ?? "Unknown error").replace(/^Error:\s*/i, "").trim();
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    return lines.slice(0, 3).join(" · ") || "Operation failed";
   }
 
   async init() {
@@ -1725,18 +1943,29 @@ class IDEStore {
     try {
       await GitService.ResolveConflict(project.info.root, relPath, resolvedContent, stageAfter);
       project.activeConflict = null;
-      this.log("git", `[${project.info.name}] Resolved conflict in ${relPath}`);
-      this.notify(`Resolved ${relPath}`);
       await this.refreshGitFor(project);
       const abs = `${project.info.root}/${relPath}`;
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
       const st = project.gitStatus?.state;
+      const remaining = (project.gitStatus?.changes ?? []).filter((c) => c.conflicted).length;
       if (st === "rebasing" || st === "merging" || st === "cherry-picking" || st === "reverting") {
         this.conflictsDialogOpen = true;
       }
+      this.pushNotification({
+        type: "success",
+        title: remaining === 0 ? "All Conflicts Resolved" : "Conflict Resolved",
+        body:
+          remaining === 0
+            ? `Resolved ${relPath}. Ready to finish ${st || "operation"}.`
+            : `Resolved ${relPath} (${remaining} file${remaining === 1 ? "" : "s"} remaining).`,
+      });
     } catch (err) {
-      this.notify(`Resolve failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Resolve Failed",
+        body: this.cleanErr(err),
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1751,14 +1980,22 @@ class IDEStore {
       if (project.activeConflict?.relPath === relPath) {
         project.activeConflict = null;
       }
-      this.log("git", `[${project.info.name}] Accepted ${side} for ${relPath}`);
-      this.notify(`Accepted ${side === "ours" ? "yours" : "theirs"} for ${relPath}`);
       await this.refreshGitFor(project);
       const abs = `${project.info.root}/${relPath}`;
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
+      const remaining = (project.gitStatus?.changes ?? []).filter((c) => c.conflicted).length;
+      this.pushNotification({
+        type: "success",
+        title: remaining === 0 ? "All Conflicts Resolved" : "Conflict Resolved",
+        body: `Accepted ${side === "ours" ? "yours" : "theirs"} for ${relPath}.`,
+      });
     } catch (err) {
-      this.notify(`Accept ${side} failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: `Accept ${side === "ours" ? "Yours" : "Theirs"} Failed`,
+        body: this.cleanErr(err),
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1775,22 +2012,42 @@ class IDEStore {
   async mergeBranch(targetBranch: string) {
     const project = this.activeProject;
     if (!project) return;
+    const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
-      const res = await GitService.MergeBranch(project.info.root, targetBranch);
+      const res = await this.runBackgroundTask(
+        `Merging '${targetBranch}' into '${cur}'...`,
+        () => GitService.MergeBranch(project.info.root, targetBranch),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.notify("Merge conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Merge Conflicts",
+          body: `Merging '${targetBranch}' into '${cur}' paused due to conflicts.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Merge")],
+        });
       } else {
-        this.log("git", `[${project.info.name}] Merged ${targetBranch}`);
-        this.notify(`Merged ${targetBranch}`);
         await this.refreshTree();
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Merge Successful",
+          body: `Merged '${targetBranch}' into '${cur}'.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Merge failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Merge Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1805,21 +2062,33 @@ class IDEStore {
   async abortCurrentOperation() {
     const project = this.activeProject;
     if (!project) return;
+    const state = project.gitStatus?.state || "operation";
     this.gitBusy = true;
     try {
-      const msg = await GitService.AbortOperation(project.info.root);
+      const msg = await this.runBackgroundTask(
+        `Aborting ${state}...`,
+        () => GitService.AbortOperation(project.info.root),
+        project.info.name
+      );
       project.activeConflict = null;
       if (project.activeDiff?.kind === "working") project.activeDiff = null;
       this.conflictsDialogOpen = false;
       this.conflictContext = null;
-      this.log("git", `[${project.info.name}] ${msg}`);
-      this.notify(msg);
       await this.refreshGitFor(project);
       await this.refreshTree();
       await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "info",
+        title: msg || "Operation Aborted",
+        body: "Working tree and open files were restored to their previous state.",
+      });
     } catch (err) {
-      this.notify(`Abort failed: ${String(err)}`);
-      this.log("error", `Git abort: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Abort Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1834,16 +2103,29 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.CompleteMerge(project.info.root);
+      await this.runBackgroundTask(
+        "Completing merge commit...",
+        () => GitService.CompleteMerge(project.info.root),
+        project.info.name
+      );
       project.activeConflict = null;
       this.conflictsDialogOpen = false;
-      this.log("git", `[${project.info.name}] Completed merge commit`);
-      this.notify("Merge completed");
       await this.refreshGitFor(project);
       await this.refreshTree();
       await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Merge Completed",
+        body: "All conflicts resolved and merge commit created.",
+        actions: [this.actOpenGitLog(), this.actOpenPush()],
+      });
     } catch (err) {
-      this.notify(`Complete merge failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Complete Merge Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1856,20 +2138,41 @@ class IDEStore {
   async cherryPickCommit(hash: string) {
     const project = this.activeProject;
     if (!project) return;
+    const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
-      const res = await GitService.CherryPick(project.info.root, hash);
+      const res = await this.runBackgroundTask(
+        `Cherry-picking ${short}...`,
+        () => GitService.CherryPick(project.info.root, hash),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.notify("Cherry-pick has conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Cherry-Pick Conflicts",
+          body: `Cherry-pick of ${short} paused due to conflicts.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Cherry-Pick")],
+        });
       } else {
-        this.notify(`Cherry-picked ${hash.slice(0, 7)}`);
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Cherry-Pick Successful",
+          body: `Applied commit ${short} to '${project.gitStatus?.branch || "HEAD"}'.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Cherry-pick failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Cherry-Pick Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1878,20 +2181,41 @@ class IDEStore {
   async revertCommit(hash: string) {
     const project = this.activeProject;
     if (!project) return;
+    const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
-      const res = await GitService.RevertCommit(project.info.root, hash);
+      const res = await this.runBackgroundTask(
+        `Reverting ${short}...`,
+        () => GitService.RevertCommit(project.info.root, hash),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.notify("Revert has conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Revert Conflicts",
+          body: `Reverting ${short} paused due to conflicts.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Revert")],
+        });
       } else {
-        this.notify(`Reverted ${hash.slice(0, 7)}`);
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Commit Reverted",
+          body: `Created revert commit for ${short}.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Revert failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Revert Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1900,16 +2224,31 @@ class IDEStore {
   async resetBranch(hash: string, mode: "soft" | "mixed" | "hard") {
     const project = this.activeProject;
     if (!project) return;
+    const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
-      await GitService.ResetBranch(project.info.root, hash, mode);
-      this.notify(`Reset (${mode}) to ${hash.slice(0, 7)}`);
+      await this.runBackgroundTask(
+        `Resetting (${mode}) to ${short}...`,
+        () => GitService.ResetBranch(project.info.root, hash, mode),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       if (mode === "hard") {
-        for (const tab of project.tabs) await this.reloadTabFor(project, tab.id);
+        await this.reloadAllTabsFor(project);
       }
+      this.pushNotification({
+        type: "success",
+        title: "Reset Successful",
+        body: `Reset '${project.gitStatus?.branch || "HEAD"}' (${mode}) to ${short}.`,
+        actions: [this.actOpenGitLog()],
+      });
     } catch (err) {
-      this.notify(`Reset failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Reset Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1921,7 +2260,11 @@ class IDEStore {
     try {
       const plan = await GitService.GetRebaseTodoFromCommit(project.info.root, commitHash);
       if (!plan || !plan.items || plan.items.length === 0) {
-        this.notify("No commits from selected commit to HEAD");
+        this.pushNotification({
+          type: "info",
+          title: "Nothing to Rebase",
+          body: "No commits found between the selected commit and HEAD.",
+        });
         return;
       }
       this.rebaseDialog = {
@@ -1931,7 +2274,11 @@ class IDEStore {
         items: plan.items,
       };
     } catch (err) {
-      this.notify(`Cannot prepare rebase: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Cannot Prepare Rebase",
+        body: this.cleanErr(err),
+      });
     }
   }
 
@@ -1944,7 +2291,11 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      const res = await GitService.ExecuteInteractiveRebase(project.info.root, ontoHash, items);
+      const res = await this.runBackgroundTask(
+        `Rebasing ${items.length} commit(s)...`,
+        () => GitService.ExecuteInteractiveRebase(project.info.root, ontoHash, items),
+        project.info.name
+      );
       this.rebaseDialog = null;
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -1952,12 +2303,28 @@ class IDEStore {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.notify("Rebase paused on conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Rebase Paused on Conflicts",
+          body: "Resolve the conflicts in the Conflicts window, then click Continue Rebase.",
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
       } else {
-        this.notify("Interactive rebase complete");
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Rebase Successful",
+          body: `Interactive rebase completed (${items.length} commit(s) processed).`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Rebase failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Interactive Rebase Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -1972,19 +2339,39 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      const res = await GitService.ContinueRebase(project.info.root);
+      const res = await this.runBackgroundTask(
+        "Continuing rebase...",
+        () => GitService.ContinueRebase(project.info.root),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
       if (res === "conflicts") {
         this.conflictsDialogOpen = true;
-        this.notify("Next commit has conflicts to resolve");
+        this.pushNotification({
+          type: "warning",
+          title: "Next Commit Has Conflicts",
+          body: "Resolve the next set of conflicts to continue rebasing.",
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
       } else {
         project.activeConflict = null;
         this.conflictsDialogOpen = false;
-        this.notify("Rebase completed");
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Rebase Completed",
+          body: `Successfully finished rebasing '${project.gitStatus?.branch || "HEAD"}'.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Continue rebase failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Continue Rebase Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2177,24 +2564,49 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const msg = project.commitMessage.trim();
-    if (!msg && !project.commitAmend) {
-      this.notify("Enter a commit message");
+    const isAmend = project.commitAmend;
+    if (!msg && !isAmend) {
+      this.pushNotification({
+        type: "warning",
+        title: "Commit Message Required",
+        body: "Enter a commit message before committing.",
+      });
       return;
     }
 
+    const stagedCount = (project.gitStatus?.changes ?? []).filter(
+      (c) => !c.conflicted && (c.staged === "full" || c.staged === "partial")
+    ).length;
+
     this.gitBusy = true;
     try {
-      await GitService.Commit(project.info.root, msg, project.commitAmend);
+      await this.runBackgroundTask(
+        isAmend ? "Amending commit..." : "Committing changes...",
+        () => GitService.Commit(project.info.root, msg, isAmend),
+        project.info.name
+      );
       project.commitMessage = "";
       project.commitAmend = false;
-      this.notify("Committed");
       if (project.activeDiff?.kind === "working") project.activeDiff = null;
       await this.refreshGitFor(project);
+      const firstLine = msg.split(/\r?\n/)[0] || "(amended)";
+      const filesPart = stagedCount > 0 ? `${stagedCount} file${stagedCount === 1 ? "" : "s"} committed: ` : "";
+      this.pushNotification({
+        type: "success",
+        title: isAmend ? "Commit Amended" : "Commit Successful",
+        body: `${filesPart}${firstLine}`,
+        actions: andPush ? [this.actOpenGitLog()] : [this.actOpenPush(), this.actOpenGitLog()],
+      });
       if (andPush) {
         await this.openPushDialog();
       }
     } catch (err) {
-      this.notify(`Commit failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Commit Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2205,12 +2617,27 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.CheckoutBranch(project.info.root, name);
-      this.notify(`Switched to ${name}`);
+      await this.runBackgroundTask(
+        `Checking out '${name}'...`,
+        () => GitService.CheckoutBranch(project.info.root, name),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Checked Out Branch",
+        body: `Switched to '${name}'.`,
+        actions: [this.actOpenGitLog()],
+      });
     } catch (err) {
-      this.notify(`Checkout failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: `Checkout '${name}' Failed`,
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2221,12 +2648,25 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.CreateBranch(project.info.root, name, startPoint, checkout);
-      this.log("git", `[${project.info.name}] Created branch ${name}`);
-      this.notify(`Created branch ${name}`);
+      await this.runBackgroundTask(
+        `Creating branch '${name}'...`,
+        () => GitService.CreateBranch(project.info.root, name, startPoint, checkout),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Branch Created",
+        body: checkout ? `Created and checked out '${name}'.` : `Created branch '${name}'.`,
+        actions: [this.actOpenGitLog()],
+      });
     } catch (err) {
-      this.notify(`Create branch failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Create Branch Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2237,12 +2677,23 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.RenameBranch(project.info.root, oldName, newName);
-      this.log("git", `[${project.info.name}] Renamed branch ${oldName} -> ${newName}`);
-      this.notify(`Renamed to ${newName}`);
+      await this.runBackgroundTask(
+        `Renaming '${oldName}' → '${newName}'...`,
+        () => GitService.RenameBranch(project.info.root, oldName, newName),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Branch Renamed",
+        body: `Renamed '${oldName}' to '${newName}'.`,
+      });
     } catch (err) {
-      this.notify(`Rename branch failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Rename Branch Failed",
+        body: this.cleanErr(err),
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2251,14 +2702,29 @@ class IDEStore {
   async checkoutRevision(hash: string) {
     const project = this.activeProject;
     if (!project) return;
+    const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
-      await GitService.CheckoutRevision(project.info.root, hash);
-      this.notify(`Checked out ${hash.slice(0, 7)}`);
+      await this.runBackgroundTask(
+        `Checking out ${short}...`,
+        () => GitService.CheckoutRevision(project.info.root, hash),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "info",
+        title: "Checked Out Revision",
+        body: `HEAD is now detached at ${short}.`,
+      });
     } catch (err) {
-      this.notify(`Checkout revision failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Checkout Revision Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2269,12 +2735,23 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.UndoLastCommit(project.info.root);
-      this.log("git", `[${project.info.name}] Undid last commit (changes kept staged)`);
-      this.notify("Undid last commit");
+      await this.runBackgroundTask(
+        "Undoing last commit...",
+        () => GitService.UndoLastCommit(project.info.root),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "info",
+        title: "Last Commit Undone",
+        body: "Changes from the last commit were kept staged in your working tree.",
+      });
     } catch (err) {
-      this.notify(`Undo commit failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Undo Commit Failed",
+        body: this.cleanErr(err),
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2283,20 +2760,41 @@ class IDEStore {
   async dropCommit(hash: string) {
     const project = this.activeProject;
     if (!project) return;
+    const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
-      const res = await GitService.DropCommit(project.info.root, hash);
+      const res = await this.runBackgroundTask(
+        `Dropping commit ${short}...`,
+        () => GitService.DropCommit(project.info.root, hash),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
-        this.notify("Drop paused on conflicts");
+        this.conflictsDialogOpen = true;
+        this.pushNotification({
+          type: "warning",
+          title: "Drop Commit Paused on Conflicts",
+          body: `Dropping ${short} caused conflicts.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
       } else {
-        this.log("git", `[${project.info.name}] Dropped ${hash.slice(0, 7)}`);
-        this.notify(`Dropped ${hash.slice(0, 7)}`);
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Commit Dropped",
+          body: `Removed commit ${short} from branch history.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Drop commit failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Drop Commit Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2305,14 +2803,27 @@ class IDEStore {
   async rewordCommit(hash: string, newMessage: string) {
     const project = this.activeProject;
     if (!project) return;
+    const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
-      await GitService.RewordCommit(project.info.root, hash, newMessage);
-      this.log("git", `[${project.info.name}] Reworded ${hash.slice(0, 7)}`);
-      this.notify("Commit message updated");
+      await this.runBackgroundTask(
+        `Rewording ${short}...`,
+        () => GitService.RewordCommit(project.info.root, hash, newMessage),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Commit Message Updated",
+        body: `Updated commit message for ${short}.`,
+      });
     } catch (err) {
-      this.notify(`Edit commit message failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Edit Commit Message Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2323,12 +2834,24 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.CreateTag(project.info.root, tagName, hash);
-      this.log("git", `[${project.info.name}] Created tag ${tagName}`);
-      this.notify(`Created tag ${tagName}`);
+      await this.runBackgroundTask(
+        `Creating tag '${tagName}'...`,
+        () => GitService.CreateTag(project.info.root, tagName, hash),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Tag Created",
+        body: `Created tag '${tagName}' at ${hash.slice(0, 7)}.`,
+        actions: [this.actOpenPush()],
+      });
     } catch (err) {
-      this.notify(`Create tag failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Create Tag Failed",
+        body: this.cleanErr(err),
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2338,12 +2861,21 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || !project.gitStatus?.isRepo) return;
     try {
-      const preview = await GitService.GetPushPreview(project.info.root, branch);
+      const preview = await this.runBackgroundTask(
+        "Preparing push preview...",
+        () => GitService.GetPushPreview(project.info.root, branch),
+        project.info.name
+      );
       if (preview) {
         this.pushDialog = preview;
       }
     } catch (err) {
-      this.notify(`Push preview failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Push Preview Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     }
   }
 
@@ -2360,23 +2892,49 @@ class IDEStore {
   ) {
     const project = this.activeProject;
     if (!project) return;
+    const dest = targetBranch || branch;
+    const commitCount = this.pushDialog?.commits?.length ?? 0;
     this.gitBusy = true;
     try {
-      const msg = await GitService.PushBranch(
-        project.info.root,
-        branch,
-        remote,
-        targetBranch || branch,
-        forceWithLease,
-        pushTags
+      const msg = await this.runBackgroundTask(
+        `${forceWithLease ? "Force-pushing" : "Pushing"} '${branch}' to ${remote}/${dest}...`,
+        () =>
+          GitService.PushBranch(
+            project.info.root,
+            branch,
+            remote,
+            dest,
+            forceWithLease,
+            pushTags
+          ),
+        project.info.name
       );
       this.pushDialog = null;
-      this.log("git", `[${project.info.name}] ${msg}`);
-      this.notify(forceWithLease ? `Force-pushed ${branch}` : `Pushed ${branch}`);
       await this.refreshGitFor(project);
+      if (/everything up-to-date/i.test(msg)) {
+        this.pushNotification({
+          type: "info",
+          title: "Nothing to Push",
+          body: `Branch '${branch}' is already up to date with ${remote}/${dest}.`,
+          actions: [this.actOpenGitLog()],
+        });
+      } else {
+        const countLabel = commitCount > 0 ? `${commitCount} commit${commitCount === 1 ? "" : "s"} ` : "";
+        const tagLabel = pushTags ? ` (+ ${pushTags} tags)` : "";
+        this.pushNotification({
+          type: "success",
+          title: forceWithLease ? "Force Push Successful" : "Push Successful",
+          body: `Pushed ${countLabel}from '${branch}' to ${remote}/${dest}${tagLabel}.`,
+          actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+        });
+      }
     } catch (err) {
-      this.notify(`Push failed: ${String(err)}`);
-      this.log("error", `Git push: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Push Rejected",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2406,14 +2964,36 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const branch = project.gitStatus?.branch || "";
+    const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
-      const msg = await GitService.PushUpToCommit(project.info.root, hash, branch, "origin");
-      this.log("git", `[${project.info.name}] ${msg}`);
-      this.notify(`Pushed up to ${hash.slice(0, 7)}`);
+      const msg = await this.runBackgroundTask(
+        `Pushing '${branch}' up to ${short}...`,
+        () => GitService.PushUpToCommit(project.info.root, hash, branch, "origin"),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      if (/everything up-to-date/i.test(msg)) {
+        this.pushNotification({
+          type: "info",
+          title: "Nothing to Push",
+          body: `Commit ${short} is already on origin/${branch}.`,
+        });
+      } else {
+        this.pushNotification({
+          type: "success",
+          title: "Push Successful",
+          body: `Pushed '${branch}' up to ${short} → origin/${branch}.`,
+          actions: [this.actOpenGitLog()],
+        });
+      }
     } catch (err) {
-      this.notify(`Push up to commit failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Push Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2428,10 +3008,18 @@ class IDEStore {
       this.bottomTab = "git";
       this.bottomVisible = true;
       if (!files || files.length === 0) {
-        this.notify(`No differences between ${label} and working tree`);
+        this.pushNotification({
+          type: "info",
+          title: "No Differences",
+          body: `Working tree matches ${label}.`,
+        });
       }
     } catch (err) {
-      this.notify(`Compare failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Compare Failed",
+        body: this.cleanErr(err),
+      });
     }
   }
 
@@ -2453,11 +3041,24 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.DeleteBranch(project.info.root, name, force);
-      this.notify(`Deleted ${name}`);
+      await this.runBackgroundTask(
+        `Deleting branch '${name}'...`,
+        () => GitService.DeleteBranch(project.info.root, name, force),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "info",
+        title: "Branch Deleted",
+        body: `Deleted branch '${name}'.`,
+      });
     } catch (err) {
-      this.notify(`Delete branch failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: `Delete '${name}' Failed`,
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2468,11 +3069,41 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.Fetch(project.info.root);
-      this.notify("Fetched all remotes");
+      const res = await this.runBackgroundTask(
+        "Fetching remotes...",
+        () => GitService.Fetch(project.info.root),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      const refLines = (res || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.includes("->") || l.startsWith("*") || l.startsWith("-"));
+      if (refLines.length > 0) {
+        this.pushNotification({
+          type: "success",
+          title: "Fetch Successful",
+          body:
+            refLines.length === 1
+              ? refLines[0]
+              : `Updated ${refLines.length} remote refs (${project.info.name}).`,
+          actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+        });
+      } else {
+        this.pushNotification({
+          type: "info",
+          title: "Fetch Successful",
+          body: "All branches are already up to date with remotes.",
+          actions: [this.actOpenGitLog()],
+        });
+      }
     } catch (err) {
-      this.notify(`Fetch failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Fetch Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2483,24 +3114,48 @@ class IDEStore {
     if (!project) return;
     const strategy = this.settings.gitUpdateStrategy || "rebase";
     const autoStash = this.settings.gitAutoStash;
+    const label = branchName || project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
-      const res = await GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash);
+      const res = await this.runBackgroundTask(
+        `Updating '${label}' (${strategy})...`,
+        () => GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.log("git", `[${project.info.name}] Update '${branchName || project.gitStatus?.branch || "HEAD"}' paused on conflicts`);
-        this.notify("Update conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Update Paused on Conflicts",
+          body: `Updating '${label}' paused due to merge conflicts.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort")],
+        });
+      } else if (/up to date|up-to-date/i.test(res)) {
+        this.pushNotification({
+          type: "info",
+          title: "All Files Are Up to Date",
+          body: `Branch '${label}' is already synchronized with remote.`,
+        });
       } else {
-        this.log("git", `[${project.info.name}] ${res}`);
-        this.notify(res);
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: branchName ? "Branch Updated" : "Project Updated",
+          body: res || `Updated '${label}' (${strategy}).`,
+          actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+        });
       }
     } catch (err) {
-      this.notify(`Update failed: ${String(err)}`);
-      this.log("error", `Git update(${branchName}): ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Update Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2509,14 +3164,38 @@ class IDEStore {
   async pullRepo() {
     const project = this.activeProject;
     if (!project) return;
+    const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
-      await GitService.Pull(project.info.root);
-      this.notify("Pulled latest changes");
+      const res = await this.runBackgroundTask(
+        `Pulling '${cur}'...`,
+        () => GitService.Pull(project.info.root),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
+      if (/up to date|up-to-date/i.test(res)) {
+        this.pushNotification({
+          type: "info",
+          title: "All Files Are Up to Date",
+          body: `Branch '${cur}' is already synchronized with remote.`,
+        });
+      } else {
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Pull Successful",
+          body: `Pulled latest changes into '${cur}'.`,
+          actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+        });
+      }
     } catch (err) {
-      this.notify(`Pull failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Pull Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2525,24 +3204,48 @@ class IDEStore {
   async pullRebase(remoteBranch = "") {
     const project = this.activeProject;
     if (!project) return;
+    const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
-      const res = await GitService.PullRebase(project.info.root, remoteBranch);
+      const res = await this.runBackgroundTask(
+        remoteBranch ? `Pulling & rebasing onto '${remoteBranch}'...` : `Pulling & rebasing '${cur}'...`,
+        () => GitService.PullRebase(project.info.root, remoteBranch),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.log("git", `[${project.info.name}] Pull --rebase paused on conflicts`);
-        this.notify("Rebase conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Rebase Paused on Conflicts",
+          body: `Pull --rebase onto '${remoteBranch || "upstream"}' paused on conflicts.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
+      } else if (/up to date|up-to-date/i.test(res)) {
+        this.pushNotification({
+          type: "info",
+          title: "All Files Are Up to Date",
+          body: `Branch '${cur}' is already synchronized.`,
+        });
       } else {
-        this.log("git", `[${project.info.name}] Pull --rebase: ${res}`);
-        this.notify(remoteBranch ? `Rebased onto ${remoteBranch}` : "Updated project (rebase)");
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Pull & Rebase Successful",
+          body: remoteBranch ? `Rebased '${cur}' onto '${remoteBranch}'.` : `Updated '${cur}' via rebase.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Pull --rebase failed: ${String(err)}`);
-      this.log("error", `Git pull --rebase: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Pull --rebase Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2554,22 +3257,45 @@ class IDEStore {
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
-      const res = await GitService.RebaseOnto(project.info.root, target);
+      const res = await this.runBackgroundTask(
+        `Rebasing '${cur}' onto '${target}'...`,
+        () => GitService.RebaseOnto(project.info.root, target),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.log("git", `[${project.info.name}] Rebase '${cur}' onto '${target}' paused on conflicts`);
-        this.notify("Rebase conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Rebase Paused on Conflicts",
+          body: `Rebasing '${cur}' onto '${target}' hit conflicts. Resolve them to continue.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
+      } else if (res === "up-to-date") {
+        this.pushNotification({
+          type: "info",
+          title: "Branch Up to Date",
+          body: `'${cur}' is already up to date with '${target}'.`,
+        });
       } else {
-        this.log("git", `[${project.info.name}] Rebased '${cur}' onto '${target}'`);
-        this.notify(`Rebased '${cur}' onto '${target}'`);
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Rebase Successful",
+          body: `Successfully rebased '${cur}' onto '${target}'.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Rebase failed: ${String(err)}`);
-      this.log("error", `Git rebase: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Rebase Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2580,22 +3306,46 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      const res = await GitService.CheckoutAndRebase(project.info.root, branch, onto);
+      const res = await this.runBackgroundTask(
+        `Checkout '${branch}' & rebase onto '${onto}'...`,
+        () => GitService.CheckoutAndRebase(project.info.root, branch, onto),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
       if (res === "conflicts") {
         this.sidebarTool = "git";
         this.sidebarVisible = true;
         this.conflictsDialogOpen = true;
-        this.log("git", `[${project.info.name}] Checkout '${branch}' & rebase onto '${onto}' paused on conflicts`);
-        this.notify("Rebase conflicts — resolve in Conflicts window");
+        this.pushNotification({
+          type: "warning",
+          title: "Rebase Paused on Conflicts",
+          body: `Checked out '${branch}', rebase onto '${onto}' paused due to conflicts.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
+      } else if (res === "up-to-date") {
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "info",
+          title: "Checked Out · Already Up to Date",
+          body: `Switched to '${branch}' — already based on '${onto}'.`,
+        });
       } else {
-        this.log("git", `[${project.info.name}] Checked out '${branch}' and rebased onto '${onto}'`);
-        this.notify(`Rebased '${branch}' onto '${onto}'`);
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Checkout & Rebase Successful",
+          body: `Switched to '${branch}' and rebased onto '${onto}'.`,
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Checkout & Rebase failed: ${String(err)}`);
-      this.log("error", `Git checkout & rebase: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Checkout & Rebase Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2606,18 +3356,38 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      const res = await GitService.SkipRebase(project.info.root);
+      const res = await this.runBackgroundTask(
+        "Skipping conflicting commit...",
+        () => GitService.SkipRebase(project.info.root),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
       if (res === "conflicts") {
         this.conflictsDialogOpen = true;
-        this.notify("Next commit also has conflicts");
+        this.pushNotification({
+          type: "warning",
+          title: "Next Commit Has Conflicts",
+          body: "Resolve the remaining conflicts to finish rebasing.",
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
       } else {
         this.conflictsDialogOpen = false;
-        this.notify("Skipped commit — rebase completed");
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Rebase Completed",
+          body: "Skipped conflicting commit and finished rebasing.",
+          actions: [this.actOpenGitLog()],
+        });
       }
     } catch (err) {
-      this.notify(`Skip rebase failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Skip Rebase Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2626,13 +3396,36 @@ class IDEStore {
   async pushRepo() {
     const project = this.activeProject;
     if (!project) return;
+    const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
-      await GitService.Push(project.info.root);
-      this.notify("Pushed to remote");
+      const res = await this.runBackgroundTask(
+        `Pushing '${cur}'...`,
+        () => GitService.Push(project.info.root),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      if (/everything up-to-date/i.test(res || "")) {
+        this.pushNotification({
+          type: "info",
+          title: "Nothing to Push",
+          body: `Branch '${cur}' is already synchronized with remote.`,
+        });
+      } else {
+        this.pushNotification({
+          type: "success",
+          title: "Push Successful",
+          body: `Pushed '${cur}' to remote.`,
+          actions: [this.actOpenGitLog()],
+        });
+      }
     } catch (err) {
-      this.notify(`Push failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Push Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2643,11 +3436,25 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.StashSave(project.info.root, message, includeUntracked);
-      this.notify("Stashed changes");
+      await this.runBackgroundTask(
+        "Stashing changes...",
+        () => GitService.StashSave(project.info.root, message, includeUntracked),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Changes Stashed",
+        body: message ? `Saved stash: ${message}` : "Working tree changes saved to stash.",
+        actions: [this.actOpenGitLog()],
+      });
     } catch (err) {
-      this.notify(`Stash failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Stash Failed",
+        body: this.cleanErr(err),
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2680,7 +3487,11 @@ class IDEStore {
       this.bottomTab = "git";
       this.bottomVisible = true;
     } catch (err) {
-      this.notify(`Stash preview failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Stash Preview Failed",
+        body: this.cleanErr(err),
+      });
     }
   }
 
@@ -2702,12 +3513,25 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.StashApply(project.info.root, ref);
-      this.notify(`Applied ${ref} (stash kept)`);
+      await this.runBackgroundTask(
+        `Applying ${ref}...`,
+        () => GitService.StashApply(project.info.root, ref),
+        project.info.name
+      );
       await this.refreshGitFor(project);
       await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Stash Applied",
+        body: `Applied ${ref} to working tree (stash entry kept).`,
+      });
     } catch (err) {
-      this.notify(`Stash apply failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Stash Apply Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2718,11 +3542,25 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.StashPop(project.info.root, ref);
-      this.notify(`Popped ${ref}`);
+      await this.runBackgroundTask(
+        `Popping ${ref}...`,
+        () => GitService.StashPop(project.info.root, ref),
+        project.info.name
+      );
       await this.refreshGitFor(project);
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Stash Popped",
+        body: `Applied and removed ${ref}.`,
+      });
     } catch (err) {
-      this.notify(`Stash pop failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Stash Pop Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     } finally {
       this.gitBusy = false;
     }
@@ -2733,11 +3571,23 @@ class IDEStore {
     if (!project) return;
     this.gitBusy = true;
     try {
-      await GitService.StashDrop(project.info.root, ref);
-      this.notify(`Dropped ${ref}`);
+      await this.runBackgroundTask(
+        `Dropping ${ref}...`,
+        () => GitService.StashDrop(project.info.root, ref),
+        project.info.name
+      );
       await this.refreshGitStatusFor(project);
+      this.pushNotification({
+        type: "info",
+        title: "Stash Dropped",
+        body: `Removed ${ref}.`,
+      });
     } catch (err) {
-      this.notify(`Stash drop failed: ${String(err)}`);
+      this.pushNotification({
+        type: "error",
+        title: "Stash Drop Failed",
+        body: this.cleanErr(err),
+      });
     } finally {
       this.gitBusy = false;
     }

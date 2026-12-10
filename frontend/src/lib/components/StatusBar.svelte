@@ -91,6 +91,49 @@
     {/if}
   </div>
 
+  <!-- PyCharm-style Background Tasks progress widget in StatusBar -->
+  {#if ide.backgroundTasks.length > 0}
+    {@const currentTask = ide.backgroundTasks[ide.backgroundTasks.length - 1]}
+    <div class="bg-task-wrap">
+      <button
+        type="button"
+        class="bg-task-btn"
+        onclick={() => (ide.backgroundPopupOpen = !ide.backgroundPopupOpen)}
+        title="View running background tasks"
+      >
+        <span class="bg-label">{currentTask.title}</span>
+        {#if ide.backgroundTasks.length > 1}
+          <span class="bg-more">+{ide.backgroundTasks.length - 1}</span>
+        {/if}
+        <span class="bg-track" aria-hidden="true">
+          <span class="bg-bar"></span>
+        </span>
+      </button>
+
+      {#if ide.backgroundPopupOpen}
+        <div class="bg-popup" role="dialog" aria-label="Background Tasks">
+          <div class="bg-pop-hdr">
+            <span>Background Tasks ({ide.backgroundTasks.length})</span>
+            <button type="button" class="bg-pop-x" onclick={() => (ide.backgroundPopupOpen = false)}>×</button>
+          </div>
+          {#each ide.backgroundTasks as t (t.id)}
+            <div class="bg-pop-row">
+              <div class="bg-pop-top">
+                <span class="bg-pop-title">{t.title}</span>
+                {#if t.detail}
+                  <span class="bg-pop-det">{t.detail}</span>
+                {/if}
+              </div>
+              <div class="bg-track wide">
+                <span class="bg-bar"></span>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
   <div class="right">
     {#if ide.activeConflict}
       <span class="status-item mono err">3-WAY MERGE · {ide.activeConflict.relPath}</span>
@@ -255,5 +298,147 @@
   .op-act.danger:hover:not(:disabled) {
     background: #b83a46;
     color: #ffffff;
+  }
+
+  .bg-task-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .bg-task-btn {
+    height: 19px;
+    padding: 0 8px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-primary);
+    font-size: 11px;
+  }
+
+  .bg-task-btn:hover {
+    background: var(--bg-hover);
+  }
+
+  .bg-label {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #cfd6e4;
+  }
+
+  .bg-more {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--accent);
+  }
+
+  .bg-track {
+    width: 88px;
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.09);
+    overflow: hidden;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .bg-track.wide {
+    width: 100%;
+    height: 4px;
+  }
+
+  .bg-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 38%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #3f7ae0, #6ba4ff);
+    animation: scarp-indeterminate 1.15s ease-in-out infinite;
+  }
+
+  @keyframes scarp-indeterminate {
+    0% {
+      left: -40%;
+    }
+    100% {
+      left: 105%;
+    }
+  }
+
+  .bg-popup {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 300px;
+    background: #23262e;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    z-index: 96;
+    overflow: hidden;
+  }
+
+  .bg-pop-hdr {
+    height: 28px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+    background: #1d2027;
+  }
+
+  .bg-pop-x {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .bg-pop-x:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .bg-pop-row {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .bg-pop-row + .bg-pop-row {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .bg-pop-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .bg-pop-title {
+    font-size: 11.5px;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bg-pop-det {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    flex-shrink: 0;
   }
 </style>

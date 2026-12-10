@@ -74,6 +74,13 @@
         },
       },
       {
+        id: "act:notifications",
+        kind: "action",
+        title: "Toggle Notifications",
+        subtitle: "View recent Git & background task events",
+        run: () => ide.toggleNotificationsDrawer(),
+      },
+      {
         id: "act:problems",
         kind: "action",
         title: "Open Problems (LSP Diagnostics)",
