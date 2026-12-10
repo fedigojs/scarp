@@ -20,7 +20,7 @@
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
-  import type { DiagnosticsEvent } from "../bindings/scarp/internal/lsp/models";
+  import type { DiagnosticsEvent, IndexProgressEvent } from "../bindings/scarp/internal/lsp/models";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
@@ -366,6 +366,14 @@
       Events.On("lsp:diagnostics", (ev: { data?: DiagnosticsEvent }) => {
         if (ev?.data) {
           ide.handleLSPDiagnostics(ev.data);
+        }
+      })
+    );
+
+    unsubs.push(
+      Events.On("lsp:index-progress", (ev: { data?: IndexProgressEvent }) => {
+        if (ev?.data) {
+          ide.handleIndexProgress(ev.data);
         }
       })
     );

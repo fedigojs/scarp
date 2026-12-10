@@ -106,7 +106,11 @@
           <span class="bg-more">+{ide.backgroundTasks.length - 1}</span>
         {/if}
         <span class="bg-track" aria-hidden="true">
-          <span class="bg-bar"></span>
+          {#if currentTask.progress !== null}
+            <span class="bg-bar-det" style:width={`${Math.max(4, currentTask.progress)}%`}></span>
+          {:else}
+            <span class="bg-bar"></span>
+          {/if}
         </span>
       </button>
 
@@ -358,6 +362,14 @@
     border-radius: 3px;
     background: linear-gradient(90deg, #3f7ae0, #6ba4ff);
     animation: scarp-indeterminate 1.15s ease-in-out infinite;
+  }
+
+  .bg-bar-det {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #3f7ae0, #6ba4ff);
+    transition: width 0.12s linear;
   }
 
   @keyframes scarp-indeterminate {

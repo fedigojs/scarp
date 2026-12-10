@@ -27,6 +27,7 @@ func init() {
 	application.RegisterEvent[terminal.DataEvent](terminal.EventData)
 	application.RegisterEvent[terminal.ExitEvent](terminal.EventExit)
 	application.RegisterEvent[lsp.DiagnosticsEvent](lsp.EventDiagnostics)
+	application.RegisterEvent[lsp.IndexProgressEvent](lsp.EventIndexProgress)
 }
 
 func main() {

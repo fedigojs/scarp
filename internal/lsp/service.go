@@ -617,6 +617,12 @@ func (s *Service) dispatchDiagnostics(ev DiagnosticsEvent) {
 	}
 }
 
+func (s *Service) dispatchIndexProgress(ev IndexProgressEvent) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(EventIndexProgress, ev)
+	}
+}
+
 func findServerBinary(spec serverSpec) (string, string) {
 	candidates := append([]string{spec.binary}, spec.fallbacks...)
 	home, _ := os.UserHomeDir()

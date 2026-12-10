@@ -13,6 +13,7 @@ export type {
     DiagnosticsEvent,
     DocumentSymbolEntry,
     HoverResult,
+    IndexProgressEvent,
     IndexStats,
     NavigateResult,
     ReferenceLocation,

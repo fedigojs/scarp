@@ -10,9 +10,47 @@
   }
 </script>
 
-<!-- PyCharm-style bottom-right Notification Balloons -->
-{#if ide.visibleBalloons.length > 0 && !ide.notificationsDrawerOpen}
+<!-- PyCharm-style bottom-right Background Progress & Notification Balloons -->
+{#if (ide.backgroundTasks.length > 0 || ide.visibleBalloons.length > 0) && !ide.notificationsDrawerOpen}
   <div class="balloon-stack" aria-live="polite">
+    {#each ide.backgroundTasks as task (task.id)}
+      {@const done = task.progress === 100}
+      <div class="balloon progress-balloon" class:done role="status">
+        <div class="b-icon" aria-hidden="true">
+          {#if done}
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
+              <circle cx="8" cy="8" r="6.5" fill="rgba(87, 178, 122, 0.18)" stroke="#57b27a" stroke-width="1.3" />
+              <path d="M5.1 8.2 7.1 10.2 11 6" stroke="#57b27a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          {:else}
+            <svg class="spin" viewBox="0 0 16 16" width="15" height="15" fill="none">
+              <circle cx="8" cy="8" r="6" stroke="rgba(78, 142, 247, 0.22)" stroke-width="1.6" />
+              <path d="M8 2a6 6 0 0 1 6 6" stroke="#589df6" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          {/if}
+        </div>
+
+        <div class="b-content">
+          <div class="b-top">
+            <span class="b-title">{task.title}</span>
+            {#if task.progress !== null}
+              <span class="p-pct">{task.progress}%</span>
+            {/if}
+          </div>
+          {#if task.detail}
+            <div class="b-body p-det">{task.detail}</div>
+          {/if}
+          <div class="p-track" aria-hidden="true">
+            {#if task.progress !== null}
+              <div class="p-fill" class:done style:width={`${Math.max(4, task.progress)}%`}></div>
+            {:else}
+              <div class="p-indet"></div>
+            {/if}
+          </div>
+        </div>
+      </div>
+    {/each}
+
     {#each ide.visibleBalloons as item (item.id)}
       <div
         class="balloon"
@@ -228,6 +266,86 @@
 
   .balloon.success {
     border-color: rgba(87, 178, 122, 0.36);
+  }
+
+  .balloon.progress-balloon {
+    background: #20242d;
+    border-color: rgba(78, 142, 247, 0.38);
+  }
+
+  .balloon.progress-balloon.done {
+    border-color: rgba(87, 178, 122, 0.42);
+  }
+
+  .spin {
+    animation: scarp-spin 0.85s linear infinite;
+  }
+
+  @keyframes scarp-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .p-pct {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: #82b4ff;
+    flex-shrink: 0;
+  }
+
+  .balloon.progress-balloon.done .p-pct {
+    color: #57b27a;
+  }
+
+  .p-det {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: #9ba5b8;
+  }
+
+  .p-track {
+    margin-top: 4px;
+    width: 100%;
+    height: 4px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .p-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #4281ee, #6da8ff);
+    transition: width 0.12s linear, background 0.15s ease;
+  }
+
+  .p-fill.done {
+    background: #57b27a;
+  }
+
+  .p-indet {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 36%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #4281ee, #6da8ff);
+    animation: balloon-indet 1.1s ease-in-out infinite;
+  }
+
+  @keyframes balloon-indet {
+    0% {
+      left: -38%;
+    }
+    100% {
+      left: 105%;
+    }
   }
 
   @keyframes balloon-in {

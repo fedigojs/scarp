@@ -35,6 +35,7 @@ import type {
   Diagnostic,
   DiagnosticsEvent,
   DocumentSymbolEntry,
+  IndexProgressEvent,
   ReferenceLocation,
   ServerStatus,
   WorkspaceSymbolEntry,
@@ -108,8 +109,10 @@ export interface NotificationItem {
 
 export interface BackgroundTask {
   id: number;
+  key?: string;
   title: string;
   detail: string;
+  progress: number | null; // 0..100 for determinate timeline, null for indeterminate
   startedAt: number;
 }
 
@@ -609,22 +612,53 @@ class IDEStore {
     }
   }
 
-  async runBackgroundTask<T>(title: string, fn: () => Promise<T>, detail = ""): Promise<T> {
+  async runBackgroundTask<T>(
+    title: string,
+    fn: () => Promise<T>,
+    detail = "",
+    opts?: { key?: string; initialProgress?: number | null; lingerMs?: number }
+  ): Promise<T> {
     const id = this.nextTaskId++;
     const task: BackgroundTask = {
       id,
+      key: opts?.key,
       title,
       detail: detail || this.workspace?.name || "",
+      progress: opts?.initialProgress ?? null,
       startedAt: Date.now(),
     };
     this.backgroundTasks = [...this.backgroundTasks, task];
     try {
-      return await fn();
+      const res = await fn();
+      if (opts?.lingerMs && opts.lingerMs > 0) {
+        const cur = this.backgroundTasks.find((t) => t.id === id);
+        if (cur && cur.progress !== null) {
+          cur.progress = 100;
+        }
+        await new Promise((r) => setTimeout(r, opts.lingerMs));
+      }
+      return res;
     } finally {
       this.backgroundTasks = this.backgroundTasks.filter((t) => t.id !== id);
       if (this.backgroundTasks.length === 0) {
         this.backgroundPopupOpen = false;
       }
+    }
+  }
+
+  handleIndexProgress(ev: IndexProgressEvent) {
+    const key = `index:${ev.workspaceRoot}`;
+    const task = this.backgroundTasks.find((t) => t.key === key);
+    if (!task) return;
+    if (ev.total > 0) {
+      const pct = Math.min(100, Math.round((ev.done / ev.total) * 100));
+      task.progress = ev.finished ? 100 : pct;
+      task.detail = `${ev.done} / ${ev.total} files · ${ev.symbols} symbols`;
+    } else if (ev.finished) {
+      task.progress = 100;
+      task.detail = "Index ready";
+    } else {
+      task.detail = "Scanning project files...";
     }
   }
 
@@ -888,11 +922,23 @@ class IDEStore {
   async indexProjectSymbols(project?: ProjectSession | null, quiet = false) {
     const target = project ?? this.activeProject;
     if (!target) return;
+    const key = `index:${target.info.root}`;
+    // Avoid duplicate parallel index tasks for the same project
+    if (this.backgroundTasks.some((t) => t.key === key)) return;
     try {
       const stats = await this.runBackgroundTask(
         `Indexing ${target.info.name}...`,
-        () => LSPService.IndexWorkspace(target.info.root),
-        "Symbols"
+        async () => {
+          const st = await LSPService.IndexWorkspace(target.info.root);
+          const task = this.backgroundTasks.find((t) => t.key === key);
+          if (task && st) {
+            task.progress = 100;
+            task.detail = `${st.files} files · ${st.symbols} symbols (${st.durationMs}ms)`;
+          }
+          return st;
+        },
+        "Scanning project files...",
+        { key, initialProgress: 4, lingerMs: 700 }
       );
       if (stats && !quiet) {
         this.log(

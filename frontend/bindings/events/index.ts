@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const LspDiagnostics = "lsp:diagnostics";
 
 /**
+ * Name of the custom event "lsp:index-progress".
+ */
+export const LspIndexProgress = "lsp:index-progress";
+
+/**
  * Name of the custom event "menu:command".
  */
 export const MenuCommand = "menu:command";

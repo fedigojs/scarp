@@ -96,6 +96,17 @@ export interface HoverResult {
 }
 
 /**
+ * IndexProgressEvent streams real-time workspace indexing progress to the frontend.
+ */
+export interface IndexProgressEvent {
+    "workspaceRoot": string;
+    "done": number;
+    "total": number;
+    "symbols": number;
+    "finished": boolean;
+}
+
+/**
  * IndexStats summarizes a completed workspace indexing pass.
  */
 export interface IndexStats {

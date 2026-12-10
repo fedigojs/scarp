@@ -19,6 +19,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "lsp:diagnostics": lsp$0.DiagnosticsEvent;
+            "lsp:index-progress": lsp$0.IndexProgressEvent;
             "menu:command": string;
             "terminal:data": terminal$0.DataEvent;
             "terminal:exit": terminal$0.ExitEvent;

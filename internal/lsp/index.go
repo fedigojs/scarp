@@ -8,8 +8,20 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+const EventIndexProgress = "lsp:index-progress"
+
+// IndexProgressEvent streams real-time workspace indexing progress to the frontend.
+type IndexProgressEvent struct {
+	WorkspaceRoot string `json:"workspaceRoot"`
+	Done          int    `json:"done"`
+	Total         int    `json:"total"`
+	Symbols       int    `json:"symbols"`
+	Finished      bool   `json:"finished"`
+}
 
 // IndexedSymbol is an in-memory record of a function, method, class, or type in the workspace.
 type IndexedSymbol struct {
@@ -122,8 +134,17 @@ func indexSingleFile(workspaceRoot, filePath string) []IndexedSymbol {
 	return out
 }
 
-func (idx *workspaceIndex) buildFull() IndexStats {
+func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 	start := time.Now()
+	if emit != nil {
+		emit(IndexProgressEvent{
+			WorkspaceRoot: idx.root,
+			Done:          0,
+			Total:         0,
+			Symbols:       0,
+			Finished:      false,
+		})
+	}
 	var files []string
 	_ = filepath.WalkDir(idx.root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -142,6 +163,17 @@ func (idx *workspaceIndex) buildFull() IndexStats {
 		return nil
 	})
 
+	total := len(files)
+	if emit != nil {
+		emit(IndexProgressEvent{
+			WorkspaceRoot: idx.root,
+			Done:          0,
+			Total:         total,
+			Symbols:       0,
+			Finished:      false,
+		})
+	}
+
 	workers := runtime.NumCPU()
 	if workers < 2 {
 		workers = 2
@@ -157,6 +189,8 @@ func (idx *workspaceIndex) buildFull() IndexStats {
 
 	jobs := make(chan string, 128)
 	results := make(chan fileResult, 128)
+	var doneCount atomic.Int64
+	var symCount atomic.Int64
 
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -165,8 +199,33 @@ func (idx *workspaceIndex) buildFull() IndexStats {
 			defer wg.Done()
 			for fp := range jobs {
 				syms := indexSingleFile(idx.root, fp)
+				doneCount.Add(1)
 				if len(syms) > 0 {
+					symCount.Add(int64(len(syms)))
 					results <- fileResult{path: fp, syms: syms}
+				}
+			}
+		}()
+	}
+
+	// Stream throttled progress updates while workers run.
+	stopProg := make(chan struct{})
+	if emit != nil && total > 0 {
+		go func() {
+			ticker := time.NewTicker(55 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stopProg:
+					return
+				case <-ticker.C:
+					emit(IndexProgressEvent{
+						WorkspaceRoot: idx.root,
+						Done:          int(doneCount.Load()),
+						Total:         total,
+						Symbols:       int(symCount.Load()),
+						Finished:      false,
+					})
 				}
 			}
 		}()
@@ -178,6 +237,7 @@ func (idx *workspaceIndex) buildFull() IndexStats {
 		}
 		close(jobs)
 		wg.Wait()
+		close(stopProg)
 		close(results)
 	}()
 
@@ -202,8 +262,18 @@ func (idx *workspaceIndex) buildFull() IndexStats {
 	idx.ready = true
 	idx.mu.Unlock()
 
+	if emit != nil {
+		emit(IndexProgressEvent{
+			WorkspaceRoot: idx.root,
+			Done:          total,
+			Total:         total,
+			Symbols:       len(allSyms),
+			Finished:      true,
+		})
+	}
+
 	return IndexStats{
-		Files:      len(files),
+		Files:      total,
 		Symbols:    len(allSyms),
 		DurationMs: time.Since(start).Milliseconds(),
 	}
@@ -418,7 +488,7 @@ func (s *Service) getOrBuildIndex(workspaceRoot string) *workspaceIndex {
 	ready := idx.ready
 	idx.mu.RUnlock()
 	if !ready {
-		idx.buildFull()
+		idx.buildFull(s.dispatchIndexProgress)
 	}
 	return idx
 }
@@ -441,7 +511,7 @@ func (s *Service) IndexWorkspace(workspaceRoot string) (*IndexStats, error) {
 	}
 	s.mu.Unlock()
 
-	stats := idx.buildFull()
+	stats := idx.buildFull(s.dispatchIndexProgress)
 	return &stats, nil
 }
 
