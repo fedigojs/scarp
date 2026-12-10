@@ -16,6 +16,12 @@
       y: e.clientY,
       items: [
         {
+          label: "Split Right",
+          shortcut: "⌘\\",
+          action: () => ide.splitTabRight(tabId),
+        },
+        { divider: true },
+        {
           label: "Local History (Show & Revert)...",
           action: () => void ide.openFileHistory(relPath, "local"),
         },
@@ -115,6 +121,15 @@
                 Annotate
               </button>
             {/if}
+            <button
+              type="button"
+              class="crumb-btn"
+              class:active={!!ide.splitTab}
+              title="Split Editor Right (⌘\)"
+              onclick={() => ide.splitTabRight(ide.activeTab!.id)}
+            >
+              Split
+            </button>
             <button
               type="button"
               class="crumb-btn"

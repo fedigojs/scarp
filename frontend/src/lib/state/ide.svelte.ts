@@ -91,6 +91,7 @@ export interface ProjectSession {
   inlineCreate: { parentDir: string; kind: "file" | "dir" } | null;
   tabs: OpenTab[];
   activeTabId: string | null;
+  splitTabId: string | null;
   loaded: boolean;
 
   // Per-project Git state
@@ -179,6 +180,7 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     inlineCreate: null,
     tabs: [],
     activeTabId: null,
+    splitTabId: null,
     loaded: false,
 
     gitStatus: null,
@@ -300,6 +302,12 @@ class IDEStore {
   tabs = $derived<OpenTab[]>(this.activeProject?.tabs ?? []);
   activeTab = $derived<OpenTab | null>(
     this.activeProject?.tabs.find((t) => t.id === this.activeProject?.activeTabId) ?? null
+  );
+
+  splitTab = $derived<OpenTab | null>(
+    this.activeProject && this.activeProject.splitTabId
+      ? (this.activeProject.tabs.find((t) => t.id === this.activeProject?.splitTabId) ?? null)
+      : null
   );
 
   gitStatus = $derived<RepoStatus | null>(this.activeProject?.gitStatus ?? null);
@@ -1044,6 +1052,26 @@ class IDEStore {
     }
   }
 
+  splitTabRight(tabId?: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    const id = tabId ?? project.activeTabId;
+    if (!id) return;
+    if (project.splitTabId === id && !tabId) {
+      project.splitTabId = null;
+      return;
+    }
+    project.splitTabId = id;
+    const tab = project.tabs.find((t) => t.id === id);
+    if (tab && !tab.isBinary) {
+      void this.loadGutterFor(project, tab.relPath);
+    }
+  }
+
+  closeSplit() {
+    if (this.activeProject) this.activeProject.splitTabId = null;
+  }
+
   closeTab(tabId: string) {
     const project = this.activeProject;
     if (!project) return;
@@ -1056,6 +1084,9 @@ class IDEStore {
     const nextTabs = project.tabs.filter((t) => t.id !== tabId);
     project.tabs = nextTabs;
 
+    if (project.splitTabId === tabId) {
+      project.splitTabId = null;
+    }
     if (project.activeTabId === tabId) {
       if (nextTabs.length === 0) {
         project.activeTabId = null;

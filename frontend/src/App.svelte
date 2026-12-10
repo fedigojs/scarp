@@ -221,6 +221,9 @@
     } else if (key === "l") {
       e.preventDefault();
       ide.openGoToLine();
+    } else if (key === "\\") {
+      e.preventDefault();
+      ide.splitTabRight();
     } else if (e.key === "F12") {
       e.preventDefault();
       void ide.openFileStructure();
@@ -491,28 +494,65 @@
                 <p><code>{ide.activeTab.relPath}</code> ({(ide.activeTab.size / 1024).toFixed(1)} KB) cannot be displayed as text.</p>
               </div>
             {:else}
-              <div class="editor-container">
-                <CodeEditor
-                  bind:this={editorRef}
-                  tabId={ide.activeTab.id}
-                  content={ide.activeTab.content}
-                  language={ide.activeTab.language}
-                  version={ide.activeTab.version}
-                  blameLines={ide.activeTabBlame}
-                  blameEnabled={ide.blameEnabled}
-                  gutterHunks={ide.activeTabGutter}
-                  diagnostics={ide.activeTabDiagnostics}
-                  pendingJump={ide.pendingJump}
-                  onBlameClick={(hash) => void ide.jumpToCommit(hash)}
-                  onRevertGutterHunk={(patch) => void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
-                  onOpenFileDiff={() => void ide.openWorkingDiff(ide.activeTab!.relPath, false)}
-                  onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
-                  onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
-                  onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
-                  onChange={(id, next) => ide.updateTabContent(id, next)}
-                  onCursorChange={(info) => (cursor = info)}
-                  onSave={() => void ide.saveActiveTab()}
-                />
+              <div class="editor-split-wrap">
+                <div class="editor-container">
+                  <CodeEditor
+                    bind:this={editorRef}
+                    tabId={ide.activeTab.id}
+                    content={ide.activeTab.content}
+                    language={ide.activeTab.language}
+                    version={ide.activeTab.version}
+                    blameLines={ide.activeTabBlame}
+                    blameEnabled={ide.blameEnabled}
+                    gutterHunks={ide.activeTabGutter}
+                    diagnostics={ide.activeTabDiagnostics}
+                    pendingJump={ide.pendingJump}
+                    onBlameClick={(hash) => void ide.jumpToCommit(hash)}
+                    onRevertGutterHunk={(patch) => void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
+                    onOpenFileDiff={() => void ide.openWorkingDiff(ide.activeTab!.relPath, false)}
+                    onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
+                    onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
+                    onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
+                    onChange={(id, next) => ide.updateTabContent(id, next)}
+                    onCursorChange={(info) => (cursor = info)}
+                    onSave={() => void ide.saveActiveTab()}
+                  />
+                </div>
+
+                {#if ide.splitTab && !ide.splitTab.isBinary}
+                  {@const sp = ide.splitTab}
+                  <div class="split-pane">
+                    <div class="split-hdr">
+                      <span class="split-name" title={sp.relPath}>{sp.relPath}</span>
+                      <button
+                        type="button"
+                        class="split-close"
+                        title="Close Split Pane"
+                        onclick={() => ide.closeSplit()}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div class="editor-container">
+                      <CodeEditor
+                        tabId={sp.id}
+                        content={sp.content}
+                        language={sp.language}
+                        version={sp.version}
+                        gutterHunks={ide.activeProject?.gutterByRelPath[sp.relPath] ?? []}
+                        diagnostics={ide.activeProject?.diagnosticsByFile[sp.id] ?? []}
+                        onRevertGutterHunk={(patch) => void ide.revertGutterHunk(sp.relPath, patch)}
+                        onOpenFileDiff={() => void ide.openWorkingDiff(sp.relPath, false)}
+                        onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
+                        onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
+                        onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
+                        onChange={(id, next) => ide.updateTabContent(id, next)}
+                        onCursorChange={() => {}}
+                        onSave={() => void ide.saveAllDirtyTabs(false)}
+                      />
+                    </div>
+                  </div>
+                {/if}
               </div>
             {/if}
           {:else}
@@ -662,10 +702,61 @@
     overflow: hidden;
   }
 
-  .editor-container {
+  .editor-split-wrap {
     flex: 1;
     min-height: 0;
+    display: flex;
     overflow: hidden;
+  }
+
+  .editor-container {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .split-pane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--border-strong);
+    overflow: hidden;
+  }
+
+  .split-hdr {
+    height: 24px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg-bar);
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .split-name {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .split-close {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .split-close:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .h-resizer {

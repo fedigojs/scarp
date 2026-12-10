@@ -1,140 +1,105 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
-  import { Events } from "@wailsio/runtime";
-  import { Terminal } from "@xterm/xterm";
-  import { FitAddon } from "@xterm/addon-fit";
-  import "@xterm/xterm/css/xterm.css";
-  import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
-  import type { DataEvent, ExitEvent } from "../../../bindings/scarp/internal/terminal/models";
   import { ide } from "../state/ide.svelte";
+  import TerminalPane from "./TerminalPane.svelte";
 
-  let hostEl: HTMLDivElement | undefined = $state();
-  let sessionId = $state<string | null>(null);
-  let sessionCwd = $state<string>("");
-  let term: Terminal | null = null;
-  let fitAddon: FitAddon | null = null;
-  let resizeObserver: ResizeObserver | null = null;
-  let unsubs: Array<() => void> = [];
-
-  async function startSession(cwd?: string) {
-    if (sessionId) {
-      await TerminalService.CloseSession(sessionId);
-      sessionId = null;
-    }
-    if (!term || !fitAddon) return;
-
-    term.reset();
-    fitAddon.fit();
-    const targetCwd = cwd || ide.workspace?.root || ide.defaultFolder || "";
-    try {
-      const info = await TerminalService.CreateSession(
-        targetCwd,
-        term.cols || 100,
-        term.rows || 20
-      );
-      if (info) {
-        sessionId = info.id;
-        sessionCwd = info.cwd;
-      }
-      term.focus();
-    } catch (err) {
-      term.writeln(`\r\n\x1b[31mFailed to start terminal: ${String(err)}\x1b[0m`);
-    }
+  interface TermTab {
+    id: number;
+    title: string;
+    cwd: string;
   }
 
-  onMount(() => {
-    if (!hostEl) return;
+  let nextId = 1;
+  let tabs = $state<TermTab[]>([
+    {
+      id: nextId++,
+      title: "Local",
+      cwd: ide.workspace?.root || ide.defaultFolder || "",
+    },
+  ]);
+  let activeId = $state<number>(tabs[0].id);
+  let paneRefs = $state<Record<number, ReturnType<typeof TerminalPane> | undefined>>({});
 
-    term = new Terminal({
-      cursorBlink: true,
-      fontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
-      fontSize: 12.5,
-      lineHeight: 1.35,
-      theme: {
-        background: "#0e1013",
-        foreground: "#d8dde8",
-        cursor: "#4e8ef7",
-        selectionBackground: "rgba(78, 142, 247, 0.3)",
-        black: "#1b1f27",
-        red: "#de5d68",
-        green: "#4fb878",
-        yellow: "#d8ad5e",
-        blue: "#4e8ef7",
-        magenta: "#a77ef2",
-        cyan: "#5cb9c9",
-        white: "#d8dde8",
-        brightBlack: "#5c6578",
-        brightRed: "#eb7882",
-        brightGreen: "#6cd192",
-        brightYellow: "#e6c077",
-        brightBlue: "#72a8fa",
-        brightMagenta: "#be9cf7",
-        brightCyan: "#7ad1df",
-        brightWhite: "#ffffff",
-      },
-    });
+  function addTab() {
+    const cwd = ide.workspace?.root || ide.defaultFolder || "";
+    const label = ide.workspace?.name ? `Local (${ide.workspace.name})` : `Local (${tabs.length + 1})`;
+    const created: TermTab = { id: nextId++, title: label, cwd };
+    tabs = [...tabs, created];
+    activeId = created.id;
+  }
 
-    fitAddon = new FitAddon();
-    term.loadAddon(fitAddon);
-    term.open(hostEl);
-    fitAddon.fit();
-
-    term.onData((data) => {
-      if (sessionId) {
-        void TerminalService.Write(sessionId, data);
-      }
-    });
-
-    unsubs.push(
-      Events.On("terminal:data", (ev: { data?: DataEvent }) => {
-        if (ev?.data && ev.data.sessionId === sessionId) {
-          term?.write(ev.data.data);
-        }
-      })
-    );
-
-    unsubs.push(
-      Events.On("terminal:exit", (ev: { data?: ExitEvent }) => {
-        if (ev?.data && ev.data.sessionId === sessionId) {
-          sessionId = null;
-          term?.writeln("\r\n\x1b[90m[shell exited — click Restart to open a new session]\x1b[0m");
-        }
-      })
-    );
-
-    resizeObserver = new ResizeObserver(() => {
-      if (!fitAddon || !term) return;
-      fitAddon.fit();
-      if (sessionId) {
-        void TerminalService.Resize(sessionId, term.cols, term.rows);
-      }
-    });
-    resizeObserver.observe(hostEl);
-
-    void startSession();
-  });
-
-  onDestroy(() => {
-    for (const off of unsubs) off();
-    resizeObserver?.disconnect();
-    if (sessionId) {
-      void TerminalService.CloseSession(sessionId);
+  function closeTab(id: number) {
+    if (tabs.length <= 1) {
+      // Keep at least one terminal tab; restart it instead.
+      void paneRefs[id]?.restart(ide.workspace?.root);
+      return;
     }
-    term?.dispose();
-  });
+    const idx = tabs.findIndex((t) => t.id === id);
+    const next = tabs.filter((t) => t.id !== id);
+    tabs = next;
+    delete paneRefs[id];
+    if (activeId === id) {
+      activeId = next[Math.max(0, idx - 1)].id;
+    }
+  }
 </script>
 
 <div class="term-shell">
   <div class="term-bar">
-    <span class="cwd" title={sessionCwd}>{sessionCwd || "shell"}</span>
+    <div class="term-tabs">
+      {#each tabs as t (t.id)}
+        <div
+          class="ttab"
+          class:active={t.id === activeId}
+          role="tab"
+          aria-selected={t.id === activeId}
+          tabindex="0"
+          title={t.cwd}
+          onclick={() => (activeId = t.id)}
+          onkeydown={(e) => {
+            if (e.key === "Enter") activeId = t.id;
+          }}
+        >
+          <span>{t.title}</span>
+          <button
+            type="button"
+            class="tclose"
+            title="Close Terminal Tab"
+            onclick={(e) => {
+              e.stopPropagation();
+              closeTab(t.id);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      {/each}
+
+      <button type="button" class="add-btn" title="New Terminal Tab" onclick={addTab}>
+        +
+      </button>
+    </div>
+
     <div class="acts">
-      <button type="button" class="tbtn" onclick={() => term?.clear()}>Clear</button>
-      <button type="button" class="tbtn" onclick={() => void startSession(ide.workspace?.root)}>
+      <button type="button" class="tbtn" onclick={() => paneRefs[activeId]?.clear()}>Clear</button>
+      <button
+        type="button"
+        class="tbtn"
+        onclick={() => void paneRefs[activeId]?.restart(ide.workspace?.root)}
+      >
         Restart in {ide.workspace?.name || "cwd"}
       </button>
     </div>
   </div>
-  <div class="term-host" bind:this={hostEl}></div>
+
+  <div class="panes">
+    {#each tabs as t (t.id)}
+      <TerminalPane
+        bind:this={paneRefs[t.id]}
+        cwd={t.cwd}
+        active={t.id === activeId}
+      />
+    {/each}
+  </div>
 </div>
 
 <style>
@@ -148,32 +113,88 @@
   }
 
   .term-bar {
-    height: 24px;
-    padding: 0 8px;
+    height: 26px;
+    padding: 0 6px;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     background: var(--bg-surface);
     border-bottom: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
 
-  .cwd {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
+  .term-tabs {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .ttab {
+    height: 20px;
+    padding: 0 6px 0 8px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
     color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .ttab:hover {
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+  }
+
+  .ttab.active {
+    background: var(--bg-active);
+    color: var(--text-primary);
+  }
+
+  .tclose {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    font-size: 12px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tclose:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-primary);
+  }
+
+  .add-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 3px;
+    font-size: 14px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .add-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .acts {
     display: flex;
     gap: 5px;
+    flex-shrink: 0;
   }
 
   .tbtn {
-    height: 18px;
+    height: 19px;
     padding: 0 6px;
     border-radius: 2px;
     font-size: 10.5px;
@@ -187,15 +208,10 @@
     color: var(--text-primary);
   }
 
-  .term-host {
+  .panes {
     flex: 1;
     min-height: 0;
-    padding: 6px 8px;
+    display: flex;
     overflow: hidden;
-    user-select: text;
-  }
-
-  .term-host :global(.xterm) {
-    height: 100%;
   }
 </style>
