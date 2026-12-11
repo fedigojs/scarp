@@ -14,7 +14,16 @@ export interface AppMemorySummary {
     "webViewBytes": number;
     "webViewProcesses": HelperProcUsage[] | null;
     "lspServersBytes": number;
+
+    /**
+     * TerminalsBytes is what the user's own programs in terminals use (shells, dev
+     * servers, workers). It is reported apart and not part of TotalAppBytes.
+     */
     "terminalsBytes": number;
+
+    /**
+     * TotalAppBytes is Scarp itself: the core, its WebView and the language servers it runs.
+     */
     "totalAppBytes": number;
     "goHeapAllocBytes": number;
     "goHeapInuseBytes": number;

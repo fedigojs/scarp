@@ -15,6 +15,16 @@
   let changesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
   let errCount = $derived(ide.totalProblemErrors);
   let warnCount = $derived(ide.totalProblemWarnings);
+  let appRamTitle = $derived.by(() => {
+    const m = ide.resourceUsage?.memory;
+    if (!m) return "";
+    const f = (b: number) => `${Math.round(b / (1024 * 1024))} MB`;
+    let t = `Scarp: core ${f(m.mainProcessBytes)}, WebView ${f(m.webViewBytes)}`;
+    if (m.lspServersBytes > 0) t += `, language servers ${f(m.lspServersBytes)}`;
+    if (m.terminalsBytes > 0) t += `\nPrograms in terminals (not counted): ${f(m.terminalsBytes)}`;
+    return `${t}\nClick for details`;
+  });
+
   let appRamLabel = $derived.by(() => {
     const bytes = ide.resourceUsage?.memory?.totalAppBytes ?? 0;
     if (bytes <= 0) return "";
@@ -279,7 +289,7 @@
       <button
         type="button"
         class="status-item git-chip mono mem-chip"
-        title="Memory & Storage Usage (click to inspect per-project RAM & cache)"
+        title={appRamTitle}
         onclick={() => ide.openSettings("usage")}
       >
         {appRamLabel}

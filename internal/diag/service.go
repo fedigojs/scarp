@@ -84,11 +84,14 @@ type AppMemorySummary struct {
 	WebViewBytes     int64             `json:"webViewBytes"`
 	WebViewProcesses []HelperProcUsage `json:"webViewProcesses"`
 	LSPServersBytes  int64             `json:"lspServersBytes"`
-	TerminalsBytes   int64             `json:"terminalsBytes"`
-	TotalAppBytes    int64             `json:"totalAppBytes"`
-	GoHeapAllocBytes int64             `json:"goHeapAllocBytes"`
-	GoHeapInuseBytes int64             `json:"goHeapInuseBytes"`
-	GoSysBytes       int64             `json:"goSysBytes"`
+	// TerminalsBytes is what the user's own programs in terminals use (shells, dev
+	// servers, workers). It is reported apart and not part of TotalAppBytes.
+	TerminalsBytes int64 `json:"terminalsBytes"`
+	// TotalAppBytes is Scarp itself: the core, its WebView and the language servers it runs.
+	TotalAppBytes    int64 `json:"totalAppBytes"`
+	GoHeapAllocBytes int64 `json:"goHeapAllocBytes"`
+	GoHeapInuseBytes int64 `json:"goHeapInuseBytes"`
+	GoSysBytes       int64 `json:"goSysBytes"`
 	// GoRetainedBytes is memory the Go runtime holds from the OS (Sys minus pages already returned).
 	GoRetainedBytes int64 `json:"goRetainedBytes"`
 	// GoMemoryLimitBytes is the soft limit set with GOMEMLIMIT / debug.SetMemoryLimit.
@@ -300,7 +303,7 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 			WebViewProcesses: webViewProcs,
 			LSPServersBytes:  totalLSPRam,
 			TerminalsBytes:   totalTermRam,
-			TotalAppBytes:    mainRSS + webViewRSS + totalLSPRam + totalTermRam,
+			TotalAppBytes:    mainRSS + webViewRSS + totalLSPRam,
 			GoHeapAllocBytes: int64(ms.HeapAlloc),
 			GoHeapInuseBytes: int64(ms.HeapInuse),
 			GoSysBytes:       int64(ms.Sys),

@@ -208,7 +208,7 @@
   <div class="kpi-grid">
     <div class="kpi-card">
       <div class="kpi-lbl">
-        Total App RAM ({mem.metric === "footprint" ? "Footprint" : "RSS"})
+        Scarp total ({mem.metric === "footprint" ? "footprint" : "RSS"})
       </div>
       <div class="kpi-val">{formatBytes(mem.totalAppBytes)}</div>
       <div class="kpi-sub">
@@ -265,7 +265,7 @@
   </div>
 
   <div class="ram-bar-box">
-    <div class="ram-bar" title="Total process-tree RAM breakdown">
+    <div class="ram-bar" title="Scarp memory: core, WebView and language servers">
       {#if mem.mainProcessBytes > 0}
         <div
           class="seg seg-core"
@@ -279,12 +279,6 @@
         <div
           class="seg seg-lsp"
           style:width={`${pct(mem.lspServersBytes, mem.totalAppBytes)}%`}
-        ></div>
-      {/if}
-      {#if mem.terminalsBytes > 0}
-        <div
-          class="seg seg-term"
-          style:width={`${pct(mem.terminalsBytes, mem.totalAppBytes)}%`}
         ></div>
       {/if}
     </div>
@@ -305,11 +299,17 @@
         <i class="lg-dot seg-lsp"></i>LSP Servers:
         <strong>{formatBytes(mem.lspServersBytes)}</strong>
       </span>
-      <span>
-        <i class="lg-dot seg-term"></i>Terminals:
-        <strong>{formatBytes(mem.terminalsBytes)}</strong>
-      </span>
     </div>
+    {#if mem.terminalsBytes > 0}
+      <div
+        class="term-note"
+        title="Shells, dev servers, workers and other programs you started in Scarp terminals. They are yours, not Scarp's, so they are not counted in the total."
+      >
+        <i class="lg-dot seg-term"></i>Programs running in terminals:
+        <strong>{formatBytes(mem.terminalsBytes)}</strong>
+        <span class="pm-dim">not counted in the Scarp total</span>
+      </div>
+    {/if}
   </div>
 
   <div class="split">
@@ -858,6 +858,15 @@
 
   .seg-term {
     background: var(--green);
+  }
+
+  .term-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
   }
 
   .ram-legend {
