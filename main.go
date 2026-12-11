@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"scarp/internal/debug"
 	"scarp/internal/diag"
@@ -19,6 +20,7 @@ import (
 	"scarp/internal/profiler"
 	"scarp/internal/remote"
 	"scarp/internal/runconfig"
+	"scarp/internal/shellenv"
 	"scarp/internal/terminal"
 	"scarp/internal/testrunner"
 	"scarp/internal/tools"
@@ -60,6 +62,14 @@ func init() {
 }
 
 func main() {
+	// GUI launches get a minimal PATH; load the login shell's PATH while the
+	// services start so git hooks, terminals and run configs find user tools.
+	shellEnvReady := make(chan struct{})
+	go func() {
+		defer close(shellEnvReady)
+		shellenv.ApplyLoginShellPATH(3 * time.Second)
+	}()
+
 	historyService := history.NewService()
 	// Apply Local History retention in the background so old autosave snapshots don't pile up.
 	go historyService.PruneAll()
@@ -248,6 +258,7 @@ func main() {
 	tray.SetTooltip("Scarp")
 	tray.SetMenu(trayMenu)
 
+	<-shellEnvReady
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
