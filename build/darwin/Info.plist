@@ -14,7 +14,7 @@
         <key>CFBundleVersion</key>
             <string>1.0.4</string>
         <key>CFBundleGetInfoString</key>
-            <string>Scarp — Fast Go + Svelte native code editor & IDE</string>
+            <string>Scarp — Fast Go + Svelte native code editor &amp; IDE</string>
         <key>CFBundleShortVersionString</key>
             <string>1.0.4</string>
         <key>CFBundleIconFile</key>
