@@ -371,6 +371,8 @@ type Service struct {
 	clients  map[string]*client         // key: workspaceRoot + "::" + group
 	indexes  map[string]*workspaceIndex // key: cleaned workspaceRoot
 	emitDiag func(DiagnosticsEvent)
+
+	janitorOnce sync.Once
 }
 
 // NewService creates an LSP Service.

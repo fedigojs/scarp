@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
+	"unsafe"
 )
 
 const EventIndexProgress = "lsp:index-progress"
@@ -45,22 +47,43 @@ type IndexStats struct {
 	DurationMs int64 `json:"durationMs"`
 }
 
+// workspaceIndex keeps each symbol once, in byFile; byName and allSyms point into it.
+// byFile slices are replaced, never modified in place, so the pointers stay valid.
 type workspaceIndex struct {
 	mu        sync.RWMutex
 	root      string
 	ready     bool
-	byName    map[string][]IndexedSymbol
+	byName    map[string][]*IndexedSymbol
 	byFile    map[string][]IndexedSymbol
-	allSyms   []IndexedSymbol
+	allSyms   []*IndexedSymbol
 	flatDirty bool
+	// lastUsed is the UnixNano time of the last lookup, search or rebuild.
+	lastUsed atomic.Int64
 }
 
 func newWorkspaceIndex(root string) *workspaceIndex {
 	return &workspaceIndex{
 		root:   filepath.Clean(root),
-		byName: make(map[string][]IndexedSymbol),
+		byName: make(map[string][]*IndexedSymbol),
 		byFile: make(map[string][]IndexedSymbol),
 	}
+}
+
+// maxIndexedTextLen caps the signature detail and preview kept for a symbol.
+const maxIndexedTextLen = 160
+
+// ownedText returns a copy of s cut to maxIndexedTextLen bytes on a UTF-8 boundary.
+// Copying matters: s is a substring of the whole file, and keeping it would keep
+// the entire file content alive for as long as the index exists.
+func ownedText(s string) string {
+	if len(s) > maxIndexedTextLen {
+		cut := maxIndexedTextLen
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
+	}
+	return strings.Clone(s)
 }
 
 func shouldSkipIndexDir(name string) bool {
@@ -115,13 +138,18 @@ func indexSingleFile(workspaceRoot, filePath string) []IndexedSymbol {
 	for _, sym := range outline {
 		preview := ""
 		if sym.Line >= 1 && sym.Line <= len(lines) {
-			preview = strings.TrimSpace(lines[sym.Line-1])
+			preview = ownedText(strings.TrimSpace(lines[sym.Line-1]))
+		}
+		name := strings.Clone(sym.Name)
+		lower := strings.ToLower(name)
+		if lower == name {
+			lower = name
 		}
 		out = append(out, IndexedSymbol{
-			Name:     sym.Name,
-			Lower:    strings.ToLower(sym.Name),
-			Kind:     sym.Kind,
-			Detail:   sym.Detail,
+			Name:     name,
+			Lower:    lower,
+			Kind:     strings.Clone(sym.Kind),
+			Detail:   ownedText(sym.Detail),
 			FilePath: filePath,
 			RelPath:  rel,
 			Family:   fam,
@@ -241,14 +269,15 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 		close(results)
 	}()
 
-	byName := make(map[string][]IndexedSymbol, len(files)*4)
-	byFile := make(map[string][]IndexedSymbol, len(files))
-	allSyms := make([]IndexedSymbol, 0, len(files)*6)
+	byName := make(map[string][]*IndexedSymbol)
+	byFile := make(map[string][]IndexedSymbol)
+	var allSyms []*IndexedSymbol
 
 	for r := range results {
 		clean := filepath.Clean(r.path)
 		byFile[clean] = r.syms
-		for _, sym := range r.syms {
+		for i := range r.syms {
+			sym := &r.syms[i]
 			byName[sym.Name] = append(byName[sym.Name], sym)
 			allSyms = append(allSyms, sym)
 		}
@@ -309,7 +338,8 @@ func (idx *workspaceIndex) updateFile(filePath string) {
 
 	if len(nextSyms) > 0 {
 		idx.byFile[clean] = nextSyms
-		for _, sym := range nextSyms {
+		for i := range nextSyms {
+			sym := &nextSyms[i]
 			idx.byName[sym.Name] = append(idx.byName[sym.Name], sym)
 		}
 	}
@@ -324,7 +354,9 @@ func (idx *workspaceIndex) lookupByName(symbol string, fam string, currentFile s
 		return nil
 	}
 	copied := make([]IndexedSymbol, len(candidates))
-	copy(copied, candidates)
+	for i, c := range candidates {
+		copied[i] = *c
+	}
 	idx.mu.RUnlock()
 
 	var scored []scoredLocation
@@ -408,9 +440,11 @@ func (idx *workspaceIndex) search(query string, limit int) []WorkspaceSymbolEntr
 
 	idx.mu.Lock()
 	if idx.flatDirty {
-		flat := make([]IndexedSymbol, 0, len(idx.allSyms))
+		flat := make([]*IndexedSymbol, 0, len(idx.allSyms))
 		for _, syms := range idx.byFile {
-			flat = append(flat, syms...)
+			for i := range syms {
+				flat = append(flat, &syms[i])
+			}
 		}
 		idx.allSyms = flat
 		idx.flatDirty = false
@@ -484,6 +518,9 @@ func (s *Service) getOrBuildIndex(workspaceRoot string) *workspaceIndex {
 	}
 	s.mu.Unlock()
 
+	idx.lastUsed.Store(time.Now().UnixNano())
+	s.startIndexJanitor()
+
 	idx.mu.RLock()
 	ready := idx.ready
 	idx.mu.RUnlock()
@@ -491,6 +528,38 @@ func (s *Service) getOrBuildIndex(workspaceRoot string) *workspaceIndex {
 		idx.buildFull(s.dispatchIndexProgress)
 	}
 	return idx
+}
+
+// indexIdleTimeout is how long an index may go unused before it is dropped from memory.
+// A dropped index is rebuilt on the next lookup, which takes well under a second.
+const indexIdleTimeout = 20 * time.Minute
+
+// startIndexJanitor drops indexes nobody has used for indexIdleTimeout, such as the
+// index of a project left open in a background tab.
+func (s *Service) startIndexJanitor() {
+	s.janitorOnce.Do(func() {
+		go func() {
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			for range t.C {
+				s.dropIdleIndexes(time.Now().Add(-indexIdleTimeout))
+			}
+		}()
+	})
+}
+
+func (s *Service) dropIdleIndexes(before time.Time) int {
+	cutoff := before.UnixNano()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dropped := 0
+	for root, idx := range s.indexes {
+		if idx.lastUsed.Load() < cutoff {
+			delete(s.indexes, root)
+			dropped++
+		}
+	}
+	return dropped
 }
 
 // IndexWorkspace builds (or refreshes) the in-memory symbol index for workspaceRoot in parallel.
@@ -510,6 +579,8 @@ func (s *Service) IndexWorkspace(workspaceRoot string) (*IndexStats, error) {
 		s.indexes[clean] = idx
 	}
 	s.mu.Unlock()
+	idx.lastUsed.Store(time.Now().UnixNano())
+	s.startIndexJanitor()
 
 	stats := idx.buildFull(s.dispatchIndexProgress)
 	return &stats, nil
@@ -559,18 +630,22 @@ func (s *Service) SnapshotIndexMemory() map[string]IndexMemoryInfo {
 		files := len(idx.byFile)
 		var syms int
 		var est int64
-		// Each IndexedSymbol struct header ~160 bytes + string payloads; stored in byFile, byName, and allSyms.
-		const symOverhead = 180
+		// Each symbol struct is stored once (byFile); byName and allSyms hold pointers.
+		// Strings owned by a symbol are counted; FilePath/RelPath are shared per file.
+		symSize := int64(unsafe.Sizeof(IndexedSymbol{}))
 		for fp, list := range idx.byFile {
-			est += int64(len(fp)) + 64
-			for _, sym := range list {
+			est += int64(len(fp))*2 + 96 // path strings + map entry
+			for i := range list {
+				sym := &list[i]
 				syms++
-				payload := int64(len(sym.Name) + len(sym.Lower) + len(sym.Kind) + len(sym.Detail) + len(sym.FilePath) + len(sym.RelPath) + len(sym.Family) + len(sym.Preview))
-				// Count struct copies across byFile, byName, and allSyms slices (string data is shared in Go).
-				est += payload + symOverhead*3
+				est += symSize + 16 // struct + pointers in byName and allSyms
+				est += int64(len(sym.Name) + len(sym.Detail) + len(sym.Preview))
+				if sym.Lower != sym.Name {
+					est += int64(len(sym.Lower))
+				}
 			}
 		}
-		est += int64(len(idx.byName)) * 64
+		est += int64(len(idx.byName)) * 64 // map buckets and slice headers
 		idx.mu.RUnlock()
 
 		out[root] = IndexMemoryInfo{
