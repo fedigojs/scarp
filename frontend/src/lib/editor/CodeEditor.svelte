@@ -816,7 +816,9 @@
           return { dom };
         },
       };
-    });
+      // CodeMirror waits 300ms by default before asking; the language server's
+      // own reply time comes on top of that.
+    }, { hoverTime: 100 });
   }
 
   function createEditorState(doc: string, lang: string, forTabId: string): EditorState {

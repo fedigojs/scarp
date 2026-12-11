@@ -6,6 +6,7 @@
   import { toolDrag } from "./lib/state/toolDrag.svelte";
   import ToolStripe from "./lib/components/ToolStripe.svelte";
   import ToolWindowIcon from "./lib/components/ToolWindowIcon.svelte";
+  import HoverTip from "./lib/components/HoverTip.svelte";
   import TitleBar from "./lib/components/TitleBar.svelte";
   import ProjectTabs from "./lib/components/ProjectTabs.svelte";
   import FileTree from "./lib/components/FileTree.svelte";
@@ -754,6 +755,7 @@
   <RemoteFolderPickerModal />
   <NavOverlay />
   <NotificationCenter />
+  <HoverTip />
 </div>
 
 <style>
