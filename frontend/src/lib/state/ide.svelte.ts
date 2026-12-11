@@ -2717,6 +2717,7 @@ class IDEStore {
 
   private async refreshGitLogFor(project: ProjectSession) {
     if (!project.info.isGitRepo && !project.gitStatus?.isRepo) return;
+    void this.refreshCIStatusFor(project, false);
     try {
       const entries =
         project.remoteHost && project.remoteRoot

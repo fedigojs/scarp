@@ -71,7 +71,7 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 		return &RepoCIStatus{ByCommit: map[string]CICheckInfo{}, ByBranch: map[string]CICheckInfo{}}, nil
 	}
 
-	remoteURL, _, err := runGit(repoRoot, "remote", "get-url", "origin")
+	remoteURL, _, err := runGit(repoRoot, "", "remote", "get-url", "origin")
 	if err != nil || strings.TrimSpace(remoteURL) == "" {
 		return &RepoCIStatus{ByCommit: map[string]CICheckInfo{}, ByBranch: map[string]CICheckInfo{}}, nil
 	}

@@ -249,7 +249,7 @@
                   class:pend={ci.status === "pending"}
                   title={`CI: ${ci.summary}`}
                 >
-                  {ci.status === "success" ? "✓" : ci.status === "failure" ? "✕" : "●"}
+                  {ci.status === "success" ? "✓" : ci.status === "failure" ? "!" : "●"}
                 </span>
               {/if}
               {#if b.ahead > 0}
@@ -705,17 +705,17 @@
   }
 
   .ci-pill.ok {
-    color: #5bc985;
-    background: rgba(91, 201, 133, 0.16);
+    color: #0b1911;
+    background: #4ec97d;
   }
 
   .ci-pill.fail {
-    color: #f07178;
-    background: rgba(240, 113, 120, 0.2);
+    color: #fff;
+    background: #e0535c;
   }
 
   .ci-pill.pend {
-    color: #e5c07b;
-    background: rgba(229, 192, 123, 0.18);
+    color: #1c1608;
+    background: #e5c07b;
   }
 </style>

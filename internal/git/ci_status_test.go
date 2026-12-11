@@ -54,3 +54,18 @@ func TestFetchGitHubCIStatusAggregation(t *testing.T) {
 		t.Fatalf("expected ccc333=pending, got %+v", res.ByCommit["ccc333"])
 	}
 }
+
+func TestGetRemoteOriginURL(t *testing.T) {
+	repo := initTestRepo(t)
+	if _, _, err := runGit(repo, "", "remote", "add", "origin", "https://github.com/fedigojs/scarp.git"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := runGit(repo, "", "remote", "get-url", "origin")
+	if err != nil {
+		t.Fatalf("runGit remote get-url failed: %v", err)
+	}
+	o, r := parseGitHubRemote(raw)
+	if o != "fedigojs" || r != "scarp" {
+		t.Fatalf("parsed (%q, %q), want (fedigojs, scarp)", o, r)
+	}
+}

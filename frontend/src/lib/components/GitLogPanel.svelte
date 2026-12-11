@@ -716,7 +716,7 @@
                         void ide.openExternalURL(ci.url);
                       }}
                     >
-                      {ci.status === "success" ? "✓" : ci.status === "failure" ? "✕" : "●"}
+                      {ci.status === "success" ? "✓" : ci.status === "failure" ? "!" : "●"}
                     </button>
                   {/if}
                   {#if b.ahead > 0}
@@ -778,7 +778,7 @@
                           void ide.openExternalURL(ci.url);
                         }}
                       >
-                        {ci.status === "success" ? "✓" : ci.status === "failure" ? "✕" : "●"}
+                        {ci.status === "success" ? "✓" : ci.status === "failure" ? "!" : "●"}
                       </button>
                     </span>
                   {/if}
@@ -1061,26 +1061,27 @@
                 </div>
               {/if}
 
-              {#if ide.getCommitCI(commit.hash)}
-                {@const cci = ide.getCommitCI(commit.hash)!}
-                <button
-                  type="button"
-                  class="ci-dot commit-ci"
-                  class:ok={cci.status === "success"}
-                  class:fail={cci.status === "failure"}
-                  class:pend={cci.status === "pending"}
-                  title={`CI: ${cci.summary} — click to open in GitHub Actions`}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    void ide.openExternalURL(cci.url);
-                  }}
-                >
-                  {cci.status === "success" ? "✓" : cci.status === "failure" ? "✕" : "●"}
-                </button>
-              {/if}
-
               <span class="c-author">{commit.author}</span>
               <span class="c-date">{commit.relDate}</span>
+              <span class="c-ci-col">
+                {#if ide.getCommitCI(commit.hash)}
+                  {@const cci = ide.getCommitCI(commit.hash)!}
+                  <button
+                    type="button"
+                    class="ci-dot"
+                    class:ok={cci.status === "success"}
+                    class:fail={cci.status === "failure"}
+                    class:pend={cci.status === "pending"}
+                    title={`CI: ${cci.summary} — click to open in GitHub Actions`}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void ide.openExternalURL(cci.url);
+                    }}
+                  >
+                    {cci.status === "success" ? "✓" : cci.status === "failure" ? "!" : "●"}
+                  </button>
+                {/if}
+              </span>
             </div>
           {/each}
         {/if}
@@ -1968,27 +1969,33 @@
   }
 
   .ci-dot.ok {
-    color: #5bc985;
-    background: rgba(91, 201, 133, 0.16);
+    color: #0b1911;
+    background: #4ec97d;
   }
 
   .ci-dot.fail {
-    color: #f07178;
-    background: rgba(240, 113, 120, 0.2);
+    color: #fff;
+    background: #e0535c;
   }
 
   .ci-dot.pend {
-    color: #e5c07b;
-    background: rgba(229, 192, 123, 0.18);
+    color: #1c1608;
+    background: #e5c07b;
     animation: ci-pulse 1.4s ease-in-out infinite;
   }
 
   .ci-dot:hover {
-    filter: brightness(1.25);
+    filter: brightness(1.15);
+    transform: scale(1.08);
   }
 
-  .ci-dot.commit-ci {
-    margin-right: 4px;
+  .c-ci-col {
+    width: 22px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 4px;
   }
 
   @keyframes ci-pulse {
