@@ -437,28 +437,31 @@ func (s *Service) BusySessions() []SessionActivity {
 }
 
 func (s *Service) readLoop(sess *ptySession) {
-	buf := make([]byte, 8192)
+	out := newOutputBatcher(func(chunk string) {
+		s.sendData(DataEvent{SessionID: sess.info.ID, Data: chunk})
+	})
+	buf := make([]byte, 32*1024)
 	var carry []byte
 	for {
 		n, err := sess.ptmx.Read(buf)
 		if n > 0 {
-			data := append(carry, buf[:n]...)
+			data := buf[:n]
+			if len(carry) > 0 {
+				data = append(carry, data...)
+			}
 			// A read can end in the middle of a multi-byte UTF-8 character (Cyrillic, CJK,
 			// emoji, box drawing). Sending it as-is turns both halves into U+FFFD, so keep
 			// the incomplete tail for the next read.
 			cut := completeUTF8Prefix(data)
+			out.write(data[:cut])
 			carry = append([]byte(nil), data[cut:]...)
-			if cut > 0 {
-				s.sendData(DataEvent{SessionID: sess.info.ID, Data: string(data[:cut])})
-			}
 		}
 		if err != nil {
 			break
 		}
 	}
-	if len(carry) > 0 {
-		s.sendData(DataEvent{SessionID: sess.info.ID, Data: string(carry)})
-	}
+	out.write(carry)
+	out.close()
 
 	exitCode := 0
 	if err := sess.cmd.Wait(); err != nil {
