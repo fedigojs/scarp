@@ -9,6 +9,7 @@ import (
 )
 
 func TestTerminalSessionRoundTrip(t *testing.T) {
+	isolateShell(t)
 	svc := NewService()
 	defer svc.CloseAll()
 
@@ -72,6 +73,7 @@ func TestCloseSessionStopsChildProcesses(t *testing.T) {
 	if _, err := exec.LookPath("sleep"); err != nil {
 		t.Skip("sleep not available")
 	}
+	isolateShell(t)
 	s := NewService()
 	s.setEmitters(func(DataEvent) {}, func(ExitEvent) {})
 	info, err := s.CreateSession(t.TempDir(), 80, 24)
@@ -127,6 +129,7 @@ func isZombie(pid int) bool {
 }
 
 func TestIdleShellIsNotBusy(t *testing.T) {
+	isolateShell(t)
 	s := NewService()
 	s.setEmitters(func(DataEvent) {}, func(ExitEvent) {})
 	info, err := s.CreateSession(t.TempDir(), 80, 24)
@@ -134,9 +137,29 @@ func TestIdleShellIsNotBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.CloseAll()
-	time.Sleep(500 * time.Millisecond)
-	act := s.GetSessionActivity([]string{info.ID})
-	if len(act) != 1 || act[0].Busy {
-		t.Fatalf("idle shell reported busy: %+v", act)
+	// Login profiles may briefly run helpers (path_helper etc.), so wait for the
+	// shell to settle instead of sampling once.
+	var act []SessionActivity
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		act = s.GetSessionActivity([]string{info.ID})
+		if len(act) == 1 && !act[0].Busy {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
+	t.Fatalf("idle shell reported busy: %+v", act)
+}
+
+// isolateShell makes CreateSession start a plain /bin/sh with an empty home, so the
+// developer's own rc files (.zshrc, prompt plugins, version managers) cannot spawn
+// helper processes that make the tests flaky.
+func isolateShell(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", home)
+	t.Setenv("ENV", "")
+	t.Setenv("BASH_ENV", "")
 }
