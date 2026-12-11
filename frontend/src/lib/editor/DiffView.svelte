@@ -217,7 +217,21 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+
+  /* When the editor gets narrow (both side panes open), the path gives way:
+     it ends in an ellipsis, while the buttons keep their size and one line. */
+  .left {
+    flex: 1;
     min-width: 0;
+  }
+
+  .right {
+    flex-shrink: 0;
+  }
+
+  .right button {
+    white-space: nowrap;
   }
 
   .badge {
@@ -243,7 +257,11 @@
   .sides {
     font-size: 11px;
     color: var(--text-muted);
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .seg {
