@@ -106,6 +106,7 @@ export interface OpenTab {
   remoteHost?: string; // SSH host alias, or "__ssh_config__" for ~/.ssh/config
   remotePath?: string; // absolute path on the remote host
   pinned?: boolean; // pinned tabs stay first and survive "Close Other Tabs"
+  diffTab?: ActiveDiffTab; // when set, renders as a dedicated Git/Local Diff tab in the TabBar
 }
 
 export interface ActiveDiffTab {
@@ -670,7 +671,9 @@ class IDEStore {
   gitAuthors = $derived<string[]>(this.activeProject?.gitAuthors ?? []);
   recentFiles = $derived<QuickOpenEntry[]>(this.activeProject?.recentFiles ?? []);
   compareView = $derived(this.activeProject?.compareView ?? null);
-  activeDiff = $derived<ActiveDiffTab | null>(this.activeProject?.activeDiff ?? null);
+  activeDiff = $derived<ActiveDiffTab | null>(
+    this.activeTab?.diffTab ?? this.activeProject?.activeDiff ?? null
+  );
   activeConflict = $derived<ActiveConflictTab | null>(this.activeProject?.activeConflict ?? null);
 
   blameEnabled = $derived<boolean>(this.activeProject?.blameEnabled ?? false);
@@ -769,7 +772,7 @@ class IDEStore {
         this.activeProject.activeDiff = null;
         this.activeProject.activeConflict = null;
         const t = this.activeProject.tabs.find((tab) => tab.id === val);
-        if (t && !t.isBinary) {
+        if (t && !t.isBinary && !t.diffTab) {
           if (this.activeProject.blameEnabled) {
             void this.loadBlameFor(this.activeProject, t.relPath);
           }
@@ -1753,6 +1756,11 @@ class IDEStore {
   async openRelFile(relPath: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (project.remoteHost && project.remoteRoot) {
+      const base = project.remoteRoot.replace(/\/$/, "");
+      await this.openRemoteFile(project.remoteHost, `${base}/${relPath}`);
+      return;
+    }
     await this.openFile(`${project.info.root}/${relPath}`);
   }
 
@@ -1982,14 +1990,18 @@ class IDEStore {
     if (!project) return;
     const id = tabId ?? project.activeTabId;
     if (!id) return;
+    const target = project.tabs.find((t) => t.id === id);
+    if (target?.diffTab) {
+      void this.openRelFile(target.relPath);
+      return;
+    }
     if (project.splitTabId === id && !tabId) {
       project.splitTabId = null;
       return;
     }
     project.splitTabId = id;
-    const tab = project.tabs.find((t) => t.id === id);
-    if (tab && !tab.isBinary) {
-      void this.loadGutterFor(project, tab.relPath);
+    if (target && !target.isBinary) {
+      void this.loadGutterFor(project, target.relPath);
     }
   }
 
@@ -2468,6 +2480,50 @@ class IDEStore {
     }
   }
 
+  private openDiffInTab(project: ProjectSession, data: ActiveDiffTab) {
+    project.activeConflict = null;
+    project.activeDiff = null;
+    const key =
+      data.kind === "working"
+        ? `diff:working:${data.staged ? "staged" : "unstaged"}:${data.relPath}`
+        : data.kind === "commit"
+          ? `diff:commit:${data.commitHash || ""}:${data.relPath}`
+          : `diff:local:${data.snapshotId || ""}:${data.relPath}`;
+    const fileName = data.relPath.split("/").pop() || data.relPath;
+    const existing = project.tabs.find((t) => t.id === key);
+    if (existing) {
+      existing.diffTab = data;
+      existing.version += 1;
+      existing.size = (data.diff.oldContent?.length ?? 0) + (data.diff.newContent?.length ?? 0);
+      project.activeTabId = existing.id;
+      return;
+    }
+    const tab: OpenTab = {
+      id: key,
+      name: fileName,
+      relPath: data.relPath,
+      content: "",
+      savedContent: "",
+      language: data.diff.language || "plaintext",
+      isBinary: false,
+      dirty: false,
+      version: 1,
+      docRev: 1,
+      externalChange: false,
+      size: (data.diff.oldContent?.length ?? 0) + (data.diff.newContent?.length ?? 0),
+      diffTab: data,
+    };
+    project.tabs = [...project.tabs, tab];
+    project.activeTabId = tab.id;
+  }
+
+  private closeDiffTabsByKind(project: ProjectSession, kind: ActiveDiffTab["kind"]) {
+    const toClose = project.tabs.filter((t) => t.diffTab?.kind === kind).map((t) => t.id);
+    for (const id of toClose) {
+      this.closeTabFor(project, id);
+    }
+  }
+
   async openLocalSnapshotDiff(relPath: string, snapshotId: string) {
     const project = this.activeProject;
     if (!project) return;
@@ -2475,7 +2531,7 @@ class IDEStore {
     try {
       const sdiff = await HistoryService.GetSnapshotDiff(project.info.root, relPath, snapshotId);
       if (!sdiff) return;
-      project.activeDiff = {
+      this.openDiffInTab(project, {
         kind: "local",
         repoRoot: project.info.root,
         relPath,
@@ -2492,7 +2548,7 @@ class IDEStore {
           newLabel: "Current on Disk",
           hunks: [],
         },
-      };
+      });
     } catch (err) {
       this.notify(`Local snapshot diff failed: ${String(err)}`);
     }
@@ -2506,7 +2562,7 @@ class IDEStore {
       const abs = `${project.info.root}/${relPath}`;
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
-      if (project.activeDiff?.kind === "local") project.activeDiff = null;
+      this.closeDiffTabsByKind(project, "local");
       await this.loadLocalHistoryFor(project, relPath);
       this.scheduleGitRefresh(project);
       this.log("info", `[${project.info.name}] Restored Local History snapshot for ${relPath}`);
@@ -2586,10 +2642,12 @@ class IDEStore {
         project.gitTags = [];
         project.gitStashes = [];
         project.gitAuthors = [];
-        if (project.activeDiff?.kind === "working") {
-          const cur = project.activeDiff;
-          const fresh = await RemoteService.RemoteGitWorkingDiff(project.remoteHost, project.remoteRoot, cur.relPath, cur.staged);
-          if (fresh) project.activeDiff = { ...cur, diff: fresh };
+        for (const t of project.tabs) {
+          if (t.diffTab?.kind === "working") {
+            const cur = t.diffTab;
+            const fresh = await RemoteService.RemoteGitWorkingDiff(project.remoteHost, project.remoteRoot, cur.relPath, cur.staged);
+            if (fresh) t.diffTab = { ...cur, diff: fresh };
+          }
         }
         return;
       }
@@ -2622,14 +2680,16 @@ class IDEStore {
         }
       }
 
-      if (project.activeDiff?.kind === "working") {
-        const cur = project.activeDiff;
-        const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
-        if (fresh) project.activeDiff = { ...cur, diff: fresh };
+      for (const t of project.tabs) {
+        if (t.diffTab?.kind === "working") {
+          const cur = t.diffTab;
+          const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
+          if (fresh) t.diffTab = { ...cur, diff: fresh };
+        }
       }
       if (status?.isRepo && project.activeTabId) {
         const activeT = project.tabs.find((t) => t.id === project.activeTabId);
-        if (activeT && !activeT.isBinary) {
+        if (activeT && !activeT.isBinary && !activeT.diffTab) {
           void this.loadGutterFor(project, activeT.relPath);
         }
       }
@@ -2735,14 +2795,13 @@ class IDEStore {
   async openWorkingDiff(relPath: string, staged: boolean) {
     const project = this.activeProject;
     if (!project) return;
-    project.activeConflict = null;
     try {
       const diff =
         project.remoteHost && project.remoteRoot
           ? await RemoteService.RemoteGitWorkingDiff(project.remoteHost, project.remoteRoot, relPath, staged)
           : await GitService.GetFileDiff(project.info.root, relPath, staged);
       if (!diff) return;
-      project.activeDiff = { kind: "working", repoRoot: project.info.root, relPath, staged, diff };
+      this.openDiffInTab(project, { kind: "working", repoRoot: project.info.root, relPath, staged, diff });
     } catch (err) {
       this.notify(`Diff error: ${String(err)}`);
     }
@@ -2751,21 +2810,29 @@ class IDEStore {
   async openCommitDiff(hash: string, relPath: string) {
     const project = this.activeProject;
     if (!project) return;
-    project.activeConflict = null;
     try {
       const diff =
         project.remoteHost && project.remoteRoot
           ? await RemoteService.RemoteGitCommitFileDiff(project.remoteHost, project.remoteRoot, hash, relPath)
           : await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
       if (!diff) return;
-      project.activeDiff = { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: hash, diff };
+      this.openDiffInTab(project, { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: hash, diff });
     } catch (err) {
       this.notify(`Commit diff error: ${String(err)}`);
     }
   }
 
   closeDiff() {
-    if (this.activeProject) this.activeProject.activeDiff = null;
+    const project = this.activeProject;
+    if (!project) return;
+    if (project.activeDiff) {
+      project.activeDiff = null;
+      return;
+    }
+    const cur = project.tabs.find((t) => t.id === project.activeTabId);
+    if (cur?.diffTab) {
+      this.closeTabFor(project, cur.id);
+    }
   }
 
   async openConflictMerge(relPath: string) {
@@ -2931,7 +2998,7 @@ class IDEStore {
         project.info.name
       );
       project.activeConflict = null;
-      if (project.activeDiff?.kind === "working") project.activeDiff = null;
+      this.closeDiffTabsByKind(project, "working");
       this.conflictsDialogOpen = false;
       this.conflictContext = null;
       await this.refreshGitFor(project);
@@ -3473,7 +3540,7 @@ class IDEStore {
       );
       project.commitMessage = "";
       project.commitAmend = false;
-      if (project.activeDiff?.kind === "working") project.activeDiff = null;
+      this.closeDiffTabsByKind(project, "working");
       await this.refreshGitFor(project);
       const firstLine = msg.split(/\r?\n/)[0] || "(amended)";
       const filesPart = stagedCount > 0 ? `${stagedCount} file${stagedCount === 1 ? "" : "s"} committed: ` : "";
@@ -3865,14 +3932,14 @@ class IDEStore {
     try {
       const diff = await GitService.GetRangeFileDiff(project.info.root, baseRef, headRef, relPath);
       if (!diff) return;
-      project.activeDiff = {
+      this.openDiffInTab(project, {
         kind: "commit",
         repoRoot: project.info.root,
         relPath,
         staged: false,
         commitHash: headRef,
         diff,
-      };
+      });
     } catch (err) {
       this.notify(`Diff error: ${String(err)}`);
     }
@@ -3948,7 +4015,7 @@ class IDEStore {
     try {
       const diff = await GitService.GetRefWorkingFileDiff(project.info.root, ref, relPath);
       if (!diff) return;
-      project.activeDiff = { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff };
+      this.openDiffInTab(project, { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff });
     } catch (err) {
       this.notify(`Diff error: ${String(err)}`);
     }
@@ -4430,7 +4497,7 @@ class IDEStore {
     try {
       const diff = await GitService.GetStashFileDiff(project.info.root, ref, relPath);
       if (!diff) return;
-      project.activeDiff = { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff };
+      this.openDiffInTab(project, { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff });
     } catch (err) {
       this.notify(`Stash diff error: ${String(err)}`);
     }

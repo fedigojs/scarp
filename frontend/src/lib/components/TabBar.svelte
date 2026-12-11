@@ -9,20 +9,29 @@
   let showingEditor = $derived(!!ide.activeTab && !ide.activeDiff && !ide.activeConflict);
   let tabCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
-  function openTabMenu(e: MouseEvent, tabId: string, relPath: string, pinned: boolean) {
+  function openTabMenu(e: MouseEvent, tabId: string, relPath: string, pinned: boolean, isDiff: boolean) {
     e.preventDefault();
     tabCtx = {
       x: e.clientX,
       y: e.clientY,
       items: [
+        ...(isDiff
+          ? [
+              {
+                label: "Edit File in New Tab",
+                action: () => void ide.openRelFile(relPath),
+              },
+              { divider: true } as ContextMenuItem,
+            ]
+          : []),
         {
           label: pinned ? "Unpin Tab" : "Pin Tab",
           action: () => ide.togglePinTab(tabId),
         },
         { divider: true },
         {
-          label: "Split Right",
-          shortcut: "⌘\\",
+          label: isDiff ? "Open File to Edit" : "Split Right",
+          shortcut: isDiff ? undefined : "⌘\\",
           action: () => ide.splitTabRight(tabId),
         },
         { divider: true },
@@ -59,23 +68,26 @@
   <div class="tabbar-wrap">
     <div class="tabs" class:multi-row={ide.settings.multiRowTabs !== false} role="tablist">
       {#each ide.tabs as tab (tab.id)}
-        {@const active = !ide.activeDiff && !ide.activeConflict && tab.id === ide.activeTabId}
+        {@const active = !ide.activeConflict && tab.id === ide.activeTabId}
         <div
           class="tab"
           class:active
           class:pinned={tab.pinned}
+          class:diff-tab={!!tab.diffTab}
           role="tab"
           aria-selected={active}
           tabindex="0"
-          title={tab.relPath}
+          title={tab.diffTab ? `Diff: ${tab.relPath} (${tab.diffTab.diff.oldLabel} → ${tab.diffTab.diff.newLabel})` : tab.relPath}
           onclick={() => {
             if (ide.activeTabId !== tab.id) {
               void ide.handleFocusLossAutoSave();
             }
             ide.activeTabId = tab.id;
-            ide.selectedTreePath = tab.id;
+            if (!tab.diffTab) {
+              ide.selectedTreePath = tab.id;
+            }
           }}
-          oncontextmenu={(e) => openTabMenu(e, tab.id, tab.relPath, !!tab.pinned)}
+          oncontextmenu={(e) => openTabMenu(e, tab.id, tab.relPath, !!tab.pinned, !!tab.diffTab)}
           onauxclick={(e) => {
             if (e.button === 1) {
               e.preventDefault();
@@ -86,6 +98,9 @@
             if (e.key === "Enter") ide.activeTabId = tab.id;
           }}
         >
+          {#if tab.diffTab}
+            <span class="diff-badge" title="Diff view">⇄</span>
+          {/if}
           <FileIcon name={tab.name} size={15} />
           {#if tab.remoteHost && tab.remoteHost !== "__ssh_config__" && ide.activeProject?.remoteHost !== tab.remoteHost}
             <span class="remote-pill" title={`Remote SSH: ${tab.remoteHost}`}>{tab.remoteHost}</span>
@@ -437,5 +452,18 @@
     background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--accent-text);
     flex-shrink: 0;
+  }
+
+  .diff-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--accent-text);
+    opacity: 0.85;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .tab.diff-tab {
+    font-style: italic;
   }
 </style>

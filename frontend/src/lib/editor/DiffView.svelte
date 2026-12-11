@@ -132,9 +132,9 @@
         type="button"
         class="act"
         onclick={() => void ide.openRelFile(activeDiff.relPath)}
-        title="Open file in editor"
+        title="Open file for editing in a separate editor tab"
       >
-        Edit File
+        Edit File ↗
       </button>
 
       <button
@@ -367,6 +367,49 @@
 
   .merge-host :global(.cm-editor) {
     min-height: 100%;
+  }
+
+  /* Clean PyCharm-style diff backgrounds instead of CodeMirror Merge's default text underlines */
+  .merge-host :global(.cm-changedText),
+  .merge-host :global(.cm-deletedText) {
+    background: transparent !important;
+    text-decoration: none !important;
+  }
+
+  .merge-host :global(.cm-merge-a .cm-changedLine) {
+    background: rgba(224, 108, 117, 0.13) !important;
+  }
+
+  .merge-host :global(.cm-merge-a .cm-changedText) {
+    background: rgba(224, 108, 117, 0.28) !important;
+    border-radius: 2px;
+  }
+
+  .merge-host :global(.cm-merge-b .cm-changedLine) {
+    background: rgba(99, 179, 110, 0.13) !important;
+  }
+
+  .merge-host :global(.cm-merge-b .cm-changedText) {
+    background: rgba(99, 179, 110, 0.28) !important;
+    border-radius: 2px;
+  }
+
+  .merge-host :global(.cm-merge-a .cm-changedLineGutter) {
+    background: rgba(224, 108, 117, 0.45) !important;
+  }
+
+  .merge-host :global(.cm-merge-b .cm-changedLineGutter) {
+    background: rgba(99, 179, 110, 0.45) !important;
+  }
+
+  .merge-host :global(.cm-mergeSpacer) {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.015),
+      rgba(255, 255, 255, 0.015) 6px,
+      transparent 6px,
+      transparent 12px
+    );
   }
 
   .hunks-scroll {
