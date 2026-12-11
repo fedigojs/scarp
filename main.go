@@ -62,6 +62,8 @@ func init() {
 }
 
 func main() {
+	tuneRuntimeMemory()
+	startPprofServer()
 	// GUI launches get a minimal PATH; load the login shell's PATH while the
 	// services start so git hooks, terminals and run configs find user tools.
 	shellEnvReady := make(chan struct{})
