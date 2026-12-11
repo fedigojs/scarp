@@ -15,17 +15,34 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * CloseAll terminates all running PTY sessions on app shutdown.
+ * BusySessions returns only the sessions where something is running.
+ */
+export function BusySessions(): $CancellablePromise<$models.SessionActivity[] | null> {
+    return $Call.ByID(3036483710);
+}
+
+/**
+ * CloseAll terminates all running PTY sessions and their processes (app shutdown).
  */
 export function CloseAll(): $CancellablePromise<void> {
     return $Call.ByID(2393748565);
 }
 
 /**
- * CloseSession terminates a single PTY session cleanly.
+ * CloseSession terminates a PTY session together with every process started in it (dev
+ * servers, watchers, background jobs), not only the shell: SIGTERM first, SIGKILL after a grace
+ * period. It returns immediately; the escalation runs in the background.
  */
 export function CloseSession(sessionID: string): $CancellablePromise<void> {
     return $Call.ByID(2231192298, sessionID);
+}
+
+/**
+ * CloseSessions stops several sessions (e.g. all terminals of a project being closed) and waits
+ * until their processes are gone or were killed.
+ */
+export function CloseSessions(sessionIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(4089212635, sessionIDs);
 }
 
 /**
@@ -51,6 +68,14 @@ export function CreateRunSession(cwd: string, command: string, env: { [_ in stri
  */
 export function CreateSession(cwd: string, cols: number, rows: number): $CancellablePromise<$models.SessionInfo | null> {
     return $Call.ByID(2712978482, cwd, cols, rows);
+}
+
+/**
+ * GetSessionActivity reports, for each requested session (all sessions when ids is empty),
+ * whether something is running in it.
+ */
+export function GetSessionActivity(sessionIDs: string[] | null): $CancellablePromise<$models.SessionActivity[] | null> {
+    return $Call.ByID(1572773223, sessionIDs);
 }
 
 /**

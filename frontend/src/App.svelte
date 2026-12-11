@@ -24,6 +24,7 @@
   import GitStashPatchModal from "./lib/components/GitStashPatchModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
   import TrustPromptModal from "./lib/components/TrustPromptModal.svelte";
+  import StopProcessesModal from "./lib/components/StopProcessesModal.svelte";
   import RunConfigsModal from "./lib/components/RunConfigsModal.svelte";
   import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
   import NavOverlay from "./lib/components/NavOverlay.svelte";
@@ -630,6 +631,9 @@
 
     // Native macOS application/window focus-loss hook (guaranteed even when focus wasn't inside an input!)
     unsubs.push(
+      Events.On("app:confirm-quit", () => {
+        void ide.confirmQuitWithRunningProcesses();
+      }),
       Events.On("app:focus-lost", () => {
         void ide.handleFocusLossAutoSave();
       }),
@@ -973,6 +977,7 @@
   <SettingsModal />
   <RunConfigsModal />
   <TrustPromptModal />
+  <StopProcessesModal />
   <RemoteFolderPickerModal />
   <NavOverlay />
   <NotificationCenter />

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { getContext, onDestroy, onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
@@ -33,6 +33,17 @@
   }
 
   let { cwd, active, focused = active, program, args, run, onFocus }: Props = $props();
+
+  const terminalProjectKey = getContext<(() => string) | undefined>("scarp-terminal-project");
+
+  function trackSession(id: string | null) {
+    if (sessionId) ide.unregisterTerminalSession(sessionId);
+    sessionId = id;
+    if (id) {
+      const label = run ? run.command : program ? [program, ...(args ?? [])].join(" ") : "";
+      ide.registerTerminalSession(id, terminalProjectKey?.() ?? "__default__", label);
+    }
+  }
 
   let hostEl: HTMLDivElement | undefined = $state();
   let searchInputEl: HTMLInputElement | undefined = $state();
@@ -125,8 +136,9 @@
 
   export async function restart(nextCwd?: string) {
     if (sessionId) {
-      await TerminalService.CloseSession(sessionId);
-      sessionId = null;
+      const old = sessionId;
+      trackSession(null);
+      await TerminalService.CloseSession(old);
     }
     if (!term || !fitAddon) return;
     term.reset();
@@ -157,7 +169,7 @@
         info = await TerminalService.CreateSession(targetCwd, term.cols || 100, term.rows || 20);
       }
       if (info) {
-        sessionId = info.id;
+        trackSession(info.id);
       }
       term.focus();
     } catch (err) {
@@ -329,7 +341,7 @@
     unsubs.push(
       Events.On("terminal:exit", (ev: { data?: ExitEvent }) => {
         if (ev?.data && ev.data.sessionId === sessionId) {
-          sessionId = null;
+          trackSession(null);
           const code = ev.data.exitCode ?? 0;
           exited = { code };
           if (run) {
@@ -360,7 +372,9 @@
     for (const off of unsubs) off();
     resizeObserver?.disconnect();
     if (sessionId) {
-      void TerminalService.CloseSession(sessionId);
+      const old = sessionId;
+      trackSession(null);
+      void TerminalService.CloseSession(old);
     }
     webglAddon?.dispose();
     term?.dispose();

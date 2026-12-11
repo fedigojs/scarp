@@ -1,5 +1,7 @@
 import * as WorkspaceService from "../../../bindings/scarp/internal/workspace/service";
 import * as GitService from "../../../bindings/scarp/internal/git/service";
+import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
+import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
@@ -615,6 +617,16 @@ class IDEStore {
   trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(
     null,
   );
+  /** Terminal sessions by id, with the project (terminal panel key) they belong to. */
+  private terminalSessions = new Map<string, { projectKey: string; label: string }>();
+  /** "Stop running processes?" confirmation (closing a project or quitting). */
+  stopPrompt = $state<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    groups: Array<{ project: string; items: Array<{ label: string; detail: string }> }>;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
 
   // ---- Run Configurations ----
   runConfigs = $state<RunConfig[]>([]);
@@ -1573,7 +1585,154 @@ class IDEStore {
     if (prev) void this.switchProject(prev.info.root);
   }
 
+  // ---- Terminal sessions per project & stopping what runs in them ----
+
+  registerTerminalSession(sessionId: string, projectKey: string, label: string) {
+    this.terminalSessions.set(sessionId, { projectKey, label });
+  }
+
+  unregisterTerminalSession(sessionId: string) {
+    this.terminalSessions.delete(sessionId);
+  }
+
+  private terminalKeyFor(root: string): string {
+    return root || "__default__";
+  }
+
+  private sessionIdsFor(projectKey: string | null): string[] {
+    const out: string[] = [];
+    for (const [id, meta] of this.terminalSessions) {
+      if (projectKey === null || meta.projectKey === projectKey) out.push(id);
+    }
+    return out;
+  }
+
+  /** What is running in the terminals of a project (all projects when projectKey is null). */
+  private async runningTerminalItems(
+    projectKey: string | null,
+  ): Promise<Array<{ projectKey: string; label: string; detail: string }>> {
+    const ids = this.sessionIdsFor(projectKey);
+    if (ids.length === 0) return [];
+    let activity: Awaited<ReturnType<typeof TerminalService.GetSessionActivity>>;
+    try {
+      activity = await TerminalService.GetSessionActivity(ids);
+    } catch {
+      return [];
+    }
+    const out: Array<{ projectKey: string; label: string; detail: string }> = [];
+    for (const a of activity ?? []) {
+      if (!a.busy) continue;
+      const meta = this.terminalSessions.get(a.id);
+      const procs = (a.processes ?? []).filter(Boolean);
+      const kind =
+        a.kind === "run" ? "Run configuration" : a.kind === "command" ? "Session" : "Terminal";
+      out.push({
+        projectKey: meta?.projectKey ?? "",
+        label:
+          a.kind === "shell" ? procs.join(", ") || "process" : procs[0] || meta?.label || "process",
+        detail: meta?.label ? `${kind} · ${meta.label}` : kind,
+      });
+    }
+    return out;
+  }
+
+  private askStop(opts: {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    groups: Array<{ project: string; items: Array<{ label: string; detail: string }> }>;
+  }): Promise<boolean> {
+    this.stopPrompt?.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      this.stopPrompt = {
+        ...opts,
+        resolve: (ok: boolean) => {
+          this.stopPrompt = null;
+          resolve(ok);
+        },
+      };
+    });
+  }
+
+  private projectLabel(projectKey: string): string {
+    const p = this.projects.find((x) => x.info.root === projectKey);
+    return (
+      p?.info.name ||
+      (projectKey === "__default__" ? "Terminal" : projectKey.split("/").pop() || projectKey)
+    );
+  }
+
+  /**
+   * Before closing a project: list what runs in its terminals (and, for the active project, the
+   * debugger / test run / profiler), ask to stop it, then stop it. Returns false if cancelled.
+   */
+  private async stopProjectProcesses(root: string): Promise<boolean> {
+    const key = this.terminalKeyFor(root);
+    const items = (await this.runningTerminalItems(key)).map(({ label, detail }) => ({
+      label,
+      detail,
+    }));
+    const isActive = this.activeProjectRoot === root;
+    if (isActive && this.debugState !== "idle")
+      items.push({ label: "Debugger", detail: "Debug session" });
+    if (isActive && this.testRunning) items.push({ label: "Tests", detail: "Test run" });
+    if (isActive && this.profileRunning)
+      items.push({ label: "Profiler", detail: "Profiling session" });
+    if (items.length > 0) {
+      const ok = await this.askStop({
+        title: "Stop running processes?",
+        message: `Closing ${this.projectLabel(key)} stops everything that is still running in it:`,
+        confirmLabel: "Stop and Close",
+        groups: [{ project: this.projectLabel(key), items }],
+      });
+      if (!ok) return false;
+    }
+    const ids = this.sessionIdsFor(key);
+    if (ids.length) {
+      try {
+        await TerminalService.CloseSessions(ids);
+      } catch (err) {
+        this.log("error", `CloseSessions: ${String(err)}`);
+      }
+      for (const id of ids) this.terminalSessions.delete(id);
+    }
+    if (isActive) {
+      if (this.debugState !== "idle") await this.debugStop().catch(() => undefined);
+      if (this.testRunning) await this.stopTestRun().catch(() => undefined);
+      if (this.profileRunning) await this.stopProfile().catch(() => undefined);
+    }
+    return true;
+  }
+
+  /** Quitting with processes still running (Cmd+Q, closing the window, tray Quit). */
+  async confirmQuitWithRunningProcesses() {
+    const items = await this.runningTerminalItems(null);
+    if (items.length === 0) {
+      // Everything finished in the meantime (or the sessions were never registered here).
+      const busy = (await TerminalService.BusySessions().catch(() => [])) ?? [];
+      if (busy.length === 0) {
+        await LifecycleService.ConfirmQuit();
+        return;
+      }
+      for (const b of busy)
+        items.push({ projectKey: "", label: (b.processes ?? [])[0] || "process", detail: b.cwd });
+    }
+    const byProject: Record<string, Array<{ label: string; detail: string }>> = {};
+    for (const it of items) {
+      const name = it.projectKey ? this.projectLabel(it.projectKey) : "Other";
+      (byProject[name] ??= []).push({ label: it.label, detail: it.detail });
+    }
+    const ok = await this.askStop({
+      title: "Quit Scarp?",
+      message: "These processes are still running. Quitting stops all of them:",
+      confirmLabel: "Stop All and Quit",
+      groups: Object.entries(byProject).map(([project, list]) => ({ project, items: list })),
+    });
+    if (ok) await LifecycleService.ConfirmQuit();
+  }
+
   async closeProject(root: string) {
+    if (!(await this.stopProjectProcesses(root))) return;
     const proj = this.projects.find((p) => p.info.root === root);
     if (proj?.remoteHost || root === "__remote__") {
       const idx = this.projects.findIndex((p) => p.info.root === root);

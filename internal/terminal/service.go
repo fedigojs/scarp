@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"scarp/internal/trust"
 
@@ -42,10 +43,24 @@ type SessionInfo struct {
 }
 
 type ptySession struct {
-	info SessionInfo
-	ptmx *os.File
-	cmd  *exec.Cmd
+	info  SessionInfo
+	ptmx  *os.File
+	cmd   *exec.Cmd
+	kind  string // "shell" | "command" (ssh / docker exec) | "run" (Run Configuration)
+	label string // what to show in "still running" warnings for command/run sessions
 }
+
+// SessionActivity tells the UI whether closing a session would stop something.
+type SessionActivity struct {
+	ID        string   `json:"id"`
+	Kind      string   `json:"kind"`
+	Cwd       string   `json:"cwd"`
+	Busy      bool     `json:"busy"`      // a command is running (not just an idle shell prompt)
+	Processes []string `json:"processes"` // names of what is running
+}
+
+// Grace period between SIGTERM and SIGKILL when stopping a session's processes.
+const stopGrace = 3 * time.Second
 
 // Service manages embedded PTY shell sessions.
 type Service struct {
@@ -135,6 +150,7 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 		info: info,
 		ptmx: ptmx,
 		cmd:  cmd,
+		kind: "shell",
 	}
 
 	s.mu.Lock()
@@ -190,9 +206,11 @@ func (s *Service) CreateCommandSession(cwd string, program string, args []string
 	}
 
 	sess := &ptySession{
-		info: info,
-		ptmx: ptmx,
-		cmd:  cmd,
+		info:  info,
+		ptmx:  ptmx,
+		cmd:   cmd,
+		kind:  "command",
+		label: strings.TrimSpace(program + " " + strings.Join(args, " ")),
 	}
 
 	s.mu.Lock()
@@ -245,7 +263,7 @@ func (s *Service) CreateRunSession(cwd string, command string, env map[string]st
 	}
 	id := fmt.Sprintf("term-%d", s.seq.Add(1))
 	info := SessionInfo{ID: id, Cwd: cwd, Shell: shell}
-	sess := &ptySession{info: info, ptmx: ptmx, cmd: cmd}
+	sess := &ptySession{info: info, ptmx: ptmx, cmd: cmd, kind: "run", label: command}
 	s.mu.Lock()
 	s.sessions[id] = sess
 	s.mu.Unlock()
@@ -315,39 +333,107 @@ func (s *Service) Resize(sessionID string, cols int, rows int) error {
 	})
 }
 
-// CloseSession terminates a single PTY session cleanly.
+// CloseSession terminates a PTY session together with every process started in it (dev
+// servers, watchers, background jobs), not only the shell: SIGTERM first, SIGKILL after a grace
+// period. It returns immediately; the escalation runs in the background.
 func (s *Service) CloseSession(sessionID string) {
-	s.mu.Lock()
-	sess, ok := s.sessions[sessionID]
-	if ok {
-		delete(s.sessions, sessionID)
-	}
-	s.mu.Unlock()
-
-	if ok {
-		_ = sess.ptmx.Close()
-		if sess.cmd.Process != nil {
-			_ = sess.cmd.Process.Kill()
-		}
+	trees := s.detach([]string{sessionID})
+	if len(trees) > 0 {
+		go terminateTrees(trees, stopGrace)
 	}
 }
 
-// CloseAll terminates all running PTY sessions on app shutdown.
+// CloseSessions stops several sessions (e.g. all terminals of a project being closed) and waits
+// until their processes are gone or were killed.
+func (s *Service) CloseSessions(sessionIDs []string) {
+	terminateTrees(s.detach(sessionIDs), stopGrace)
+}
+
+// CloseAll terminates all running PTY sessions and their processes (app shutdown).
 func (s *Service) CloseAll() {
 	s.mu.Lock()
-	all := make([]*ptySession, 0, len(s.sessions))
-	for id, sess := range s.sessions {
-		all = append(all, sess)
-		delete(s.sessions, id)
+	ids := make([]string, 0, len(s.sessions))
+	for id := range s.sessions {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	terminateTrees(s.detach(ids), 2*time.Second)
+}
+
+// detach removes sessions from the table, snapshots their process trees (before the shell dies
+// and its children get reparented) and closes the PTYs.
+func (s *Service) detach(ids []string) []processTree {
+	s.mu.Lock()
+	var list []*ptySession
+	for _, id := range ids {
+		if sess, ok := s.sessions[id]; ok {
+			list = append(list, sess)
+			delete(s.sessions, id)
+		}
+	}
+	s.mu.Unlock()
+	trees := make([]processTree, 0, len(list))
+	for _, sess := range list {
+		if sess.cmd != nil && sess.cmd.Process != nil {
+			trees = append(trees, snapshotTree(sess.cmd.Process.Pid))
+		}
+	}
+	for _, sess := range list {
+		_ = sess.ptmx.Close()
+	}
+	return trees
+}
+
+// GetSessionActivity reports, for each requested session (all sessions when ids is empty),
+// whether something is running in it.
+func (s *Service) GetSessionActivity(sessionIDs []string) []SessionActivity {
+	s.mu.Lock()
+	var list []*ptySession
+	if len(sessionIDs) == 0 {
+		for _, sess := range s.sessions {
+			list = append(list, sess)
+		}
+	} else {
+		for _, id := range sessionIDs {
+			if sess, ok := s.sessions[id]; ok {
+				list = append(list, sess)
+			}
+		}
 	}
 	s.mu.Unlock()
 
-	for _, sess := range all {
-		_ = sess.ptmx.Close()
-		if sess.cmd.Process != nil {
-			_ = sess.cmd.Process.Kill()
+	out := make([]SessionActivity, 0, len(list))
+	for _, sess := range list {
+		a := SessionActivity{ID: sess.info.ID, Kind: sess.kind, Cwd: sess.info.Cwd, Processes: []string{}}
+		if sess.cmd == nil || sess.cmd.Process == nil {
+			out = append(out, a)
+			continue
+		}
+		switch sess.kind {
+		case "run", "command":
+			// The session itself is the running program.
+			a.Busy = true
+			a.Processes = []string{sess.label}
+		default:
+			if names := runningChildren(sess.cmd.Process.Pid); len(names) > 0 {
+				a.Busy = true
+				a.Processes = names
+			}
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// BusySessions returns only the sessions where something is running.
+func (s *Service) BusySessions() []SessionActivity {
+	var busy []SessionActivity
+	for _, a := range s.GetSessionActivity(nil) {
+		if a.Busy {
+			busy = append(busy, a)
 		}
 	}
+	return busy
 }
 
 func (s *Service) readLoop(sess *ptySession) {

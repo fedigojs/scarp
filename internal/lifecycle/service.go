@@ -1,0 +1,83 @@
+// Package lifecycle guards quitting Scarp while terminals still run something: the quit is
+// held back and the UI is asked to confirm (it lists what is running) before every process
+// is stopped.
+package lifecycle
+
+import (
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"scarp/internal/terminal"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// EventConfirmQuit asks the frontend to confirm quitting while processes are running.
+const EventConfirmQuit = "app:confirm-quit"
+
+// Service is exposed to the frontend as LifecycleService.
+type Service struct {
+	term      *terminal.Service
+	confirmed atomic.Bool
+	quit      func()
+	emit      func()
+
+	mu        sync.Mutex
+	lastAsked time.Time
+}
+
+// NewService creates the quit guard.
+func NewService(term *terminal.Service) *Service {
+	return &Service{term: term}
+}
+
+// SetHooks wires the app's Quit and the event emitter (main.go; not exposed to the UI).
+func SetHooks(s *Service, quit func(), emit func()) {
+	s.quit, s.emit = quit, emit
+}
+
+// AllowQuit reports whether the app may quit/close now. When something is still running it
+// asks the UI to confirm instead and returns false. Not meant to be called from the UI.
+func AllowQuit(s *Service) bool {
+	if s.confirmed.Load() || len(s.term.BusySessions()) == 0 {
+		return true
+	}
+	s.mu.Lock()
+	// The window close and the app terminate request can arrive back to back: ask once.
+	ask := time.Since(s.lastAsked) > time.Second
+	if ask {
+		s.lastAsked = time.Now()
+	}
+	s.mu.Unlock()
+	if ask && s.emit != nil {
+		s.emit()
+	}
+	return false
+}
+
+// ConfirmQuit stops every terminal process and quits (called after the user confirmed).
+func (s *Service) ConfirmQuit() {
+	s.confirmed.Store(true)
+	s.term.CloseAll()
+	if s.quit != nil {
+		go s.quit()
+	}
+}
+
+// RequestQuit is the "Quit" action from the UI: it quits right away when nothing is running,
+// otherwise it triggers the confirmation.
+func (s *Service) RequestQuit() {
+	if AllowQuit(s) && s.quit != nil {
+		go s.quit()
+	}
+}
+
+// Emitter returns an emit function bound to the running app.
+func Emitter() func() {
+	return func() {
+		if app := application.Get(); app != nil {
+			app.Event.Emit(EventConfirmQuit, nil)
+		}
+	}
+}

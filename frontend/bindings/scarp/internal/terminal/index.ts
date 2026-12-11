@@ -9,6 +9,7 @@ export {
 export type {
     DataEvent,
     ExitEvent,
+    SessionActivity,
     SessionInfo,
     SessionProc
 } from "./models.js";

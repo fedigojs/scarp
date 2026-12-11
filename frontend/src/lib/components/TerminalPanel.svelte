@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, setContext, untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import TerminalPane from "./TerminalPane.svelte";
   import TerminalSplitNode, {
@@ -9,6 +9,8 @@
   } from "./TerminalSplitNode.svelte";
 
   interface Props {
+    /** Key of the project this panel belongs to (its root, or "__default__"). */
+    projectKey: string;
     projectRoot: string;
     projectName: string;
     remoteHost?: string;
@@ -16,7 +18,12 @@
     panelActive: boolean;
   }
 
-  let { projectRoot, projectName, remoteHost, remoteRoot, panelActive }: Props = $props();
+  let { projectKey, projectRoot, projectName, remoteHost, remoteRoot, panelActive }: Props =
+    $props();
+
+  // Terminal panes register their sessions under this project so closing the project (or
+  // quitting) can list and stop what runs in them.
+  setContext("scarp-terminal-project", () => projectKey);
 
   interface TermTab {
     id: number;

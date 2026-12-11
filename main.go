@@ -13,6 +13,7 @@ import (
 	"scarp/internal/git"
 	"scarp/internal/history"
 	"scarp/internal/httpclient"
+	"scarp/internal/lifecycle"
 	"scarp/internal/lsp"
 	"scarp/internal/preview"
 	"scarp/internal/profiler"
@@ -79,6 +80,7 @@ func main() {
 	trustService := trust.Shared()
 	runConfigService := runconfig.NewService()
 	httpClientService := httpclient.NewService()
+	lifecycleService := lifecycle.NewService(termService)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -126,6 +128,7 @@ func main() {
 			application.NewService(trustService),
 			application.NewService(runConfigService),
 			application.NewService(httpClientService),
+			application.NewService(lifecycleService),
 		},
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {
@@ -143,7 +146,11 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+		// Cmd+Q / Dock "Quit": hold the quit while terminals still run something and let the
+		// UI confirm (it then calls LifecycleService.ConfirmQuit).
+		ShouldQuit: func() bool { return lifecycle.AllowQuit(lifecycleService) },
 	})
+	lifecycle.SetHooks(lifecycleService, app.Quit, lifecycle.Emitter())
 
 	app.OnShutdown(func() {
 		testRunnerService.StopTestRun()
@@ -194,6 +201,12 @@ func main() {
 	win.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
 		app.Event.Emit(eventFocusLost, "window-minimize")
 	})
+	// Closing the (last) window quits the app: same confirmation as Cmd+Q.
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !lifecycle.AllowQuit(lifecycleService) {
+			e.Cancel()
+		}
+	})
 	win.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 		app.Event.Emit(eventFocusLost, "window-closing")
 	})
@@ -224,7 +237,11 @@ func main() {
 	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit Scarp").OnClick(func(_ *application.Context) {
-		app.Quit()
+		if lifecycle.AllowQuit(lifecycleService) {
+			app.Quit()
+			return
+		}
+		focusMainWindow()
 	})
 	tray := app.SystemTray.New()
 	tray.SetTemplateIcon(trayIcon)

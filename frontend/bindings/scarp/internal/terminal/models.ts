@@ -22,6 +22,25 @@ export interface ExitEvent {
 }
 
 /**
+ * SessionActivity tells the UI whether closing a session would stop something.
+ */
+export interface SessionActivity {
+    "id": string;
+    "kind": string;
+    "cwd": string;
+
+    /**
+     * a command is running (not just an idle shell prompt)
+     */
+    "busy": boolean;
+
+    /**
+     * names of what is running
+     */
+    "processes": string[] | null;
+}
+
+/**
  * SessionInfo describes a running embedded terminal session.
  */
 export interface SessionInfo {

@@ -222,6 +222,7 @@
       {@const isCurrent = ide.bottomTab === "terminal" && projKey === activeTermKey}
       <div class="tab-pane" class:hidden={!isCurrent}>
         <TerminalPanel
+          projectKey={projKey}
           projectRoot={proj?.info.root || ide.defaultFolder || ""}
           projectName={proj?.info.name || "Local"}
           remoteHost={proj?.remoteHost}

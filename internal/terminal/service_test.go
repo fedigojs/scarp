@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,5 +65,78 @@ func TestCompleteUTF8Prefix(t *testing.T) {
 	emoji := []byte("a🚀")
 	if got := completeUTF8Prefix(emoji[:3]); got != 1 {
 		t.Fatalf("split emoji: got %d want 1", got)
+	}
+}
+
+func TestCloseSessionStopsChildProcesses(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep not available")
+	}
+	s := NewService()
+	s.setEmitters(func(DataEvent) {}, func(ExitEvent) {})
+	info, err := s.CreateSession(t.TempDir(), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A foreground job, a background job and one that ignores SIGHUP/SIGTERM.
+	_ = s.Write(info.ID, "sleep 300 & (trap '' HUP TERM; sleep 301) & sleep 302\n")
+
+	var pids []int
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		act := s.GetSessionActivity([]string{info.ID})
+		if len(act) == 1 && act[0].Busy {
+			procs, _ := listProcesses()
+			s.mu.Lock()
+			root := s.sessions[info.ID].cmd.Process.Pid
+			s.mu.Unlock()
+			pids = nil
+			for _, p := range descendants(procs, root) {
+				if strings.Contains(p.comm, "sleep") {
+					pids = append(pids, p.pid)
+				}
+			}
+			if len(pids) >= 3 {
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(pids) < 3 {
+		t.Fatalf("expected 3 sleep processes, found %v", pids)
+	}
+	if busy := s.BusySessions(); len(busy) != 1 || busy[0].Processes[0] == "" {
+		t.Fatalf("busy = %+v", busy)
+	}
+
+	s.CloseSessions([]string{info.ID})
+	time.Sleep(200 * time.Millisecond)
+	for _, pid := range pids {
+		if alive(pid) && !isZombie(pid) {
+			t.Fatalf("process %d survived closing the terminal", pid)
+		}
+	}
+	if len(s.GetSessionActivity(nil)) != 0 {
+		t.Fatal("session should be gone")
+	}
+}
+
+func isZombie(pid int) bool {
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	return err != nil || strings.HasPrefix(strings.TrimSpace(string(out)), "Z") || strings.TrimSpace(string(out)) == ""
+}
+
+func TestIdleShellIsNotBusy(t *testing.T) {
+	s := NewService()
+	s.setEmitters(func(DataEvent) {}, func(ExitEvent) {})
+	info, err := s.CreateSession(t.TempDir(), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseAll()
+	time.Sleep(500 * time.Millisecond)
+	act := s.GetSessionActivity([]string{info.ID})
+	if len(act) != 1 || act[0].Busy {
+		t.Fatalf("idle shell reported busy: %+v", act)
 	}
 }
