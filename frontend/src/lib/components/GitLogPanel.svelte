@@ -1180,7 +1180,17 @@
     gap: 2px;
     background: var(--bg-bar);
     border-right: 1px solid var(--border-subtle);
+    /* The rail is only 28px wide. When the panel is too short for all the
+       buttons, a vertical scrollbar took part of that width, the 22px buttons
+       no longer fit and a horizontal scrollbar appeared too. The rail now
+       scrolls with the wheel only, without drawing a scrollbar. */
+    overflow-x: hidden;
     overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .git-left-rail::-webkit-scrollbar {
+    display: none;
   }
 
   .glr-btn {
