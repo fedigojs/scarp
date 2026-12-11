@@ -14,7 +14,7 @@
   <img alt="Wails v3" src="https://img.shields.io/badge/Wails-v3.1-DF0000?style=flat-square" />
   <img alt="Svelte 5" src="https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte&logoColor=white" />
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707?style=flat-square" />
-  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-3574F0?style=flat-square" />
+  <img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-3574F0?style=flat-square" />
 </p>
 
 ---
@@ -298,8 +298,18 @@ Every cache can be inspected and cleared directly inside **`Settings → Memory 
 
 ## Contributing
 
-Contributions, bug reports, and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and how to regenerate Wails bindings.
+Contributions, bug reports, and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and how to regenerate Wails bindings. First-time contributors are asked to sign the [Contributor License Agreement](CLA.md); the CLA bot guides you through it on your first pull request.
+
+Looking for a place to start? Check the issues labelled [`good first issue`](https://github.com/fedigojs/scarp/labels/good%20first%20issue).
 
 ## License
 
-Scarp is open-source software licensed under the [MIT License](LICENSE).
+Copyright © 2026 Igor Fedianin.
+
+Scarp is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License v3.0](LICENSE) as published by the Free Software Foundation. If you distribute a modified version, you must publish its source code under the same license.
+
+Releases up to and including **v1.0.4** were published under the MIT License, and those releases stay under MIT. Everything after v1.0.4 is GPLv3.
+
+### Trademark
+
+The GPL covers the code, not the name. **"Scarp"** and the Scarp logo are trademarks of Igor Fedianin. Forks must use a different name and logo; see [TRADEMARKS.md](TRADEMARKS.md).

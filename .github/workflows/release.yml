@@ -63,11 +63,125 @@ jobs:
           cp build/darwin/icons.icns bin/Scarp.app/Contents/Resources/
           cp bin/scarp bin/Scarp.app/Contents/MacOS/scarp
           cp build/darwin/Info.plist bin/Scarp.app/Contents/Info.plist
-
           xattr -cr bin/Scarp.app
-          codesign --force --deep --sign - bin/Scarp.app
-          codesign --verify --deep --strict bin/Scarp.app
 
+      # ── Code signing ────────────────────────────────────────────────────────
+      # Developer ID signing and notarization turn on automatically once these
+      # repository secrets exist (Settings → Secrets and variables → Actions):
+      #
+      #   APPLE_CERTIFICATE_P12          base64 of the "Developer ID Application" .p12
+      #   APPLE_CERTIFICATE_PASSWORD     password of that .p12
+      #   APPLE_ID                       Apple ID email of the developer account
+      #   APPLE_TEAM_ID                  10-character Team ID
+      #   APPLE_APP_SPECIFIC_PASSWORD    app-specific password from account.apple.com
+      #
+      # Without the certificate the app is ad-hoc signed, as before (users still
+      # see the Gatekeeper warning). With the certificate but without the Apple ID
+      # secrets, the app is signed but not notarized.
+      - name: Detect signing configuration
+        id: signing
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE_P12" ]; then
+            echo "developer_id=true" >> "$GITHUB_OUTPUT"
+            echo "Developer ID certificate found: the app will be signed with it."
+          else
+            echo "developer_id=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::APPLE_CERTIFICATE_P12 is not set: falling back to ad-hoc signing. Users will see the Gatekeeper warning."
+          fi
+          if [ -n "$APPLE_CERTIFICATE_P12" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+            if [ -n "$APPLE_CERTIFICATE_P12" ]; then
+              echo "::warning::APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD are not all set: the app will be signed but NOT notarized."
+            fi
+          fi
+
+      - name: Import Developer ID certificate
+        if: steps.signing.outputs.developer_id == 'true'
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/scarp-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          CERT="$RUNNER_TEMP/developer-id.p12"
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$CERT"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$CERT"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application: [^"]*"' | head -n 1 | tr -d '"')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::No 'Developer ID Application' identity found in APPLE_CERTIFICATE_P12."
+            exit 1
+          fi
+          echo "Signing identity: $IDENTITY"
+          echo "SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Sign Scarp.app
+        run: |
+          # Hardened runtime + entitlements are used for ad-hoc builds too, so the
+          # runtime restrictions are exercised in real use before the first
+          # notarized release.
+          SIGN_ID="${SIGNING_IDENTITY:--}"
+          TIMESTAMP_FLAG="--timestamp"
+          if [ "$SIGN_ID" = "-" ]; then TIMESTAMP_FLAG="--timestamp=none"; fi
+          codesign --force \
+            --options runtime \
+            "$TIMESTAMP_FLAG" \
+            --entitlements build/darwin/entitlements.plist \
+            --sign "$SIGN_ID" \
+            bin/Scarp.app
+          codesign --verify --strict --verbose=2 bin/Scarp.app
+          codesign --display --verbose=2 bin/Scarp.app
+
+      - name: Notarize & staple Scarp.app
+        if: steps.signing.outputs.notarize == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          ditto -c -k --keepParent bin/Scarp.app "$RUNNER_TEMP/Scarp-notarize.zip"
+          if ! xcrun notarytool submit "$RUNNER_TEMP/Scarp-notarize.zip" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --wait --timeout 30m \
+              --output-format json > "$RUNNER_TEMP/notarize.json"; then
+            cat "$RUNNER_TEMP/notarize.json" || true
+            SUBMISSION_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$RUNNER_TEMP/notarize.json" 2>/dev/null || true)"
+            if [ -n "$SUBMISSION_ID" ]; then
+              xcrun notarytool log "$SUBMISSION_ID" \
+                --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" || true
+            fi
+            echo "::error::Notarization of Scarp.app failed."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/notarize.json"
+          STATUS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$RUNNER_TEMP/notarize.json")"
+          if [ "$STATUS" != "Accepted" ]; then
+            echo "::error::Notarization status: $STATUS"
+            exit 1
+          fi
+          xcrun stapler staple bin/Scarp.app
+          xcrun stapler validate bin/Scarp.app
+          spctl --assess --type execute --verbose=4 bin/Scarp.app
+
+      - name: Package zip & dmg (${{ matrix.arch }})
+        run: |
           mkdir -p dist
           # 1. Zip archive used by Scarp's built-in one-click Update & Restart auto-updater
           ditto -c -k --sequesterRsrc --keepParent bin/Scarp.app "dist/Scarp-darwin-${{ matrix.arch }}.zip"
@@ -82,6 +196,35 @@ jobs:
             --window-width 540 \
             --window-height 380
           mv bin/Scarp.dmg "dist/Scarp-darwin-${{ matrix.arch }}.dmg"
+
+      - name: Sign, notarize & staple dmg
+        if: steps.signing.outputs.developer_id == 'true'
+        env:
+          NOTARIZE: ${{ steps.signing.outputs.notarize }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          DMG="dist/Scarp-darwin-${{ matrix.arch }}.dmg"
+          codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$DMG"
+          codesign --verify --verbose=2 "$DMG"
+          if [ "$NOTARIZE" = "true" ]; then
+            xcrun notarytool submit "$DMG" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --wait --timeout 30m
+            xcrun stapler staple "$DMG"
+            xcrun stapler validate "$DMG"
+            spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG"
+          fi
+
+      - name: Remove signing keychain
+        if: always() && steps.signing.outputs.developer_id == 'true'
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN" || true
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

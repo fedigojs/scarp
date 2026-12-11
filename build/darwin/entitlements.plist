@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for Scarp.app (used by the release workflow).
+
+  Scarp is not sandboxed: it is an IDE that reads any folder, runs shells,
+  git, ssh, docker, language servers and debuggers as child processes. Child
+  processes are separate binaries and are not limited by these entitlements.
+
+  Keep this list as short as possible. Every entitlement here weakens the
+  hardened runtime, and notarization reviewers and security tools see it.
+-->
+<plist version="1.0">
+<dict>
+    <!--
+      Scripts run from the integrated terminal (osascript, `open -a`,
+      tools that drive other apps) are attributed to Scarp by macOS privacy
+      controls. Under the hardened runtime, Apple Events are blocked unless
+      this entitlement is present (plus NSAppleEventsUsageDescription in
+      Info.plist, so the user sees a normal consent prompt).
+    -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+</dict>
+</plist>

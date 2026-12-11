@@ -24,6 +24,8 @@
         <key>NSHighResolutionCapable</key>
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
-            <string>© 2026 Scarp</string>
+            <string>© 2026 Igor Fedianin. Licensed under the GNU GPL v3.</string>
+        <key>NSAppleEventsUsageDescription</key>
+            <string>A command run in Scarp wants to control another app.</string>
     </dict>
 </plist>
