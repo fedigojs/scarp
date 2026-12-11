@@ -23,7 +23,7 @@ export function CheckForUpdates(): $CancellablePromise<$models.UpdateInfo | null
 
 /**
  * DownloadAndInstallUpdate downloads the release archive, verifies SHA-256 checksum,
- * atomically replaces the running Scarp.app bundle on macOS, and relaunches Scarp.
+ * atomically replaces the running Scarp app (macOS .app bundle or writable Linux binary), and relaunches Scarp.
  */
 export function DownloadAndInstallUpdate(assetURL: string, assetName: string, checksumsURL: string): $CancellablePromise<void> {
     return $Call.ByID(1114358294, assetURL, assetName, checksumsURL);

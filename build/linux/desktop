@@ -1,13 +1,11 @@
 [Desktop Entry]
 Version=1.0
-Name=My Product
-Comment=A scarp application
-# The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/scarp %u
+Name=Scarp
+Comment=Fast Go + Svelte code editor with JetBrains-grade Git
+Exec=/usr/local/bin/scarp %U
 Terminal=false
 Type=Application
 Icon=scarp
-Categories=Utility;
+Categories=Development;IDE;TextEditor;
 StartupWMClass=scarp
 
- 

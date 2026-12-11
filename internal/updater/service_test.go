@@ -31,6 +31,7 @@ func TestPickReleaseAssetAndChecksum(t *testing.T) {
 	assets := []githubAsset{
 		{Name: "Scarp-darwin-amd64.zip", Size: 100, BrowserDownloadURL: "https://example.com/amd64.zip"},
 		{Name: "Scarp-darwin-arm64.zip", Size: 200, BrowserDownloadURL: "https://example.com/arm64.zip"},
+		{Name: "Scarp-linux-amd64.tar.gz", Size: 180, BrowserDownloadURL: "https://example.com/linux-amd64.tar.gz"},
 		{Name: "checksums.txt", Size: 10, BrowserDownloadURL: "https://example.com/checksums.txt"},
 	}
 	a, chk := pickReleaseAsset(assets, "darwin", "arm64")
@@ -39,6 +40,14 @@ func TestPickReleaseAssetAndChecksum(t *testing.T) {
 	}
 	if chk != "https://example.com/checksums.txt" {
 		t.Fatalf("unexpected checksums URL: %q", chk)
+	}
+
+	la, lchk := pickReleaseAsset(assets, "linux", "amd64")
+	if la == nil || la.Name != "Scarp-linux-amd64.tar.gz" {
+		t.Fatalf("expected linux amd64 tar.gz asset, got %+v", la)
+	}
+	if lchk != "https://example.com/checksums.txt" {
+		t.Fatalf("unexpected linux checksums URL: %q", lchk)
 	}
 
 	body := "abcd1234  Scarp-darwin-amd64.zip\nDEADBEEF  Scarp-darwin-arm64.zip\n"
@@ -65,6 +74,8 @@ func TestCheckForUpdatesAgainstMockGitHub(t *testing.T) {
 			Assets: []githubAsset{
 				{Name: "Scarp-darwin-arm64.zip", Size: 25_000_000, BrowserDownloadURL: "https://example.com/arm64.zip"},
 				{Name: "Scarp-darwin-amd64.zip", Size: 25_000_000, BrowserDownloadURL: "https://example.com/amd64.zip"},
+				{Name: "Scarp-linux-amd64.tar.gz", Size: 22_000_000, BrowserDownloadURL: "https://example.com/linux-amd64.tar.gz"},
+				{Name: "Scarp-linux-arm64.tar.gz", Size: 22_000_000, BrowserDownloadURL: "https://example.com/linux-arm64.tar.gz"},
 				{Name: "checksums.txt", Size: 256, BrowserDownloadURL: "https://example.com/checksums.txt"},
 			},
 		})

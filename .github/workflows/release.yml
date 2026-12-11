@@ -91,9 +91,93 @@ jobs:
             dist/Scarp-darwin-${{ matrix.arch }}.dmg
             dist/Scarp-darwin-${{ matrix.arch }}.zip
 
+  build-linux:
+    name: Build Linux (amd64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install GTK4 & WebKitGTK 6.0 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+
+      - name: Install Wails v3 CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run check
+          npm run build
+
+      - name: Build & package Scarp for Linux (amd64)
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: "1"
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          export VERSION
+          mkdir -p bin dist
+
+          go build \
+            -tags production \
+            -trimpath \
+            -buildvcs=false \
+            -ldflags="-w -s -X scarp/internal/updater.Version=${VERSION}" \
+            -o bin/scarp
+
+          cp build/linux/desktop build/linux/scarp.desktop
+
+          # 1. Portable tar.gz (works on any Linux distro + powers in-app auto-updater when installed in ~/.local/bin)
+          mkdir -p dist/scarp-linux-amd64
+          cp bin/scarp dist/scarp-linux-amd64/scarp
+          cp build/appicon.png dist/scarp-linux-amd64/scarp.png
+          cp build/linux/desktop dist/scarp-linux-amd64/scarp.desktop
+          cat > dist/scarp-linux-amd64/install.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/128x128/apps"
+          install -m 0755 "$DIR/scarp" "$HOME/.local/bin/scarp"
+          cp "$DIR/scarp.png" "$HOME/.local/share/icons/hicolor/128x128/apps/scarp.png"
+          sed "s|/usr/local/bin/scarp|$HOME/.local/bin/scarp|g" "$DIR/scarp.desktop" > "$HOME/.local/share/applications/scarp.desktop"
+          command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" || true
+          echo "Installed Scarp to $HOME/.local/bin/scarp (with one-click in-app auto-updates enabled)."
+          EOF
+          chmod +x dist/scarp-linux-amd64/install.sh
+          tar -C dist/scarp-linux-amd64 -czf dist/Scarp-linux-amd64.tar.gz .
+
+          # 2. Native .deb and .rpm packages
+          wails3 tool package --name scarp --format deb --config ./build/linux/nfpm/nfpm.yaml --out dist
+          wails3 tool package --name scarp --format rpm --config ./build/linux/nfpm/nfpm.yaml --out dist
+          mv dist/*.deb dist/Scarp-linux-amd64.deb
+          mv dist/*.rpm dist/Scarp-linux-amd64.rpm
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: scarp-linux-amd64
+          path: |
+            dist/Scarp-linux-amd64.deb
+            dist/Scarp-linux-amd64.rpm
+            dist/Scarp-linux-amd64.tar.gz
+
   publish:
     name: Publish GitHub Release
-    needs: [build-macos]
+    needs: [build-macos, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -104,7 +188,7 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: artifacts
         run: |
-          sha256sum Scarp-darwin-*.dmg Scarp-darwin-*.zip > checksums.txt
+          sha256sum Scarp-darwin-*.dmg Scarp-darwin-*.zip Scarp-linux-*.deb Scarp-linux-*.rpm Scarp-linux-*.tar.gz > checksums.txt
           cat checksums.txt
 
       - name: Create GitHub Release
@@ -117,4 +201,7 @@ jobs:
             artifacts/Scarp-darwin-amd64.dmg
             artifacts/Scarp-darwin-arm64.zip
             artifacts/Scarp-darwin-amd64.zip
+            artifacts/Scarp-linux-amd64.deb
+            artifacts/Scarp-linux-amd64.rpm
+            artifacts/Scarp-linux-amd64.tar.gz
             artifacts/checksums.txt

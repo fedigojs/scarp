@@ -84,7 +84,15 @@ func safeLocalCwd(cwd string) string {
 func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, error) {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
-		shell = "/bin/zsh"
+		for _, cand := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
+			if _, err := os.Stat(cand); err == nil {
+				shell = cand
+				break
+			}
+		}
+		if shell == "" {
+			shell = "/bin/sh"
+		}
 	}
 
 	cwd = safeLocalCwd(cwd)

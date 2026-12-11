@@ -162,16 +162,22 @@ func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
 }
 
 // DownloadAndInstallUpdate downloads the release archive, verifies SHA-256 checksum,
-// atomically replaces the running Scarp.app bundle on macOS, and relaunches Scarp.
+// atomically replaces the running Scarp app (macOS .app bundle or writable Linux binary), and relaunches Scarp.
 func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, checksumsURL string) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("automatic in-app replacement is currently supported on macOS; please download from GitHub Releases")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return errors.New("automatic in-app replacement is supported on macOS and Linux; please download from GitHub Releases")
 	}
 	if strings.TrimSpace(assetURL) == "" || strings.TrimSpace(assetName) == "" {
 		return errors.New("missing release asset URL")
 	}
 
-	appBundlePath, err := detectInstalledAppBundle()
+	var installTarget string
+	var err error
+	if runtime.GOOS == "darwin" {
+		installTarget, err = detectInstalledAppBundle()
+	} else {
+		installTarget, err = detectWritableLinuxBinary()
+	}
 	if err != nil {
 		return err
 	}
@@ -228,61 +234,102 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 		}
 	}
 
-	// Extract with macOS ditto so symlinks, permissions, and resource forks are preserved.
 	extractDir := filepath.Join(tmpDir, "extracted")
 	if err := os.MkdirAll(extractDir, 0o755); err != nil {
 		s.emitError(err)
 		return err
 	}
-	s.emit(UpdateProgressEvent{
-		Stage:   "extracting",
-		Percent: 90,
-		Message: "Extracting Scarp.app...",
-	})
-	if out, err := exec.Command("ditto", "-x", "-k", archivePath, extractDir).CombinedOutput(); err != nil {
-		e := fmt.Errorf("extract failed: %v (%s)", err, strings.TrimSpace(string(out)))
-		s.emitError(e)
-		return e
+
+	if runtime.GOOS == "darwin" {
+		s.emit(UpdateProgressEvent{
+			Stage:   "extracting",
+			Percent: 90,
+			Message: "Extracting Scarp.app...",
+		})
+		if out, err := exec.Command("ditto", "-x", "-k", archivePath, extractDir).CombinedOutput(); err != nil {
+			e := fmt.Errorf("extract failed: %v (%s)", err, strings.TrimSpace(string(out)))
+			s.emitError(e)
+			return e
+		}
+
+		newAppPath, err := findAppBundle(extractDir)
+		if err != nil {
+			s.emitError(err)
+			return err
+		}
+
+		_ = exec.Command("xattr", "-cr", newAppPath).Run()
+		if out, err := exec.Command("codesign", "--verify", "--deep", "--strict", newAppPath).CombinedOutput(); err != nil {
+			e := fmt.Errorf("downloaded bundle failed signature check: %v (%s)", err, strings.TrimSpace(string(out)))
+			s.emitError(e)
+			return e
+		}
+
+		s.emit(UpdateProgressEvent{
+			Stage:   "installing",
+			Percent: 96,
+			Message: fmt.Sprintf("Installing into %s...", installTarget),
+		})
+
+		if err := replaceAppBundle(installTarget, newAppPath); err != nil {
+			s.emitError(err)
+			return err
+		}
+
+		s.emit(UpdateProgressEvent{
+			Stage:   "restarting",
+			Percent: 100,
+			Message: "Restarting Scarp...",
+			Done:    true,
+		})
+
+		relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && open -n %q", installTarget))
+		relaunchCmd.Stdin = nil
+		relaunchCmd.Stdout = nil
+		relaunchCmd.Stderr = nil
+		_ = relaunchCmd.Start()
+	} else {
+		s.emit(UpdateProgressEvent{
+			Stage:   "extracting",
+			Percent: 90,
+			Message: "Extracting Scarp binary...",
+		})
+		if out, err := exec.Command("tar", "-xzf", archivePath, "-C", extractDir).CombinedOutput(); err != nil {
+			e := fmt.Errorf("extract failed: %v (%s)", err, strings.TrimSpace(string(out)))
+			s.emitError(e)
+			return e
+		}
+
+		newBinPath, err := findLinuxBinary(extractDir)
+		if err != nil {
+			s.emitError(err)
+			return err
+		}
+
+		s.emit(UpdateProgressEvent{
+			Stage:   "installing",
+			Percent: 96,
+			Message: fmt.Sprintf("Installing into %s...", installTarget),
+		})
+
+		if err := replaceLinuxBinary(installTarget, newBinPath); err != nil {
+			s.emitError(err)
+			return err
+		}
+
+		s.emit(UpdateProgressEvent{
+			Stage:   "restarting",
+			Percent: 100,
+			Message: "Restarting Scarp...",
+			Done:    true,
+		})
+
+		relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && nohup %q >/dev/null 2>&1 &", installTarget))
+		relaunchCmd.Stdin = nil
+		relaunchCmd.Stdout = nil
+		relaunchCmd.Stderr = nil
+		_ = relaunchCmd.Start()
 	}
-
-	newAppPath, err := findAppBundle(extractDir)
-	if err != nil {
-		s.emitError(err)
-		return err
-	}
-
-	// Clear any macOS quarantine xattr and verify signature before swapping.
-	_ = exec.Command("xattr", "-cr", newAppPath).Run()
-	if out, err := exec.Command("codesign", "--verify", "--deep", "--strict", newAppPath).CombinedOutput(); err != nil {
-		e := fmt.Errorf("downloaded bundle failed signature check: %v (%s)", err, strings.TrimSpace(string(out)))
-		s.emitError(e)
-		return e
-	}
-
-	s.emit(UpdateProgressEvent{
-		Stage:   "installing",
-		Percent: 96,
-		Message: fmt.Sprintf("Installing into %s...", appBundlePath),
-	})
-
-	if err := replaceAppBundle(appBundlePath, newAppPath); err != nil {
-		s.emitError(err)
-		return err
-	}
-
-	s.emit(UpdateProgressEvent{
-		Stage:   "restarting",
-		Percent: 100,
-		Message: "Restarting Scarp...",
-		Done:    true,
-	})
-
-	// Launch fresh Scarp instance after short delay, then quit current app cleanly.
-	relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && open -n %q", appBundlePath))
-	relaunchCmd.Stdin = nil
-	relaunchCmd.Stdout = nil
-	relaunchCmd.Stderr = nil
-	_ = relaunchCmd.Start()
 
 	go func() {
 		time.Sleep(250 * time.Millisecond)
@@ -402,8 +449,12 @@ func pickReleaseAsset(assets []githubAsset, goos string, goarch string) (*github
 	var exact *githubAsset
 	var universal *githubAsset
 
-	expectedExact := fmt.Sprintf("scarp-%s-%s.zip", goos, goarch)
-	expectedUniv := fmt.Sprintf("scarp-%s-universal.zip", goos)
+	ext := ".zip"
+	if goos == "linux" {
+		ext = ".tar.gz"
+	}
+	expectedExact := fmt.Sprintf("scarp-%s-%s%s", goos, goarch, ext)
+	expectedUniv := fmt.Sprintf("scarp-%s-universal%s", goos, ext)
 
 	for i := range assets {
 		a := &assets[i]
@@ -449,12 +500,83 @@ func detectInstalledAppBundle() (string, error) {
 	return "", errors.New("Scarp.app bundle not found (install to /Applications/Scarp.app first)")
 }
 
-func canSelfUpdateCurrentApp() bool {
-	if runtime.GOOS != "darwin" {
-		return false
+func detectWritableLinuxBinary() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
 	}
-	_, err := detectInstalledAppBundle()
-	return err == nil
+	if resolved, rErr := filepath.EvalSymlinks(exe); rErr == nil {
+		exe = resolved
+	}
+	parent := filepath.Dir(exe)
+	probe, err := os.CreateTemp(parent, ".scarp-update-probe-*")
+	if err != nil {
+		return "", fmt.Errorf("binary location %s is not writable (update via .deb/.rpm package or install portable tar.gz in ~/.local/bin)", parent)
+	}
+	probeName := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(probeName)
+	return exe, nil
+}
+
+func findLinuxBinary(extractDir string) (string, error) {
+	var found string
+	_ = filepath.WalkDir(extractDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || found != "" {
+			return nil
+		}
+		if d.Name() == "scarp" {
+			found = path
+		}
+		return nil
+	})
+	if found == "" {
+		return "", errors.New("extracted archive did not contain scarp binary")
+	}
+	return found, nil
+}
+
+func replaceLinuxBinary(destBin string, srcBin string) error {
+	parent := filepath.Dir(destBin)
+	staged := filepath.Join(parent, ".scarp.new")
+	_ = os.Remove(staged)
+
+	in, err := os.Open(srcBin)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(staged, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(staged)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(staged)
+		return err
+	}
+	if err := os.Rename(staged, destBin); err != nil {
+		_ = os.Remove(staged)
+		return fmt.Errorf("replace %s failed: %w", destBin, err)
+	}
+	return nil
+}
+
+func canSelfUpdateCurrentApp() bool {
+	if runtime.GOOS == "darwin" {
+		_, err := detectInstalledAppBundle()
+		return err == nil
+	}
+	if runtime.GOOS == "linux" {
+		_, err := detectWritableLinuxBinary()
+		return err == nil
+	}
+	return false
 }
 
 func findAppBundle(extractDir string) (string, error) {

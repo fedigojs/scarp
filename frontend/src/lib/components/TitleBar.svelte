@@ -26,6 +26,10 @@
     return { initials: initials.toUpperCase(), ...palette };
   }
 
+  const isMac =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
   let projectMenuOpen = $state(false);
   let branchPopupOpen = $state(false);
   let branchBtnEl: HTMLButtonElement | undefined = $state();
@@ -35,7 +39,7 @@
   );
 </script>
 
-<header class="titlebar">
+<header class="titlebar" class:is-mac={isMac}>
   <div class="left">
     <!-- PyCharm-style Project Switcher widget right after macOS traffic lights -->
     <div class="proj-menu-wrap">
@@ -353,11 +357,15 @@
     display: grid;
     grid-template-columns: 1fr minmax(180px, 340px) 1fr;
     align-items: center;
-    padding: 0 10px 0 76px;
+    padding: 0 10px 0 10px;
     background: var(--bg-elevated);
     border-bottom: 1px solid var(--border-subtle);
     --wails-draggable: drag;
     flex-shrink: 0;
+  }
+
+  .titlebar.is-mac {
+    padding-left: 76px;
   }
 
   .left,

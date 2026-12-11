@@ -191,6 +191,25 @@ scarp/
    chmod +x ~/.local/bin/scarp
    ```
 
+### Option 2: Install on Linux (`.deb`, `.rpm`, or Portable `.tar.gz` with Auto-Update)
+
+Download the Linux package from **[GitHub Releases](https://github.com/fedigojs/scarp/releases/latest)** (requires GTK4 & WebKitGTK 6.0, pre-installed or available on Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch):
+
+- **Portable user install with one-click in-app `Update & Restart` (recommended for any distro):**
+  ```bash
+  mkdir -p scarp-install && tar -xzf Scarp-linux-amd64.tar.gz -C scarp-install
+  ./scarp-install/install.sh
+  ```
+  Installs into `~/.local/bin/scarp` and adds the desktop launcher icon. Future releases update automatically inside Scarp via **`Update & Restart`**.
+- **Debian / Ubuntu (`.deb`):**
+  ```bash
+  sudo apt install ./Scarp-linux-amd64.deb
+  ```
+- **Fedora / RHEL / AlmaLinux (`.rpm`):**
+  ```bash
+  sudo dnf install ./Scarp-linux-amd64.rpm
+  ```
+
 ---
 
 ## Building from Source
