@@ -5,6 +5,34 @@
   let rightTab = $state<"variables" | "console">("variables");
   let evalExpr = $state("");
   let evalOutput = $state("");
+  let launchMode = $state<"active" | "custom">("active");
+  let customTarget = $state("");
+  let customArgs = $state("");
+  let installingAdapter = $state(false);
+
+  let activeLang = $derived.by(() => {
+    const lang = ide.activeTab?.language ?? "";
+    if (lang === "tsx" || lang === "javascript" || lang === "jsx") return "typescript";
+    return lang;
+  });
+
+  let missingAdapter = $derived.by(() => {
+    if (activeLang !== "go" && activeLang !== "python") return null;
+    const st = ide.debugAdapters[activeLang];
+    if (!st || st.installed) return null;
+    return st;
+  });
+
+  let customPlaceholder = $derived.by(() => {
+    if (activeLang === "python") return "src/manage.py  or  -m uvicorn app.main:app";
+    if (activeLang === "go") return "cmd/server/main.go  or  .";
+    return "src/index.ts";
+  });
+
+  let argsPlaceholder = $derived.by(() => {
+    if (activeLang === "python") return "args: e.g. runserver --noreload";
+    return "args (space separated)...";
+  });
 
   let bpEntries = $derived.by(() => {
     const out: Array<{ file: string; name: string; line: number }> = [];
@@ -21,6 +49,68 @@
     void ide.refreshDebugAdapters();
   });
 
+  $effect(() => {
+    void ide.activeProject?.info.root;
+    void ide.refreshDebugAdapters();
+  });
+
+  function splitArgs(raw: string): string[] {
+    const t = raw.trim();
+    if (!t) return [];
+    const out: string[] = [];
+    let cur = "";
+    let quote: string | null = null;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+        else cur += ch;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (/\s/.test(ch)) {
+        if (cur) {
+          out.push(cur);
+          cur = "";
+        }
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  async function runDebug() {
+    const args = splitArgs(customArgs);
+    if (launchMode === "custom" && customTarget.trim()) {
+      const target = customTarget.trim();
+      let lang = activeLang;
+      if (target.endsWith(".py") || target.startsWith("-m ")) lang = "python";
+      else if (target.endsWith(".go") || target === ".") lang = "go";
+      else if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(target)) lang = "typescript";
+      if (!lang) lang = "python";
+      await ide.startDebug({
+        filePath: target,
+        language: lang,
+        mode: target.includes("pytest") || target.endsWith("_test.go") ? "test" : "debug",
+        args,
+      });
+      return;
+    }
+    await ide.startDebug({ args });
+  }
+
+  async function installMissingAdapter() {
+    if (!missingAdapter?.toolId || installingAdapter) return;
+    installingAdapter = true;
+    try {
+      await ide.installTool(missingAdapter.toolId);
+      await ide.refreshDebugAdapters();
+    } finally {
+      installingAdapter = false;
+    }
+  }
+
   async function runEval() {
     if (!evalExpr.trim()) return;
     evalOutput = await ide.evaluateDebugExpression(evalExpr.trim());
@@ -31,8 +121,8 @@
   <div class="dbg-toolbar">
     <div class="tb-left">
       {#if ide.debugState === "idle"}
-        <button type="button" class="tb-btn start" onclick={() => void ide.startDebug()}>
-          ▶ Debug Active File
+        <button type="button" class="tb-btn start" title="Start Debugging" onclick={() => void runDebug()}>
+          ▶ Debug
         </button>
       {:else}
         <button
@@ -42,46 +132,90 @@
           title="Resume / Continue (F9)"
           onclick={() => void ide.debugContinue()}
         >
-          ▶ Continue
-        </button>
-        <button
-          type="button"
-          class="tb-btn"
-          disabled={ide.debugState !== "paused"}
-          title="Step Over (F8)"
-          onclick={() => void ide.debugStepOver()}
-        >
-          ↷ Over
-        </button>
-        <button
-          type="button"
-          class="tb-btn"
-          disabled={ide.debugState !== "paused"}
-          title="Step Into (F7)"
-          onclick={() => void ide.debugStepInto()}
-        >
-          ↓ Into
-        </button>
-        <button
-          type="button"
-          class="tb-btn"
-          disabled={ide.debugState !== "paused"}
-          title="Step Out (⇧F8)"
-          onclick={() => void ide.debugStepOut()}
-        >
-          ↑ Out
-        </button>
-        {#if ide.debugState === "running"}
-          <button type="button" class="tb-btn" title="Pause" onclick={() => void ide.debugPause()}>
-            ⏸ Pause
-          </button>
-        {/if}
-        <button type="button" class="tb-btn danger" title="Stop Debugger (⌘F2)" onclick={() => void ide.debugStop()}>
-          ■ Stop
+          ▶ Resume
         </button>
       {/if}
+      <button
+        type="button"
+        class="tb-btn"
+        disabled={ide.debugState !== "running"}
+        title="Pause Execution"
+        onclick={() => void ide.debugPause()}
+      >
+        ⏸
+      </button>
+      <button
+        type="button"
+        class="tb-btn danger"
+        disabled={ide.debugState === "idle"}
+        title="Stop Debugger (⌘F2)"
+        onclick={() => void ide.debugStop()}
+      >
+        ■ Stop
+      </button>
 
       <span class="sep"></span>
+
+      <button
+        type="button"
+        class="tb-btn"
+        disabled={ide.debugState !== "paused"}
+        title="Step Over (F8)"
+        onclick={() => void ide.debugStepOver()}
+      >
+        ↷ Over
+      </button>
+      <button
+        type="button"
+        class="tb-btn"
+        disabled={ide.debugState !== "paused"}
+        title="Step Into (F7)"
+        onclick={() => void ide.debugStepInto()}
+      >
+        ↓ Into
+      </button>
+      <button
+        type="button"
+        class="tb-btn"
+        disabled={ide.debugState !== "paused"}
+        title="Step Out (⇧F8)"
+        onclick={() => void ide.debugStepOut()}
+      >
+        ↑ Out
+      </button>
+
+      <span class="sep"></span>
+
+      <select
+        class="tb-sel"
+        aria-label="Debug target mode"
+        bind:value={launchMode}
+        disabled={ide.debugState !== "idle"}
+      >
+        <option value="active">Active File</option>
+        <option value="custom">Entrypoint / Script</option>
+      </select>
+
+      {#if launchMode === "custom"}
+        <input
+          class="tb-inp target"
+          bind:value={customTarget}
+          disabled={ide.debugState !== "idle"}
+          placeholder={customPlaceholder}
+          onkeydown={(e) => {
+            if (e.key === "Enter" && ide.debugState === "idle") void runDebug();
+          }}
+        />
+        <input
+          class="tb-inp args"
+          bind:value={customArgs}
+          disabled={ide.debugState !== "idle"}
+          placeholder={argsPlaceholder}
+          onkeydown={(e) => {
+            if (e.key === "Enter" && ide.debugState === "idle") void runDebug();
+          }}
+        />
+      {/if}
 
       <span class="state-badge" class:paused={ide.debugState === "paused"} class:running={ide.debugState === "running"}>
         {#if ide.debugState === "paused" && ide.debugPausedLoc}
@@ -89,7 +223,7 @@
         {:else if ide.debugState === "running"}
           Running ({ide.debugSession?.adapter || "DAP"})
         {:else}
-          Idle · {bpEntries.length} breakpoint{bpEntries.length === 1 ? "" : "s"}
+          {bpEntries.length} bp
         {/if}
       </span>
     </div>
@@ -122,6 +256,22 @@
     </div>
   </div>
 
+  {#if missingAdapter}
+    <div class="adapter-banner">
+      <span>
+        ⚠ <strong>{missingAdapter.adapter}</strong> is required to debug {missingAdapter.language} files.
+      </span>
+      <button
+        type="button"
+        class="tb-btn start"
+        disabled={installingAdapter}
+        onclick={() => void installMissingAdapter()}
+      >
+        {installingAdapter ? `Installing ${missingAdapter.adapter}...` : `Install ${missingAdapter.adapter}`}
+      </button>
+    </div>
+  {/if}
+
   <div class="dbg-split">
     <!-- Left Column: Call Stack (Frames) + Breakpoints -->
     <div class="dbg-left">
@@ -129,9 +279,11 @@
       {#if ide.debugFrames.length === 0}
         <div class="dim-note">
           {#if ide.debugState === "running"}
-            Waiting for breakpoint...
+            Running — execution will pause automatically when a red breakpoint <strong>●</strong> is hit.
           {:else}
-            Click the editor gutter left of line numbers to set red breakpoints, then press <strong>Debug Active File</strong>.
+            <div class="guide-step"><span class="g-num">1</span>Click any <strong>line number</strong> (or <code>⌘F8</code>) to place a red breakpoint <span class="g-dot"></span></div>
+            <div class="guide-step"><span class="g-num">2</span>Choose <strong>Active File</strong> or <strong>Entrypoint</strong> (e.g. <code>src/manage.py</code> + <code>runserver --noreload</code>) and press <strong>▶ Debug</strong></div>
+            <div class="guide-step"><span class="g-num">3</span>Use <strong>F8</strong> Over · <strong>F7</strong> Into · <strong>F9</strong> Resume · <strong>■ Stop</strong></div>
           {/if}
         </div>
       {:else}
@@ -306,8 +458,98 @@
   }
 
   .tb-btn:disabled {
-    opacity: 0.6;
+    opacity: 0.4;
     cursor: not-allowed;
+  }
+
+  .tb-sel {
+    height: 21px;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 11px;
+    background: var(--bg-editor);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    outline: none;
+  }
+
+  .tb-inp {
+    height: 21px;
+    padding: 0 6px;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    background: var(--bg-editor);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    outline: none;
+  }
+
+  .tb-inp:focus {
+    border-color: var(--accent);
+  }
+
+  .tb-inp.target {
+    width: 170px;
+  }
+
+  .tb-inp.args {
+    width: 155px;
+  }
+
+  .adapter-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    background: color-mix(in srgb, var(--yellow) 12%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent);
+    color: var(--yellow);
+    flex-shrink: 0;
+  }
+
+  .guide-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 5px;
+    line-height: 1.45;
+  }
+
+  .guide-step code {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 0 3px;
+    border-radius: 2px;
+    background: var(--bg-active);
+    color: var(--text-primary);
+  }
+
+  .g-num {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--bg-active);
+    color: var(--text-secondary);
+    font-size: 9.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .g-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+    vertical-align: middle;
+    margin-left: 2px;
   }
 
   .tb-btn.start {

@@ -41,16 +41,18 @@ const scarpEditorTheme = EditorView.theme(
       backgroundColor: "var(--bg-editor)",
       color: "var(--text-muted)",
       borderRight: "1px solid var(--border-subtle)",
-      paddingRight: "6px",
+      paddingRight: "2px",
       WebkitUserSelect: "none",
       userSelect: "none",
     },
     ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 10px 0 12px",
-      minWidth: "40px",
+      padding: "0 3px 0 5px",
+      minWidth: "22px",
+      cursor: "pointer",
     },
     ".cm-foldGutter .cm-gutterElement": {
-      padding: "0 3px",
+      padding: "0 1px",
+      minWidth: "10px",
       color: "var(--text-muted)",
     },
     ".cm-foldPlaceholder": {

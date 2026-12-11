@@ -5498,6 +5498,9 @@ class IDEStore {
           if (updated && updated.category === "lsp") {
             await this.refreshLSPForLanguages(updated.languages ?? [], true);
           }
+          if (updated && updated.category === "debugger") {
+            void this.refreshDebugAdapters();
+          }
           void this.refreshResourceUsage(true);
           this.pushNotification({
             type: "success",
@@ -5527,6 +5530,9 @@ class IDEStore {
     try {
       const updated = await ToolsService.UninstallTool(id);
       await this.refreshTools(true);
+      if (updated && updated.category === "debugger") {
+        void this.refreshDebugAdapters();
+      }
       if (existing?.category === "lsp") {
         await this.refreshLSPForLanguages(existing.languages ?? [], false);
       }
@@ -6027,6 +6033,7 @@ class IDEStore {
     mode?: "debug" | "test";
     testName?: string;
     suiteName?: string;
+    args?: string[];
   }) {
     const project = this.activeProject;
     if (!project || project.remoteHost) {
@@ -6056,7 +6063,7 @@ class IDEStore {
         mode: opts?.mode ?? (filePath.includes("_test.go") || filePath.includes("test_") ? "test" : "debug"),
         testName: opts?.testName ?? "",
         suiteName: opts?.suiteName ?? "",
-        args: [],
+        args: opts?.args ?? [],
         breakpoints: this.breakpointsByFile,
       });
       if (info) {

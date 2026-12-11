@@ -51,7 +51,7 @@
     openSearchPanel,
     selectNextOccurrence,
   } from "@codemirror/search";
-  import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from "@codemirror/lint";
+  import { setDiagnostics, type Diagnostic as CMDiagnostic } from "@codemirror/lint";
   import { scarpTheme } from "./theme";
   import { getLanguageExtension, getLanguageMeta } from "./languages";
   import { indentGuidesExtension } from "./indentGuides";
@@ -188,6 +188,7 @@
   }
 
   const bpMarkerInstance = new BreakpointMarker();
+  const bpLineDeco = Decoration.line({ class: "cm-scarp-bp-line" });
   const debugPausedLineDeco = Decoration.line({ class: "cm-scarp-debug-paused" });
 
   function buildRunDebugExtension(
@@ -206,6 +207,7 @@
     const exts: Extension[] = [
       gutter({
         class: "cm-scarp-run-gutter",
+        renderEmptyElements: true,
         lineMarker(v, line) {
           const lineNo = v.state.doc.lineAt(line.from).number;
           const t = testByLine.get(lineNo);
@@ -231,12 +233,21 @@
       }),
     ];
 
-    if (pausedLine !== null && pausedLine >= 1) {
+    if (bpLines.length > 0 || (pausedLine !== null && pausedLine >= 1)) {
       exts.push(
         EditorView.decorations.compute(["doc"], (state) => {
-          if (pausedLine > state.doc.lines) return Decoration.none;
-          const l = state.doc.line(pausedLine);
-          return Decoration.set([debugPausedLineDeco.range(l.from)]);
+          const ranges: Array<ReturnType<typeof bpLineDeco.range>> = [];
+          const sorted = [...bpSet].sort((a, b) => a - b);
+          for (const ln of sorted) {
+            if (ln >= 1 && ln <= state.doc.lines && ln !== pausedLine) {
+              ranges.push(bpLineDeco.range(state.doc.line(ln).from));
+            }
+          }
+          if (pausedLine !== null && pausedLine >= 1 && pausedLine <= state.doc.lines) {
+            ranges.push(debugPausedLineDeco.range(state.doc.line(pausedLine).from));
+          }
+          ranges.sort((a, b) => a.from - b.from);
+          return Decoration.set(ranges);
         })
       );
     }
@@ -347,7 +358,7 @@
     });
   }
 
-  function buildSettingsExtension(): Extension {
+  function buildSettingsExtension(forTabId: string): Extension {
     const s = ide.settings;
     const lh = s.editorLineHeight || 1.5;
     const exts: Extension[] = [
@@ -372,7 +383,19 @@
       }),
     ];
     if (s.showLineNumbers) {
-      exts.push(lineNumbers());
+      exts.push(
+        lineNumbers({
+          domEventHandlers: {
+            mousedown(v, line, event) {
+              const e = event as MouseEvent;
+              if (e.button !== 0) return false;
+              const lineNo = v.state.doc.lineAt(line.from).number;
+              void ide.toggleBreakpoint(forTabId, lineNo);
+              return true;
+            },
+          },
+        })
+      );
       if (s.highlightActiveLine !== false) {
         exts.push(highlightActiveLineGutter());
       }
@@ -687,6 +710,7 @@
         label: (ide.breakpointsByFile[forTabId] ?? []).includes(lineObj.number)
           ? "Remove Breakpoint"
           : "Add Breakpoint",
+        shortcut: "⌘F8",
         disabled: isRemote,
         action: () => void ide.toggleBreakpoint(forTabId, lineObj.number),
       },
@@ -836,6 +860,7 @@
       doc,
       extensions: [
         blameCompartment.of(buildBlameExtension(blameEnabled, blameLines)),
+        settingsCompartment.of(buildSettingsExtension(forTabId)),
         runDebugCompartment.of(
           buildRunDebugExtension(
             forTabId,
@@ -845,13 +870,11 @@
             ide.debugPausedLoc?.file === forTabId ? ide.debugPausedLoc.line : null
           )
         ),
+        foldGutter(),
         vcsGutterCompartment.of(buildVCSGutterExtension(gutterHunks)),
-        settingsCompartment.of(buildSettingsExtension()),
         indentGuidesExtension(),
         cmdLinkField,
-        lintGutter(),
         history(),
-        foldGutter(),
         drawSelection(),
         dropCursor(),
         EditorState.allowMultipleSelections.of(true),
@@ -952,6 +975,14 @@
           {
             key: "Ctrl-g",
             run: selectNextOccurrence,
+          },
+          {
+            key: "Mod-F8",
+            run: (v) => {
+              const lineNo = v.state.doc.lineAt(v.state.selection.main.head).number;
+              void ide.toggleBreakpoint(forTabId, lineNo);
+              return true;
+            },
           },
           {
             key: "Mod-Shift-u",
@@ -1185,7 +1216,7 @@
     void ide.settings.autoCloseBrackets;
     if (!view) return;
     view.dispatch({
-      effects: settingsCompartment.reconfigure(buildSettingsExtension()),
+      effects: settingsCompartment.reconfigure(buildSettingsExtension(tabId)),
     });
   });
 
@@ -1526,8 +1557,8 @@
   }
 
   :global(.cm-scarp-run-gutter) {
-    width: 18px;
-    min-width: 18px;
+    width: 14px;
+    min-width: 14px;
     cursor: pointer;
     -webkit-user-select: none;
     user-select: none;
@@ -1538,6 +1569,16 @@
     align-items: center;
     justify-content: center;
     padding: 0 !important;
+    position: relative;
+  }
+
+  :global(.cm-scarp-run-gutter .cm-gutterElement:empty:hover::after) {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--red) 45%, transparent);
+    display: block;
   }
 
   :global(.cm-scarp-bp-dot) {
@@ -1549,15 +1590,19 @@
     display: inline-block;
   }
 
+  :global(.cm-scarp-bp-line) {
+    background: color-mix(in srgb, var(--red) 8%, transparent);
+  }
+
   :global(.cm-scarp-run-btn) {
-    width: 15px;
-    height: 15px;
+    width: 13px;
+    height: 13px;
     padding: 0;
     border: none;
     border-radius: 3px;
     background: transparent;
     color: var(--green);
-    font-size: 9.5px;
+    font-size: 9px;
     line-height: 1;
     display: inline-flex;
     align-items: center;

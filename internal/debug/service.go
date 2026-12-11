@@ -514,6 +514,10 @@ func (s *Service) StartDebug(req DebugLaunchRequest) (*DebugSessionInfo, error) 
 
 	s.StopDebug()
 
+	if req.FilePath != "" && !strings.HasPrefix(strings.TrimSpace(req.FilePath), "-m ") && !filepath.IsAbs(req.FilePath) {
+		req.FilePath = filepath.Join(req.WorkspaceRoot, req.FilePath)
+	}
+
 	switch req.Language {
 	case "typescript", "tsx", "javascript", "jsx":
 		cdp, err := s.startNodeCDP(req)
@@ -723,7 +727,24 @@ func (s *Service) startPythonDebugpy(req DebugLaunchRequest) (*dapSession, map[s
 			target = fmt.Sprintf("%s::%s", req.FilePath, req.TestName)
 		}
 		launchArgs["module"] = "pytest"
-		launchArgs["args"] = []string{"-v", "--no-header", target}
+		args := []string{"-v", "--no-header"}
+		if target != "" {
+			args = append(args, target)
+		}
+		if len(req.Args) > 0 {
+			args = append(args, req.Args...)
+		}
+		launchArgs["args"] = args
+	} else if strings.HasPrefix(strings.TrimSpace(req.FilePath), "-m ") {
+		parts := strings.Fields(strings.TrimSpace(req.FilePath))
+		if len(parts) >= 2 {
+			launchArgs["module"] = parts[1]
+			args := append([]string{}, parts[2:]...)
+			args = append(args, req.Args...)
+			if len(args) > 0 {
+				launchArgs["args"] = args
+			}
+		}
 	} else {
 		launchArgs["program"] = req.FilePath
 		if len(req.Args) > 0 {
