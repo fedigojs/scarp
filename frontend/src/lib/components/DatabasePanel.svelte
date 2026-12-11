@@ -1,0 +1,1153 @@
+<script lang="ts">
+  import { onDestroy, onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
+  import { Compartment, EditorState } from "@codemirror/state";
+  import { EditorView, keymap, lineNumbers, highlightActiveLine } from "@codemirror/view";
+  import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+  import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
+  import { sql, MySQL, PostgreSQL, SQLite, type SQLNamespace } from "@codemirror/lang-sql";
+  import { ide } from "../state/ide.svelte";
+  import { scarpTheme } from "../editor/theme";
+  import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
+  import type {
+    Connection,
+    QueryResult,
+    SchemaTable,
+  } from "../../../bindings/scarp/internal/database/models";
+  import { qualifiedName, splitStatements, statementAt, toCSV, toJSON } from "../database/sqlSplit";
+
+  type Driver = "postgres" | "mysql" | "sqlite";
+
+  let connections = $state<Connection[]>([]);
+  let activeId = $state("");
+  let schemas = $state<Record<string, SchemaTable[]>>({});
+  let schemaErrors = $state<Record<string, string>>({});
+  const expandedConns = new SvelteSet<string>();
+  const expandedTables = new SvelteSet<string>();
+  let loadingSchema = $state("");
+
+  let running = $state<string | null>(null);
+  let result = $state<QueryResult | null>(null);
+  let resultError = $state("");
+  let lastStatement = $state("");
+  let maxRows = $state(500);
+  let filter = $state("");
+
+  // Connection dialog
+  let dialog = $state<{
+    id: string;
+    name: string;
+    driver: Driver;
+    host: string;
+    port: number;
+    user: string;
+    password: string;
+    keepPassword: boolean;
+    hasPassword: boolean;
+    database: string;
+    sslMode: string;
+    file: string;
+    readOnly: boolean;
+  } | null>(null);
+  let dialogBusy = $state(false);
+  let dialogMsg = $state<{ ok: boolean; text: string } | null>(null);
+
+  let editorHost: HTMLDivElement | undefined = $state();
+  let view: EditorView | null = null;
+  const langCompartment = new Compartment();
+
+  const active = $derived(connections.find((c) => c.id === activeId) ?? null);
+  const CONSOLE_KEY = "scarp.db.console:";
+  const ACTIVE_KEY = "scarp.db.active";
+
+  onMount(() => {
+    void loadConnections();
+    view = new EditorView({
+      parent: editorHost!,
+      state: EditorState.create({
+        doc: "",
+        extensions: [
+          lineNumbers(),
+          highlightActiveLine(),
+          history(),
+          autocompletion(),
+          langCompartment.of(sql()),
+          scarpTheme,
+          EditorView.lineWrapping,
+          keymap.of([
+            { key: "Mod-Enter", run: () => (void runCurrent(), true) },
+            { key: "Shift-Mod-Enter", run: () => (void runAll(), true) },
+            ...completionKeymap,
+            ...defaultKeymap,
+            ...historyKeymap,
+            indentWithTab,
+          ]),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged && activeId) {
+              localStorage.setItem(CONSOLE_KEY + activeId, u.state.doc.toString());
+            }
+          }),
+          EditorView.theme({
+            "&": { height: "100%", fontSize: "12.5px" },
+            ".cm-scroller": { fontFamily: "var(--font-mono)" },
+          }),
+        ],
+      }),
+    });
+  });
+
+  onDestroy(() => {
+    if (running) void DatabaseService.CancelQuery(running);
+    view?.destroy();
+  });
+
+  function errText(err: unknown): string {
+    return String((err as { message?: string })?.message ?? err).replace(/^Error:\s*/, "");
+  }
+
+  async function loadConnections() {
+    try {
+      connections = (await DatabaseService.ListConnections()) ?? [];
+    } catch (err) {
+      ide.notify(`Database connections: ${errText(err)}`);
+      connections = [];
+    }
+    const saved = localStorage.getItem(ACTIVE_KEY) ?? "";
+    if (!connections.some((c) => c.id === activeId)) {
+      selectConnection(connections.find((c) => c.id === saved)?.id ?? connections[0]?.id ?? "");
+    }
+  }
+
+  function dialectFor(driver: string) {
+    return driver === "mysql" ? MySQL : driver === "sqlite" ? SQLite : PostgreSQL;
+  }
+
+  function sqlSchemaFor(id: string): SQLNamespace {
+    const ns: Record<string, string[]> = {};
+    for (const t of schemas[id] ?? []) {
+      const cols = t.columns?.map((c) => c.name) ?? [];
+      ns[t.name] = cols;
+      if (t.schema && t.schema !== "public" && t.schema !== "main")
+        ns[`${t.schema}.${t.name}`] = cols;
+    }
+    return ns;
+  }
+
+  function reconfigureLanguage() {
+    const c = active;
+    view?.dispatch({
+      effects: langCompartment.reconfigure(
+        sql({
+          dialect: dialectFor(c?.driver ?? ""),
+          schema: c ? sqlSchemaFor(c.id) : {},
+          upperCaseKeywords: true,
+        }),
+      ),
+    });
+  }
+
+  function selectConnection(id: string) {
+    activeId = id;
+    localStorage.setItem(ACTIVE_KEY, id);
+    const text = id ? (localStorage.getItem(CONSOLE_KEY + id) ?? "") : "";
+    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    result = null;
+    resultError = "";
+    reconfigureLanguage();
+    if (id && !schemas[id]) void loadSchema(id);
+  }
+
+  async function loadSchema(id: string) {
+    loadingSchema = id;
+    schemaErrors = { ...schemaErrors, [id]: "" };
+    try {
+      schemas = { ...schemas, [id]: (await DatabaseService.GetSchema(id)) ?? [] };
+      expandedConns.add(id);
+    } catch (err) {
+      schemaErrors = { ...schemaErrors, [id]: errText(err) };
+    } finally {
+      loadingSchema = "";
+      if (id === activeId) reconfigureLanguage();
+    }
+  }
+
+  function toggleConn(id: string) {
+    if (expandedConns.has(id)) expandedConns.delete(id);
+    else {
+      expandedConns.add(id);
+      if (!schemas[id]) void loadSchema(id);
+    }
+    if (id !== activeId) selectConnection(id);
+  }
+
+  function toggleTable(key: string) {
+    if (expandedTables.has(key)) expandedTables.delete(key);
+    else expandedTables.add(key);
+  }
+
+  function openTable(c: Connection, t: SchemaTable) {
+    if (c.id !== activeId) selectConnection(c.id);
+    const q = `SELECT * FROM ${qualifiedName(c.driver, t.schema, t.name)} LIMIT 100;`;
+    if (view) {
+      const doc = view.state.doc.toString();
+      const insert = (doc.trim() ? "\n\n" : "") + q;
+      const from = view.state.doc.length;
+      view.dispatch({
+        changes: { from, insert },
+        selection: { anchor: from + insert.length - q.length + 1 },
+        scrollIntoView: true,
+      });
+    }
+    void execute(q);
+  }
+
+  async function runCurrent() {
+    if (!view) return;
+    const sel = view.state.selection.main;
+    const doc = view.state.doc.toString();
+    let text: string;
+    if (!sel.empty) text = doc.slice(sel.from, sel.to);
+    else {
+      const r = statementAt(doc, sel.head);
+      text = r ? doc.slice(r.from, r.to) : "";
+    }
+    await execute(text);
+  }
+
+  async function runAll() {
+    if (!view) return;
+    await execute(view.state.doc.toString(), true);
+  }
+
+  async function execute(text: string, script = false) {
+    const statement = text.trim();
+    if (!statement || !activeId || running) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    running = id;
+    resultError = "";
+    lastStatement = statement;
+    try {
+      if (script) {
+        // Run statements one by one; show the last result.
+        let last: QueryResult | null = null;
+        for (const r of splitStatements(statement)) {
+          last = await DatabaseService.RunQuery(
+            activeId,
+            id,
+            statement.slice(r.from, r.to),
+            maxRows,
+          );
+        }
+        result = last;
+      } else {
+        result = await DatabaseService.RunQuery(activeId, id, statement, maxRows);
+      }
+      filter = "";
+    } catch (err) {
+      resultError = errText(err);
+      result = null;
+    } finally {
+      running = null;
+    }
+  }
+
+  function cancel() {
+    if (running) void DatabaseService.CancelQuery(running);
+  }
+
+  const visibleRows = $derived.by(() => {
+    const rows = (result?.rows ?? []).map((r) => r ?? []);
+    const q = filter.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) => r.some((v) => v !== null && v.toLowerCase().includes(q)));
+  });
+
+  async function copy(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      ide.notify(`${what} copied`);
+    } catch {
+      ide.notify("Clipboard is not available");
+    }
+  }
+
+  function isNumericType(t: string): boolean {
+    return /int|numeric|decimal|real|double|float|serial|money/.test(t);
+  }
+
+  // ---- connection dialog ----
+
+  function newConnection(driver: Driver = "postgres") {
+    dialogMsg = null;
+    dialog = {
+      id: "",
+      name: "",
+      driver,
+      host: "localhost",
+      port: driver === "mysql" ? 3306 : driver === "postgres" ? 5432 : 0,
+      user: driver === "postgres" ? "postgres" : driver === "mysql" ? "root" : "",
+      password: "",
+      keepPassword: false,
+      hasPassword: false,
+      database: "",
+      sslMode: driver === "mysql" ? "preferred" : "prefer",
+      file: "",
+      readOnly: false,
+    };
+  }
+
+  function editConnection(c: Connection) {
+    dialogMsg = null;
+    dialog = {
+      id: c.id,
+      name: c.name,
+      driver: c.driver as Driver,
+      host: c.host,
+      port: c.port,
+      user: c.user,
+      password: "",
+      keepPassword: c.hasPassword,
+      hasPassword: c.hasPassword,
+      database: c.database,
+      sslMode: c.sslMode,
+      file: c.file,
+      readOnly: c.readOnly,
+    };
+  }
+
+  function setDriver(d: Driver) {
+    if (!dialog) return;
+    dialog.driver = d;
+    dialog.port = d === "mysql" ? 3306 : d === "postgres" ? 5432 : 0;
+    dialog.sslMode = d === "mysql" ? "preferred" : "prefer";
+  }
+
+  function dialogInput() {
+    const d = dialog!;
+    return {
+      id: d.id,
+      name: d.name,
+      driver: d.driver,
+      host: d.host,
+      port: Number(d.port) || 0,
+      user: d.user,
+      database: d.database,
+      sslMode: d.sslMode,
+      file: d.file,
+      readOnly: d.readOnly,
+      hasPassword: false,
+      password: d.password,
+      keepPassword: d.keepPassword && !d.password,
+    };
+  }
+
+  async function testDialog() {
+    if (!dialog) return;
+    dialogBusy = true;
+    dialogMsg = null;
+    try {
+      const v = await DatabaseService.TestConnection(dialogInput());
+      dialogMsg = { ok: true, text: `Connected: ${v}` };
+    } catch (err) {
+      dialogMsg = { ok: false, text: errText(err) };
+    } finally {
+      dialogBusy = false;
+    }
+  }
+
+  async function saveDialog() {
+    if (!dialog) return;
+    dialogBusy = true;
+    try {
+      const saved = await DatabaseService.SaveConnection(dialogInput());
+      dialog = null;
+      await loadConnections();
+      if (saved) {
+        const { [saved.id]: _drop, ...rest } = schemas;
+        void _drop;
+        schemas = rest;
+        selectConnection(saved.id);
+      }
+    } catch (err) {
+      dialogMsg = { ok: false, text: errText(err) };
+    } finally {
+      dialogBusy = false;
+    }
+  }
+
+  let confirmDelete = $state("");
+  async function deleteConnection(id: string) {
+    if (confirmDelete !== id) {
+      confirmDelete = id;
+      return;
+    }
+    confirmDelete = "";
+    try {
+      await DatabaseService.DeleteConnection(id);
+      localStorage.removeItem(CONSOLE_KEY + id);
+      if (activeId === id) activeId = "";
+      await loadConnections();
+    } catch (err) {
+      ide.notify(`Delete failed: ${errText(err)}`);
+    }
+  }
+</script>
+
+<div class="db">
+  <aside class="side">
+    <div class="side-bar">
+      <span class="side-title">Connections</span>
+      <button type="button" class="icon" title="New connection" onclick={() => newConnection()}>
+        ＋
+      </button>
+    </div>
+    <div class="tree">
+      {#if connections.length === 0}
+        <div class="empty">
+          No connections yet.
+          <button type="button" class="link" onclick={() => newConnection()}>
+            Add PostgreSQL, MySQL or SQLite
+          </button>
+        </div>
+      {/if}
+      {#each connections as c (c.id)}
+        <div class="conn" class:sel={c.id === activeId}>
+          <button
+            type="button"
+            class="conn-main"
+            onclick={() => toggleConn(c.id)}
+            title={c.driver === "sqlite" ? c.file : `${c.user}@${c.host}:${c.port}/${c.database}`}
+          >
+            <span class="caret">{expandedConns.has(c.id) ? "▾" : "▸"}</span>
+            <span class="drv drv-{c.driver}">
+              {c.driver === "postgres" ? "PG" : c.driver === "mysql" ? "My" : "SL"}
+            </span>
+            <span class="conn-name">{c.name}</span>
+            {#if c.readOnly}<span class="ro" title="Read-only connection">RO</span>{/if}
+          </button>
+          <span class="conn-acts">
+            <button
+              type="button"
+              class="mini"
+              title="Refresh schema"
+              onclick={() => void loadSchema(c.id)}
+            >
+              ⟳
+            </button>
+            <button type="button" class="mini" title="Edit" onclick={() => editConnection(c)}>
+              ✎
+            </button>
+            <button
+              type="button"
+              class="mini"
+              class:danger={confirmDelete === c.id}
+              title={confirmDelete === c.id ? "Click again to delete" : "Delete"}
+              onclick={() => void deleteConnection(c.id)}
+            >
+              {confirmDelete === c.id ? "Delete?" : "✕"}
+            </button>
+          </span>
+        </div>
+        {#if expandedConns.has(c.id)}
+          {#if loadingSchema === c.id}
+            <div class="leaf muted">Loading…</div>
+          {:else if schemaErrors[c.id]}
+            <div class="leaf err">{schemaErrors[c.id]}</div>
+          {:else}
+            {#each schemas[c.id] ?? [] as t (`${t.schema}.${t.name}`)}
+              {@const key = `${c.id}:${t.schema}.${t.name}`}
+              <button
+                type="button"
+                class="table-row"
+                onclick={() => toggleTable(key)}
+                ondblclick={() => openTable(c, t)}
+                title="Double-click to query"
+              >
+                <span class="caret">{expandedTables.has(key) ? "▾" : "▸"}</span>
+                <span class="tbl-icon">{t.kind === "view" ? "◇" : "▦"}</span>
+                <span class="tbl-name">
+                  {#if t.schema && t.schema !== "public" && t.schema !== "main" && c.driver === "postgres"}<span
+                      class="muted"
+                    >
+                      {t.schema}.
+                    </span>{/if}{t.name}
+                </span>
+              </button>
+              {#if expandedTables.has(key)}
+                {#each t.columns ?? [] as col (col.name)}
+                  <div class="col-row">
+                    <span class="col-key">{col.primaryKey ? "🔑" : ""}</span>
+                    <span class="col-name">{col.name}</span>
+                    <span class="col-type">{col.type}{col.nullable ? "" : " not null"}</span>
+                  </div>
+                {/each}
+              {/if}
+            {:else}
+              <div class="leaf muted">No tables.</div>
+            {/each}
+          {/if}
+        {/if}
+      {/each}
+    </div>
+  </aside>
+
+  <section class="main">
+    <div class="toolbar">
+      <select
+        value={activeId}
+        onchange={(e) => selectConnection((e.currentTarget as HTMLSelectElement).value)}
+      >
+        <option value="" disabled>Choose connection…</option>
+        {#each connections as c (c.id)}
+          <option value={c.id}>{c.name}</option>
+        {/each}
+      </select>
+      {#if running}
+        <button type="button" class="btn danger" onclick={cancel}>■ Cancel</button>
+      {:else}
+        <button
+          type="button"
+          class="btn run"
+          disabled={!activeId}
+          onclick={() => void runCurrent()}
+          title="Run statement under cursor or selection (⌘↵)"
+        >
+          ▶ Run
+        </button>
+        <button
+          type="button"
+          class="btn"
+          disabled={!activeId}
+          onclick={() => void runAll()}
+          title="Run all statements (⇧⌘↵)"
+        >
+          Run all
+        </button>
+      {/if}
+      <label class="rows-sel">
+        Max rows
+        <select bind:value={maxRows}>
+          {#each [100, 500, 1000, 5000, 10000] as n (n)}
+            <option value={n}>{n}</option>
+          {/each}
+        </select>
+      </label>
+      {#if active?.readOnly}<span class="ro big" title="Statements run in a read-only transaction">
+          READ-ONLY
+        </span>{/if}
+    </div>
+    <div class="editor" bind:this={editorHost}></div>
+    <div class="results">
+      {#if running}
+        <div class="status"><span class="spinner"></span> Running…</div>
+      {:else if resultError}
+        <pre class="error">{resultError}</pre>
+      {:else if result}
+        <div class="status">
+          {#if result.kind === "rows"}
+            <span class="ok">
+              {result.rows?.length ?? 0} row{(result.rows?.length ?? 0) === 1 ? "" : "s"}
+            </span>
+            {#if result.truncated}<span class="warn">first {maxRows} shown</span>{/if}
+          {:else}
+            <span class="ok">
+              {result.rowsAffected >= 0 ? `${result.rowsAffected} row(s) affected` : "OK"}
+            </span>
+          {/if}
+          <span class="muted">{result.durationMs} ms</span>
+          <span class="muted stmt" title={lastStatement}>
+            {lastStatement.replace(/\s+/g, " ").slice(0, 80)}
+          </span>
+          <span class="spacer"></span>
+          {#if result.kind === "rows" && (result.rows?.length ?? 0) > 0}
+            <input class="filter" placeholder="Filter rows…" bind:value={filter} />
+            <button
+              type="button"
+              class="link"
+              onclick={() => void copy(toCSV(result!.columns ?? [], visibleRows), "CSV")}
+            >
+              CSV
+            </button>
+            <button
+              type="button"
+              class="link"
+              onclick={() => void copy(toJSON(result!.columns ?? [], visibleRows), "JSON")}
+            >
+              JSON
+            </button>
+          {/if}
+        </div>
+        {#if result.kind === "rows"}
+          <div class="grid-wrap">
+            <table class="grid">
+              <thead>
+                <tr>
+                  <th class="rn">#</th>
+                  {#each result.columns ?? [] as col, ci (ci)}
+                    <th title={result.columnTypes?.[ci] ?? ""}>
+                      {col}<span class="ctype">{result.columnTypes?.[ci] ?? ""}</span>
+                    </th>
+                  {/each}
+                </tr>
+              </thead>
+              <tbody>
+                {#each visibleRows as row, ri (ri)}
+                  <tr>
+                    <td class="rn">{ri + 1}</td>
+                    {#each row as v, ci (ci)}
+                      {#if v === null}
+                        <td class="null">NULL</td>
+                      {:else}
+                        <td
+                          class:num={isNumericType(result.columnTypes?.[ci] ?? "")}
+                          title={v.length > 60 ? v.slice(0, 2000) : ""}
+                        >
+                          {v}
+                        </td>
+                      {/if}
+                    {/each}
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      {:else}
+        <div class="empty">
+          {#if activeId}
+            Write SQL above and press ⌘↵. Double-click a table on the left to preview its rows.
+          {:else}
+            Add a connection to start.
+          {/if}
+        </div>
+      {/if}
+    </div>
+  </section>
+
+  {#if dialog}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="backdrop" onclick={() => (dialog = null)}>
+      <div
+        class="dialog"
+        role="dialog"
+        tabindex="-1"
+        aria-label="Database connection"
+        onclick={(e) => e.stopPropagation()}
+        onkeydown={(e) => {
+          if (e.key === "Escape") dialog = null;
+        }}
+      >
+        <div class="d-title">{dialog.id ? "Edit connection" : "New connection"}</div>
+        <div class="seg">
+          {#each [["postgres", "PostgreSQL"], ["mysql", "MySQL / MariaDB"], ["sqlite", "SQLite"]] as [d, label] (d)}
+            <button
+              type="button"
+              class:active={dialog.driver === d}
+              onclick={() => setDriver(d as Driver)}
+            >
+              {label}
+            </button>
+          {/each}
+        </div>
+        <div class="form">
+          <label>Name <input bind:value={dialog.name} placeholder="optional" /></label>
+          {#if dialog.driver === "sqlite"}
+            <label class="wide">
+              Database file <input
+                bind:value={dialog.file}
+                placeholder="/Users/me/project/app.db"
+                spellcheck="false"
+              />
+            </label>
+          {:else}
+            <label>Host <input bind:value={dialog.host} spellcheck="false" /></label>
+            <label class="narrow">Port <input type="number" bind:value={dialog.port} /></label>
+            <label>
+              User <input bind:value={dialog.user} spellcheck="false" autocomplete="off" />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                bind:value={dialog.password}
+                placeholder={dialog.hasPassword ? "•••••• (unchanged)" : ""}
+                autocomplete="off"
+              />
+            </label>
+            <label>Database <input bind:value={dialog.database} spellcheck="false" /></label>
+            <label>
+              SSL
+              <select bind:value={dialog.sslMode}>
+                {#if dialog.driver === "postgres"}
+                  {#each ["disable", "prefer", "require", "verify-ca", "verify-full"] as m (m)}<option
+                      value={m}
+                    >
+                      {m}
+                    </option>{/each}
+                {:else}
+                  {#each ["false", "preferred", "true", "skip-verify"] as m (m)}<option value={m}>
+                      {m}
+                    </option>{/each}
+                {/if}
+              </select>
+            </label>
+          {/if}
+          <label class="chk wide">
+            <input type="checkbox" bind:checked={dialog.readOnly} /> Read-only (recommended for production):
+            every statement runs in a read-only transaction
+          </label>
+        </div>
+        {#if dialogMsg}
+          <div class="msg" class:ok={dialogMsg.ok} class:bad={!dialogMsg.ok}>{dialogMsg.text}</div>
+        {/if}
+        <div class="d-hint">
+          Passwords are stored only on this Mac in Scarp's config folder (readable by you alone) and
+          never sent to the UI.
+        </div>
+        <div class="d-acts">
+          <button type="button" class="btn" disabled={dialogBusy} onclick={() => void testDialog()}>
+            Test connection
+          </button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" onclick={() => (dialog = null)}>Cancel</button>
+          <button
+            type="button"
+            class="btn primary"
+            disabled={dialogBusy}
+            onclick={() => void saveDialog()}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .db {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--text-primary);
+    position: relative;
+  }
+  .side {
+    width: 260px;
+    min-width: 200px;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border-subtle);
+  }
+  .side-bar,
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .side-title {
+    flex: 1;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+  .tree {
+    flex: 1;
+    overflow: auto;
+    padding: 2px 0;
+  }
+  .conn {
+    display: flex;
+    align-items: center;
+  }
+  .conn.sel {
+    background: var(--bg-active);
+  }
+  .conn:hover .conn-acts {
+    opacity: 1;
+  }
+  .conn-main,
+  .table-row {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 3px 6px;
+  }
+  .table-row {
+    width: 100%;
+    padding-left: 22px;
+  }
+  .table-row:hover,
+  .conn:hover:not(.sel) {
+    background: var(--bg-hover);
+  }
+  .conn-name,
+  .tbl-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .conn-acts {
+    display: flex;
+    opacity: 0;
+    padding-right: 4px;
+  }
+  .mini {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .mini:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .mini.danger {
+    color: #f2777a;
+  }
+  .caret {
+    width: 10px;
+    color: var(--text-muted);
+    flex: none;
+  }
+  .drv {
+    flex: none;
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 4px;
+    border-radius: 3px;
+    color: #fff;
+  }
+  .drv-postgres {
+    background: #336791;
+  }
+  .drv-mysql {
+    background: #c27c0e;
+  }
+  .drv-sqlite {
+    background: #4a7a9c;
+  }
+  .ro {
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #e8a33d;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    padding: 0 3px;
+  }
+  .ro.big {
+    margin-left: auto;
+    font-size: 10.5px;
+    padding: 1px 6px;
+  }
+  .tbl-icon {
+    color: var(--text-muted);
+    flex: none;
+  }
+  .col-row {
+    display: flex;
+    gap: 6px;
+    padding: 1px 6px 1px 50px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .col-key {
+    width: 14px;
+    font-size: 9px;
+  }
+  .col-type {
+    margin-left: auto;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .leaf {
+    padding: 3px 8px 3px 30px;
+  }
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .toolbar select,
+  .dialog select,
+  .dialog input:not([type="checkbox"]),
+  .filter {
+    background: var(--bg-editor);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: 4px;
+    font: inherit;
+    padding: 3px 6px;
+  }
+  .rows-sel {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--text-muted);
+  }
+  .editor {
+    height: 38%;
+    min-height: 80px;
+    border-bottom: 1px solid var(--border-subtle);
+    overflow: hidden;
+  }
+  .results {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .stmt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    min-width: 0;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .ok {
+    color: #61c97c;
+    font-weight: 600;
+  }
+  .warn {
+    color: #e8a33d;
+  }
+  .grid-wrap {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+  }
+  .grid {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .grid th,
+  .grid td {
+    padding: 3px 10px;
+    border-right: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+    white-space: nowrap;
+    max-width: 420px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+    user-select: text;
+  }
+  .grid th {
+    position: sticky;
+    top: 0;
+    background: var(--bg-surface);
+    color: var(--text-bright);
+    font-weight: 600;
+    z-index: 1;
+  }
+  .ctype {
+    margin-left: 6px;
+    font-weight: 400;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .grid tr:hover td {
+    background: var(--bg-hover);
+  }
+  .rn {
+    color: var(--text-muted);
+    text-align: right !important;
+    background: var(--bg-surface);
+  }
+  .num {
+    text-align: right !important;
+    color: #d19a66;
+  }
+  .null {
+    color: var(--text-muted);
+    font-style: italic;
+  }
+  .error {
+    margin: 0;
+    padding: 10px 12px;
+    color: #f2777a;
+    font-family: var(--font-mono);
+    white-space: pre-wrap;
+    user-select: text;
+  }
+  .empty {
+    padding: 14px;
+    color: var(--text-muted);
+    line-height: 1.6;
+  }
+  .muted {
+    color: var(--text-muted);
+  }
+  .err {
+    color: #f2777a;
+  }
+  .icon {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 0 6px;
+  }
+  .link {
+    border: none;
+    background: transparent;
+    color: var(--accent-text, var(--accent));
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+  }
+  .btn {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font: inherit;
+    padding: 3px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .btn.run {
+    color: #61c97c;
+    font-weight: 600;
+  }
+  .btn.danger {
+    color: #f2777a;
+  }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .spinner {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 2px solid var(--text-muted);
+    border-top-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 900;
+  }
+  .dialog {
+    width: min(560px, 92vw);
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    outline: none;
+  }
+  .d-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-bright);
+  }
+  .seg {
+    display: flex;
+    gap: 2px;
+  }
+  .seg button {
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    padding: 4px 10px;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+  .seg button.active {
+    background: var(--bg-active);
+    color: var(--text-bright);
+    border-color: var(--accent);
+  }
+  .form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+  }
+  .form label {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    color: var(--text-secondary);
+  }
+  .form label.wide,
+  .form label.chk {
+    grid-column: 1 / -1;
+  }
+  .form label.chk {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 6px;
+    line-height: 1.4;
+  }
+  .msg {
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    word-break: break-word;
+  }
+  .msg.ok {
+    color: #61c97c;
+    background: rgba(97, 201, 124, 0.1);
+  }
+  .msg.bad {
+    color: #f2777a;
+    background: rgba(242, 119, 122, 0.1);
+  }
+  .d-hint {
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .d-acts {
+    display: flex;
+    gap: 8px;
+  }
+</style>

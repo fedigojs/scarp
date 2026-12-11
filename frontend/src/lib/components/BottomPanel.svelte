@@ -11,6 +11,7 @@
   import FileIcon from "./FileIcon.svelte";
   import TodoPanel from "./TodoPanel.svelte";
   import PullRequestsPanel from "./PullRequestsPanel.svelte";
+  import DatabasePanel from "./DatabasePanel.svelte";
 
   let mountedTerminalKeys = $state<string[]>([]);
   let activeTermKey = $derived(ide.activeProjectRoot || "__default__");
@@ -184,6 +185,14 @@
         onclick={() => (ide.bottomTab = "prs")}
       >
         Pull Requests
+      </button>
+      <button
+        type="button"
+        class="tab"
+        class:active={ide.bottomTab === "database"}
+        onclick={() => (ide.bottomTab = "database")}
+      >
+        Database
       </button>
       <button
         type="button"
@@ -515,6 +524,10 @@
     {:else if ide.bottomTab === "prs"}
       <div class="tab-pane">
         <PullRequestsPanel />
+      </div>
+    {:else if ide.bottomTab === "database"}
+      <div class="tab-pane">
+        <DatabasePanel />
       </div>
     {:else if ide.bottomTab === "todo"}
       <div class="tab-pane">
