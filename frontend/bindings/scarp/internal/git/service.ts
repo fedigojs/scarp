@@ -193,6 +193,13 @@ export function GetBranches(repoRoot: string): $CancellablePromise<$models.Branc
 }
 
 /**
+ * GetCIStatus fetches latest CI workflow status (GitHub Actions) for branches and commits in repoRoot.
+ */
+export function GetCIStatus(repoRoot: string, force: boolean): $CancellablePromise<$models.RepoCIStatus | null> {
+    return $Call.ByID(2933492750, repoRoot, force);
+}
+
+/**
  * GetCommitDetail returns full commit message metadata and list of files modified in that commit.
  */
 export function GetCommitDetail(repoRoot: string, hash: string): $CancellablePromise<$models.CommitDetail | null> {
@@ -331,6 +338,13 @@ export function GetTags(repoRoot: string): $CancellablePromise<$models.TagInfo[]
  */
 export function MergeBranch(repoRoot: string, targetBranch: string): $CancellablePromise<string> {
     return $Call.ByID(20852124, repoRoot, targetBranch);
+}
+
+/**
+ * OpenExternalURL opens an http(s) URL in the OS default browser.
+ */
+export function OpenExternalURL(rawURL: string): $CancellablePromise<void> {
+    return $Call.ByID(1456662880, rawURL);
 }
 
 /**

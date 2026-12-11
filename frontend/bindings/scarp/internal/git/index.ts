@@ -9,6 +9,7 @@ export {
 export type {
     BlameLine,
     BranchInfo,
+    CICheckInfo,
     CommitDetail,
     CommitEntry,
     CommitFileChange,
@@ -25,6 +26,7 @@ export type {
     PushPreview,
     RebasePlan,
     RebaseTodoItem,
+    RepoCIStatus,
     RepoStatus,
     StashEntry,
     TagInfo

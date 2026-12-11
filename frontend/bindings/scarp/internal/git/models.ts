@@ -33,6 +33,37 @@ export interface BranchInfo {
 }
 
 /**
+ * CICheckInfo summarizes CI workflow status for a branch or commit.
+ */
+export interface CICheckInfo {
+    /**
+     * "success" | "failure" | "pending" | "cancelled"
+     */
+    "status": string;
+
+    /**
+     * primary workflow name (e.g. "CI")
+     */
+    "workflow": string;
+
+    /**
+     * raw conclusion or status
+     */
+    "conclusion": string;
+
+    /**
+     * clickable URL to the workflow run
+     */
+    "url": string;
+    "updatedAt": string;
+
+    /**
+     * human-readable summary across workflows
+     */
+    "summary": string;
+}
+
+/**
  * CommitDetail holds full commit metadata and its changed files list.
  */
 export interface CommitDetail {
@@ -295,6 +326,32 @@ export interface RebaseTodoItem {
      */
     "action": string;
     "newMessage": string;
+}
+
+/**
+ * RepoCIStatus holds CI check badges mapped by commit SHA and by branch name.
+ */
+export interface RepoCIStatus {
+    /**
+     * "github" | ""
+     */
+    "provider": string;
+
+    /**
+     * "owner/repo"
+     */
+    "repoSlug": string;
+
+    /**
+     * full 40-char SHA -> status
+     */
+    "byCommit": { [_ in string]?: CICheckInfo } | null;
+
+    /**
+     * branch name -> latest status
+     */
+    "byBranch": { [_ in string]?: CICheckInfo } | null;
+    "fetchedAt": number;
 }
 
 /**

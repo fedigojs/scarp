@@ -46,6 +46,7 @@ import type {
 import type {
   BlameLine,
   BranchInfo,
+  CICheckInfo,
   CommitDetail,
   CommitEntry,
   CommitFileChange,
@@ -57,6 +58,7 @@ import type {
   GutterHunk,
   PushPreview,
   RebaseTodoItem,
+  RepoCIStatus,
   RepoStatus,
   StashEntry,
   TagInfo,
@@ -186,6 +188,7 @@ export interface ProjectSession {
 
   // Per-project Git state
   gitStatus: RepoStatus | null;
+  ciStatus: RepoCIStatus | null;
   gitBranches: BranchInfo[];
   gitTags: TagInfo[];
   gitLog: CommitEntry[];
@@ -359,6 +362,7 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     loaded: false,
 
     gitStatus: null,
+    ciStatus: null,
     gitBranches: [],
     gitTags: [],
     gitLog: [],
@@ -666,6 +670,7 @@ class IDEStore {
   );
 
   gitStatus = $derived<RepoStatus | null>(this.activeProject?.gitStatus ?? null);
+  ciStatus = $derived<RepoCIStatus | null>(this.activeProject?.ciStatus ?? null);
   gitBranches = $derived<BranchInfo[]>(this.activeProject?.gitBranches ?? []);
   gitTags = $derived<TagInfo[]>(this.activeProject?.gitTags ?? []);
   gitLog = $derived<CommitEntry[]>(this.activeProject?.gitLog ?? []);
@@ -2676,6 +2681,7 @@ class IDEStore {
         if (project.info.root === this.activeProjectRoot) {
           this.conflictContext = cctx ?? null;
         }
+        void this.refreshCIStatusFor(project, false);
       } else {
         project.gitBranches = [];
         project.gitTags = [];
@@ -2796,6 +2802,43 @@ class IDEStore {
     this.bottomTab = "git";
     this.bottomVisible = true;
     await this.selectCommitFor(project, hash);
+  }
+
+  async refreshCIStatusFor(project: ProjectSession, force = false) {
+    if (!project || project.remoteHost || !project.gitStatus?.isRepo) return;
+    try {
+      const ci = await GitService.GetCIStatus(project.info.root, force);
+      if (ci) project.ciStatus = ci;
+    } catch {
+      // ignore offline / rate-limit errors silently
+    }
+  }
+
+  getBranchCI(branchName: string): CICheckInfo | null {
+    const byBranch = this.ciStatus?.byBranch;
+    if (!byBranch || !branchName) return null;
+    if (byBranch[branchName]) return byBranch[branchName];
+    const slash = branchName.indexOf("/");
+    if (slash > 0) {
+      const short = branchName.slice(slash + 1);
+      if (byBranch[short]) return byBranch[short];
+    }
+    return null;
+  }
+
+  getCommitCI(hash: string): CICheckInfo | null {
+    const byCommit = this.ciStatus?.byCommit;
+    if (!byCommit || !hash) return null;
+    return byCommit[hash] ?? null;
+  }
+
+  async openExternalURL(url: string) {
+    if (!url) return;
+    try {
+      await GitService.OpenExternalURL(url);
+    } catch {
+      window.open(url, "_blank", "noopener");
+    }
   }
 
   async openWorkingDiff(relPath: string, staged: boolean) {

@@ -161,6 +161,16 @@
           <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
         </svg>
         <span class="branch-name">{ide.gitStatus.branch || "HEAD"}</span>
+        {#if ide.getBranchCI(ide.gitStatus.branch || "")}
+          {@const bci = ide.getBranchCI(ide.gitStatus.branch || "")!}
+          <span
+            class="tb-ci-dot"
+            class:ok={bci.status === "success"}
+            class:fail={bci.status === "failure"}
+            class:pend={bci.status === "pending"}
+            title={`CI (${ide.gitStatus.branch}): ${bci.summary}`}
+          ></span>
+        {/if}
         {#if ide.gitStatus.ahead > 0}
           <span class="ab out" title={`${ide.gitStatus.ahead} unpushed`}>↗{ide.gitStatus.ahead}</span>
         {/if}
@@ -691,5 +701,25 @@
     font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--text-muted);
+  }
+
+  .tb-ci-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-muted);
+  }
+
+  .tb-ci-dot.ok {
+    background: #5bc985;
+  }
+
+  .tb-ci-dot.fail {
+    background: #f07178;
+  }
+
+  .tb-ci-dot.pend {
+    background: #e5c07b;
   }
 </style>

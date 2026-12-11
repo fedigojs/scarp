@@ -702,6 +702,23 @@
                 <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
 
                 <span class="b-badges">
+                  {#if ide.getBranchCI(b.name)}
+                    {@const ci = ide.getBranchCI(b.name)!}
+                    <button
+                      type="button"
+                      class="ci-dot"
+                      class:ok={ci.status === "success"}
+                      class:fail={ci.status === "failure"}
+                      class:pend={ci.status === "pending"}
+                      title={`CI (${b.name}): ${ci.summary} — click to open`}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        void ide.openExternalURL(ci.url);
+                      }}
+                    >
+                      {ci.status === "success" ? "✓" : ci.status === "failure" ? "✕" : "●"}
+                    </button>
+                  {/if}
                   {#if b.ahead > 0}
                     <span class="trk out" title={`${b.ahead} unpushed commit(s) to ${b.upstream}`}>↗{b.ahead}</span>
                   {/if}
@@ -746,6 +763,25 @@
                 >
                   <span class="b-icon remote">⑂</span>
                   <span class="b-name remote">{b.name}</span>
+                  {#if ide.getBranchCI(b.name)}
+                    {@const ci = ide.getBranchCI(b.name)!}
+                    <span class="b-badges">
+                      <button
+                        type="button"
+                        class="ci-dot"
+                        class:ok={ci.status === "success"}
+                        class:fail={ci.status === "failure"}
+                        class:pend={ci.status === "pending"}
+                        title={`CI (${b.name}): ${ci.summary} — click to open`}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          void ide.openExternalURL(ci.url);
+                        }}
+                      >
+                        {ci.status === "success" ? "✓" : ci.status === "failure" ? "✕" : "●"}
+                      </button>
+                    </span>
+                  {/if}
                 </div>
               {/each}
             {/if}
@@ -1023,6 +1059,24 @@
                     </span>
                   {/each}
                 </div>
+              {/if}
+
+              {#if ide.getCommitCI(commit.hash)}
+                {@const cci = ide.getCommitCI(commit.hash)!}
+                <button
+                  type="button"
+                  class="ci-dot commit-ci"
+                  class:ok={cci.status === "success"}
+                  class:fail={cci.status === "failure"}
+                  class:pend={cci.status === "pending"}
+                  title={`CI: ${cci.summary} — click to open in GitHub Actions`}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void ide.openExternalURL(cci.url);
+                  }}
+                >
+                  {cci.status === "success" ? "✓" : cci.status === "failure" ? "✕" : "●"}
+                </button>
               {/if}
 
               <span class="c-author">{commit.author}</span>
@@ -1895,5 +1949,55 @@
     border-color: transparent;
     color: var(--on-accent);
     font-weight: 600;
+  }
+
+  .ci-dot {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .ci-dot.ok {
+    color: #5bc985;
+    background: rgba(91, 201, 133, 0.16);
+  }
+
+  .ci-dot.fail {
+    color: #f07178;
+    background: rgba(240, 113, 120, 0.2);
+  }
+
+  .ci-dot.pend {
+    color: #e5c07b;
+    background: rgba(229, 192, 123, 0.18);
+    animation: ci-pulse 1.4s ease-in-out infinite;
+  }
+
+  .ci-dot:hover {
+    filter: brightness(1.25);
+  }
+
+  .ci-dot.commit-ci {
+    margin-right: 4px;
+  }
+
+  @keyframes ci-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
   }
 </style>

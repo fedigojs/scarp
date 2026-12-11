@@ -240,6 +240,18 @@
             >
               <span class="ico tag-ico" class:gold={b.isCurrent}>{b.isCurrent ? "◆" : "⑂"}</span>
               <span class="lbl mono">{b.name}</span>
+              {#if ide.getBranchCI(b.name)}
+                {@const ci = ide.getBranchCI(b.name)!}
+                <span
+                  class="ci-pill"
+                  class:ok={ci.status === "success"}
+                  class:fail={ci.status === "failure"}
+                  class:pend={ci.status === "pending"}
+                  title={`CI: ${ci.summary}`}
+                >
+                  {ci.status === "success" ? "✓" : ci.status === "failure" ? "✕" : "●"}
+                </span>
+              {/if}
               {#if b.ahead > 0}
                 <span class="ab out">↗{b.ahead}</span>
               {/if}
@@ -678,5 +690,32 @@
     font-weight: 600;
     background: var(--accent-fill);
     color: var(--on-accent);
+  }
+
+  .ci-pill {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    font-size: 8.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .ci-pill.ok {
+    color: #5bc985;
+    background: rgba(91, 201, 133, 0.16);
+  }
+
+  .ci-pill.fail {
+    color: #f07178;
+    background: rgba(240, 113, 120, 0.2);
+  }
+
+  .ci-pill.pend {
+    color: #e5c07b;
+    background: rgba(229, 192, 123, 0.18);
   }
 </style>
