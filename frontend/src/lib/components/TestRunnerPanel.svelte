@@ -240,8 +240,8 @@
   }
 
   .tb-btn.primary:hover {
-    background: color-mix(in srgb, var(--green) 32%, transparent);
-    color: var(--text-bright);
+    background: color-mix(in srgb, var(--green) 26%, transparent);
+    color: var(--green);
   }
 
   .tb-btn.danger {

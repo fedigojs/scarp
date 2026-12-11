@@ -203,8 +203,8 @@
   }
 
   .btn.primary kbd {
-    background: rgba(0, 0, 0, 0.16);
-    color: var(--text-muted);
+    background: color-mix(in srgb, var(--on-accent) 14%, transparent);
+    color: var(--on-accent);
     border: none;
   }
 

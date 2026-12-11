@@ -1480,8 +1480,8 @@
   }
 
   .tb-btn.danger:hover {
-    background: color-mix(in srgb, var(--red) 30%, transparent);
-    color: var(--text-bright);
+    background: color-mix(in srgb, var(--red) 24%, transparent);
+    color: var(--red);
   }
 
   .stat-pill {

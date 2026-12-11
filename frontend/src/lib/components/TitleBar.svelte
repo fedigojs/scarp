@@ -498,7 +498,7 @@
     gap: 7px;
     padding: 0 8px;
     border-radius: 5px;
-    background: rgba(14, 16, 19, 0.65);
+    background: color-mix(in srgb, var(--bg-editor) 65%, transparent);
     border: 1px solid var(--border-strong);
     color: var(--text-muted);
     font-size: 11.5px;

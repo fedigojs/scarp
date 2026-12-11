@@ -32,7 +32,7 @@ export interface ResolvedTheme {
   hues: ThemePreset["hues"];
   syntax: ThemeSyntax;
   /** Surfaces text is drawn on; every text color is checked against all. */
-  surfaces: { editor: string; panel: string; elevated: string; hover: string };
+  surfaces: { editor: string; panel: string; elevated: string; hover: string; active: string };
   /** Preset's hand-tuned token values; empty once base colors are overridden. */
   tokens: Record<string, string>;
 }
@@ -98,6 +98,10 @@ export function ensureContrast(fg: string, bgs: string[], ratio: number, dark: b
   return target;
 }
 
+/** Strongest self-tint a chip uses behind its own colored text (e.g. a red
+ *  badge on a 30% red background). */
+const TINT = 0.5;
+
 /** WCAG 2.x AA targets used across the UI. */
 export const CONTRAST = {
   text: 4.5, // body text, labels, syntax tokens, comments
@@ -126,16 +130,27 @@ export function resolveTheme(preset: ThemePreset, o: ThemeOverrides = {}): Resol
     panel,
     elevated: tokens["--bg-elevated"] ?? (dark ? mix(background, foreground, 0.065) : mix(background, "#ffffff", 0.6)),
     hover: tokens["--bg-hover"] ?? mix(background, foreground, dark ? 0.075 : 0.06),
+    active: tokens["--bg-active"] ?? mix(background, foreground, dark ? 0.11 : 0.09),
   };
-  const textBgs = [surfaces.editor, surfaces.panel, surfaces.elevated, surfaces.hover];
+  // Chips and selected rows sit one step above bg-active.
+  const chip = mix(surfaces.active, foreground, 0.05);
+  const textBgs = [surfaces.editor, surfaces.panel, surfaces.elevated, surfaces.hover, surfaces.active, chip];
   const codeBgs = [surfaces.editor, surfaces.panel];
   const readable = (c: string, bgs: string[], r: number = CONTRAST.text) => ensureContrast(c, bgs, r, dark);
 
   const fg = readable(foreground, textBgs, CONTRAST.primary);
   const rawMuted = !bgChanged && !fgChanged && preset.muted ? preset.muted : mix(foreground, background, 0.5);
   const muted = readable(rawMuted, textBgs);
+  // Status colors also sit on chips tinted with themselves (badges, pills,
+  // danger buttons), so they are checked against those tints as well.
+  const tinted = (c: string) => [surfaces.editor, surfaces.elevated, surfaces.hover].map((b) => mix(b, c, TINT));
   const hues = Object.fromEntries(
-    Object.entries(preset.hues).map(([k, v]) => [k, readable(v, textBgs)])
+    Object.entries(preset.hues).map(([k, v]) => {
+      // The tint follows the adjusted color, so settle it in a few passes.
+      let c = v;
+      for (let i = 0; i < 4; i++) c = readable(c, [...textBgs, ...tinted(c)]);
+      return [k, c];
+    })
   ) as unknown as ThemePreset["hues"];
   const baseSyntax = { ...preset.syntax, comment: fgChanged || bgChanged ? rawMuted : preset.syntax.comment };
   const syntax = Object.fromEntries(
@@ -162,7 +177,7 @@ export function themeTokens(t: ResolvedTheme): Record<string, string> {
   const bg = t.background;
   const fg = t.foreground;
   const sf = t.surfaces;
-  const textBgs = [sf.editor, sf.panel, sf.elevated, sf.hover];
+  const textBgs = [sf.editor, sf.panel, sf.elevated, sf.hover, sf.active, mix(sf.active, fg, 0.05)];
   const readable = (c: string, r: number = CONTRAST.text) => ensureContrast(c, textBgs, r, dark);
 
   // Text on a solid accent fill: take whichever of light/dark reads better,
@@ -184,7 +199,7 @@ export function themeTokens(t: ResolvedTheme): Record<string, string> {
     "--bg-elevated": sf.elevated,
     "--bg-input": dark ? mix(bg, "#000000", 0.12) : mix(bg, "#ffffff", 0.7),
     "--bg-hover": sf.hover,
-    "--bg-active": mix(bg, fg, dark ? 0.11 : 0.09),
+    "--bg-active": sf.active,
     "--bg-selection": alpha(t.accent, dark ? 0.24 : 0.22),
     "--bg-selected": alpha(t.accent, 0.18),
 
@@ -200,7 +215,12 @@ export function themeTokens(t: ResolvedTheme): Record<string, string> {
     "--accent-fill": accentFill,
     "--accent-hover": mix(accentFill, onAccent, 0.12),
     "--accent-soft": alpha(t.accent, 0.16),
-    "--accent-text": readable(dark ? mix(t.accent, fg, 0.2) : t.accent),
+    "--accent-text": ensureContrast(
+      dark ? mix(t.accent, fg, 0.2) : t.accent,
+      [...textBgs, mix(sf.elevated, t.accent, TINT), mix(sf.hover, t.accent, TINT)],
+      CONTRAST.text,
+      dark
+    ),
     "--on-accent": onAccent,
     "--on-red": onFill(t.hues.red),
     "--on-green": onFill(t.hues.green),

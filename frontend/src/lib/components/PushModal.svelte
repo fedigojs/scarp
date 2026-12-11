@@ -901,11 +901,11 @@
     padding: 0 16px;
     font-size: 12px;
     font-weight: 500;
-    color: var(--text-bright);
+    color: var(--on-accent);
   }
 
   .sp-main:hover:not(:disabled) {
-    background: var(--accent-fill);
+    background: var(--accent-hover);
   }
 
   .sp-caret {
@@ -914,12 +914,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-left: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent);
-    color: var(--text-bright);
+    border-left: 1px solid color-mix(in srgb, var(--on-accent) 25%, transparent);
+    color: var(--on-accent);
   }
 
   .sp-caret:hover:not(:disabled) {
-    background: var(--accent-fill);
+    background: var(--accent-hover);
   }
 
   .force-menu {
