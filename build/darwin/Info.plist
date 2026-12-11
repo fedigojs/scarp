@@ -14,7 +14,7 @@
         <key>CFBundleVersion</key>
             <string>1.0.3</string>
         <key>CFBundleGetInfoString</key>
-            <string>Scarp — Fast Go + Svelte code editor with JetBrains-grade Git</string>
+            <string>Scarp — Fast Go + Svelte native code editor & IDE</string>
         <key>CFBundleShortVersionString</key>
             <string>1.0.3</string>
         <key>CFBundleIconFile</key>

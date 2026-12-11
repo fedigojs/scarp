@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Name=Scarp
-Comment=Fast Go + Svelte code editor with JetBrains-grade Git
+Comment=Fast Go + Svelte native code editor & IDE
 Exec=/usr/local/bin/scarp %U
 Terminal=false
 Type=Application

@@ -124,7 +124,7 @@
         {/if}
       </div>
 
-      <!-- PyCharm-style Cancel Guard when unresolved conflicts remain -->
+      <!-- Cancel Guard when unresolved conflicts remain -->
       {#if confirmClose}
         <div class="guard-bar">
           <div class="guard-text">

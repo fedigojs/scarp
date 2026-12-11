@@ -131,7 +131,7 @@
     {/if}
   </div>
 
-  <!-- PyCharm-style Background Tasks progress widget in StatusBar -->
+  <!-- Background Tasks progress widget in StatusBar -->
   {#if ide.backgroundTasks.length > 0}
     {@const currentTask = ide.backgroundTasks[ide.backgroundTasks.length - 1]}
     <div class="bg-task-wrap">

@@ -79,7 +79,7 @@ func (s *Service) CheckoutRevision(repoRoot string, hash string) error {
 	return err
 }
 
-// UndoLastCommit performs a soft reset to HEAD~1 (keeps changes staged), just like PyCharm's "Undo Commit...".
+// UndoLastCommit performs a soft reset to HEAD~1 (keeps changes staged) for "Undo Commit...".
 func (s *Service) UndoLastCommit(repoRoot string) error {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
@@ -392,7 +392,7 @@ func (s *Service) PushBranch(repoRoot string, branch string, remote string, targ
 
 // UpdateBranch updates either the currently checked-out branch (via pull --rebase or pull --merge)
 // or a non-current local branch directly from its remote tracking branch (`git fetch <remote> <remoteBranch>:<localBranch>`)
-// without switching branches — matching PyCharm's "Update" action on any branch in Git Log.
+// without switching branches — powers the "Update" action on any branch in Git Log.
 func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, autoStash bool) (string, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
@@ -624,7 +624,7 @@ func countCommitsAhead(root string, base string, target string) int {
 func getUnpushedCommitSet(root string) map[string]bool {
 	res := make(map[string]bool)
 	// Commits reachable from local branches that are NOT reachable from any remote-tracking ref.
-	// Even when no remote is configured yet, local commits are unpushed (matches PyCharm's log highlight).
+	// Even when no remote is configured yet, local commits are marked unpushed in the log.
 	out, _, err := runGit(root, "", "rev-list", "--branches", "--not", "--remotes")
 	if err != nil {
 		return res

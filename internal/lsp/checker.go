@@ -187,7 +187,7 @@ func runPythonCheck(wsRoot string) (string, map[string][]Diagnostic) {
 			byFile := make(map[string][]Diagnostic)
 			for _, e := range entries {
 				sev := "warning"
-				if e.Code == "" || strings.HasPrefix(e.Code, "E9") || strings.HasPrefix(e.Code, "F8") || strings.HasPrefix(e.Code, "F6") {
+				if e.Code == "" || e.Code == "invalid-syntax" || strings.Contains(e.Code, "syntax") || strings.HasPrefix(e.Code, "E9") || strings.HasPrefix(e.Code, "F8") || strings.HasPrefix(e.Code, "F6") {
 					sev = "error"
 				}
 				msg := e.Message

@@ -3,8 +3,8 @@ package git
 import "strings"
 
 const (
-	colorUnpushed   = 0 // Teal/cyan: local unpushed commits (matches PyCharm HEAD ahead of origin)
-	colorMainPushed = 1 // Indigo/purple: pushed main / base branch (matches PyCharm origin/main)
+	colorUnpushed   = 0 // Teal/cyan: local unpushed commits ahead of origin
+	colorMainPushed = 1 // Indigo/purple: pushed main / base branch (origin/main)
 	colorIncoming   = 4 // Sky blue: incoming commits on tracked upstream (matches ↙ blue)
 )
 
@@ -23,7 +23,7 @@ func hasNonHeadBranchRef(refs []CommitRef) bool {
 	return false
 }
 
-// computeGraphLanes assigns vertical lane indices, row-to-row edges, and PyCharm-style
+// computeGraphLanes assigns vertical lane indices, row-to-row edges, and segmented
 // branch color segments for chronological/topological commit logs.
 func computeGraphLanes(commits []CommitEntry) {
 	type laneSlot struct {

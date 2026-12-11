@@ -47,7 +47,7 @@ type snapshotMeta struct {
 	Hash      string `json:"hash"`
 }
 
-// Service persists JetBrains-style Local History snapshots on every file save.
+// Service persists Local History snapshots on every file save.
 type Service struct {
 	mu      sync.Mutex
 	baseDir string
@@ -68,7 +68,7 @@ func newServiceWithDir(dir string) *Service {
 	return &Service{baseDir: dir}
 }
 
-// PutLabel records a named Local History checkpoint for relPath (like PyCharm's "Put Label..."),
+// PutLabel records a named Local History checkpoint for relPath ("Put Label..."),
 // even if the file content matches the previous snapshot.
 func (s *Service) PutLabel(workspaceRoot string, relPath string, label string) error {
 	if strings.TrimSpace(workspaceRoot) == "" || strings.TrimSpace(relPath) == "" {

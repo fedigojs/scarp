@@ -223,7 +223,7 @@
         }
       }}
     >
-      <!-- Centered PyCharm-style dialog titlebar -->
+      <!-- Centered dialog titlebar -->
       <div class="header">
         <div class="header-spacer"></div>
         <h3>Push Commits to {projectName}</h3>
@@ -406,7 +406,7 @@
         </div>
       </div>
 
-      <!-- PyCharm Footer: Push tags on left, Cancel + Split Push button on right -->
+      <!-- Footer: Push tags on left, Cancel + Split Push button on right -->
       <div class="footer">
         <div class="tags-opt">
           <label class="tags-check">
@@ -881,7 +881,7 @@
     background: var(--border-strong);
   }
 
-  /* PyCharm Split Push Button */
+  /* Split Push Button */
   .split-push-wrap {
     position: relative;
   }

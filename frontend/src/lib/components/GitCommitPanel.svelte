@@ -451,7 +451,7 @@
         {/if}
       </div>
 
-      <!-- Unversioned Files (PyCharm-style separate section) -->
+      <!-- Unversioned Files (separate section) -->
       {#if unversionedFiles.length > 0}
         <div class="group">
           <div class="group-hdr">
@@ -514,7 +514,7 @@
       {/if}
     </div>
 
-    <!-- JetBrains-style bottom Commit composer -->
+    <!-- Bottom Commit composer -->
     {#if ide.activeProject}
       <div class="composer">
         <label class="amend-row">

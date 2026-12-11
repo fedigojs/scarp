@@ -10,7 +10,7 @@ version: ${VERSION}
 section: "devel"
 priority: "optional"
 maintainer: "Igor Fedianin <fedigojs@users.noreply.github.com>"
-description: "Fast Go + Svelte native code editor & IDE with JetBrains-grade Git"
+description: "Fast Go + Svelte native code editor & IDE with built-in Git"
 vendor: "Scarp"
 homepage: "https://github.com/fedigojs/scarp"
 license: "MIT"

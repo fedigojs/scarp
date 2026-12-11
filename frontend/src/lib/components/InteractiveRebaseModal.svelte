@@ -453,7 +453,7 @@
       }}
       onkeydown={handleModalKeydown}
     >
-      <!-- PyCharm Centered Header -->
+      <!-- Centered Modal Header -->
       <div class="header">
         <div class="header-spacer"></div>
         <h3>Rebasing Commits</h3>
@@ -620,7 +620,7 @@
                   dragOverIndex = null;
                 }}
               >
-                <!-- PyCharm vertical commit graph rail -->
+                <!-- Vertical commit graph rail -->
                 <span class="rail" aria-hidden="true">
                   <svg viewBox="0 0 18 24" width="18" height="24">
                     {#if idx > 0}

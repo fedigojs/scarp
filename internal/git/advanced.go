@@ -24,7 +24,7 @@ type ConflictChunk struct {
 	TheirsText string `json:"theirsText"`
 }
 
-// ConflictContext describes the active rebase/merge/cherry-pick state and human-readable side labels (like PyCharm).
+// ConflictContext describes the active rebase/merge/cherry-pick state and human-readable side labels.
 type ConflictContext struct {
 	State         string `json:"state"` // "rebasing" | "merging" | "cherry-picking" | "normal"
 	OursLabel     string `json:"oursLabel"`
@@ -77,7 +77,7 @@ type RebasePlan struct {
 	Items    []RebaseTodoItem `json:"items"`
 }
 
-// GetConflictContext returns rich rebase/merge step info and clear side labels (matching PyCharm).
+// GetConflictContext returns rich rebase/merge step info and clear side labels.
 func (s *Service) GetConflictContext(repoRoot string) (*ConflictContext, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
@@ -591,7 +591,7 @@ func (s *Service) AcceptConflictSide(repoRoot string, relPath string, side strin
 	return err
 }
 
-// GetRebaseTodoFromCommit prepares an interactive rebase starting AT commitHash (inclusive, like PyCharm's "Interactively Rebase from Here...").
+// GetRebaseTodoFromCommit prepares an interactive rebase starting AT commitHash (inclusive, "Interactively Rebase from Here...").
 func (s *Service) GetRebaseTodoFromCommit(repoRoot string, commitHash string) (*RebasePlan, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
@@ -874,7 +874,7 @@ func (s *Service) RebaseOnto(repoRoot string, upstream string) (string, error) {
 	return "ok", nil
 }
 
-// CheckoutAndRebase checks out branch and rebases it onto ontoRef (PyCharm's "Checkout and Rebase onto '<current>'").
+// CheckoutAndRebase checks out branch and rebases it onto ontoRef ("Checkout and Rebase onto '<current>'").
 func (s *Service) CheckoutAndRebase(repoRoot string, branch string, ontoRef string) (string, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {

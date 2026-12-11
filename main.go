@@ -99,7 +99,7 @@ func main() {
 
 	app := application.New(application.Options{
 		Name:        "Scarp",
-		Description: "Fast Go + Svelte code editor with JetBrains-grade Git",
+		Description: "Fast Go + Svelte native code editor & IDE with built-in Git",
 		Icon:        appIcon,
 		Services: []application.Service{
 			application.NewService(wsService),
@@ -146,7 +146,7 @@ func main() {
 
 	app.Menu.SetApplicationMenu(buildMenu(app))
 
-	// Native macOS app deactivation / hide hooks -> guaranteed PyCharm-style Autosave on focus change!
+	// Native macOS app deactivation / hide hooks -> guaranteed background Autosave on focus change!
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidResignActive, func(_ *application.ApplicationEvent) {
 		app.Event.Emit(eventFocusLost, "app-resign")
 	})

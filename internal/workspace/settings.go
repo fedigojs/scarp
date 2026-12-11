@@ -22,7 +22,7 @@ type AppSettings struct {
 	TrimTrailingWhitespace bool    `json:"trimTrailingWhitespace"`
 	EnsureFinalNewline     bool    `json:"ensureFinalNewline"`
 
-	// Autosave (PyCharm-style)
+	// Autosave
 	AutoSaveOnFocusChange bool `json:"autoSaveOnFocusChange"` // save on app blur / minimize / tab, project or terminal switch
 	AutoSaveOnIdle        bool `json:"autoSaveOnIdle"`        // save after idle delay without stealing focus
 	AutoSaveIdleSeconds   int  `json:"autoSaveIdleSeconds"`   // 1..60 seconds (default 2)
@@ -48,7 +48,7 @@ type AppSettings struct {
 	LightThemeColors ThemeColors `json:"lightThemeColors"` // per-color overrides on top of LightTheme
 	DarkThemeColors  ThemeColors `json:"darkThemeColors"`  // per-color overrides on top of DarkTheme
 
-	// Tool window stripes (PyCharm-style): which button sits on which stripe, in order
+	// Tool window stripes: which button sits on which stripe, in order
 	ToolWindowLayout ToolWindowLayout `json:"toolWindowLayout"`
 }
 
@@ -107,11 +107,11 @@ type ThemeColors struct {
 	Accent     string `json:"accent"`
 }
 
-// DefaultSettings returns sensible, PyCharm-inspired defaults.
+// DefaultSettings returns sensible editor & IDE defaults.
 func DefaultSettings() AppSettings {
 	return AppSettings{
 		EditorFontSize:         13,
-		EditorFontFamily:       "JetBrains Mono, SF Mono, Menlo, monospace",
+		EditorFontFamily:       "SF Mono, Menlo, Monaco, Consolas, monospace",
 		EditorLineHeight:       1.5,
 		TabSize:                2,
 		InsertSpaces:           true,

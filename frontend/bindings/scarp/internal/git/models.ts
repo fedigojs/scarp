@@ -15,7 +15,7 @@ export interface BlameLine {
 }
 
 /**
- * BranchInfo describes a local or remote Git branch with PyCharm-style tracking & merge status.
+ * BranchInfo describes a local or remote Git branch with tracking & merge status.
  */
 export interface BranchInfo {
     "name": string;
@@ -150,7 +150,7 @@ export interface ConflictChunk {
 }
 
 /**
- * ConflictContext describes the active rebase/merge/cherry-pick state and human-readable side labels (like PyCharm).
+ * ConflictContext describes the active rebase/merge/cherry-pick state and human-readable side labels.
  */
 export interface ConflictContext {
     /**
@@ -180,7 +180,7 @@ export interface ConflictFile {
 }
 
 /**
- * ConsoleEntry records one Git CLI command execution for PyCharm's Git Console tab.
+ * ConsoleEntry records one Git CLI command execution for the Git Console tab.
  */
 export interface ConsoleEntry {
     "id": number;
@@ -261,7 +261,7 @@ export interface GraphEdge {
 }
 
 /**
- * GutterHunk represents a single added, modified, or deleted line range in the editor gutter (like PyCharm VCS markers).
+ * GutterHunk represents a single added, modified, or deleted line range in the editor gutter.
  */
 export interface GutterHunk {
     /**

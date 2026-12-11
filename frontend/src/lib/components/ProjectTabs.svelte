@@ -84,7 +84,7 @@
 {/if}
 
 <style>
-  /* Native macOS / PyCharm window-tab strip */
+  /* Native macOS window-tab strip */
   .project-bar {
     height: 33px;
     background: var(--bg-elevated);

@@ -41,7 +41,7 @@
 
 <header class="titlebar" class:is-mac={isMac}>
   <div class="left">
-    <!-- PyCharm-style Project Switcher widget right after macOS traffic lights -->
+    <!-- Project Switcher widget right after macOS traffic lights -->
     <div class="proj-menu-wrap">
       <button
         type="button"
@@ -138,7 +138,7 @@
       {/if}
     </div>
 
-    <!-- PyCharm-style borderless Branch widget -> opens BranchPopup -->
+    <!-- Borderless Branch widget -> opens BranchPopup -->
     {#if ide.gitStatus?.isRepo}
       <button
         bind:this={branchBtnEl}

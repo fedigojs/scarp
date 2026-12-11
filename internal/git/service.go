@@ -14,7 +14,7 @@ import (
 	"scarp/internal/workspace"
 )
 
-// Service exposes JetBrains-style Git operations over the native `git` CLI.
+// Service exposes full-featured Git operations over the native `git` CLI.
 type Service struct{}
 
 // NewService creates a new Git Service.
@@ -596,7 +596,7 @@ func (s *Service) GetAuthors(repoRoot string) ([]string, error) {
 	return authors, nil
 }
 
-// GetLog returns topological commit history with computed SVG graph lanes and PyCharm-style filters.
+// GetLog returns commit history with computed SVG graph lanes and rich filters.
 func (s *Service) GetLog(
 	repoRoot string,
 	branchFilter string,
@@ -731,7 +731,7 @@ func (s *Service) GetLog(
 		})
 	}
 
-	// Mark all commits reachable from HEAD so the graph & UI can highlight the current branch like PyCharm.
+	// Mark all commits reachable from HEAD so the graph & UI can highlight the current branch.
 	if headHash != "" {
 		onHead := map[string]bool{headHash: true}
 		for i := range commits {

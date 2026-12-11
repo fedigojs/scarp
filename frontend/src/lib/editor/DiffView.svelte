@@ -369,7 +369,7 @@
     min-height: 100%;
   }
 
-  /* Clean PyCharm-style diff backgrounds instead of CodeMirror Merge's default text underlines */
+  /* Clean diff backgrounds instead of CodeMirror Merge's default text underlines */
   .merge-host :global(.cm-changedText),
   .merge-host :global(.cm-deletedText) {
     background: transparent !important;

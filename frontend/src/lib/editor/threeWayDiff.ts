@@ -1,4 +1,4 @@
-// True 3-way line diff & alignment engine for JetBrains-style Merge Window.
+// True 3-way line diff & alignment engine for the 3-Way Merge Window.
 // Computes minimal Myers/LCS diffs for (base -> left) and (base -> right),
 // merges overlapping base intervals into ordered MergeRegion segments, and
 // gracefully handles add/add conflicts (when base is empty).
@@ -227,7 +227,7 @@ function buildPlanFromRegions(
     } else if (r.kind === "bothSame") {
       centerLines.push(...r.leftLines);
     } else {
-      // Unresolved hunks start with Base lines (pure JetBrains 3-way merge behavior: zero conflict markers!)
+      // Unresolved hunks start with Base lines (clean 3-way merge behavior: zero conflict markers)
       centerLines.push(...r.baseLines);
     }
     initialCenterRanges.push({ start, end: centerLines.length });

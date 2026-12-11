@@ -3,7 +3,7 @@ package git
 import "testing"
 
 func TestComputeGraphLanesColorSegmentation(t *testing.T) {
-	// Simulate PyCharm scenario:
+	// Simulate unpushed main ahead of origin/main plus a side branch:
 	//   c4 (HEAD -> main, unpushed) -> c3 (unpushed) -> c2 (origin/main, pushed) -> c1 (v1.0.2, pushed)
 	//   plus side branch t1 (origin/test) forked from c1!
 	commits := []CommitEntry{

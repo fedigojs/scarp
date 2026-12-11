@@ -25,7 +25,7 @@ type FileChange struct {
 	Conflicted  bool   `json:"conflicted"`
 }
 
-// BranchInfo describes a local or remote Git branch with PyCharm-style tracking & merge status.
+// BranchInfo describes a local or remote Git branch with tracking & merge status.
 type BranchInfo struct {
 	Name            string `json:"name"`
 	FullName        string `json:"fullName"`

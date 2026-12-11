@@ -227,7 +227,7 @@
     let oldCount: number;
     let newCount: number;
     if (alreadyAppliedOther) {
-      // Append this side right after the already-applied opposite side (PyCharm Left+Right or Right+Left!)
+      // Append this side right after the already-applied opposite side (Left+Right or Right+Left)
       replaceCenterLineRange(resultView, h.cEnd, h.cEnd, sideLines);
       oldCount = h.cEnd - h.cStart;
       newCount = oldCount + sideLines.length;
@@ -856,7 +856,7 @@
     aria-label={`Merge Revisions for ${fileName}`}
     tabindex="-1"
   >
-    <!-- Window Title Bar (double-click to maximize/restore just like macOS/JetBrains) -->
+    <!-- Window Title Bar (double-click to maximize/restore) -->
     <div
       class="win-hdr"
       role="presentation"
@@ -927,7 +927,7 @@
       </div>
     </div>
 
-    <!-- JetBrains Merge Action Toolbar -->
+    <!-- Merge Action Toolbar -->
     <div class="toolbar">
       <div class="tb-group">
         <button

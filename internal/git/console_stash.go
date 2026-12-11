@@ -10,7 +10,7 @@ import (
 	"scarp/internal/workspace"
 )
 
-// ConsoleEntry records one Git CLI command execution for PyCharm's Git Console tab.
+// ConsoleEntry records one Git CLI command execution for the Git Console tab.
 type ConsoleEntry struct {
 	ID      int    `json:"id"`
 	Time    string `json:"time"`

@@ -34,7 +34,7 @@
   $effect(() => {
     if (expandSignal) {
       // Keep the synthetic root node expanded on collapse-all if depth === 0 and root has a label?
-      // Actually in PyCharm collapse-all collapses subdirs under root, or all dirs:
+      // Collapse-all collapses subdirectories under root:
       collapsed = expandSignal.mode === "collapse" && depth > 0;
     }
   });

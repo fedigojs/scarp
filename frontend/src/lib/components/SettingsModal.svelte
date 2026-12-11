@@ -50,10 +50,10 @@
   }
 
   const FONT_PRESETS = [
-    { label: "JetBrains Mono", value: "JetBrains Mono, SF Mono, Menlo, monospace" },
-    { label: "SF Mono", value: "SF Mono, Menlo, Monaco, monospace" },
-    { label: "Menlo", value: "Menlo, Monaco, monospace" },
-    { label: "Fira Code", value: "Fira Code, JetBrains Mono, monospace" },
+    { label: "SF Mono", value: "SF Mono, Menlo, Monaco, Consolas, monospace" },
+    { label: "Menlo", value: "Menlo, Monaco, Consolas, monospace" },
+    { label: "Fira Code", value: "Fira Code, SF Mono, Menlo, monospace" },
+    { label: "System Monospace", value: "ui-monospace, SF Mono, Menlo, monospace" },
   ];
 
   let s = $derived(ide.settings);
@@ -453,7 +453,7 @@
               />
             </div>
 
-            <div class="sub-hdr">Autosave (PyCharm-style)</div>
+            <div class="sub-hdr">Autosave</div>
 
             <div class="row">
               <div class="r-info">

@@ -471,7 +471,7 @@ class IDEStore {
     this.toolLayout = next;
     this.reconcilePanes();
     if (paneTool && wasOpen) {
-      // An open tool window moves with its button, as in PyCharm.
+      // An open tool window moves with its button along the stripe.
       this.sidebarTool = paneTool;
       this.sidebarVisible = true;
     }
@@ -588,7 +588,7 @@ class IDEStore {
   profileReport = $state<ProfileReport | null>(null);
   settings = $state<AppSettings>({
     editorFontSize: 13,
-    editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
+    editorFontFamily: "SF Mono, Menlo, Monaco, Consolas, monospace",
     editorLineHeight: 1.5,
     tabSize: 2,
     insertSpaces: true,
@@ -628,7 +628,7 @@ class IDEStore {
   gitBusy = $state<boolean>(false);
   searchBusy = $state<boolean>(false);
 
-  // Status, notifications & background tasks (PyCharm-style)
+  // Status, notifications & background tasks
   toast = $state<string | null>(null);
   activity = $state<ActivityItem[]>([]);
   notifications = $state<NotificationItem[]>([]);
@@ -1319,7 +1319,7 @@ class IDEStore {
       this.refreshGitFor(project),
       this.restoreProjectTabs(project),
     ]);
-    // PyCharm-style background symbol indexing so Cmd+Click and Double Shift are instant (< 2ms).
+    // Background symbol indexing so Cmd+Click and Double Shift are instant (< 2ms).
     void this.indexProjectSymbols(project);
   }
 

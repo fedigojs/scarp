@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
+func TestGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 	// Create a bare remote repo + a working clone so we can test real pushed vs unpushed tracking!
 	bare := t.TempDir()
 	if _, err := runGitOK(bare, "init", "--bare", "-b", "main"); err != nil {

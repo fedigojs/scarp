@@ -101,7 +101,7 @@
 
     term = new Terminal({
       cursorBlink: true,
-      fontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
+      fontFamily: "SF Mono, Menlo, Monaco, Consolas, monospace",
       fontSize: ide.settings.terminalFontSize || 12,
       lineHeight: 1.35,
       theme: terminalTheme(theme.current),

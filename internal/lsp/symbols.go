@@ -13,7 +13,7 @@ import (
 	"unicode"
 )
 
-// NavigateResult is returned by NavigateSymbol (JetBrains-style "Go to Declaration or Usages").
+// NavigateResult is returned by NavigateSymbol ("Go to Declaration or Usages").
 type NavigateResult struct {
 	Kind      string              `json:"kind"` // "definition" | "usages" | "none"
 	Symbol    string              `json:"symbol"`
@@ -57,7 +57,7 @@ var navKeywords = map[string]bool{
 	"public": true, "private": true, "protected": true, "readonly": true,
 }
 
-// NavigateSymbol performs JetBrains-style "Go to Declaration" at 0-based (line0, char0):
+// NavigateSymbol performs "Go to Declaration" at 0-based (line0, char0):
 // 1. Tries running LSP textDocument/definition first.
 // 2. Traces full qualifier chains (`a.b.c.symbol`) & imports of the current file
 //    (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)

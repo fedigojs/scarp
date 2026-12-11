@@ -283,7 +283,7 @@
   let lastShiftTapAt = 0;
 
   function handleGlobalKeydown(e: KeyboardEvent) {
-    // PyCharm-style Double Shift -> Search Everywhere
+    // Double Shift -> Search Everywhere
     if (e.key === "Shift" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
       const now = Date.now();
       if (now - lastShiftTapAt < 340) {
@@ -318,7 +318,7 @@
       }
     }
 
-    // Debugger stepping shortcuts when paused (PyCharm defaults: F8 Step Over, F7 Step Into, Shift+F8 Step Out, F9 Resume)
+    // Debugger stepping shortcuts when paused (F8 Step Over, F7 Step Into, Shift+F8 Step Out, F9 Resume)
     if (ide.debugState === "paused" && !ide.activeConflict) {
       if (e.key === "F8" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
@@ -439,7 +439,7 @@
     } else if (key === "b") {
       const target = e.target as HTMLElement | null;
       if (target?.closest(".cm-editor")) {
-        // Inside the editor, let Cmd+B perform PyCharm-style Go to Declaration / Usages
+        // Inside the editor, let Cmd+B perform Go to Declaration / Usages
         return;
       }
       e.preventDefault();

@@ -173,7 +173,7 @@ export interface IndexStats {
 }
 
 /**
- * NavigateResult is returned by NavigateSymbol (JetBrains-style "Go to Declaration or Usages").
+ * NavigateResult is returned by NavigateSymbol ("Go to Declaration or Usages").
  */
 export interface NavigateResult {
     /**
@@ -263,7 +263,7 @@ export interface ServerStatus {
 
 /**
  * WorkspaceSymbolEntry represents a function, method, class, or type found across the workspace
- * (used by PyCharm-style Double Shift Search Everywhere -> All / Symbols).
+ * (used by Double Shift Search Everywhere -> All / Symbols).
  */
 export interface WorkspaceSymbolEntry {
     "name": string;

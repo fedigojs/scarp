@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// GutterHunk represents a single added, modified, or deleted line range in the editor gutter (like PyCharm VCS markers).
+// GutterHunk represents a single added, modified, or deleted line range in the editor gutter.
 type GutterHunk struct {
 	Kind      string   `json:"kind"`      // "added" | "modified" | "deleted"
 	StartLine int      `json:"startLine"` // 1-based inclusive
@@ -17,7 +17,7 @@ type GutterHunk struct {
 	Patch     string   `json:"patch"`     // unified=0 patch for single-hunk revert
 }
 
-// GetFileGutter computes PyCharm-style VCS gutter hunks comparing HEAD to the working tree file.
+// GetFileGutter computes VCS gutter hunks comparing HEAD to the working tree file.
 func (s *Service) GetFileGutter(repoRoot string, relPath string) ([]GutterHunk, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {

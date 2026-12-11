@@ -255,7 +255,7 @@
     return exts;
   }
 
-  // JetBrains-style Cmd+Hover link underline for Go to Declaration / Usages
+  // Cmd+Hover link underline for Go to Declaration / Usages
   const setCmdLinkEffect = StateEffect.define<{ from: number; to: number } | null>();
   const cmdLinkMark = Decoration.mark({ class: "cm-scarp-cmd-link" });
   const cmdLinkField = StateField.define<DecorationSet>({
@@ -367,10 +367,10 @@
       EditorView.theme({
         "&": {
           fontSize: `${s.editorFontSize || 13}px`,
-          fontFamily: s.editorFontFamily || "JetBrains Mono, SF Mono, Menlo, monospace",
+          fontFamily: s.editorFontFamily || "SF Mono, Menlo, Monaco, Consolas, monospace",
         },
         ".cm-content": {
-          fontFamily: s.editorFontFamily || "JetBrains Mono, SF Mono, Menlo, monospace",
+          fontFamily: s.editorFontFamily || "SF Mono, Menlo, Monaco, Consolas, monospace",
           lineHeight: String(lh),
         },
         ".cm-line": {
@@ -1406,7 +1406,7 @@
     flex-shrink: 0;
   }
 
-  /* PyCharm-style Git Gutter Bars */
+  /* Git Gutter Bars */
   .editor-host :global(.cm-scarp-vcs) {
     width: 6px;
     min-width: 6px;

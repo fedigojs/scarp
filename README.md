@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A fast, lightweight native code editor &amp; IDE built with Go, Wails v3, and Svelte 5.</strong><br/>
-  JetBrains-grade Git &amp; 3-Way Merge, Remote SSH projects, Docker Services, Split Terminals, and an isolated built-in LSP manager — in ~150 MB of RAM.
+  First-class Git &amp; 3-Way Merge, Remote SSH projects, Docker Services, Split Terminals, and an isolated built-in LSP manager — in ~150 MB of RAM.
 </p>
 
 <p align="center">
@@ -21,19 +21,19 @@
 
 ## Why Scarp?
 
-Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git tooling (Interactive Rebase, 3-Way Merge, Commit trees, Local History) at the cost of heavy JVM memory usage and subscriptions, while **Electron-based editors** consume gigabytes of RAM and ship minimal Git UIs.
+Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Git tooling (Interactive Rebase, 3-Way Merge, Commit trees, Local History) at the cost of high memory usage and slow startup, while browser-runtime editors consume gigabytes of RAM and ship minimal Git UIs.
 
 **Scarp** combines a native Go backend with a thin Svelte 5 + CodeMirror 6 frontend inside the OS WebView (no bundled Chromium, no JVM):
 
 - **~150 MB RAM footprint** across multiple open projects, with a live built-in **Memory & Storage Diagnostics** screen.
-- **JetBrains New UI Dark** ergonomics, keyboard shortcuts, multi-project tabs, and zero-telemetry local-first design.
+- **Focused modern dark & light ergonomics**, familiar keyboard shortcuts, multi-project tabs, and zero-telemetry local-first design.
 - **Built for daily backend, frontend, and DevOps work** — local repos, Remote SSH servers, and Docker Compose stacks side by side.
 
 ---
 
 ## Features
 
-### JetBrains-Grade Git & Version Control
+### First-Class Git & Version Control
 - **3-Pane Git Log (`⌘9`)** — Branch rail (Local, Remote, Tags) with ahead/behind/merged badges, commit graph with `HEAD` indicator and unpushed commit tint, changed files tree, and side-by-side commit diffs. Filter by branch, author, date, path, hash, regex, or case sensitivity.
 - **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers):
   - Smooth interactive **SVG Bezier connector ribbons** between Left↔Result and Result↔Right.
@@ -48,7 +48,7 @@ Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git t
 
 ### Code Editor & Navigation
 - **CodeMirror 6 Editor** — Syntax highlighting for Go, Python, TypeScript/JS, JSX/TSX, Svelte, Rust, HTML, CSS, JSON, YAML, SQL, Markdown, plus DevOps & config files (**Shell**, **Dockerfile**, **TOML**, **Nginx**, **`.env`/INI**, **Makefile**, **XML/SVG/plist**, **Diff/Patch**).
-- **PyCharm-Style Editing** — Vertical **Indent Guides**, `Alt+Click` multicursor, `⌘D` duplicate line, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌘R` Find & Replace, `⌃G` select next occurrence, `⇧⌘U` toggle case, smart `⌘/` comments, and a full editor right-click context menu.
+- **Ergonomic Code Editing** — Vertical **Indent Guides**, `Alt+Click` multicursor, `⌘D` duplicate line, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌘R` Find & Replace, `⌃G` select next occurrence, `⇧⌘U` toggle case, smart `⌘/` comments, and a full editor right-click context menu.
 - **Code Formatting (`⌥⌘L`)** — Built-in JSON formatter plus automatic detection of `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt` (project-local, Scarp-managed, or system).
 - **Fast Code Intelligence & Quick Fixes (`⌥↵`)** — Parallel in-memory workspace symbol indexer for instant **`⌘Click` / `⌘B` Go-to-Declaration** (import- and re-export-aware for Python, TypeScript, and Go), **Quick Fix & Auto-Import (`⌥↵`)** (LSP Code Actions + instant index-based auto-imports), **Find Usages (`⇧F12`)**, **File Structure (`⌘F12`)**, **Navigate Back/Forward (`⌘[` / `⌘]`)**, and **Search Everywhere (`Double ⇧`)**.
 - **Smart Refactoring** — **Rename Symbol (`⇧F6`)**, **Extract Function / Method (`⌥⌘M`)** with automatic parameter & return-value inference, **Extract Variable (`⌥⌘V`)**, and **Move Symbol to File (`F6`)** with automatic import insertion.
@@ -56,10 +56,10 @@ Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git t
 - **Visual Debugger (Go, Python, TypeScript/JS)** — Click the editor gutter to set red breakpoints, step through **Go** (`dlv` via DAP), **Python** (`debugpy` via DAP), and **TypeScript/JavaScript** (native Node.js V8 Inspector CDP with `--experimental-strip-types` — zero extra adapter install!) apps & tests (`F8` Step Over, `F7` Step Into, `⇧F8` Step Out, `F9` Continue), inspect Call Stack frames, expand Local Variables, and evaluate expressions live in the **Debug** panel.
 - **Project-Wide Code Error Checker (Go, Python, TypeScript)** — One-click full-workspace error scan in the **Problems** panel (`▶ Check Project Errors`, or targeted `Go` / `Py` / `TS` checks) running `go vet ./...`, Python `ruff` / `pyright` / stdlib `ast.parse`, and TypeScript `tsc --noEmit`, feeding diagnostics directly into the **Problems** list and inline editor squiggles.
 - **Built-in CPU & Memory Profiler (Go, Python, TypeScript/JS)** — Profile the active file or test right from the **Profiler** bottom panel or editor context menu using Go `pprof` (`-cpuprofile` / `-memprofile`), Python stdlib `cProfile` & `tracemalloc`, and Node.js V8 `--cpu-prof` & `--heap-prof`, complete with Self/Total heat bars, `My Code` filtering, sorting, and one-click `file:line` jump to hotspots.
-- **Rich Diagrams, Markdown & Media Preview** — PyCharm-style **`Code | Split | Preview`** live view for **PlantUML** (`.puml`, `.plantuml`, `.iuml` via local `plantuml`+Graphviz with native Dark/Light mode, Pan/Zoom, and SVG/PNG export + automatic server fallback), **Mermaid** (`.mmd`, `.mermaid`), **Markdown** (`.md` with full GFM, relative images, clickable workspace links, and embedded live PlantUML/Mermaid code blocks), **SVG**, plus a native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with Pan/Zoom & transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
+- **Rich Diagrams, Markdown & Media Preview** — Integrated **`Code | Split | Preview`** live view for **PlantUML** (`.puml`, `.plantuml`, `.iuml` via local `plantuml`+Graphviz with native Dark/Light mode, Pan/Zoom, and SVG/PNG export + automatic server fallback), **Mermaid** (`.mmd`, `.mermaid`), **Markdown** (`.md` with full GFM, relative images, clickable workspace links, and embedded live PlantUML/Mermaid code blocks), **SVG**, plus a native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with Pan/Zoom & transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
 - **Split Editor (`⌘\`) & Multi-Row File Tabs** — Live content sync when the same file is open in both panes; optional multi-row tab bar so open files never disappear off-screen.
 - **Global Search & Replace (`⇧⌘F`)** — Regex, case-sensitive, and glob-filtered search/replace across local and remote projects.
-- **PyCharm-Style Autosave** — Silent background save on native macOS app focus-loss/minimize, tab/project switch, before Git operations, and on typing idle (all configurable in Settings).
+- **Automatic Background Autosave** — Silent background save on native app focus-loss/minimize, tab/project switch, before Git operations, and on typing idle (all configurable in Settings).
 - **Interactive StatusBar** — Clickable Git branch, Problems counter, LSP status, `Ln/Col` (`Go to Line`), Indentation cycler (`Spaces: 2/4`, `Tabs: 4`), `Wrap` toggle, background task progress bar, and live RAM meter.
 
 ### Built-in Languages & Tools Manager

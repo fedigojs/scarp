@@ -15,7 +15,7 @@
     </div>
 
     {#if !hasWorkspace}
-      <p class="tagline">Go + Svelte code editor with JetBrains-style Git.</p>
+      <p class="tagline">Fast native Go + Svelte code editor &amp; IDE.</p>
 
       <div class="actions">
         <button type="button" class="btn primary" onclick={() => ide.openFolderDialog()}>

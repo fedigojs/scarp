@@ -9,7 +9,7 @@ import (
 )
 
 // WorkspaceSymbolEntry represents a function, method, class, or type found across the workspace
-// (used by PyCharm-style Double Shift Search Everywhere -> All / Symbols).
+// (used by Double Shift Search Everywhere -> All / Symbols).
 type WorkspaceSymbolEntry struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"` // "function" | "method" | "class" | "type" | "const"
@@ -889,7 +889,7 @@ func resolveGoImport(workspaceRoot, filePath, content, symbol, qualifier string)
 // ==================== Workspace Symbol Search (Double Shift) ====================
 
 // SearchWorkspaceSymbols searches the in-memory workspace symbol index for functions, methods, classes, and types.
-// Powers PyCharm-style Search Everywhere (Double Shift -> All / Symbols) in < 2ms!
+// Powers Search Everywhere (Double Shift -> All / Symbols) in < 2ms!
 func (s *Service) SearchWorkspaceSymbols(workspaceRoot string, query string, limit int) ([]WorkspaceSymbolEntry, error) {
 	if strings.TrimSpace(query) == "" {
 		return []WorkspaceSymbolEntry{}, nil

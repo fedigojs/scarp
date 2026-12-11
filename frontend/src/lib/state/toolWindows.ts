@@ -1,4 +1,4 @@
-// PyCharm-style tool window stripes: every tool window button sits on one of
+// Tool window stripes: every tool window button sits on one of
 // four stripes (left top / left bottom / right top / right bottom) and can be
 // dragged between them. Panel tools (Project, Search, Commit, Remote) open in
 // the side pane of the stripe's side; bottom tools (Terminal, Docker, Git Log,

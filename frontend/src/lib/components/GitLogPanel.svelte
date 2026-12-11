@@ -12,7 +12,7 @@
 
   const LANE_COLORS = $derived.by(() => {
     const isLight = theme.current.kind === "light";
-    // PyCharm-inspired high-contrast graph palette:
+    // High-contrast branch graph palette:
     // 0: Teal (local unpushed HEAD)  1: Indigo (pushed origin/main base)
     // 2: Lime green (side branch 1)  3: Amber/orange (side branch 2)
     // 4: Sky blue (incoming remote)  5: Coral pink  6: Gold  7: Violet
@@ -202,7 +202,7 @@
     ide.notify(`Copied ${hash.slice(0, 8)}`);
   }
 
-  // Build PyCharm-style compressed directory tree for changed files
+  // Build compressed directory tree for changed files
   function buildFileTree(files: CommitFileChange[]): FileTreeGroup {
     interface RawNode {
       name: string;
@@ -229,7 +229,7 @@
       cur.files.push(f);
     }
 
-    // Compress single-child folder chains (like PyCharm's `fem.backend/src` -> `common/i18n/catalog`)
+    // Compress single-child folder chains (e.g. `backend/src` -> `common/i18n/catalog`)
     function finalize(node: RawNode): FileTreeGroup {
       let name = node.name;
       let key = node.key;
@@ -272,7 +272,7 @@
     }
   }
 
-  // ---- PyCharm-style Right-Click Context Menus ----
+  // ---- Right-Click Context Menus ----
 
   function openBranchMenu(e: MouseEvent, b: BranchInfo) {
     e.preventDefault();
@@ -488,7 +488,7 @@
   <div class="no-repo">Open a Git repository to inspect branches, commit graph, and history.</div>
 {:else}
   <div class="git-log-3pane" class:branches-collapsed={!branchesVisible}>
-    <!-- PyCharm-style Vertical Git Branches Left Toolbar -->
+    <!-- Vertical Git Branches Left Toolbar -->
     <div class="git-left-rail">
       <button
         type="button"
@@ -854,7 +854,7 @@
       </div>
     {/if}
 
-    <!-- Pane 2: Commit Graph & List (with PyCharm Unpushed Tint & Context Menu) -->
+    <!-- Pane 2: Commit Graph & List (with Unpushed Tint & Context Menu) -->
     <div class="graph-pane">
       <div class="graph-toolbar">
         <div class="log-search-box">
@@ -1005,7 +1005,7 @@
                   />
                 {/if}
                 {#if commit.isHead}
-                  <!-- PyCharm bullseye double-ring node for HEAD commit -->
+                  <!-- Bullseye double-ring node for HEAD commit -->
                   <circle
                     cx={laneX(commit.lane)}
                     cy={ROW_H / 2}
@@ -1076,7 +1076,7 @@
       </div>
     </div>
 
-    <!-- Pane 3: PyCharm layout — Changed Files Tree on TOP, Full Commit Message on BOTTOM -->
+    <!-- Pane 3: Changed Files Tree on TOP, Full Commit Message on BOTTOM -->
     <div class="detail-pane">
       <div class="sub-hdr">
         {#if ide.compareView}
@@ -1679,7 +1679,7 @@
     border-left: 2px solid transparent;
   }
 
-  /* Commits belonging to the current branch (HEAD ancestry) -> subtle PyCharm steel-blue tint */
+  /* Commits belonging to the current branch (HEAD ancestry) -> subtle steel-blue tint */
   .commit-row.on-head {
     background: color-mix(in srgb, var(--accent) 8%, transparent);
   }

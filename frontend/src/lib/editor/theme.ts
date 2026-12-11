@@ -155,7 +155,7 @@ const scarpEditorTheme = EditorView.theme(
       backgroundPosition: "6px 0",
       backgroundRepeat: "no-repeat",
     },
-    /* Dark autocomplete popup in PyCharm style */
+    /* Dark autocomplete popup styling */
     ".cm-tooltip": {
       backgroundColor: "var(--bg-elevated)",
       border: "1px solid var(--border-strong)",

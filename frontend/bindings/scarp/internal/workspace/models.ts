@@ -25,7 +25,7 @@ export interface AppSettings {
     "ensureFinalNewline": boolean;
 
     /**
-     * Autosave (PyCharm-style)
+     * Autosave
      * save on app blur / minimize / tab, project or terminal switch
      */
     "autoSaveOnFocusChange": boolean;
@@ -106,7 +106,7 @@ export interface AppSettings {
     "darkThemeColors": ThemeColors;
 
     /**
-     * Tool window stripes (PyCharm-style): which button sits on which stripe, in order
+     * Tool window stripes: which button sits on which stripe, in order
      */
     "toolWindowLayout": ToolWindowLayout;
 }

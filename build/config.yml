@@ -8,7 +8,7 @@ info:
   companyName: "scarp"
   productName: "Scarp"
   productIdentifier: "dev.scarp.ide"
-  description: "Fast Go + Svelte code editor with JetBrains-grade Git"
+  description: "Fast Go + Svelte native code editor & IDE with built-in Git"
   copyright: "(c) 2026, Scarp"
   comments: "Scarp IDE"
   version: "1.0.0"

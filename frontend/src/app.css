@@ -54,7 +54,7 @@
   --syn-punctuation: #808aa0;
 
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
+  --font-mono: "SF Mono", Menlo, Monaco, Consolas, monospace;
 
   --titlebar-h: 36px;
   --statusbar-h: 25px;
@@ -130,7 +130,7 @@ select option {
   color: var(--text-primary);
 }
 
-/* JetBrains New UI Dark custom checkboxes */
+/* Custom dark/light checkboxes */
 input[type="checkbox"] {
   -webkit-appearance: none;
   appearance: none;
@@ -187,7 +187,7 @@ input[type="checkbox"]:disabled {
   cursor: default;
 }
 
-/* Scrollbars, PyCharm/macOS style: thin, and the thumb only shows while the
+/* Thin overlay scrollbars: the thumb only shows while the
    pointer is over the scrolling area. WebKit cannot draw a custom scrollbar
    over the content (overflow: overlay is gone), so the track still takes its
    width; it is kept to 6px. The thumb is drawn 4px wide inside a transparent

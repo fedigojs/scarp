@@ -141,7 +141,7 @@ export function MoveSymbolToFile(workspaceRoot: string, language: string, source
 }
 
 /**
- * NavigateSymbol performs JetBrains-style "Go to Declaration" at 0-based (line0, char0):
+ * NavigateSymbol performs "Go to Declaration" at 0-based (line0, char0):
  * 1. Tries running LSP textDocument/definition first.
  * 2. Traces full qualifier chains (`a.b.c.symbol`) & imports of the current file
  *    (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
@@ -171,7 +171,7 @@ export function RunProjectDiagnostics(workspaceRoot: string, target: string): $C
 
 /**
  * SearchWorkspaceSymbols searches the in-memory workspace symbol index for functions, methods, classes, and types.
- * Powers PyCharm-style Search Everywhere (Double Shift -> All / Symbols) in < 2ms!
+ * Powers Search Everywhere (Double Shift -> All / Symbols) in < 2ms!
  */
 export function SearchWorkspaceSymbols(workspaceRoot: string, query: string, limit: number): $CancellablePromise<$models.WorkspaceSymbolEntry[] | null> {
     return $Call.ByID(3638179775, workspaceRoot, query, limit);

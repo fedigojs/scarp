@@ -10,7 +10,7 @@
   }
 </script>
 
-<!-- PyCharm-style bottom-right Background Progress & Notification Balloons -->
+<!-- Bottom-right Background Progress & Notification Balloons -->
 {#if (ide.backgroundTasks.length > 0 || ide.visibleBalloons.length > 0) && !ide.notificationsDrawerOpen}
   <div class="balloon-stack" aria-live="polite">
     {#each ide.backgroundTasks as task (task.id)}
@@ -120,7 +120,7 @@
   </div>
 {/if}
 
-<!-- PyCharm-style Notifications Tool Window (right slide-over drawer) -->
+<!-- Notifications Tool Window (right slide-over drawer) -->
 {#if ide.notificationsDrawerOpen}
   <button
     type="button"
