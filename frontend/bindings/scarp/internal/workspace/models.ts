@@ -158,11 +158,13 @@ export interface FormatResult {
 }
 
 /**
- * ProjectTabsState persists open editor tabs and the active tab per project root.
+ * ProjectTabsState persists open editor tabs, the active tab and the pinned
+ * tabs per project root.
  */
 export interface ProjectTabsState {
     "openPaths": string[] | null;
     "activePath": string;
+    "pinnedPaths": string[] | null;
 }
 
 /**

@@ -103,6 +103,7 @@ export interface OpenTab {
   size: number;
   remoteHost?: string; // SSH host alias, or "__ssh_config__" for ~/.ssh/config
   remotePath?: string; // absolute path on the remote host
+  pinned?: boolean; // pinned tabs stay first and survive "Close Other Tabs"
 }
 
 export interface ActiveDiffTab {
@@ -1212,7 +1213,8 @@ class IDEStore {
     const paths = project.tabs.filter((t) => !t.remoteHost).map((t) => t.id);
     const activeTab = project.tabs.find((t) => t.id === project.activeTabId);
     const active = activeTab && !activeTab.remoteHost ? activeTab.id : "";
-    void WorkspaceService.SaveProjectTabs(project.info.root, paths, active).catch(() => {});
+    const pinned = project.tabs.filter((t) => t.pinned && !t.remoteHost).map((t) => t.id);
+    void WorkspaceService.SaveProjectTabs(project.info.root, paths, active, pinned).catch(() => {});
   }
 
   private async restoreProjectTabs(project: ProjectSession) {
@@ -1220,6 +1222,7 @@ class IDEStore {
       const saved = await WorkspaceService.GetProjectTabs(project.info.root);
       const paths = saved?.openPaths ?? [];
       if (paths.length === 0) return;
+      const pinned = new Set(saved?.pinnedPaths ?? []);
       for (const fp of paths) {
         try {
           const fc = await WorkspaceService.ReadFile(project.info.root, fp);
@@ -1240,6 +1243,7 @@ class IDEStore {
                 docRev: 1,
                 externalChange: false,
                 size: fc.size,
+                pinned: pinned.has(fc.path),
               },
             ];
           }
@@ -2011,6 +2015,24 @@ class IDEStore {
       }
     }
     this.persistTabsFor(project);
+  }
+
+  /** Pins or unpins a tab. Pinned tabs are kept in front of the others. */
+  togglePinTab(tabId: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    const tabs = project.tabs.map((t) => (t.id === tabId ? { ...t, pinned: !t.pinned } : t));
+    project.tabs = [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)];
+    this.persistTabsFor(project);
+  }
+
+  /** Closes every unpinned tab except `keepTabId` (when given). */
+  closeUnpinnedTabs(keepTabId?: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    for (const t of [...project.tabs]) {
+      if (!t.pinned && t.id !== keepTabId) this.closeTabFor(project, t.id);
+    }
   }
 
   closeActiveTab() {

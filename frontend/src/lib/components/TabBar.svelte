@@ -9,12 +9,17 @@
   let showingEditor = $derived(!!ide.activeTab && !ide.activeDiff && !ide.activeConflict);
   let tabCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
-  function openTabMenu(e: MouseEvent, tabId: string, relPath: string) {
+  function openTabMenu(e: MouseEvent, tabId: string, relPath: string, pinned: boolean) {
     e.preventDefault();
     tabCtx = {
       x: e.clientX,
       y: e.clientY,
       items: [
+        {
+          label: pinned ? "Unpin Tab" : "Pin Tab",
+          action: () => ide.togglePinTab(tabId),
+        },
+        { divider: true },
         {
           label: "Split Right",
           shortcut: "⌘\\",
@@ -38,11 +43,12 @@
         },
         {
           label: "Close Other Tabs",
-          action: () => {
-            for (const t of [...ide.tabs]) {
-              if (t.id !== tabId) ide.closeTab(t.id);
-            }
-          },
+          action: () => ide.closeUnpinnedTabs(tabId),
+        },
+        {
+          label: "Close All Unpinned Tabs",
+          disabled: !ide.tabs.some((t) => !t.pinned),
+          action: () => ide.closeUnpinnedTabs(),
         },
       ],
     };
@@ -57,6 +63,7 @@
         <div
           class="tab"
           class:active
+          class:pinned={tab.pinned}
           role="tab"
           aria-selected={active}
           tabindex="0"
@@ -68,7 +75,7 @@
             ide.activeTabId = tab.id;
             ide.selectedTreePath = tab.id;
           }}
-          oncontextmenu={(e) => openTabMenu(e, tab.id, tab.relPath)}
+          oncontextmenu={(e) => openTabMenu(e, tab.id, tab.relPath, !!tab.pinned)}
           onauxclick={(e) => {
             if (e.button === 1) {
               e.preventDefault();
@@ -87,17 +94,33 @@
           {#if tab.dirty}
             <span class="dirty" title="Unsaved changes"></span>
           {/if}
-          <button
-            type="button"
-            class="close"
-            title="Close (Cmd+W)"
-            onclick={(e) => {
-              e.stopPropagation();
-              ide.closeTab(tab.id);
-            }}
-          >
-            ×
-          </button>
+          {#if tab.pinned}
+            <button
+              type="button"
+              class="pin"
+              title="Unpin Tab"
+              onclick={(e) => {
+                e.stopPropagation();
+                ide.togglePinTab(tab.id);
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+                <path d="M9.8 1.6a.6.6 0 0 1 .85 0l3.75 3.75a.6.6 0 0 1 0 .85l-.5.5a1.6 1.6 0 0 1-1.6.4l-2 2.3.3 2.4a.6.6 0 0 1-.17.5l-.6.6a.6.6 0 0 1-.85 0L6.5 10.4l-3.4 3.4a.5.5 0 0 1-.7-.7l3.4-3.4-2.5-2.5a.6.6 0 0 1 0-.85l.6-.6a.6.6 0 0 1 .5-.17l2.4.3 2.3-2a1.6 1.6 0 0 1 .4-1.6l.5-.5Z" />
+              </svg>
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="close"
+              title="Close (Cmd+W)"
+              onclick={(e) => {
+                e.stopPropagation();
+                ide.closeTab(tab.id);
+              }}
+            >
+              ×
+            </button>
+          {/if}
         </div>
       {/each}
     </div>
@@ -289,6 +312,27 @@
 
   .close:hover {
     opacity: 1;
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    color: var(--text-primary);
+  }
+
+  /* A pinned tab shows its pin in place of the close button, always visible;
+     clicking it unpins the tab. */
+  .pin {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+  }
+
+  .tab.active .pin {
+    color: var(--accent-text);
+  }
+
+  .pin:hover {
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
   }

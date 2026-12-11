@@ -255,10 +255,12 @@ func (s *Service) ResetSettings() (*AppSettings, error) {
 	return s.SaveSettings(DefaultSettings())
 }
 
-// ProjectTabsState persists open editor tabs and the active tab per project root.
+// ProjectTabsState persists open editor tabs, the active tab and the pinned
+// tabs per project root.
 type ProjectTabsState struct {
-	OpenPaths  []string `json:"openPaths"`
-	ActivePath string   `json:"activePath"`
+	OpenPaths   []string `json:"openPaths"`
+	ActivePath  string   `json:"activePath"`
+	PinnedPaths []string `json:"pinnedPaths"`
 }
 
 func (s *Service) tabsPath() string {
@@ -290,13 +292,21 @@ func (s *Service) GetProjectTabs(workspaceRoot string) (*ProjectTabsState, error
 	all := s.readAllTabsLocked()
 	st, ok := all[clean]
 	if !ok {
-		return &ProjectTabsState{OpenPaths: []string{}}, nil
+		return &ProjectTabsState{OpenPaths: []string{}, PinnedPaths: []string{}}, nil
 	}
 	// Filter out files that no longer exist on disk.
 	existing := make([]string, 0, len(st.OpenPaths))
+	open := make(map[string]bool, len(st.OpenPaths))
 	for _, fp := range st.OpenPaths {
 		if fi, err := os.Stat(fp); err == nil && !fi.IsDir() {
 			existing = append(existing, fp)
+			open[fp] = true
+		}
+	}
+	pinned := make([]string, 0, len(st.PinnedPaths))
+	for _, fp := range st.PinnedPaths {
+		if open[fp] {
+			pinned = append(pinned, fp)
 		}
 	}
 	active := st.ActivePath
@@ -305,11 +315,11 @@ func (s *Service) GetProjectTabs(workspaceRoot string) (*ProjectTabsState, error
 			active = ""
 		}
 	}
-	return &ProjectTabsState{OpenPaths: existing, ActivePath: active}, nil
+	return &ProjectTabsState{OpenPaths: existing, ActivePath: active, PinnedPaths: pinned}, nil
 }
 
 // SaveProjectTabs persists open file tabs for workspaceRoot so they are restored on next launch.
-func (s *Service) SaveProjectTabs(workspaceRoot string, openPaths []string, activePath string) error {
+func (s *Service) SaveProjectTabs(workspaceRoot string, openPaths []string, activePath string, pinnedPaths []string) error {
 	if workspaceRoot == "" {
 		return nil
 	}
@@ -323,9 +333,13 @@ func (s *Service) SaveProjectTabs(workspaceRoot string, openPaths []string, acti
 	if openPaths == nil {
 		openPaths = []string{}
 	}
+	if pinnedPaths == nil {
+		pinnedPaths = []string{}
+	}
 	all[filepath.Clean(workspaceRoot)] = ProjectTabsState{
-		OpenPaths:  openPaths,
-		ActivePath: activePath,
+		OpenPaths:   openPaths,
+		ActivePath:  activePath,
+		PinnedPaths: pinnedPaths,
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err

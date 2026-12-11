@@ -155,8 +155,8 @@ export function ResetSettings(): $CancellablePromise<$models.AppSettings | null>
 /**
  * SaveProjectTabs persists open file tabs for workspaceRoot so they are restored on next launch.
  */
-export function SaveProjectTabs(workspaceRoot: string, openPaths: string[] | null, activePath: string): $CancellablePromise<void> {
-    return $Call.ByID(2542589367, workspaceRoot, openPaths, activePath);
+export function SaveProjectTabs(workspaceRoot: string, openPaths: string[] | null, activePath: string, pinnedPaths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2542589367, workspaceRoot, openPaths, activePath, pinnedPaths);
 }
 
 /**

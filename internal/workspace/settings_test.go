@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -98,5 +99,34 @@ func TestToolWindowLayoutPersistsAndNormalizes(t *testing.T) {
 	}
 	if len(saved.ToolWindowLayout.LeftBottom) != 4 {
 		t.Fatalf("expected default layout fallback, got %+v", saved.ToolWindowLayout)
+	}
+}
+
+func TestProjectTabsKeepPinnedPaths(t *testing.T) {
+	dir := t.TempDir()
+	svc := newServiceWithStatePath(filepath.Join(dir, "projects.json"))
+	defer svc.Close()
+
+	a := filepath.Join(dir, "a.go")
+	b := filepath.Join(dir, "b.go")
+	gone := filepath.Join(dir, "gone.go")
+	for _, fp := range []string{a, b} {
+		if err := os.WriteFile(fp, []byte("package x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := svc.SaveProjectTabs(dir, []string{a, b, gone}, b, []string{a, gone}); err != nil {
+		t.Fatalf("SaveProjectTabs failed: %v", err)
+	}
+	st, err := svc.GetProjectTabs(dir)
+	if err != nil {
+		t.Fatalf("GetProjectTabs failed: %v", err)
+	}
+	if len(st.OpenPaths) != 2 || st.ActivePath != b {
+		t.Fatalf("unexpected tabs: %+v", st)
+	}
+	if len(st.PinnedPaths) != 1 || st.PinnedPaths[0] != a {
+		t.Fatalf("pinned paths should keep only open files: %+v", st.PinnedPaths)
 	}
 }
