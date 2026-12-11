@@ -9,6 +9,7 @@
   import ProfilerPanel from "./ProfilerPanel.svelte";
   import FileIcon from "./FileIcon.svelte";
   import TodoPanel from "./TodoPanel.svelte";
+  import PullRequestsPanel from "./PullRequestsPanel.svelte";
 
   let mountedTerminalKeys = $state<string[]>([]);
   let activeTermKey = $derived(ide.activeProjectRoot || "__default__");
@@ -174,6 +175,14 @@
         {#if ide.fileHistoryPath}
           <span class="pill">{ide.fileHistoryPath.split("/").pop()}</span>
         {/if}
+      </button>
+      <button
+        type="button"
+        class="tab"
+        class:active={ide.bottomTab === "prs"}
+        onclick={() => (ide.bottomTab = "prs")}
+      >
+        Pull Requests
       </button>
       <button
         type="button"
@@ -494,6 +503,10 @@
     {:else if ide.bottomTab === "docker"}
       <div class="tab-pane">
         <DockerPanel />
+      </div>
+    {:else if ide.bottomTab === "prs"}
+      <div class="tab-pane">
+        <PullRequestsPanel />
       </div>
     {:else if ide.bottomTab === "todo"}
       <div class="tab-pane">

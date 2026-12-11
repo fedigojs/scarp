@@ -216,6 +216,17 @@ export interface ConsoleEntry {
 }
 
 /**
+ * CreatePullRequestOptions describes a new PR.
+ */
+export interface CreatePullRequestOptions {
+    "base": string;
+    "head": string;
+    "title": string;
+    "body": string;
+    "draft": boolean;
+}
+
+/**
  * DiffHunk is a structured hunk from a unified diff with a ready-to-apply patch.
  */
 export interface DiffHunk {
@@ -270,6 +281,32 @@ export interface FileDiff {
 }
 
 /**
+ * GitHubAuthStatus tells the UI whether PR features can work.
+ */
+export interface GitHubAuthStatus {
+    /**
+     * "owner/repo", "" when origin is not on github.com
+     */
+    "repoSlug": string;
+
+    /**
+     * a token is available
+     */
+    "hasToken": boolean;
+
+    /**
+     * "env" | "scarp" | "gh" | ""
+     */
+    "tokenSource": string;
+
+    /**
+     * authenticated user, when the token works
+     */
+    "login": string;
+    "error": string;
+}
+
+/**
  * GraphEdge describes a rail segment connecting row i to row i+1 in the commit graph.
  */
 export interface GraphEdge {
@@ -311,6 +348,131 @@ export interface GutterHunk {
      * unified=0 patch for single-hunk revert
      */
     "patch": string;
+}
+
+/**
+ * PullRequestCheck is a CI check run or commit status on the PR head.
+ */
+export interface PullRequestCheck {
+    "name": string;
+
+    /**
+     * "queued" | "in_progress" | "completed"
+     */
+    "status": string;
+
+    /**
+     * "success" | "failure" | "neutral" | "cancelled" | "skipped" | "timed_out" | "action_required" | ""
+     */
+    "conclusion": string;
+    "url": string;
+}
+
+/**
+ * PullRequestComment is a conversation or inline review comment.
+ */
+export interface PullRequestComment {
+    "author": string;
+    "body": string;
+    "createdAt": string;
+
+    /**
+     * inline review comments only
+     */
+    "path": string;
+    "line": number;
+    "url": string;
+}
+
+/**
+ * PullRequestDetail is everything the PR view shows.
+ */
+export interface PullRequestDetail {
+    "number": number;
+    "title": string;
+
+    /**
+     * "open" | "closed" | "merged"
+     */
+    "state": string;
+    "draft": boolean;
+    "author": string;
+    "headRef": string;
+    "baseRef": string;
+    "updatedAt": string;
+    "url": string;
+    "labels": string[] | null;
+    "comments": number;
+    "body": string;
+    "headSha": string;
+
+    /**
+     * "owner/repo" of the head branch
+     */
+    "headRepo": string;
+    "isFork": boolean;
+    "mergeable": boolean | null;
+    "mergeableState": string;
+    "additions": number;
+    "deletions": number;
+    "changedFiles": number;
+    "commits": number;
+    "requestedReviewers": string[] | null;
+    "checks": PullRequestCheck[] | null;
+    "reviews": PullRequestReview[] | null;
+    "commentList": PullRequestComment[] | null;
+}
+
+/**
+ * PullRequestFile is one changed file with its unified diff hunk text.
+ */
+export interface PullRequestFile {
+    "filename": string;
+    "previousFilename": string;
+
+    /**
+     * added | removed | modified | renamed | ...
+     */
+    "status": string;
+    "additions": number;
+    "deletions": number;
+    "patch": string;
+    "patchTruncated": boolean;
+}
+
+/**
+ * PullRequestReview is a submitted review.
+ */
+export interface PullRequestReview {
+    "author": string;
+
+    /**
+     * APPROVED | CHANGES_REQUESTED | COMMENTED | DISMISSED
+     */
+    "state": string;
+    "submittedAt": string;
+    "body": string;
+}
+
+/**
+ * PullRequestSummary is one row of the PR list.
+ */
+export interface PullRequestSummary {
+    "number": number;
+    "title": string;
+
+    /**
+     * "open" | "closed" | "merged"
+     */
+    "state": string;
+    "draft": boolean;
+    "author": string;
+    "headRef": string;
+    "baseRef": string;
+    "updatedAt": string;
+    "url": string;
+    "labels": string[] | null;
+    "comments": number;
 }
 
 /**

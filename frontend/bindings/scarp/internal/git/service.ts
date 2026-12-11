@@ -87,6 +87,15 @@ export function CheckoutFileFromCommit(repoRoot: string, ref: string, relPath: s
 }
 
 /**
+ * CheckoutPullRequest fetches the PR head and checks it out. Same-repository PRs use the real
+ * branch name (tracking origin); PRs from forks go to a local "pr/<number>" branch. Existing local
+ * branches are only fast-forwarded, never reset, so local commits are not lost.
+ */
+export function CheckoutPullRequest(repoRoot: string, $number: number): $CancellablePromise<string> {
+    return $Call.ByID(3696507764, repoRoot, $number);
+}
+
+/**
  * CheckoutRevision checks out a specific commit hash (detached HEAD).
  */
 export function CheckoutRevision(repoRoot: string, hash: string): $CancellablePromise<void> {
@@ -120,6 +129,13 @@ export function CherryPickCommits(repoRoot: string, hashes: string[] | null): $C
  */
 export function ClearConsoleLog(): $CancellablePromise<void> {
     return $Call.ByID(1844794912);
+}
+
+/**
+ * CommentOnPullRequest adds a conversation comment.
+ */
+export function CommentOnPullRequest(repoRoot: string, $number: number, body: string): $CancellablePromise<void> {
+    return $Call.ByID(3091731208, repoRoot, $number, body);
 }
 
 /**
@@ -170,6 +186,13 @@ export function CreateBranch(repoRoot: string, name: string, startPoint: string,
  */
 export function CreatePatch(repoRoot: string, paths: string[] | null, staged: boolean): $CancellablePromise<string> {
     return $Call.ByID(407011066, repoRoot, paths, staged);
+}
+
+/**
+ * CreatePullRequest opens a PR. The head branch must already be pushed.
+ */
+export function CreatePullRequest(repoRoot: string, opts: $models.CreatePullRequestOptions): $CancellablePromise<$models.PullRequestSummary | null> {
+    return $Call.ByID(1005612476, repoRoot, opts);
 }
 
 /**
@@ -329,6 +352,13 @@ export function GetConsoleLog(): $CancellablePromise<$models.ConsoleEntry[] | nu
 }
 
 /**
+ * GetDefaultBranch returns the GitHub default branch (e.g. "main").
+ */
+export function GetDefaultBranch(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(1799885761, repoRoot);
+}
+
+/**
  * GetFileDiff returns side-by-side Old/New content and structured hunks for a working tree or staged file.
  */
 export function GetFileDiff(repoRoot: string, relPath: string, staged: boolean): $CancellablePromise<$models.FileDiff | null> {
@@ -347,6 +377,13 @@ export function GetFileGutter(repoRoot: string, relPath: string): $CancellablePr
  */
 export function GetFileHistory(repoRoot: string, relPath: string, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
     return $Call.ByID(2593666322, repoRoot, relPath, limit);
+}
+
+/**
+ * GetGitHubAuthStatus reports the repo slug and whether a working token is available.
+ */
+export function GetGitHubAuthStatus(repoRoot: string): $CancellablePromise<$models.GitHubAuthStatus> {
+    return $Call.ByID(34166479, repoRoot);
 }
 
 /**
@@ -370,6 +407,20 @@ export function GetMultiCommitFileDiff(repoRoot: string, hashes: string[] | null
  */
 export function GetMultiCommitFiles(repoRoot: string, hashes: string[] | null): $CancellablePromise<$models.CommitFileChange[] | null> {
     return $Call.ByID(146215783, repoRoot, hashes);
+}
+
+/**
+ * GetPullRequest returns details, checks, reviews and comments of one PR.
+ */
+export function GetPullRequest(repoRoot: string, $number: number): $CancellablePromise<$models.PullRequestDetail | null> {
+    return $Call.ByID(3902434772, repoRoot, $number);
+}
+
+/**
+ * GetPullRequestFiles lists the changed files of a PR with their diff hunks.
+ */
+export function GetPullRequestFiles(repoRoot: string, $number: number): $CancellablePromise<$models.PullRequestFile[] | null> {
+    return $Call.ByID(1057496163, repoRoot, $number);
 }
 
 /**
@@ -464,11 +515,25 @@ export function GetWebURLs(repoRoot: string, commitHash: string, branch: string)
 }
 
 /**
+ * ListPullRequests lists PRs. filter: "open" | "closed" | "all" | "mine" | "review".
+ */
+export function ListPullRequests(repoRoot: string, filter: string): $CancellablePromise<$models.PullRequestSummary[] | null> {
+    return $Call.ByID(19280457, repoRoot, filter);
+}
+
+/**
  * MergeBranch merges targetBranch into the currently checked-out branch.
  * Returns a status string ("merged" or "conflicts") so UI can open 3-way merge when needed.
  */
 export function MergeBranch(repoRoot: string, targetBranch: string): $CancellablePromise<string> {
     return $Call.ByID(20852124, repoRoot, targetBranch);
+}
+
+/**
+ * MergePullRequest merges a PR. method: "merge" | "squash" | "rebase".
+ */
+export function MergePullRequest(repoRoot: string, $number: number, method: string): $CancellablePromise<void> {
+    return $Call.ByID(1648690084, repoRoot, $number, method);
 }
 
 /**
@@ -591,6 +656,13 @@ export function RewordCommit(repoRoot: string, hash: string, newMessage: string)
  */
 export function SetBranchUpstream(repoRoot: string, branch: string, upstream: string): $CancellablePromise<void> {
     return $Call.ByID(1063113941, repoRoot, branch, upstream);
+}
+
+/**
+ * SetGitHubToken validates and stores a personal access token for Scarp (empty removes it).
+ */
+export function SetGitHubToken(token: string): $CancellablePromise<void> {
+    return $Call.ByID(906868492, token);
 }
 
 /**

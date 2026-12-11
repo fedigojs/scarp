@@ -7,15 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"scarp/internal/tools"
 )
 
 // CICheckInfo summarizes CI workflow status for a branch or commit.
@@ -46,9 +43,6 @@ var (
 	ciCacheMu          sync.Mutex
 	ciCache            = map[string]ciCacheEntry{}
 	ciRateLimitedUntil time.Time
-
-	ghTokenOnce sync.Once
-	ghTokenVal  string
 )
 
 const ciCacheTTL = 45 * time.Second
@@ -340,23 +334,6 @@ func parseGitHubRemote(raw string) (string, string) {
 }
 
 func resolveGitHubToken() string {
-	if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
-		return tok
-	}
-	if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
-		return tok
-	}
-	ghTokenOnce.Do(func() {
-		ghBin := tools.FindBinary("gh")
-		if ghBin == "" {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, ghBin, "auth", "token").Output()
-		if err == nil {
-			ghTokenVal = strings.TrimSpace(string(out))
-		}
-	})
-	return ghTokenVal
+	tok, _ := githubToken()
+	return tok
 }

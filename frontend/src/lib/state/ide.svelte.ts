@@ -312,6 +312,7 @@ export type BottomTab =
   | "terminal"
   | "docker"
   | "todo"
+  | "prs"
   | "activity";
 
 export interface DockerLogStreamState {
