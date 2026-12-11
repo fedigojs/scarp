@@ -166,16 +166,29 @@ export class SmartHighlighter {
     this.atLineStart = ch === "\n" || ch === "\r";
   }
 
+  /**
+   * Tracks whether the program has set its own foreground color. Parameters are parsed one by
+   * one, so resets written as `ESC[00m` (oh-my-zsh's $reset_color), `ESC[0;10m` or `ESC[39m`
+   * end it, and attributes such as bold or underline alone do not block highlighting.
+   */
   private trackSgr(seq: string) {
     if (!seq.startsWith("\x1b[") || !seq.endsWith("m")) return;
-    const params = seq.slice(2, -1);
-    if (params === "" || params === "0" || /^0?(;0)*$/.test(params)) {
-      this.sgrActive = false;
-    } else if (/^(39|49|22|23|24|27|39;49|49;39)$/.test(params)) {
-      // partial resets keep whatever else may be active; treat default fg as reset
-      if (params.startsWith("39")) this.sgrActive = false;
-    } else {
-      this.sgrActive = true;
+    const body = seq.slice(2, -1);
+    if (/[<=>?]/.test(body)) return; // private sequences such as ESC[>4;2m are not SGR
+    const params = body === "" ? [0] : body.split(/[;:]/).map((p) => (p === "" ? 0 : Number(p)));
+    for (let i = 0; i < params.length; i++) {
+      const code = params[i];
+      if (code === 0 || code === 39) {
+        this.sgrActive = false;
+      } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {
+        this.sgrActive = true;
+      } else if (code === 38) {
+        this.sgrActive = true;
+        // 38;5;n or 38;2;r;g;b: skip the color arguments
+        i += params[i + 1] === 5 ? 2 : params[i + 1] === 2 ? 4 : 0;
+      } else if (code === 48 || code === 58) {
+        i += params[i + 1] === 5 ? 2 : params[i + 1] === 2 ? 4 : 0;
+      }
     }
   }
 
