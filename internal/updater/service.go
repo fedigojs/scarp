@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"scarp/internal/tools"
 )
 

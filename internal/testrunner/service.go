@@ -68,12 +68,12 @@ type TestRunSummary struct {
 
 // TestEvent streams live test progress to the frontend.
 type TestEvent struct {
-	RunID  string          `json:"runId"`
-	Type   string          `json:"type"` // "started" | "case" | "output" | "finished"
-	Runner string          `json:"runner,omitempty"`
-	Cmd    string          `json:"cmd,omitempty"`
-	Line   string          `json:"line,omitempty"`
-	Case   *TestCaseResult `json:"case,omitempty"`
+	RunID   string          `json:"runId"`
+	Type    string          `json:"type"` // "started" | "case" | "output" | "finished"
+	Runner  string          `json:"runner,omitempty"`
+	Cmd     string          `json:"cmd,omitempty"`
+	Line    string          `json:"line,omitempty"`
+	Case    *TestCaseResult `json:"case,omitempty"`
 	Summary *TestRunSummary `json:"summary,omitempty"`
 }
 

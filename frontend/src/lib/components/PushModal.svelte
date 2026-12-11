@@ -227,7 +227,12 @@
       <div class="header">
         <div class="header-spacer"></div>
         <h3>Push Commits to {projectName}</h3>
-        <button type="button" class="close" onclick={() => ide.closePushDialog()} title="Close (Esc)">
+        <button
+          type="button"
+          class="close"
+          onclick={() => ide.closePushDialog()}
+          title="Close (Esc)"
+        >
           ×
         </button>
       </div>
@@ -325,8 +330,19 @@
                   if (selectedFilePath) void openDiffForFile(selectedFilePath);
                 }}
               >
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
-                  <path d="M5.5 3.5 3 6l2.5 2.5M3 6h6.5M10.5 7.5 13 10l-2.5 2.5M13 10H6.5" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.35"
+                >
+                  <path
+                    d="M5.5 3.5 3 6l2.5 2.5M3 6h6.5M10.5 7.5 13 10l-2.5 2.5M13 10H6.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
               <button
@@ -336,8 +352,17 @@
                 title={viewMode === "tree" ? "Switch to Flat List" : "Group by Directory"}
                 onclick={() => (viewMode = viewMode === "tree" ? "flat" : "tree")}
               >
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
-                  <path d="M2 4.5A1 1 0 0 1 3 3.5h2.7l1.2 1.3H13a1 1 0 0 1 1 1v5.7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7Z" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.35"
+                >
+                  <path
+                    d="M2 4.5A1 1 0 0 1 3 3.5h2.7l1.2 1.3H13a1 1 0 0 1 1 1v5.7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7Z"
+                  />
                 </svg>
               </button>
             </div>
@@ -350,8 +375,19 @@
                 title="Expand All"
                 onclick={() => triggerExpand("expand")}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-                  <path d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                >
+                  <path
+                    d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
               <button
@@ -361,8 +397,19 @@
                 title="Collapse All"
                 onclick={() => triggerExpand("collapse")}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-                  <path d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                >
+                  <path
+                    d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
             </div>
@@ -450,7 +497,14 @@
                   forceMenuOpen = !forceMenuOpen;
                 }}
               >
-                <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6">
+                <svg
+                  viewBox="0 0 12 12"
+                  width="10"
+                  height="10"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                >
                   <path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
               </button>

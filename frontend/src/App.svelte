@@ -51,15 +51,23 @@
   let previewModeByTab = $state<Record<string, PreviewMode>>({});
   let previewSplitRatio = $state(46); // % width for code pane in Split preview mode
 
-  function previewKindForLang(lang: string): "plantuml" | "mermaid" | "svg" | "markdown" | "http" | null {
-    if (lang === "plantuml" || lang === "mermaid" || lang === "svg" || lang === "markdown" || lang === "http") {
+  function previewKindForLang(
+    lang: string,
+  ): "plantuml" | "mermaid" | "svg" | "markdown" | "http" | null {
+    if (
+      lang === "plantuml" ||
+      lang === "mermaid" ||
+      lang === "svg" ||
+      lang === "markdown" ||
+      lang === "http"
+    ) {
       return lang;
     }
     return null;
   }
 
   let activePreviewKind = $derived(
-    ide.activeTab && !ide.activeTab.isBinary ? previewKindForLang(ide.activeTab.language) : null
+    ide.activeTab && !ide.activeTab.isBinary ? previewKindForLang(ide.activeTab.language) : null,
   );
 
   let activePreviewMode = $derived.by<PreviewMode>(() => {
@@ -77,7 +85,8 @@
     if (!req || req.nonce === handledHttpSend) return;
     handledHttpSend = req.nonce;
     untrack(() => {
-      if (ide.activeTab?.id === req.tabId && activePreviewMode === "code") setActivePreviewMode("split");
+      if (ide.activeTab?.id === req.tabId && activePreviewMode === "code")
+        setActivePreviewMode("split");
     });
   });
 
@@ -387,21 +396,36 @@
     if (e.shiftKey && e.key === "F12" && !e.metaKey && !e.ctrlKey) {
       if (ide.activeTab && !ide.activeTab.isBinary) {
         e.preventDefault();
-        void ide.lspFindReferences(ide.activeTab.id, ide.activeTab.language, cursor.line - 1, cursor.col - 1);
+        void ide.lspFindReferences(
+          ide.activeTab.id,
+          ide.activeTab.language,
+          cursor.line - 1,
+          cursor.col - 1,
+        );
       }
       return;
     }
     if (e.altKey && e.key === "F7") {
       if (ide.activeTab && !ide.activeTab.isBinary) {
         e.preventDefault();
-        void ide.lspFindReferences(ide.activeTab.id, ide.activeTab.language, cursor.line - 1, cursor.col - 1);
+        void ide.lspFindReferences(
+          ide.activeTab.id,
+          ide.activeTab.language,
+          cursor.line - 1,
+          cursor.col - 1,
+        );
       }
       return;
     }
     if (e.shiftKey && e.key === "F6" && !e.metaKey && !e.ctrlKey) {
       if (ide.activeTab && !ide.activeTab.isBinary) {
         e.preventDefault();
-        ide.openRenameSymbol(ide.activeTab.id, ide.activeTab.language, cursor.line - 1, cursor.col - 1);
+        ide.openRenameSymbol(
+          ide.activeTab.id,
+          ide.activeTab.language,
+          cursor.line - 1,
+          cursor.col - 1,
+        );
       }
       return;
     }
@@ -601,14 +625,14 @@
       () => window.removeEventListener("focus", onWindowFocus),
       () => window.removeEventListener("pagehide", onWindowBlur),
       () => window.removeEventListener("beforeunload", onWindowBlur),
-      () => document.removeEventListener("visibilitychange", onVisibilityChange)
+      () => document.removeEventListener("visibilitychange", onVisibilityChange),
     );
 
     // Native macOS application/window focus-loss hook (guaranteed even when focus wasn't inside an input!)
     unsubs.push(
       Events.On("app:focus-lost", () => {
         void ide.handleFocusLossAutoSave();
-      })
+      }),
     );
 
     unsubs.push(
@@ -616,7 +640,7 @@
         if (ev?.data) {
           void ide.handleFSChange(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -624,7 +648,7 @@
         if (typeof ev?.data === "string") {
           handleMenuCommand(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -632,7 +656,7 @@
         if (ev?.data) {
           ide.handleLSPDiagnostics(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -640,7 +664,7 @@
         if (ev?.data) {
           ide.handleIndexProgress(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -648,7 +672,7 @@
         if (ev?.data) {
           ide.handleDockerLogEvent(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -656,7 +680,7 @@
         if (ev?.data) {
           ide.handleToolProgress(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -664,7 +688,7 @@
         if (ev?.data) {
           ide.handleUpdateProgress(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -672,7 +696,7 @@
         if (ev?.data) {
           ide.handleTestEvent(ev.data);
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -680,7 +704,7 @@
         if (ev?.data) {
           void ide.handleDebugEvent(ev.data);
         }
-      })
+      }),
     );
 
     window.addEventListener("keydown", handleGlobalKeydown);
@@ -776,7 +800,9 @@
                 {#if !activePreviewKind || activePreviewMode !== "preview"}
                   <div
                     class="editor-container"
-                    style:flex={activePreviewKind && activePreviewMode === "split" ? `0 0 ${previewSplitRatio}%` : "1"}
+                    style:flex={activePreviewKind && activePreviewMode === "split"
+                      ? `0 0 ${previewSplitRatio}%`
+                      : "1"}
                   >
                     <CodeEditor
                       bind:this={editorRef}
@@ -791,12 +817,14 @@
                       diagnostics={ide.activeTabDiagnostics}
                       pendingJump={ide.pendingJump}
                       onBlameClick={(hash) => void ide.jumpToCommit(hash)}
-                      onRevertGutterHunk={(patch) => void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
+                      onRevertGutterHunk={(patch) =>
+                        void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
                       onOpenFileDiff={() => void ide.openWorkingDiff(ide.activeTab!.relPath, false)}
                       onFormat={() => void ide.formatActiveTab()}
                       onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
                       onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
-                      onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
+                      onLSPDefinition={(fp, lang, l, c) =>
+                        void ide.lspGotoDefinition(fp, lang, l, c)}
                       onChange={(id, next) => ide.updateTabContent(id, next)}
                       onCursorChange={(info) => (cursor = info)}
                       onSave={() => void ide.saveActiveTab()}
@@ -868,7 +896,8 @@
                         onFormat={() => void ide.formatActiveTab()}
                         onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
                         onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
-                        onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
+                        onLSPDefinition={(fp, lang, l, c) =>
+                          void ide.lspGotoDefinition(fp, lang, l, c)}
                         onChange={(id, next) => ide.updateTabContent(id, next)}
                         onCursorChange={() => {}}
                         onSave={() => void ide.saveAllDirtyTabs(false)}
@@ -910,12 +939,21 @@
     </div>
 
     {#if ide.toolLayout.rightTop.length + ide.toolLayout.rightBottom.length > 0 || toolDrag.active}
-      <ToolStripe side="right" isActive={isToolActive} badge={toolBadge} onActivate={activateTool} />
+      <ToolStripe
+        side="right"
+        isActive={isToolActive}
+        badge={toolBadge}
+        onActivate={activateTool}
+      />
     {/if}
   </div>
 
   {#if toolDrag.id}
-    <div class="tool-drag-ghost" style:left={`${toolDrag.x + 10}px`} style:top={`${toolDrag.y + 10}px`}>
+    <div
+      class="tool-drag-ghost"
+      style:left={`${toolDrag.x + 10}px`}
+      style:top={`${toolDrag.y + 10}px`}
+    >
       <ToolWindowIcon id={toolDrag.id} />
     </div>
   {/if}

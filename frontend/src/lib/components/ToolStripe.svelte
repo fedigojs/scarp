@@ -1,7 +1,14 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
   import { beginToolPress, toolDrag } from "../state/toolDrag.svelte";
-  import { STRIPES, STRIPE_LABELS, TOOL_TITLES, type Side, type StripeId, type ToolWindowId } from "../state/toolWindows";
+  import {
+    STRIPES,
+    STRIPE_LABELS,
+    TOOL_TITLES,
+    type Side,
+    type StripeId,
+    type ToolWindowId,
+  } from "../state/toolWindows";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import ToolWindowIcon from "./ToolWindowIcon.svelte";
 
@@ -14,7 +21,9 @@
 
   let { side, isActive, badge, onActivate }: Props = $props();
 
-  let groups = $derived<StripeId[]>(side === "left" ? ["leftTop", "leftBottom"] : ["rightTop", "rightBottom"]);
+  let groups = $derived<StripeId[]>(
+    side === "left" ? ["leftTop", "leftBottom"] : ["rightTop", "rightBottom"],
+  );
 
   let menu = $state<{ x: number; y: number; id: ToolWindowId } | null>(null);
 
@@ -38,7 +47,12 @@
   }
 </script>
 
-<nav class="rail" class:right={side === "right"} data-tool-rail={side} aria-label={`Tool Windows (${side})`}>
+<nav
+  class="rail"
+  class:right={side === "right"}
+  data-tool-rail={side}
+  aria-label={`Tool Windows (${side})`}
+>
   {#each groups as stripe, gi (stripe)}
     {#if gi === 1}
       <div class="rail-spacer"></div>
@@ -63,7 +77,8 @@
           class:being-dragged={toolDrag.id === id}
           title={TOOL_TITLES[id]}
           data-tool-id={id}
-          onpointerdown={(e) => beginToolPress(e, id, (t) => ide.moveToolWindow(id, t.stripe, t.index))}
+          onpointerdown={(e) =>
+            beginToolPress(e, id, (t) => ide.moveToolWindow(id, t.stripe, t.index))}
           onclick={() => onActivate(id)}
           oncontextmenu={(e) => {
             e.preventDefault();

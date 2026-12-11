@@ -15,7 +15,10 @@ import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/model
 import type { EditorConfig } from "../../../bindings/scarp/internal/workspace/models";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type { ToolInfo, ToolProgressEvent } from "../../../bindings/scarp/internal/tools/models";
-import type { UpdateInfo, UpdateProgressEvent } from "../../../bindings/scarp/internal/updater/models";
+import type {
+  UpdateInfo,
+  UpdateProgressEvent,
+} from "../../../bindings/scarp/internal/updater/models";
 import type {
   TestCaseResult,
   TestEvent,
@@ -213,7 +216,12 @@ export interface ProjectSession {
   selectedCommitHashes: string[];
   multiCommitFiles: CommitFileChange[];
   selectedCommitDetail: CommitDetail | null;
-  compareView: { kind?: "compare" | "stash"; ref: string; label: string; files: CommitFileChange[] } | null;
+  compareView: {
+    kind?: "compare" | "stash";
+    ref: string;
+    label: string;
+    files: CommitFileChange[];
+  } | null;
   commitMessage: string;
   commitAmend: boolean;
   activeDiff: ActiveDiffTab | null;
@@ -251,11 +259,40 @@ export type NavOverlayState =
   | { kind: "goto-line" }
   | { kind: "outline"; fileName: string; filePath: string; symbols: DocumentSymbolEntry[] }
   | { kind: "references"; title?: string; refs: ReferenceLocation[] }
-  | { kind: "rename"; filePath: string; language: string; line0: number; char0: number; initialName: string }
+  | {
+      kind: "rename";
+      filePath: string;
+      language: string;
+      line0: number;
+      char0: number;
+      initialName: string;
+    }
   | { kind: "quickfix"; filePath: string; line1: number; actions: CodeActionItem[] }
-  | { kind: "extract-fn"; filePath: string; language: string; startLine: number; endLine: number; suggestedName: string }
-  | { kind: "extract-var"; filePath: string; language: string; line1: number; startCol0: number; endCol0: number; suggestedName: string }
-  | { kind: "move-symbol"; filePath: string; language: string; symbolName: string; startLine: number; suggestedTarget: string };
+  | {
+      kind: "extract-fn";
+      filePath: string;
+      language: string;
+      startLine: number;
+      endLine: number;
+      suggestedName: string;
+    }
+  | {
+      kind: "extract-var";
+      filePath: string;
+      language: string;
+      line1: number;
+      startCol0: number;
+      endCol0: number;
+      suggestedName: string;
+    }
+  | {
+      kind: "move-symbol";
+      filePath: string;
+      language: string;
+      symbolName: string;
+      startLine: number;
+      suggestedTarget: string;
+    };
 
 export interface NavLocation {
   filePath: string;
@@ -298,15 +335,29 @@ export interface PendingTerminalCmd {
 
 function inferLanguageFromName(fileName: string): string {
   const lower = fileName.toLowerCase();
-  if (lower === "dockerfile" || lower.startsWith("dockerfile.") || lower.endsWith(".dockerfile")) return "dockerfile";
+  if (lower === "dockerfile" || lower.startsWith("dockerfile.") || lower.endsWith(".dockerfile"))
+    return "dockerfile";
   if (lower === "makefile" || lower === "gnumakefile") return "makefile";
   if (lower === "nginx.conf" || lower.endsWith(".conf")) return "nginx";
-  if (lower === ".env" || lower.startsWith(".env.") || lower.endsWith(".env") || lower.endsWith(".ini") || lower.endsWith(".cfg") || lower.endsWith(".properties") || lower.endsWith(".service") || lower === ".gitignore" || lower === ".dockerignore") return "properties";
+  if (
+    lower === ".env" ||
+    lower.startsWith(".env.") ||
+    lower.endsWith(".env") ||
+    lower.endsWith(".ini") ||
+    lower.endsWith(".cfg") ||
+    lower.endsWith(".properties") ||
+    lower.endsWith(".service") ||
+    lower === ".gitignore" ||
+    lower === ".dockerignore"
+  )
+    return "properties";
   if (lower.endsWith(".go") || lower === "go.mod") return "go";
   if (lower.endsWith(".tsx")) return "tsx";
-  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) return "typescript";
+  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts"))
+    return "typescript";
   if (lower.endsWith(".jsx")) return "jsx";
-  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return "javascript";
+  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs"))
+    return "javascript";
   if (lower.endsWith(".svelte")) return "svelte";
   if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
   if (lower.endsWith(".xml") || lower.endsWith(".svg") || lower.endsWith(".plist")) return "xml";
@@ -324,7 +375,9 @@ function inferLanguageFromName(fileName: string): string {
   return "plaintext";
 }
 
-function normalizeRecentMap(raw?: Record<string, string[] | null | undefined> | null): Record<string, string[]> {
+function normalizeRecentMap(
+  raw?: Record<string, string[] | null | undefined> | null,
+): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   if (!raw) return out;
   for (const [k, v] of Object.entries(raw)) {
@@ -537,7 +590,9 @@ class IDEStore {
   sshHosts = $state<SSHHost[]>([]);
   sshConnectedInfo = $state<Record<string, HostConnectionInfo>>({});
   remoteRecentByHost = $state<Record<string, string[]>>({});
-  remoteFolderPicker = $state<{ alias: string; initialPath: string; replaceRoot?: string } | null>(null);
+  remoteFolderPicker = $state<{ alias: string; initialPath: string; replaceRoot?: string } | null>(
+    null,
+  );
   activeRemoteHost = $state<string | null>(null);
   remoteDirPath = $state<string>("~");
   remoteDirEntries = $state<RemoteFileEntry[]>([]);
@@ -556,7 +611,9 @@ class IDEStore {
   trustedRoots = $state<string[]>([]);
   /** Roots known to be trusted (cache of TrustService.IsTrusted for open projects). */
   trustByRoot = $state<Record<string, boolean>>({});
-  trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(null);
+  trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(
+    null,
+  );
 
   // ---- Run Configurations ----
   runConfigs = $state<RunConfig[]>([]);
@@ -569,10 +626,14 @@ class IDEStore {
   private navIdx = $state<number>(-1);
   private navSuppressRecord = false;
   canNavigateBack = $derived<boolean>(this.navIdx > 0);
-  canNavigateForward = $derived<boolean>(this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1);
+  canNavigateForward = $derived<boolean>(
+    this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1,
+  );
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
-  settingsSection = $state<"appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage">("git");
+  settingsSection = $state<
+    "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage"
+  >("git");
   resourceUsage = $state<ResourceUsage | null>(null);
   usageLoading = $state<boolean>(false);
   toolsList = $state<ToolInfo[]>([]);
@@ -610,7 +671,12 @@ class IDEStore {
   testCases = $state<TestCaseResult[]>([]);
   testOutputLines = $state<string[]>([]);
   testSummary = $state<TestRunSummary | null>(null);
-  private lastTestReq: { filePath: string; language: string; testName?: string; suiteName?: string } | null = null;
+  private lastTestReq: {
+    filePath: string;
+    language: string;
+    testName?: string;
+    suiteName?: string;
+  } | null = null;
 
   // Built-in DAP Visual Debugger state
   breakpointsByFile = $state<Record<string, number[]>>({});
@@ -698,18 +764,16 @@ class IDEStore {
   private lspChangeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   visibleBalloons = $derived<NotificationItem[]>(
-    this.notifications.filter((n) => n.balloonVisible).slice(0, 4)
+    this.notifications.filter((n) => n.balloonVisible).slice(0, 4),
   );
-  unreadNotificationCount = $derived<number>(
-    this.notifications.filter((n) => n.unread).length
-  );
+  unreadNotificationCount = $derived<number>(this.notifications.filter((n) => n.unread).length);
   hasUnreadError = $derived<boolean>(
-    this.notifications.some((n) => n.unread && n.type === "error")
+    this.notifications.some((n) => n.unread && n.type === "error"),
   );
 
   // Derived views for active project
   activeProject = $derived<ProjectSession | null>(
-    this.projects.find((p) => p.info.root === this.activeProjectRoot) ?? null
+    this.projects.find((p) => p.info.root === this.activeProjectRoot) ?? null,
   );
 
   workspace = $derived<WorkspaceInfo | null>(this.activeProject?.info ?? null);
@@ -717,13 +781,13 @@ class IDEStore {
   expandedDirs = $derived<Record<string, boolean>>(this.activeProject?.expandedDirs ?? {});
   tabs = $derived<OpenTab[]>(this.activeProject?.tabs ?? []);
   activeTab = $derived<OpenTab | null>(
-    this.activeProject?.tabs.find((t) => t.id === this.activeProject?.activeTabId) ?? null
+    this.activeProject?.tabs.find((t) => t.id === this.activeProject?.activeTabId) ?? null,
   );
 
   splitTab = $derived<OpenTab | null>(
     this.activeProject && this.activeProject.splitTabId
       ? (this.activeProject.tabs.find((t) => t.id === this.activeProject?.splitTabId) ?? null)
-      : null
+      : null,
   );
 
   gitStatus = $derived<RepoStatus | null>(this.activeProject?.gitStatus ?? null);
@@ -736,7 +800,7 @@ class IDEStore {
   recentFiles = $derived<QuickOpenEntry[]>(this.activeProject?.recentFiles ?? []);
   compareView = $derived(this.activeProject?.compareView ?? null);
   activeDiff = $derived<ActiveDiffTab | null>(
-    this.activeTab?.diffTab ?? this.activeProject?.activeDiff ?? null
+    this.activeTab?.diffTab ?? this.activeProject?.activeDiff ?? null,
   );
   activeConflict = $derived<ActiveConflictTab | null>(this.activeProject?.activeConflict ?? null);
 
@@ -744,43 +808,49 @@ class IDEStore {
   activeTabBlame = $derived<BlameLine[]>(
     this.activeProject && this.activeProject.blameEnabled && this.activeTab
       ? (this.activeProject.blameByRelPath[this.activeTab.relPath] ?? [])
-      : []
+      : [],
   );
 
   activeTabGutter = $derived<GutterHunk[]>(
     this.activeProject && this.activeTab && !this.activeTab.isBinary
       ? (this.activeProject.gutterByRelPath[this.activeTab.relPath] ?? [])
-      : []
+      : [],
   );
 
   fileHistoryPath = $derived<string | null>(this.activeProject?.fileHistoryPath ?? null);
   fileHistoryEntries = $derived<CommitEntry[]>(this.activeProject?.fileHistoryEntries ?? []);
-  localHistorySnapshots = $derived<SnapshotEntry[]>(this.activeProject?.localHistorySnapshots ?? []);
+  localHistorySnapshots = $derived<SnapshotEntry[]>(
+    this.activeProject?.localHistorySnapshots ?? [],
+  );
 
   activeTabDiagnostics = $derived<Diagnostic[]>(
     this.activeProject && this.activeTab
       ? (this.activeProject.diagnosticsByFile[this.activeTab.id] ?? [])
-      : []
+      : [],
   );
 
   activeTabLSPStatus = $derived<ServerStatus | null>(
     this.activeProject && this.activeTab
       ? (this.activeProject.lspStatuses[this.activeTab.language] ?? null)
-      : null
+      : null,
   );
 
   projectLSPStatuses = $derived<ServerStatus[]>(
-    this.activeProject ? Object.values(this.activeProject.lspStatuses) : []
+    this.activeProject ? Object.values(this.activeProject.lspStatuses) : [],
   );
 
   projectProblems = $derived.by(() => {
     const p = this.activeProject;
-    if (!p) return [] as { filePath: string; relPath: string; fileName: string; items: Diagnostic[] }[];
+    if (!p)
+      return [] as { filePath: string; relPath: string; fileName: string; items: Diagnostic[] }[];
     const rootPrefix = p.info.root.endsWith("/") ? p.info.root : `${p.info.root}/`;
-    const groups: { filePath: string; relPath: string; fileName: string; items: Diagnostic[] }[] = [];
+    const groups: { filePath: string; relPath: string; fileName: string; items: Diagnostic[] }[] =
+      [];
     for (const [filePath, list] of Object.entries(p.diagnosticsByFile)) {
       if (!list || list.length === 0) continue;
-      const relPath = filePath.startsWith(rootPrefix) ? filePath.slice(rootPrefix.length) : filePath;
+      const relPath = filePath.startsWith(rootPrefix)
+        ? filePath.slice(rootPrefix.length)
+        : filePath;
       const idx = relPath.lastIndexOf("/");
       const fileName = idx === -1 ? relPath : relPath.slice(idx + 1);
       const sorted = [...list].sort((a, b) => {
@@ -909,7 +979,7 @@ class IDEStore {
     this.notifications = [item, ...this.notifications.slice(0, 79)];
     this.log(
       type === "error" ? "error" : opts.group === "LSP" ? "lsp" : "git",
-      item.body ? `${item.title}: ${item.body}` : item.title
+      item.body ? `${item.title}: ${item.body}` : item.title,
     );
     if (!sticky) {
       this.scheduleBalloonDismiss(id, timeoutMs);
@@ -981,7 +1051,7 @@ class IDEStore {
     title: string,
     fn: () => Promise<T>,
     detail = "",
-    opts?: { key?: string; initialProgress?: number | null; lingerMs?: number }
+    opts?: { key?: string; initialProgress?: number | null; lingerMs?: number },
   ): Promise<T> {
     const id = this.nextTaskId++;
     const task: BackgroundTask = {
@@ -1079,8 +1149,13 @@ class IDEStore {
   }
 
   private cleanErr(err: unknown): string {
-    const raw = String(err ?? "Unknown error").replace(/^Error:\s*/i, "").trim();
-    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const raw = String(err ?? "Unknown error")
+      .replace(/^Error:\s*/i, "")
+      .trim();
+    const lines = raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
     return lines.slice(0, 3).join(" · ") || "Operation failed";
   }
 
@@ -1098,14 +1173,18 @@ class IDEStore {
         void this.checkForUpdates(true);
       }, 4500);
       if (this.updatePollTimer) clearInterval(this.updatePollTimer);
-      this.updatePollTimer = setInterval(() => {
-        void this.checkForUpdates(true);
-      }, 15 * 60 * 1000);
+      this.updatePollTimer = setInterval(
+        () => {
+          void this.checkForUpdates(true);
+        },
+        15 * 60 * 1000,
+      );
       if (this.gitSyncTimer) clearInterval(this.gitSyncTimer);
       this.gitSyncTimer = setInterval(() => {
         if (typeof document !== "undefined" && document.hidden) return;
         const p = this.activeProject;
-        if (!p || p.remoteHost || this.gitBusy || (!p.info.isGitRepo && !p.gitStatus?.isRepo)) return;
+        if (!p || p.remoteHost || this.gitBusy || (!p.info.isGitRepo && !p.gitStatus?.isRepo))
+          return;
         void this.refreshGitStatusFor(p);
       }, 8_000);
       this.defaultFolder = defDir || "";
@@ -1180,7 +1259,10 @@ class IDEStore {
   async adjustUIScale(delta: number) {
     const curScale = this.settings.uiScale || 100;
     const nextScale = Math.min(125, Math.max(90, curScale + delta));
-    const nextEditorFont = Math.min(24, Math.max(11, (this.settings.editorFontSize || 13) + (delta > 0 ? 1 : -1)));
+    const nextEditorFont = Math.min(
+      24,
+      Math.max(11, (this.settings.editorFontSize || 13) + (delta > 0 ? 1 : -1)),
+    );
     await this.saveSettings({ uiScale: nextScale, editorFontSize: nextEditorFont });
     this.notify(`Scale ${nextScale}% · Editor ${nextEditorFont}px`);
   }
@@ -1196,23 +1278,29 @@ class IDEStore {
       this.autoFetchTimer = null;
     }
     if (minutes > 0) {
-      this.autoFetchTimer = setInterval(() => {
-        if (this.gitBusy) return;
-        for (const p of this.projects) {
-          const root = p.info.root;
-          // Never stack fetches: a slow or stuck remote must not spawn a new git process every tick.
-          if (!p.gitStatus?.isRepo || this.autoFetchInFlight.has(root)) continue;
-          this.autoFetchInFlight.add(root);
-          void GitService.Fetch(root)
-            .then(() => this.refreshGitFor(p))
-            .catch(() => {})
-            .finally(() => this.autoFetchInFlight.delete(root));
-        }
-      }, minutes * 60 * 1000);
+      this.autoFetchTimer = setInterval(
+        () => {
+          if (this.gitBusy) return;
+          for (const p of this.projects) {
+            const root = p.info.root;
+            // Never stack fetches: a slow or stuck remote must not spawn a new git process every tick.
+            if (!p.gitStatus?.isRepo || this.autoFetchInFlight.has(root)) continue;
+            this.autoFetchInFlight.add(root);
+            void GitService.Fetch(root)
+              .then(() => this.refreshGitFor(p))
+              .catch(() => {})
+              .finally(() => this.autoFetchInFlight.delete(root));
+          }
+        },
+        minutes * 60 * 1000,
+      );
     }
   }
 
-  openSettings(section?: "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage") {
+  openSettings(
+    section?:
+      "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage",
+  ) {
     if (section) {
       this.settingsSection = section;
     }
@@ -1282,7 +1370,11 @@ class IDEStore {
 
     this.projects = nextProjects;
     this.recentProjects = snap.recent ?? [];
-    if (activeIsRemote && prevActiveRoot && nextProjects.some((p) => p.info.root === prevActiveRoot)) {
+    if (
+      activeIsRemote &&
+      prevActiveRoot &&
+      nextProjects.some((p) => p.info.root === prevActiveRoot)
+    ) {
       this.activeProjectRoot = prevActiveRoot;
     } else {
       this.activeProjectRoot = snap.activeRoot || nextProjects[0]?.info.root || null;
@@ -1362,10 +1454,7 @@ class IDEStore {
   private async ensureProjectLoaded(project: ProjectSession) {
     project.loaded = true;
     if (project.remoteHost && project.remoteRoot) {
-      await Promise.all([
-        this.loadDirFor(project, project.info.root),
-        this.refreshGitFor(project),
-      ]);
+      await Promise.all([this.loadDirFor(project, project.info.root), this.refreshGitFor(project)]);
       return;
     }
     if (this.settings.gitBlameByDefault) {
@@ -1399,12 +1488,12 @@ class IDEStore {
           return st;
         },
         "Scanning project files...",
-        { key, initialProgress: 4, lingerMs: 700 }
+        { key, initialProgress: 4, lingerMs: 700 },
       );
       if (stats && !quiet) {
         this.log(
           "lsp",
-          `[${target.info.name}] Indexed ${stats.files} files (${stats.symbols} symbols) in ${stats.durationMs}ms`
+          `[${target.info.name}] Indexed ${stats.files} files (${stats.symbols} symbols) in ${stats.durationMs}ms`,
         );
       }
     } catch {
@@ -1620,7 +1709,7 @@ class IDEStore {
         const fc = await this.runBackgroundTask(
           `Opening ${remotePath.split("/").pop() || remotePath}...`,
           () => RemoteService.ReadRemoteFile(project.remoteHost!, remotePath),
-          `ssh://${project.remoteHost}`
+          `ssh://${project.remoteHost}`,
         );
         if (!fc) return;
         const tabId = `ssh://${project.remoteHost}${fc.path}`;
@@ -1644,7 +1733,11 @@ class IDEStore {
         project.tabs = [...project.tabs, newTab];
         project.activeTabId = newTab.id;
         project.selectedTreePath = tabId;
-        this.recordRecentFile(project, { name: newTab.name, path: newTab.id, relPath: newTab.relPath });
+        this.recordRecentFile(project, {
+          name: newTab.name,
+          path: newTab.id,
+          relPath: newTab.relPath,
+        });
         this.log("fs", `[ssh:${project.remoteHost}] Opened ${newTab.relPath}`);
       } catch (err) {
         this.notify(`Cannot open remote file: ${this.cleanErr(err)}`);
@@ -1865,7 +1958,10 @@ class IDEStore {
         seq: this.termCmdSeq++,
         title: `▶ ${resolved.name}`,
         cwd: resolved.cwd,
-        run: { command: resolved.command, env: Object.fromEntries(Object.entries(resolved.env ?? {}).map(([k, v]) => [k, v ?? ""])) },
+        run: {
+          command: resolved.command,
+          env: Object.fromEntries(Object.entries(resolved.env ?? {}).map(([k, v]) => [k, v ?? ""])),
+        },
       };
     } catch (err) {
       this.notify(`Run failed: ${String(err)}`);
@@ -1916,7 +2012,13 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const refs = await LSPService.FindReferences(project.info.root, language, filePath, line0, char0);
+      const refs = await LSPService.FindReferences(
+        project.info.root,
+        language,
+        filePath,
+        line0,
+        char0,
+      );
       if (!refs || refs.length === 0) {
         this.notify("No usages found");
         return;
@@ -1928,11 +2030,19 @@ class IDEStore {
     }
   }
 
-  openRenameSymbol(filePath: string, language: string, line0: number, char0: number, initialName = "") {
+  openRenameSymbol(
+    filePath: string,
+    language: string,
+    line0: number,
+    char0: number,
+    initialName = "",
+  ) {
     const project = this.activeProject;
     if (!project) return;
     if (!project.lspStatuses[language]?.running) {
-      this.notify(`Start LSP server for ${language} to use Rename Symbol (see Settings -> Terminal & LSP)`);
+      this.notify(
+        `Start LSP server for ${language} to use Rename Symbol (see Settings -> Terminal & LSP)`,
+      );
       return;
     }
     this.navOverlay = { kind: "rename", filePath, language, line0, char0, initialName };
@@ -1950,7 +2060,7 @@ class IDEStore {
         ov.filePath,
         ov.line0,
         ov.char0,
-        newName
+        newName,
       );
       if (res) {
         for (const fp of res.filesChanged ?? []) {
@@ -1958,7 +2068,9 @@ class IDEStore {
           if (tab) await this.reloadTabFor(project, tab.id);
         }
         this.scheduleGitRefresh(project);
-        this.notify(`Renamed ${res.editsCount} occurrence(s) in ${(res.filesChanged ?? []).length} file(s)`);
+        this.notify(
+          `Renamed ${res.editsCount} occurrence(s) in ${(res.filesChanged ?? []).length} file(s)`,
+        );
       }
     } catch (err) {
       this.notify(`Rename failed: ${String(err)}`);
@@ -2038,7 +2150,7 @@ class IDEStore {
         project.info.root,
         tab.id,
         tab.language,
-        tab.content
+        tab.content,
       );
       if (!res) return;
       if (res.changed) {
@@ -2115,7 +2227,7 @@ class IDEStore {
         const saved = await this.runBackgroundTask(
           `Uploading ${tab.name} to ${host}...`,
           () => RemoteService.WriteRemoteFile(host, rpath, toWrite),
-          rpath
+          rpath,
         );
         if (!saved) return;
         tab.savedContent = saved.content;
@@ -2296,7 +2408,10 @@ class IDEStore {
     if (!project) return;
     let targetDir = parentDir || project.info.root;
     if (!parentDir && project.selectedTreePath) {
-      if (project.treeMap[project.selectedTreePath] || project.selectedTreePath === project.info.root) {
+      if (
+        project.treeMap[project.selectedTreePath] ||
+        project.selectedTreePath === project.info.root
+      ) {
         targetDir = project.selectedTreePath;
       } else {
         targetDir = parentDirOf(project.selectedTreePath);
@@ -2412,7 +2527,10 @@ class IDEStore {
     if (!project) return;
     if (project.remoteHost && project.remoteRoot) {
       try {
-        await RemoteService.DeleteRemoteEntry(project.remoteHost, remotePathOf(project, targetPath));
+        await RemoteService.DeleteRemoteEntry(
+          project.remoteHost,
+          remotePathOf(project, targetPath),
+        );
         await this.loadDirFor(project, parentDirOf(targetPath));
         const prefix = targetPath + "/";
         const toClose = project.tabs.filter((t) => t.id === targetPath || t.id.startsWith(prefix));
@@ -2478,18 +2596,47 @@ class IDEStore {
     }
   }
 
-  async quickSearchText(
-    query: string
-  ): Promise<Array<{ filePath: string; relPath: string; fileName: string; line: number; col: number; lineText: string }>> {
+  async quickSearchText(query: string): Promise<
+    Array<{
+      filePath: string;
+      relPath: string;
+      fileName: string;
+      line: number;
+      col: number;
+      lineText: string;
+    }>
+  > {
     const project = this.activeProject;
     if (!project || query.trim().length < 2) return [];
     try {
       const res =
         project.remoteHost && project.remoteRoot
-          ? await RemoteService.SearchRemoteInProject(project.remoteHost, project.remoteRoot, query.trim(), false, false, "", 60)
-          : await WorkspaceService.SearchInWorkspace(project.info.root, query.trim(), false, false, "", 60);
+          ? await RemoteService.SearchRemoteInProject(
+              project.remoteHost,
+              project.remoteRoot,
+              query.trim(),
+              false,
+              false,
+              "",
+              60,
+            )
+          : await WorkspaceService.SearchInWorkspace(
+              project.info.root,
+              query.trim(),
+              false,
+              false,
+              "",
+              60,
+            );
       if (!res || !res.files) return [];
-      const out: Array<{ filePath: string; relPath: string; fileName: string; line: number; col: number; lineText: string }> = [];
+      const out: Array<{
+        filePath: string;
+        relPath: string;
+        fileName: string;
+        line: number;
+        col: number;
+        lineText: string;
+      }> = [];
       for (const f of res.files) {
         for (const m of f.matches ?? []) {
           out.push({
@@ -2527,7 +2674,7 @@ class IDEStore {
               project.searchRegex,
               project.searchCase,
               project.searchGlob,
-              500
+              500,
             )
           : await WorkspaceService.SearchInWorkspace(
               project.info.root,
@@ -2535,7 +2682,7 @@ class IDEStore {
               project.searchRegex,
               project.searchCase,
               project.searchGlob,
-              1500
+              1500,
             );
       project.searchResults = resp;
     } catch (err) {
@@ -2549,8 +2696,7 @@ class IDEStore {
   async replaceInProject(targetRelPaths?: string[]) {
     const project = this.activeProject;
     if (!project || !project.searchQuery.trim()) return;
-    const files =
-      targetRelPaths ?? (project.searchResults?.files ?? []).map((f) => f.relPath);
+    const files = targetRelPaths ?? (project.searchResults?.files ?? []).map((f) => f.relPath);
     if (files.length === 0) return;
 
     this.searchBusy = true;
@@ -2561,11 +2707,14 @@ class IDEStore {
         project.searchReplace,
         project.searchRegex,
         project.searchCase,
-        files
+        files,
       );
       if (res) {
         this.notify(`Replaced ${res.replacements} occurrence(s) in ${res.filesChanged} file(s)`);
-        this.log("info", `[${project.info.name}] Replaced ${res.replacements} in ${res.filesChanged} files`);
+        this.log(
+          "info",
+          `[${project.info.name}] Replaced ${res.replacements} in ${res.filesChanged} files`,
+        );
       }
       // Reload any open affected tabs
       for (const rel of files) {
@@ -2587,7 +2736,9 @@ class IDEStore {
   private async syncLSPForTab(project: ProjectSession, tab: OpenTab) {
     void this.discoverTestsForTab(tab);
     const lang = tab.language;
-    if (!["go", "typescript", "tsx", "javascript", "jsx", "svelte", "python", "rust"].includes(lang)) {
+    if (
+      !["go", "typescript", "tsx", "javascript", "jsx", "svelte", "python", "rust"].includes(lang)
+    ) {
       return;
     }
     try {
@@ -2631,7 +2782,12 @@ class IDEStore {
     };
   }
 
-  async lspComplete(filePath: string, language: string, line0: number, char0: number): Promise<CompletionItem[]> {
+  async lspComplete(
+    filePath: string,
+    language: string,
+    line0: number,
+    char0: number,
+  ): Promise<CompletionItem[]> {
     const project = this.activeProject;
     if (!project || !project.lspStatuses[language]?.running) return [];
     try {
@@ -2641,7 +2797,12 @@ class IDEStore {
     }
   }
 
-  async lspHover(filePath: string, language: string, line0: number, char0: number): Promise<string> {
+  async lspHover(
+    filePath: string,
+    language: string,
+    line0: number,
+    char0: number,
+  ): Promise<string> {
     const project = this.activeProject;
     if (!project || !project.lspStatuses[language]?.running) return "";
     try {
@@ -2656,7 +2817,13 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const res = await LSPService.NavigateSymbol(project.info.root, language, filePath, line0, char0);
+      const res = await LSPService.NavigateSymbol(
+        project.info.root,
+        language,
+        filePath,
+        line0,
+        char0,
+      );
       if (!res || res.kind === "none" || !res.locations || res.locations.length === 0) {
         if (res?.symbol) {
           this.notify(`No declaration found for '${res.symbol}'`);
@@ -2840,10 +3007,7 @@ class IDEStore {
   }
 
   private async refreshGitFor(project: ProjectSession) {
-    await Promise.all([
-      this.refreshGitStatusFor(project),
-      this.refreshGitLogFor(project),
-    ]);
+    await Promise.all([this.refreshGitStatusFor(project), this.refreshGitLogFor(project)]);
   }
 
   private async refreshGitStatusFor(project: ProjectSession) {
@@ -2853,7 +3017,10 @@ class IDEStore {
         project.gitStatus = status;
         project.info.isGitRepo = !!status?.isRepo;
         if (status?.isRepo) {
-          const branches = await RemoteService.RemoteGitBranches(project.remoteHost, project.remoteRoot);
+          const branches = await RemoteService.RemoteGitBranches(
+            project.remoteHost,
+            project.remoteRoot,
+          );
           project.gitBranches = branches ?? [];
         } else {
           project.gitBranches = [];
@@ -2864,7 +3031,12 @@ class IDEStore {
         for (const t of project.tabs) {
           if (t.diffTab?.kind === "working") {
             const cur = t.diffTab;
-            const fresh = await RemoteService.RemoteGitWorkingDiff(project.remoteHost, project.remoteRoot, cur.relPath, cur.staged);
+            const fresh = await RemoteService.RemoteGitWorkingDiff(
+              project.remoteHost,
+              project.remoteRoot,
+              cur.relPath,
+              cur.staged,
+            );
             if (fresh) t.diffTab = { ...cur, diff: fresh };
           }
         }
@@ -2878,7 +3050,9 @@ class IDEStore {
           GitService.GetTags(project.info.root),
           GitService.GetStashList(project.info.root),
           GitService.GetAuthors(project.info.root),
-          status.state !== "normal" ? GitService.GetConflictContext(project.info.root) : Promise.resolve(null),
+          status.state !== "normal"
+            ? GitService.GetConflictContext(project.info.root)
+            : Promise.resolve(null),
           GitService.GetConsoleLog(),
         ]);
         project.gitBranches = branches ?? [];
@@ -2949,7 +3123,7 @@ class IDEStore {
               project.remoteRoot,
               project.gitLogBranchFilter,
               project.gitLogSearch,
-              this.settings.gitLogLimit || 150
+              this.settings.gitLogLimit || 150,
             )
           : await GitService.GetLog(
               project.info.root,
@@ -2960,7 +3134,7 @@ class IDEStore {
               project.gitLogAuthor,
               project.gitLogSince,
               project.gitLogPath,
-              this.settings.gitLogLimit || 200
+              this.settings.gitLogLimit || 200,
             );
       project.gitLog = entries ?? [];
       if (
@@ -2985,7 +3159,7 @@ class IDEStore {
     caseSensitive?: boolean,
     authorFilter?: string,
     sinceFilter?: string,
-    pathFilter?: string
+    pathFilter?: string,
   ) {
     const project = this.activeProject;
     if (!project) return;
@@ -3043,7 +3217,7 @@ class IDEStore {
       const diff = await GitService.GetMultiCommitFileDiff(
         project.info.root,
         project.selectedCommitHashes,
-        relPath
+        relPath,
       );
       if (!diff) return;
       this.openDiffInTab(project, {
@@ -3152,10 +3326,21 @@ class IDEStore {
     try {
       const diff =
         project.remoteHost && project.remoteRoot
-          ? await RemoteService.RemoteGitWorkingDiff(project.remoteHost, project.remoteRoot, relPath, staged)
+          ? await RemoteService.RemoteGitWorkingDiff(
+              project.remoteHost,
+              project.remoteRoot,
+              relPath,
+              staged,
+            )
           : await GitService.GetFileDiff(project.info.root, relPath, staged);
       if (!diff) return;
-      this.openDiffInTab(project, { kind: "working", repoRoot: project.info.root, relPath, staged, diff });
+      this.openDiffInTab(project, {
+        kind: "working",
+        repoRoot: project.info.root,
+        relPath,
+        staged,
+        diff,
+      });
     } catch (err) {
       this.notify(`Diff error: ${String(err)}`);
     }
@@ -3167,10 +3352,22 @@ class IDEStore {
     try {
       const diff =
         project.remoteHost && project.remoteRoot
-          ? await RemoteService.RemoteGitCommitFileDiff(project.remoteHost, project.remoteRoot, hash, relPath)
+          ? await RemoteService.RemoteGitCommitFileDiff(
+              project.remoteHost,
+              project.remoteRoot,
+              hash,
+              relPath,
+            )
           : await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
       if (!diff) return;
-      this.openDiffInTab(project, { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: hash, diff });
+      this.openDiffInTab(project, {
+        kind: "commit",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        commitHash: hash,
+        diff,
+      });
     } catch (err) {
       this.notify(`Commit diff error: ${String(err)}`);
     }
@@ -3298,7 +3495,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Merging '${targetBranch}' into '${cur}'...`,
         () => GitService.MergeBranch(project.info.root, targetBranch),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
@@ -3349,7 +3546,7 @@ class IDEStore {
       const msg = await this.runBackgroundTask(
         `Aborting ${state}...`,
         () => GitService.AbortOperation(project.info.root),
-        project.info.name
+        project.info.name,
       );
       project.activeConflict = null;
       this.closeDiffTabsByKind(project, "working");
@@ -3387,7 +3584,7 @@ class IDEStore {
       await this.runBackgroundTask(
         "Completing merge commit...",
         () => GitService.CompleteMerge(project.info.root),
-        project.info.name
+        project.info.name,
       );
       project.activeConflict = null;
       this.conflictsDialogOpen = false;
@@ -3425,7 +3622,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Cherry-picking ${short}...`,
         () => GitService.CherryPick(project.info.root, hash),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
@@ -3468,7 +3665,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Reverting ${short}...`,
         () => GitService.RevertCommit(project.info.root, hash),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
@@ -3511,7 +3708,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Resetting (${mode}) to ${short}...`,
         () => GitService.ResetBranch(project.info.root, hash, mode),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       if (mode === "hard") {
@@ -3575,7 +3772,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Rebasing ${items.length} commit(s)...`,
         () => GitService.ExecuteInteractiveRebase(project.info.root, ontoHash, items),
-        project.info.name
+        project.info.name,
       );
       this.rebaseDialog = null;
       await this.refreshGitFor(project);
@@ -3623,7 +3820,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         "Continuing rebase...",
         () => GitService.ContinueRebase(project.info.root),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -3878,7 +4075,7 @@ class IDEStore {
     }
 
     const stagedCount = (project.gitStatus?.changes ?? []).filter(
-      (c) => !c.conflicted && (c.staged === "full" || c.staged === "partial")
+      (c) => !c.conflicted && (c.staged === "full" || c.staged === "partial"),
     ).length;
 
     this.gitBusy = true;
@@ -3890,14 +4087,15 @@ class IDEStore {
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitCommit(project.remoteHost, project.remoteRoot, msg, isAmend)
             : GitService.Commit(project.info.root, msg, isAmend),
-        project.info.name
+        project.info.name,
       );
       project.commitMessage = "";
       project.commitAmend = false;
       this.closeDiffTabsByKind(project, "working");
       await this.refreshGitFor(project);
       const firstLine = msg.split(/\r?\n/)[0] || "(amended)";
-      const filesPart = stagedCount > 0 ? `${stagedCount} file${stagedCount === 1 ? "" : "s"} committed: ` : "";
+      const filesPart =
+        stagedCount > 0 ? `${stagedCount} file${stagedCount === 1 ? "" : "s"} committed: ` : "";
       this.pushNotification({
         type: "success",
         title: isAmend ? "Commit Amended" : "Commit Successful",
@@ -3931,7 +4129,7 @@ class IDEStore {
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitCheckout(project.remoteHost, project.remoteRoot, name)
             : GitService.CheckoutBranch(project.info.root, name),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -3963,9 +4161,14 @@ class IDEStore {
         `Creating branch '${name}'...`,
         () =>
           project.remoteHost && project.remoteRoot
-            ? RemoteService.RemoteGitCreateBranch(project.remoteHost, project.remoteRoot, name, startPoint)
+            ? RemoteService.RemoteGitCreateBranch(
+                project.remoteHost,
+                project.remoteRoot,
+                name,
+                startPoint,
+              )
             : GitService.CreateBranch(project.info.root, name, startPoint, checkout),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -3994,7 +4197,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Renaming '${oldName}' → '${newName}'...`,
         () => GitService.RenameBranch(project.info.root, oldName, newName),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -4022,7 +4225,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Checking out ${short}...`,
         () => GitService.CheckoutRevision(project.info.root, hash),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -4052,7 +4255,7 @@ class IDEStore {
       await this.runBackgroundTask(
         "Undoing last commit...",
         () => GitService.UndoLastCommit(project.info.root),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -4080,7 +4283,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Dropping commit ${short}...`,
         () => GitService.DropCommit(project.info.root, hash),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       if (res === "conflicts") {
@@ -4123,7 +4326,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Rewording ${short}...`,
         () => GitService.RewordCommit(project.info.root, hash, newMessage),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -4151,7 +4354,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Creating tag '${tagName}'...`,
         () => GitService.CreateTag(project.info.root, tagName, hash),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -4179,7 +4382,7 @@ class IDEStore {
       const msg = await this.runBackgroundTask(
         `Deleting remote branch '${remoteBranchName}'...`,
         () => GitService.DeleteRemoteBranch(project.info.root, "", remoteBranchName),
-        project.info.name
+        project.info.name,
       );
       if (project.gitLogBranchFilter === remoteBranchName) {
         project.gitLogBranchFilter = "ALL";
@@ -4210,7 +4413,7 @@ class IDEStore {
       const msg = await this.runBackgroundTask(
         "Fetching & pruning remotes...",
         () => GitService.FetchPrune(project.info.root),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -4239,7 +4442,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Checking out tag '${tagName}'...`,
         () => GitService.CheckoutTag(project.info.root, tagName),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -4268,7 +4471,7 @@ class IDEStore {
       const msg = await this.runBackgroundTask(
         `Pushing tag '${tagName}'...`,
         () => GitService.PushTag(project.info.root, remote, tagName),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -4322,7 +4525,7 @@ class IDEStore {
       const msg = await this.runBackgroundTask(
         `Deleting remote tag '${tagName}'...`,
         () => GitService.DeleteRemoteTag(project.info.root, remote, tagName),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -4357,7 +4560,7 @@ class IDEStore {
           }
           await GitService.DeleteLocalTag(project.info.root, tagName);
         },
-        project.info.name
+        project.info.name,
       );
       if (project.gitLogBranchFilter === tagName) {
         project.gitLogBranchFilter = "ALL";
@@ -4413,7 +4616,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Cherry-picking ${hashes.length} commit(s)...`,
         () => GitService.CherryPickCommits(project.info.root, hashes),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -4456,7 +4659,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Dropping ${hashes.length} commit(s)...`,
         () => GitService.DropCommits(project.info.root, hashes),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -4498,7 +4701,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Squashing ${hashes.length} commits...`,
         () => GitService.SquashCommits(project.info.root, hashes, newMessage),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -4556,7 +4759,12 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const diff = await GitService.GetBranchCompareFileDiff(project.info.root, baseRef, targetRef, relPath);
+      const diff = await GitService.GetBranchCompareFileDiff(
+        project.info.root,
+        baseRef,
+        targetRef,
+        relPath,
+      );
       if (!diff) return;
       this.branchCompareModalOpen = false;
       this.openDiffInTab(project, {
@@ -4620,9 +4828,17 @@ class IDEStore {
       await GitService.AddRemote(project.info.root, name, url);
       await this.loadRemotes();
       await this.refreshGitFor(project);
-      this.pushNotification({ type: "success", title: "Remote Added", body: `Added remote '${name}'.` });
+      this.pushNotification({
+        type: "success",
+        title: "Remote Added",
+        body: `Added remote '${name}'.`,
+      });
     } catch (err) {
-      this.pushNotification({ type: "error", title: "Add Remote Failed", body: this.cleanErr(err) });
+      this.pushNotification({
+        type: "error",
+        title: "Add Remote Failed",
+        body: this.cleanErr(err),
+      });
     }
   }
 
@@ -4633,9 +4849,17 @@ class IDEStore {
       await GitService.SetRemoteURL(project.info.root, name, url);
       await this.loadRemotes();
       await this.refreshGitFor(project);
-      this.pushNotification({ type: "success", title: "Remote Updated", body: `Updated URL for '${name}'.` });
+      this.pushNotification({
+        type: "success",
+        title: "Remote Updated",
+        body: `Updated URL for '${name}'.`,
+      });
     } catch (err) {
-      this.pushNotification({ type: "error", title: "Update Remote Failed", body: this.cleanErr(err) });
+      this.pushNotification({
+        type: "error",
+        title: "Update Remote Failed",
+        body: this.cleanErr(err),
+      });
     }
   }
 
@@ -4646,9 +4870,17 @@ class IDEStore {
       await GitService.RenameRemote(project.info.root, oldName, newName);
       await this.loadRemotes();
       await this.refreshGitFor(project);
-      this.pushNotification({ type: "success", title: "Remote Renamed", body: `'${oldName}' → '${newName}'.` });
+      this.pushNotification({
+        type: "success",
+        title: "Remote Renamed",
+        body: `'${oldName}' → '${newName}'.`,
+      });
     } catch (err) {
-      this.pushNotification({ type: "error", title: "Rename Remote Failed", body: this.cleanErr(err) });
+      this.pushNotification({
+        type: "error",
+        title: "Rename Remote Failed",
+        body: this.cleanErr(err),
+      });
     }
   }
 
@@ -4659,9 +4891,17 @@ class IDEStore {
       await GitService.RemoveRemote(project.info.root, name);
       await this.loadRemotes();
       await this.refreshGitFor(project);
-      this.pushNotification({ type: "success", title: "Remote Removed", body: `Removed remote '${name}'.` });
+      this.pushNotification({
+        type: "success",
+        title: "Remote Removed",
+        body: `Removed remote '${name}'.`,
+      });
     } catch (err) {
-      this.pushNotification({ type: "error", title: "Remove Remote Failed", body: this.cleanErr(err) });
+      this.pushNotification({
+        type: "error",
+        title: "Remove Remote Failed",
+        body: this.cleanErr(err),
+      });
     }
   }
 
@@ -4681,14 +4921,20 @@ class IDEStore {
     message: string,
     includeUntracked: boolean,
     keepIndex: boolean,
-    paths: string[] = []
+    paths: string[] = [],
   ) {
     const project = this.activeProject;
     if (!project) return;
     await this.ensureSavedBeforeGit();
     this.gitBusy = true;
     try {
-      await GitService.StashSaveOptions(project.info.root, message, includeUntracked, keepIndex, paths);
+      await GitService.StashSaveOptions(
+        project.info.root,
+        message,
+        includeUntracked,
+        keepIndex,
+        paths,
+      );
       await this.refreshGitFor(project);
       await this.refreshTree();
       await this.reloadAllTabsFor(project);
@@ -4696,7 +4942,10 @@ class IDEStore {
       this.pushNotification({
         type: "success",
         title: "Changes Stashed",
-        body: paths.length > 0 ? `Stashed ${paths.length} selected file(s).` : "Saved working changes to stash.",
+        body:
+          paths.length > 0
+            ? `Stashed ${paths.length} selected file(s).`
+            : "Saved working changes to stash.",
       });
     } catch (err) {
       this.pushNotification({
@@ -4715,7 +4964,11 @@ class IDEStore {
     try {
       const patch = await GitService.CreatePatch(project.info.root, paths, staged);
       if (!patch.trim()) {
-        this.pushNotification({ type: "info", title: "Empty Patch", body: "No diff changes to export as patch." });
+        this.pushNotification({
+          type: "info",
+          title: "Empty Patch",
+          body: "No diff changes to export as patch.",
+        });
         return "";
       }
       await navigator.clipboard.writeText(patch);
@@ -4726,7 +4979,11 @@ class IDEStore {
       });
       return patch;
     } catch (err) {
-      this.pushNotification({ type: "error", title: "Create Patch Failed", body: this.cleanErr(err) });
+      this.pushNotification({
+        type: "error",
+        title: "Create Patch Failed",
+        body: this.cleanErr(err),
+      });
       return "";
     }
   }
@@ -4825,7 +5082,7 @@ class IDEStore {
         const res = await this.runBackgroundTask(
           `Pushing ${project.info.name} (${project.remoteHost})...`,
           () => RemoteService.RemoteGitPush(project.remoteHost!, project.remoteRoot!, false),
-          `ssh://${project.remoteHost}`
+          `ssh://${project.remoteHost}`,
         );
         await this.refreshGitFor(project);
         this.pushNotification({
@@ -4848,7 +5105,7 @@ class IDEStore {
       const preview = await this.runBackgroundTask(
         "Preparing push preview...",
         () => GitService.GetPushPreview(project.info.root, branch),
-        project.info.name
+        project.info.name,
       );
       if (preview) {
         this.pushDialog = preview;
@@ -4872,7 +5129,7 @@ class IDEStore {
     remote: string,
     targetBranch = "",
     forceWithLease = false,
-    pushTags = ""
+    pushTags = "",
   ) {
     const project = this.activeProject;
     if (!project) return;
@@ -4883,15 +5140,8 @@ class IDEStore {
       const msg = await this.runBackgroundTask(
         `${forceWithLease ? "Force-pushing" : "Pushing"} '${branch}' to ${remote}/${dest}...`,
         () =>
-          GitService.PushBranch(
-            project.info.root,
-            branch,
-            remote,
-            dest,
-            forceWithLease,
-            pushTags
-          ),
-        project.info.name
+          GitService.PushBranch(project.info.root, branch, remote, dest, forceWithLease, pushTags),
+        project.info.name,
       );
       this.pushDialog = null;
       await this.refreshGitFor(project);
@@ -4904,7 +5154,8 @@ class IDEStore {
           actions: [this.actOpenGitLog()],
         });
       } else {
-        const countLabel = commitCount > 0 ? `${commitCount} commit${commitCount === 1 ? "" : "s"} ` : "";
+        const countLabel =
+          commitCount > 0 ? `${commitCount} commit${commitCount === 1 ? "" : "s"} ` : "";
         const tagLabel = pushTags ? ` (+ ${pushTags} tags)` : "";
         this.pushNotification({
           type: "success",
@@ -4955,7 +5206,7 @@ class IDEStore {
       const msg = await this.runBackgroundTask(
         `Pushing '${branch}' up to ${short}...`,
         () => GitService.PushUpToCommit(project.info.root, hash, branch, "origin"),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       setTimeout(() => void this.refreshCIStatusFor(project, true), 5000);
@@ -5016,7 +5267,14 @@ class IDEStore {
     try {
       const diff = await GitService.GetRefWorkingFileDiff(project.info.root, ref, relPath);
       if (!diff) return;
-      this.openDiffInTab(project, { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff });
+      this.openDiffInTab(project, {
+        kind: "commit",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        commitHash: ref,
+        diff,
+      });
     } catch (err) {
       this.notify(`Diff error: ${String(err)}`);
     }
@@ -5030,7 +5288,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Deleting branch '${name}'...`,
         () => GitService.DeleteBranch(project.info.root, name, force),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -5061,7 +5319,7 @@ class IDEStore {
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitFetch(project.remoteHost, project.remoteRoot)
             : GitService.Fetch(project.info.root),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       const refLines = (res || "")
@@ -5111,9 +5369,13 @@ class IDEStore {
         `Updating '${label}' (${strategy})...`,
         () =>
           project.remoteHost && project.remoteRoot
-            ? RemoteService.RemoteGitPull(project.remoteHost, project.remoteRoot, strategy === "rebase")
+            ? RemoteService.RemoteGitPull(
+                project.remoteHost,
+                project.remoteRoot,
+                strategy === "rebase",
+              )
             : GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -5163,7 +5425,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Pulling '${cur}'...`,
         () => GitService.Pull(project.info.root),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -5201,9 +5463,11 @@ class IDEStore {
     this.gitBusy = true;
     try {
       const res = await this.runBackgroundTask(
-        remoteBranch ? `Pulling & rebasing onto '${remoteBranch}'...` : `Pulling & rebasing '${cur}'...`,
+        remoteBranch
+          ? `Pulling & rebasing onto '${remoteBranch}'...`
+          : `Pulling & rebasing '${cur}'...`,
         () => GitService.PullRebase(project.info.root, remoteBranch),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -5228,7 +5492,9 @@ class IDEStore {
         this.pushNotification({
           type: "success",
           title: "Pull & Rebase Successful",
-          body: remoteBranch ? `Rebased '${cur}' onto '${remoteBranch}'.` : `Updated '${cur}' via rebase.`,
+          body: remoteBranch
+            ? `Rebased '${cur}' onto '${remoteBranch}'.`
+            : `Updated '${cur}' via rebase.`,
           actions: [this.actOpenGitLog()],
         });
       }
@@ -5254,7 +5520,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Rebasing '${cur}' onto '${target}'...`,
         () => GitService.RebaseOnto(project.info.root, target),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -5304,7 +5570,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Checkout '${branch}' & rebase onto '${onto}'...`,
         () => GitService.CheckoutAndRebase(project.info.root, branch, onto),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -5354,7 +5620,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         "Skipping conflicting commit...",
         () => GitService.SkipRebase(project.info.root),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -5397,7 +5663,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Pushing '${cur}'...`,
         () => GitService.Push(project.info.root),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       if (/everything up-to-date/i.test(res || "")) {
@@ -5435,7 +5701,7 @@ class IDEStore {
       await this.runBackgroundTask(
         "Stashing changes...",
         () => GitService.StashSave(project.info.root, message, includeUntracked),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.reloadAllTabsFor(project);
@@ -5498,7 +5764,14 @@ class IDEStore {
     try {
       const diff = await GitService.GetStashFileDiff(project.info.root, ref, relPath);
       if (!diff) return;
-      this.openDiffInTab(project, { kind: "commit", repoRoot: project.info.root, relPath, staged: false, commitHash: ref, diff });
+      this.openDiffInTab(project, {
+        kind: "commit",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        commitHash: ref,
+        diff,
+      });
     } catch (err) {
       this.notify(`Stash diff error: ${String(err)}`);
     }
@@ -5512,7 +5785,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Applying ${ref}...`,
         () => GitService.StashApply(project.info.root, ref),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.reloadAllTabsFor(project);
@@ -5541,7 +5814,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Popping ${ref}...`,
         () => GitService.StashPop(project.info.root, ref),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitFor(project);
       await this.reloadAllTabsFor(project);
@@ -5570,7 +5843,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Dropping ${ref}...`,
         () => GitService.StashDrop(project.info.root, ref),
-        project.info.name
+        project.info.name,
       );
       await this.refreshGitStatusFor(project);
       this.pushNotification({
@@ -5760,7 +6033,7 @@ class IDEStore {
       const info = await this.runBackgroundTask(
         `Connecting to ${alias}...`,
         () => RemoteService.ConnectHost(alias),
-        "OpenSSH ControlMaster"
+        "OpenSSH ControlMaster",
       );
       if (!info) return;
       this.sshConnectedInfo = { ...this.sshConnectedInfo, [alias]: info };
@@ -5827,7 +6100,7 @@ class IDEStore {
       const fc = await this.runBackgroundTask(
         `Reading ${remotePath.split("/").pop() || remotePath}...`,
         () => RemoteService.ReadRemoteFile(alias, remotePath),
-        `ssh://${alias}`
+        `ssh://${alias}`,
       );
       if (!fc) return;
       const project = this.ensureSessionForRemoteTabs();
@@ -5936,7 +6209,9 @@ class IDEStore {
   async connectRemoteTab(alias: string) {
     const remembered = this.remoteRecentByHost[alias]?.[0];
     if (remembered) {
-      const existingSaved = this.projects.find((p) => p.info.root === `ssh://${alias}${remembered}`);
+      const existingSaved = this.projects.find(
+        (p) => p.info.root === `ssh://${alias}${remembered}`,
+      );
       if (existingSaved) {
         this.activeProjectRoot = existingSaved.info.root;
         this.sidebarTool = "files";
@@ -5973,7 +6248,7 @@ class IDEStore {
       const info = await this.runBackgroundTask(
         `Connecting to ${alias}...`,
         () => RemoteService.ConnectHost(alias),
-        "OpenSSH ControlMaster"
+        "OpenSSH ControlMaster",
       );
       if (!info) return;
       this.sshConnectedInfo = { ...this.sshConnectedInfo, [alias]: info };
@@ -6024,14 +6299,16 @@ class IDEStore {
           const pi = await RemoteService.ResolveRemoteProject(alias, remotePath);
           return [ci, pi] as const;
         },
-        `ssh://${alias}`
+        `ssh://${alias}`,
       );
       if (connInfo) {
         this.sshConnectedInfo = { ...this.sshConnectedInfo, [alias]: connInfo };
       }
       if (!projInfo) return;
 
-      const remembered = await RemoteService.RememberRemoteFolder(alias, projInfo.root).catch(() => null);
+      const remembered = await RemoteService.RememberRemoteFolder(alias, projInfo.root).catch(
+        () => null,
+      );
       if (remembered) {
         this.remoteRecentByHost = normalizeRecentMap(remembered.recentByHost);
       }
@@ -6135,7 +6412,14 @@ class IDEStore {
         seq: this.termCmdSeq++,
         title: `exec: ${container}`,
         program: "docker",
-        args: ["exec", "-it", container, "sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"],
+        args: [
+          "exec",
+          "-it",
+          container,
+          "sh",
+          "-c",
+          "command -v bash >/dev/null 2>&1 && exec bash || exec sh",
+        ],
       };
     } else {
       const safeName = container.replace(/'/g, "'\\''");
@@ -6162,7 +6446,7 @@ class IDEStore {
       const res = await this.runBackgroundTask(
         `Loading Docker (${target || "Local"})...`,
         () => RemoteService.ListDockerResources(target),
-        target ? `ssh://${target}` : "local docker"
+        target ? `ssh://${target}` : "local docker",
       );
       this.dockerResources = res;
     } catch (err) {
@@ -6179,14 +6463,17 @@ class IDEStore {
     }
   }
 
-  async dockerContainerAction(container: string, action: "start" | "stop" | "restart" | "pause" | "unpause" | "rm") {
+  async dockerContainerAction(
+    container: string,
+    action: "start" | "stop" | "restart" | "pause" | "unpause" | "rm",
+  ) {
     const target = this.dockerTargetHost;
     this.dockerBusy = true;
     try {
       await this.runBackgroundTask(
         `Docker ${action}: ${container}...`,
         () => RemoteService.ContainerAction(target, container, action),
-        target || "Local Docker"
+        target || "Local Docker",
       );
       await this.refreshDocker(target);
       this.pushNotification({
@@ -6214,7 +6501,7 @@ class IDEStore {
       await this.runBackgroundTask(
         `Compose ${action}: ${project}...`,
         () => RemoteService.ComposeAction(target, project, action),
-        target || "Local Docker"
+        target || "Local Docker",
       );
       await this.refreshDocker(target);
       this.pushNotification({
@@ -6381,7 +6668,10 @@ class IDEStore {
       bytes += diags.length * 180;
     }
     if (p.activeDiff?.diff) {
-      bytes += ((p.activeDiff.diff.oldContent?.length ?? 0) + (p.activeDiff.diff.newContent?.length ?? 0)) * 2;
+      bytes +=
+        ((p.activeDiff.diff.oldContent?.length ?? 0) +
+          (p.activeDiff.diff.newContent?.length ?? 0)) *
+        2;
     }
     return { tabsCount: p.tabs.length, bytes };
   }
@@ -6499,7 +6789,10 @@ class IDEStore {
       const res = await DiagService.ClearManagedTools();
       if (res) this.resourceUsage = res;
       await this.refreshTools(true);
-      await this.refreshLSPForLanguages(["python", "go", "typescript", "tsx", "javascript", "jsx", "svelte", "rust"], false);
+      await this.refreshLSPForLanguages(
+        ["python", "go", "typescript", "tsx", "javascript", "jsx", "svelte", "rust"],
+        false,
+      );
       this.pushNotification({
         type: "success",
         title: "Language Tools Cleared",
@@ -6587,7 +6880,7 @@ class IDEStore {
         }
       },
       "Preparing...",
-      { key: `tool:${id}` }
+      { key: `tool:${id}` },
     );
   }
 
@@ -6608,9 +6901,10 @@ class IDEStore {
       this.pushNotification({
         type: "info",
         title: `${label} Removed`,
-        body: updated?.source === "system"
-          ? "Removed Scarp-managed copy; system binary remains available."
-          : "Removed from Scarp tools folder.",
+        body:
+          updated?.source === "system"
+            ? "Removed Scarp-managed copy; system binary remains available."
+            : "Removed from Scarp tools folder.",
         group: "Tools",
       });
     } catch (err) {
@@ -6694,7 +6988,7 @@ class IDEStore {
             run: () => this.openSettings("interface"),
           });
           this.notifications = this.notifications.filter(
-            (n) => !(n.group === "Updates" && n.title === `Scarp v${info.latestVersion} Available`)
+            (n) => !(n.group === "Updates" && n.title === `Scarp v${info.latestVersion} Available`),
           );
           this.pushNotification({
             type: "info",
@@ -6707,7 +7001,7 @@ class IDEStore {
         }
       } else if (!silent) {
         this.notifications = this.notifications.filter(
-          (n) => !(n.group === "Updates" && n.title === "Scarp is Up to Date")
+          (n) => !(n.group === "Updates" && n.title === "Scarp is Up to Date"),
         );
         this.pushNotification({
           type: "success",
@@ -6719,7 +7013,7 @@ class IDEStore {
     } catch (err) {
       if (!silent) {
         this.notifications = this.notifications.filter(
-          (n) => !(n.group === "Updates" && n.title === "Update Check Failed")
+          (n) => !(n.group === "Updates" && n.title === "Update Check Failed"),
         );
         this.pushNotification({
           type: "error",
@@ -6751,11 +7045,11 @@ class IDEStore {
           await UpdaterService.DownloadAndInstallUpdate(
             info.assetUrl,
             info.assetName,
-            info.checksumsUrl || ""
+            info.checksumsUrl || "",
           );
         },
         "Downloading release...",
-        { key: "updater:install", initialProgress: 1 }
+        { key: "updater:install", initialProgress: 1 },
       );
     } catch (err) {
       this.pushNotification({
@@ -6788,7 +7082,7 @@ class IDEStore {
         line0,
         col0,
         line0,
-        col0
+        col0,
       );
       if (!actions || actions.length === 0) {
         this.notify("No Quick Fixes or Auto-Imports at cursor");
@@ -6848,7 +7142,7 @@ class IDEStore {
         tab.content,
         ov.startLine,
         ov.endLine,
-        newName
+        newName,
       );
       if (res) {
         this.updateTabContent(tab.id, res.content);
@@ -6860,7 +7154,13 @@ class IDEStore {
     }
   }
 
-  openExtractVariable(filePath: string, language: string, line1: number, startCol0: number, endCol0: number) {
+  openExtractVariable(
+    filePath: string,
+    language: string,
+    line1: number,
+    startCol0: number,
+    endCol0: number,
+  ) {
     const suggested = language === "python" ? "extracted_value" : "extractedValue";
     this.navOverlay = {
       kind: "extract-var",
@@ -6887,7 +7187,7 @@ class IDEStore {
         ov.line1,
         ov.startCol0,
         ov.endCol0,
-        varName
+        varName,
       );
       if (res) {
         this.updateTabContent(tab.id, res.content);
@@ -6905,13 +7205,18 @@ class IDEStore {
       this.notify("Move Symbol is available for local projects");
       return;
     }
-    const ext = filePath.split(".").pop() || (language === "python" ? "py" : language === "go" ? "go" : "ts");
+    const ext =
+      filePath.split(".").pop() || (language === "python" ? "py" : language === "go" ? "go" : "ts");
     const snake = symbolName
       .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, "");
     const dir = filePath.startsWith(project.info.root + "/")
-      ? filePath.slice(project.info.root.length + 1).split("/").slice(0, -1).join("/")
+      ? filePath
+          .slice(project.info.root.length + 1)
+          .split("/")
+          .slice(0, -1)
+          .join("/")
       : "";
     const suggestedTarget = (dir ? `${dir}/` : "") + `${snake || "extracted"}.${ext}`;
     this.navOverlay = {
@@ -6938,7 +7243,7 @@ class IDEStore {
         ov.filePath,
         targetRelPath,
         ov.symbolName,
-        ov.startLine
+        ov.startLine,
       );
       await this.refreshTree();
       for (const fp of res?.modifiedFiles ?? []) {
@@ -6997,7 +7302,12 @@ class IDEStore {
     }
   }
 
-  async runTests(opts?: { filePath?: string; language?: string; testName?: string; suiteName?: string }) {
+  async runTests(opts?: {
+    filePath?: string;
+    language?: string;
+    testName?: string;
+    suiteName?: string;
+  }) {
     const project = this.activeProject;
     if (!project || project.remoteHost) {
       this.notify("Test Runner is available for local projects");
@@ -7127,7 +7437,10 @@ class IDEStore {
     const tab = this.activeTab;
     const filePath = opts?.filePath ?? tab?.id ?? "";
     const language = opts?.language ?? tab?.language ?? "";
-    if (!filePath || !["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(language)) {
+    if (
+      !filePath ||
+      !["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(language)
+    ) {
       this.notify("Open a Go, Python, or TypeScript/JS file to start the Visual Debugger");
       return;
     }
@@ -7144,7 +7457,9 @@ class IDEStore {
         workspaceRoot: project.info.root,
         filePath,
         language,
-        mode: opts?.mode ?? (filePath.includes("_test.go") || filePath.includes("test_") ? "test" : "debug"),
+        mode:
+          opts?.mode ??
+          (filePath.includes("_test.go") || filePath.includes("test_") ? "test" : "debug"),
         testName: opts?.testName ?? "",
         suiteName: opts?.suiteName ?? "",
         args: opts?.args ?? [],
@@ -7176,7 +7491,10 @@ class IDEStore {
       if (ev.message) this.debugConsoleLines = [...this.debugConsoleLines, ev.message];
     } else if (ev.type === "output" && ev.output) {
       const lines = ev.output.replace(/\r\n/g, "\n").split("\n");
-      this.debugConsoleLines = [...this.debugConsoleLines.slice(-1500), ...lines.filter((l, i) => i < lines.length - 1 || l !== "")];
+      this.debugConsoleLines = [
+        ...this.debugConsoleLines.slice(-1500),
+        ...lines.filter((l, i) => i < lines.length - 1 || l !== ""),
+      ];
     } else if (ev.type === "continued") {
       this.debugState = "running";
       this.debugPausedLoc = null;
@@ -7308,7 +7626,13 @@ class IDEStore {
       this.notify("Project Error Check is available for local projects");
       return;
     }
-    if (!(await this.ensureProjectTrusted(project.info.root, "run project checks (go vet, tsc, ruff)"))) return;
+    if (
+      !(await this.ensureProjectTrusted(
+        project.info.root,
+        "run project checks (go vet, tsc, ruff)",
+      ))
+    )
+      return;
     await this.saveAllDirtyTabs(true);
     this.bottomTab = "problems";
     this.bottomVisible = true;
@@ -7318,7 +7642,7 @@ class IDEStore {
         `Checking ${target === "auto" ? "project" : target} errors...`,
         () => LSPService.RunProjectDiagnostics(project.info.root, target),
         project.info.name,
-        { key: "diag:check" }
+        { key: "diag:check" },
       );
       if (res) {
         this.projectCheckSummary = res.summary || "";
@@ -7355,11 +7679,18 @@ class IDEStore {
       return;
     }
     const tab = this.activeTab;
-    if (!tab || !["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(tab.language)) {
+    if (
+      !tab ||
+      !["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(tab.language)
+    ) {
       this.notify("Open a Go, Python, or TypeScript/JS file to profile");
       return;
     }
-    if (this.activeProject && !(await this.ensureProjectTrusted(this.activeProject.info.root, "profile code"))) return;
+    if (
+      this.activeProject &&
+      !(await this.ensureProjectTrusted(this.activeProject.info.root, "profile code"))
+    )
+      return;
     if (modeOverride) this.profileMode = modeOverride;
     const mode = this.profileMode;
     await this.saveAllDirtyTabs(true);
@@ -7378,7 +7709,7 @@ class IDEStore {
             testName: "",
           }),
         project.info.name,
-        { key: "profiler:run" }
+        { key: "profiler:run" },
       );
       if (rep) {
         this.profileReport = rep;

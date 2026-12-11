@@ -11,9 +11,7 @@
     return ide.testCases;
   });
 
-  let selectedCase = $derived(
-    ide.testCases.find((c) => c.id === selectedCaseId) ?? null
-  );
+  let selectedCase = $derived(ide.testCases.find((c) => c.id === selectedCaseId) ?? null);
 
   let passedCount = $derived(ide.testCases.filter((c) => c.status === "passed").length);
   let failedCount = $derived(ide.testCases.filter((c) => c.status === "failed").length);
@@ -38,7 +36,9 @@
   }
 
   function rerunCase(c: { name: string; suite: string; filePath: string }) {
-    const lang = ide.activeTab?.language || (c.filePath.endsWith(".py") ? "python" : c.filePath.endsWith(".go") ? "go" : "typescript");
+    const lang =
+      ide.activeTab?.language ||
+      (c.filePath.endsWith(".py") ? "python" : c.filePath.endsWith(".go") ? "go" : "typescript");
     void ide.runTests({
       filePath: c.filePath,
       language: lang,
@@ -124,7 +124,9 @@
           {#if ide.testRunning}
             Executing tests...
           {:else}
-            Click <strong>▶</strong> next to any test in the editor gutter (<code>pytest</code>, <code>go test</code>, <code>vitest/jest</code>) or press <strong>Run File Tests</strong>.
+            Click <strong>▶</strong> next to any test in the editor gutter (<code>pytest</code>,
+            <code>go test</code>, <code>vitest/jest</code>) or press
+            <strong>Run File Tests</strong>.
           {/if}
         </div>
       {:else}

@@ -2,7 +2,10 @@
   import { onDestroy } from "svelte";
   import { ide } from "../state/ide.svelte";
   import * as HttpClientService from "../../../bindings/scarp/internal/httpclient/service";
-  import type { Request as HttpRequest, Response as HttpResponse } from "../../../bindings/scarp/internal/httpclient/models";
+  import type {
+    Request as HttpRequest,
+    Response as HttpResponse,
+  } from "../../../bindings/scarp/internal/httpclient/models";
 
   interface Props {
     workspaceRoot: string;
@@ -105,7 +108,10 @@
       });
       results = { ...results, [key]: { response, error: "", at: new Date().toLocaleTimeString() } };
     } catch (err) {
-      results = { ...results, [key]: { response: null, error: errText(err), at: new Date().toLocaleTimeString() } };
+      results = {
+        ...results,
+        [key]: { response: null, error: errText(err), at: new Date().toLocaleTimeString() },
+      };
     } finally {
       running = null;
     }
@@ -155,9 +161,11 @@
   type Tok = { t: string; c: string };
   const bodyTokens = $derived.by<Tok[]>(() => {
     const text = prettyBody;
-    if (!text || text.length > 400_000 || rawBody || !/^\s*[[{]/.test(text)) return [{ t: text, c: "" }];
+    if (!text || text.length > 400_000 || rawBody || !/^\s*[[{]/.test(text))
+      return [{ t: text, c: "" }];
     const out: Tok[] = [];
-    const re = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+    const re =
+      /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
     let last = 0;
     for (let m = re.exec(text); m; m = re.exec(text)) {
       if (m.index > last) out.push({ t: text.slice(last, m.index), c: "" });
@@ -178,8 +186,10 @@
 
   function curlFor(r: HttpResponse): string {
     const parts = [`curl -X ${r.request.method} ${shellQuote(r.request.url)}`];
-    for (const h of r.request.headers ?? []) parts.push(`-H ${shellQuote(`${h.name}: ${h.value}`)}`);
-    if (r.request.body && !r.request.body.startsWith("< ")) parts.push(`--data-raw ${shellQuote(r.request.body)}`);
+    for (const h of r.request.headers ?? [])
+      parts.push(`-H ${shellQuote(`${h.name}: ${h.value}`)}`);
+    if (r.request.body && !r.request.body.startsWith("< "))
+      parts.push(`--data-raw ${shellQuote(r.request.body)}`);
     return parts.join(" \\\n  ");
   }
 
@@ -216,8 +226,10 @@
   <div class="requests">
     {#if requests.length === 0}
       <div class="empty">
-        No requests yet. Write one like <code>GET https://httpbin.org/get</code>, separate requests with
-        <code>###</code>, define variables with <code>@name = value</code> or in <code>http-client.env.json</code>.
+        No requests yet. Write one like <code>GET https://httpbin.org/get</code>, separate requests
+        with
+        <code>###</code>, define variables with <code>@name = value</code> or in
+        <code>http-client.env.json</code>.
       </div>
     {:else}
       {#each requests as r, i (i)}
@@ -232,7 +244,13 @@
               <span class="mini s5">ERR</span>
             {/if}
           </button>
-          <button type="button" class="send" disabled={!!running} onclick={() => void send(i)} title="Send request">
+          <button
+            type="button"
+            class="send"
+            disabled={!!running}
+            onclick={() => void send(i)}
+            title="Send request"
+          >
             ▶
           </button>
         </div>
@@ -247,7 +265,9 @@
         <button type="button" class="link-btn" onclick={cancel}>Cancel</button>
       </div>
     {:else if current?.error}
-      <div class="status-line"><span class="pill s5">Error</span> <span class="muted">{current.at}</span></div>
+      <div class="status-line">
+        <span class="pill s5">Error</span> <span class="muted">{current.at}</span>
+      </div>
       <pre class="error">{current.error}</pre>
     {:else if resp}
       <div class="status-line">
@@ -255,21 +275,51 @@
         <span class="muted">{resp.durationMs} ms</span>
         <span class="muted">{fmtSize(resp.size)}{resp.truncated ? " (truncated)" : ""}</span>
         {#if resp.redirects?.length}
-          <span class="muted" title={resp.redirects.join("\n")}>{resp.redirects.length} redirect(s)</span>
+          <span class="muted" title={resp.redirects.join("\n")}>
+            {resp.redirects.length} redirect(s)
+          </span>
         {/if}
         <span class="muted">{current?.at}</span>
         <span class="spacer"></span>
-        <button type="button" class="link-btn" onclick={() => void copy(curlFor(resp), "cURL command")}>Copy as cURL</button>
+        <button
+          type="button"
+          class="link-btn"
+          onclick={() => void copy(curlFor(resp), "cURL command")}
+        >
+          Copy as cURL
+        </button>
         {#if resp.bodyEncoding === "text"}
-          <button type="button" class="link-btn" onclick={() => void copy(resp.body, "Response body")}>Copy body</button>
+          <button
+            type="button"
+            class="link-btn"
+            onclick={() => void copy(resp.body, "Response body")}
+          >
+            Copy body
+          </button>
         {/if}
       </div>
       <div class="tabs">
-        <button type="button" class:active={resultTab === "body"} onclick={() => (resultTab = "body")}>Body</button>
-        <button type="button" class:active={resultTab === "headers"} onclick={() => (resultTab = "headers")}>
+        <button
+          type="button"
+          class:active={resultTab === "body"}
+          onclick={() => (resultTab = "body")}
+        >
+          Body
+        </button>
+        <button
+          type="button"
+          class:active={resultTab === "headers"}
+          onclick={() => (resultTab = "headers")}
+        >
           Headers <span class="muted">{resp.headers?.length ?? 0}</span>
         </button>
-        <button type="button" class:active={resultTab === "request"} onclick={() => (resultTab = "request")}>Request</button>
+        <button
+          type="button"
+          class:active={resultTab === "request"}
+          onclick={() => (resultTab = "request")}
+        >
+          Request
+        </button>
         {#if resultTab === "body" && resp.bodyEncoding === "text"}
           <label class="raw"><input type="checkbox" bind:checked={rawBody} /> Raw</label>
         {/if}
@@ -280,12 +330,19 @@
             <div class="empty">Empty body</div>
           {:else if resp.bodyEncoding === "base64" && SAFE_IMAGE.test(resp.contentType)}
             <div class="img-wrap">
-              <img alt="Response" src={`data:${resp.contentType.split(";")[0]};base64,${resp.body}`} />
+              <img
+                alt="Response"
+                src={`data:${resp.contentType.split(";")[0]};base64,${resp.body}`}
+              />
             </div>
           {:else if resp.bodyEncoding === "base64"}
-            <div class="empty">Binary response ({resp.contentType || "unknown type"}, {fmtSize(resp.size)})</div>
+            <div class="empty">
+              Binary response ({resp.contentType || "unknown type"}, {fmtSize(resp.size)})
+            </div>
           {:else}
-            <pre class="body">{#each bodyTokens as tok, ti (ti)}{#if tok.c}<span class={tok.c}>{tok.t}</span>{:else}{tok.t}{/if}{/each}</pre>
+            <pre class="body">{#each bodyTokens as tok, ti (ti)}{#if tok.c}<span class={tok.c}
+                    >{tok.t}</span
+                  >{:else}{tok.t}{/if}{/each}</pre>
           {/if}
         {:else if resultTab === "headers"}
           <table class="hdrs">
@@ -298,8 +355,8 @@
         {:else}
           <pre class="body"><span class="j-key">{resp.request.method}</span> {resp.request.url}
 {#each resp.request.headers ?? [] as h, hi (hi)}<span class="hk">{h.name}</span>: {h.value}
-{/each}{#if resp.request.body}
-{resp.request.body}{/if}</pre>
+            {/each}{#if resp.request.body}
+              {resp.request.body}{/if}</pre>
         {/if}
       </div>
     {:else}

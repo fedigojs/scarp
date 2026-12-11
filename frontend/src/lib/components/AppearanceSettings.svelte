@@ -1,6 +1,12 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
-  import { DARK_PRESETS, LIGHT_PRESETS, THEME_FAMILIES, findPreset, type ThemeKind } from "../theme/presets";
+  import {
+    DARK_PRESETS,
+    LIGHT_PRESETS,
+    THEME_FAMILIES,
+    findPreset,
+    type ThemeKind,
+  } from "../theme/presets";
   import { isHexColor, resolveTheme, theme, type ThemeMode } from "../theme/theme.svelte";
   import type { ThemeColors } from "../../../bindings/scarp/internal/workspace/models";
 
@@ -96,13 +102,55 @@
 
   const PREVIEW_LINES = [
     [["comment", "// Scarp theme preview"]],
-    [["keyword", "import"], ["punctuation", " { "], ["fg", "useState"], ["punctuation", " } "], ["keyword", "from"], ["string", ' "react"'], ["punctuation", ";"]],
+    [
+      ["keyword", "import"],
+      ["punctuation", " { "],
+      ["fg", "useState"],
+      ["punctuation", " } "],
+      ["keyword", "from"],
+      ["string", ' "react"'],
+      ["punctuation", ";"],
+    ],
     [],
-    [["keyword", "type"], ["type", " Theme"], ["operator", " = "], ["string", '"light"'], ["operator", " | "], ["string", '"dark"'], ["punctuation", ";"]],
+    [
+      ["keyword", "type"],
+      ["type", " Theme"],
+      ["operator", " = "],
+      ["string", '"light"'],
+      ["operator", " | "],
+      ["string", '"dark"'],
+      ["punctuation", ";"],
+    ],
     [],
-    [["keyword", "export function"], ["func", " toggle"], ["punctuation", "("], ["fg", "current"], ["punctuation", ": "], ["type", "Theme"], ["punctuation", ") {"]],
-    [["fg", "  "], ["keyword", "const"], ["fg", " delay"], ["operator", " = "], ["number", "120"], ["punctuation", ";"]],
-    [["fg", "  "], ["keyword", "return"], ["fg", " current"], ["operator", " === "], ["string", '"dark"'], ["operator", " ? "], ["string", '"light"'], ["operator", " : "], ["string", '"dark"'], ["punctuation", ";"]],
+    [
+      ["keyword", "export function"],
+      ["func", " toggle"],
+      ["punctuation", "("],
+      ["fg", "current"],
+      ["punctuation", ": "],
+      ["type", "Theme"],
+      ["punctuation", ") {"],
+    ],
+    [
+      ["fg", "  "],
+      ["keyword", "const"],
+      ["fg", " delay"],
+      ["operator", " = "],
+      ["number", "120"],
+      ["punctuation", ";"],
+    ],
+    [
+      ["fg", "  "],
+      ["keyword", "return"],
+      ["fg", " current"],
+      ["operator", " === "],
+      ["string", '"dark"'],
+      ["operator", " ? "],
+      ["string", '"light"'],
+      ["operator", " : "],
+      ["string", '"dark"'],
+      ["punctuation", ";"],
+    ],
     [["punctuation", "}"]],
   ] as const;
 </script>
@@ -135,7 +183,11 @@
     <div class="r-lbl">Color Theme</div>
     <div class="r-desc">Sets both the light and the dark variant. Fine-tune each one below.</div>
   </div>
-  <select class="family-select" value={currentFamily} onchange={(e) => setFamily((e.currentTarget as HTMLSelectElement).value)}>
+  <select
+    class="family-select"
+    value={currentFamily}
+    onchange={(e) => setFamily((e.currentTarget as HTMLSelectElement).value)}
+  >
     {#if !currentFamily}<option value="">Custom</option>{/if}
     {#each THEME_FAMILIES as f (f.id)}
       <option value={f.id}>{f.name}{f.light ? "" : " (dark only)"}</option>
@@ -153,7 +205,8 @@
   <select
     class="family-select"
     value={String(s.uiScale || 100)}
-    onchange={(e) => void ide.saveSettings({ uiScale: Number((e.currentTarget as HTMLSelectElement).value) })}
+    onchange={(e) =>
+      void ide.saveSettings({ uiScale: Number((e.currentTarget as HTMLSelectElement).value) })}
   >
     <option value="90">90% (Compact)</option>
     <option value="95">95%</option>
@@ -169,12 +222,15 @@
 <div class="row">
   <div class="r-info">
     <div class="r-lbl">Show File Tabs in Multiple Rows</div>
-    <div class="r-desc">Wrap open editor tabs onto multiple rows so all open files stay visible at once.</div>
+    <div class="r-desc">
+      Wrap open editor tabs onto multiple rows so all open files stay visible at once.
+    </div>
   </div>
   <input
     type="checkbox"
     checked={s.multiRowTabs}
-    onchange={(e) => void ide.saveSettings({ multiRowTabs: (e.currentTarget as HTMLInputElement).checked })}
+    onchange={(e) =>
+      void ide.saveSettings({ multiRowTabs: (e.currentTarget as HTMLInputElement).checked })}
   />
 </div>
 
@@ -209,7 +265,11 @@
       <div class="c-row">
         <span class="c-lbl">{row.label}</span>
         <div class="color-field">
-          <label class="swatch" style:background={t[row.key]} title="Pick {row.label.toLowerCase()} color">
+          <label
+            class="swatch"
+            style:background={t[row.key]}
+            title="Pick {row.label.toLowerCase()} color"
+          >
             <input
               type="color"
               value={t[row.key]}
@@ -236,14 +296,30 @@
       onclick={() => (previewOpen[kind] = !previewOpen[kind])}
     >
       <span>Code Preview</span>
-      <svg class:open={previewOpen[kind]} viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6">
+      <svg
+        class:open={previewOpen[kind]}
+        viewBox="0 0 16 16"
+        width="10"
+        height="10"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+      >
         <path d="M6 3.5 10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
     </button>
 
     {#if previewOpen[kind]}
-      <pre class="preview" style:background={t.background} style:color={t.foreground}>{#each PREVIEW_LINES as line, i (i)}<span class="ln" style:color={t.muted}>{i + 1}</span>{#each line as [role, text], j (j)}<span style:color={role === "fg" ? t.foreground : t.syntax[role]}>{text}</span>{/each}
-{/each}</pre>
+      <pre
+        class="preview"
+        style:background={t.background}
+        style:color={t.foreground}>{#each PREVIEW_LINES as line, i (i)}<span
+            class="ln"
+            style:color={t.muted}>{i + 1}</span
+          >{#each line as [role, text], j (j)}<span
+              style:color={role === "fg" ? t.foreground : t.syntax[role]}>{text}</span
+            >{/each}
+        {/each}</pre>
     {/if}
   </div>
 {/each}

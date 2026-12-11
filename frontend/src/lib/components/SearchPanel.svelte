@@ -79,15 +79,12 @@
 
       {#if showReplace}
         <div class="input-row">
-          <input
-            bind:value={ide.activeProject.searchReplace}
-            placeholder="Replace with..."
-          />
+          <input bind:value={ide.activeProject.searchReplace} placeholder="Replace with..." />
           <button
             type="button"
             class="rep-btn"
             class:danger={confirmReplaceAll}
-            disabled={ide.searchBusy || !(ide.activeProject.searchResults?.totalMatches)}
+            disabled={ide.searchBusy || !ide.activeProject.searchResults?.totalMatches}
             onclick={handleReplaceAll}
             onmouseleave={() => (confirmReplaceAll = false)}
           >
@@ -109,8 +106,15 @@
         <span>Searching...</span>
       {:else if ide.activeProject.searchResults}
         <span>
-          {ide.activeProject.searchResults.totalMatches} match{ide.activeProject.searchResults.totalMatches === 1 ? "" : "es"}
-          in {(ide.activeProject.searchResults.files ?? []).length} file{(ide.activeProject.searchResults.files ?? []).length === 1 ? "" : "s"}
+          {ide.activeProject.searchResults.totalMatches} match{ide.activeProject.searchResults
+            .totalMatches === 1
+            ? ""
+            : "es"}
+          in {(ide.activeProject.searchResults.files ?? []).length} file{(
+            ide.activeProject.searchResults.files ?? []
+          ).length === 1
+            ? ""
+            : "s"}
           {ide.activeProject.searchResults.truncated ? " (truncated)" : ""}
         </span>
       {:else}
@@ -136,7 +140,9 @@
             >
               <span class="lno">{m.line}</span>
               <span class="ltxt">
-                {m.lineText.slice(0, m.matchStart)}<mark>{m.lineText.slice(m.matchStart, m.matchEnd)}</mark>{m.lineText.slice(m.matchEnd)}
+                {m.lineText.slice(0, m.matchStart)}<mark>
+                  {m.lineText.slice(m.matchStart, m.matchEnd)}
+                </mark>{m.lineText.slice(m.matchEnd)}
               </span>
             </button>
           {/each}

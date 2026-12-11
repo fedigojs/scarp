@@ -16,7 +16,7 @@
   let picker = $derived(ide.remoteFolderPicker);
   let savedFolders = $derived(picker ? (ide.remoteRecentByHost[picker.alias] ?? []) : []);
   let visibleEntries = $derived(
-    showHidden ? entries : entries.filter((e) => !e.name.startsWith("."))
+    showHidden ? entries : entries.filter((e) => !e.name.startsWith(".")),
   );
   let dirsOnly = $derived(
     [...visibleEntries.filter((e) => e.isDir)].sort((a, b) => {
@@ -24,7 +24,7 @@
       const bDot = b.name.startsWith(".");
       if (aDot !== bDot) return aDot ? 1 : -1;
       return a.name.localeCompare(b.name);
-    })
+    }),
   );
   let filesOnly = $derived(visibleEntries.filter((e) => !e.isDir));
 
@@ -90,11 +90,7 @@
 </script>
 
 {#if picker}
-  <div
-    class="backdrop"
-    role="presentation"
-    onclick={() => ide.closeRemoteFolderPicker()}
-  >
+  <div class="backdrop" role="presentation" onclick={() => ide.closeRemoteFolderPicker()}>
     <div
       class="modal"
       role="dialog"
@@ -110,7 +106,9 @@
           <span class="ssh-badge">SSH</span>
           <h3>Open Remote Folder — {picker.alias}</h3>
         </div>
-        <button type="button" class="close-btn" onclick={() => ide.closeRemoteFolderPicker()}>×</button>
+        <button type="button" class="close-btn" onclick={() => ide.closeRemoteFolderPicker()}>
+          ×
+        </button>
       </div>
 
       {#if savedFolders.length > 0}
@@ -144,8 +142,22 @@
 
       <div class="path-bar">
         <button type="button" class="nav-btn" title="Parent Directory" onclick={goParent}>↑</button>
-        <button type="button" class="nav-btn" title="Home (~)" onclick={() => void loadDir(picker.alias, "~")}>~</button>
-        <button type="button" class="nav-btn" title="Root (/)" onclick={() => void loadDir(picker.alias, "/")}>/</button>
+        <button
+          type="button"
+          class="nav-btn"
+          title="Home (~)"
+          onclick={() => void loadDir(picker.alias, "~")}
+        >
+          ~
+        </button>
+        <button
+          type="button"
+          class="nav-btn"
+          title="Root (/)"
+          onclick={() => void loadDir(picker.alias, "/")}
+        >
+          /
+        </button>
         <input
           class="path-input"
           bind:value={pathInput}
@@ -172,7 +184,9 @@
         {:else if errorMsg}
           <div class="state-msg err">{errorMsg}</div>
         {:else if entries.length === 0}
-          <div class="state-msg">Empty directory ({currentPath}). You can still open this folder.</div>
+          <div class="state-msg">
+            Empty directory ({currentPath}). You can still open this folder.
+          </div>
         {:else}
           {#each dirsOnly as entry (entry.path)}
             <div class="dir-row">
@@ -206,7 +220,9 @@
       <div class="footer">
         <span class="cur-path" title={currentPath}>Selected: <code>{currentPath}</code></span>
         <div class="footer-acts">
-          <button type="button" class="btn" onclick={() => ide.closeRemoteFolderPicker()}>Cancel</button>
+          <button type="button" class="btn" onclick={() => ide.closeRemoteFolderPicker()}>
+            Cancel
+          </button>
           <button
             type="button"
             class="btn primary"

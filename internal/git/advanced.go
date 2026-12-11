@@ -15,13 +15,13 @@ import (
 
 // ConflictChunk represents a single <<<<<<< / ======= / >>>>>>> block inside a conflicted file.
 type ConflictChunk struct {
-	Index      int    `json:"index"`
-	StartLine  int    `json:"startLine"` // 1-based line number in WorkingContent
-	EndLine    int    `json:"endLine"`
-	OursLabel  string `json:"oursLabel"`
+	Index       int    `json:"index"`
+	StartLine   int    `json:"startLine"` // 1-based line number in WorkingContent
+	EndLine     int    `json:"endLine"`
+	OursLabel   string `json:"oursLabel"`
 	TheirsLabel string `json:"theirsLabel"`
-	OursText   string `json:"oursText"`
-	TheirsText string `json:"theirsText"`
+	OursText    string `json:"oursText"`
+	TheirsText  string `json:"theirsText"`
 }
 
 // ConflictContext describes the active rebase/merge/cherry-pick state and human-readable side labels.

@@ -3,7 +3,6 @@ package workspace
 import (
 	"bufio"
 	"os"
-
 	"path/filepath"
 	"regexp"
 	"strconv"

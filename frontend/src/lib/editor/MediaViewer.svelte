@@ -15,14 +15,14 @@
   let isRemote = $derived(workspaceRoot.startsWith("ssh://"));
   let ext = $derived(relPath.split(".").pop()?.toLowerCase() ?? "");
   let isImage = $derived(
-    ["png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "avif", "tif", "tiff"].includes(ext)
+    ["png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "avif", "tif", "tiff"].includes(ext),
   );
   let isPdf = $derived(ext === "pdf");
   let isVideo = $derived(["mp4", "mov", "webm", "m4v", "ogv"].includes(ext));
   let isAudio = $derived(["mp3", "wav", "ogg", "m4a", "flac"].includes(ext));
 
   let mediaUrl = $derived(
-    `/__scarp_media__?root=${encodeURIComponent(workspaceRoot)}&path=${encodeURIComponent(filePath)}&v=${version}`
+    `/__scarp_media__?root=${encodeURIComponent(workspaceRoot)}&path=${encodeURIComponent(filePath)}&v=${version}`,
   );
 
   let naturalW = $state(0);
@@ -124,7 +124,11 @@
   }
 </script>
 
-<svelte:window onmousemove={handleMouseMove} onmouseup={handleMouseUp} onkeydown={handleWindowKeyDown} />
+<svelte:window
+  onmousemove={handleMouseMove}
+  onmouseup={handleMouseUp}
+  onkeydown={handleWindowKeyDown}
+/>
 
 <div class="mv-shell" class:fullscreen>
   <div class="mv-bar">
@@ -139,21 +143,42 @@
 
     <div class="grp">
       {#if isRemote}
-    <div class="bin-fallback">
-      <h3>Remote media file</h3>
-      <p><code>{relPath}</code> ({formatSize(size)}) is on a remote SSH host.</p>
-    </div>
-  {:else if isImage}
-        <button type="button" class="btn" onclick={() => (zoom = Math.max(0.05, Number((zoom - 0.2).toFixed(2))))}>−</button>
-        <button type="button" class="btn pct" onclick={() => { zoom = 1; panX = 0; panY = 0; }}>
+        <div class="bin-fallback">
+          <h3>Remote media file</h3>
+          <p><code>{relPath}</code> ({formatSize(size)}) is on a remote SSH host.</p>
+        </div>
+      {:else if isImage}
+        <button
+          type="button"
+          class="btn"
+          onclick={() => (zoom = Math.max(0.05, Number((zoom - 0.2).toFixed(2))))}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="btn pct"
+          onclick={() => {
+            zoom = 1;
+            panX = 0;
+            panY = 0;
+          }}
+        >
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" class="btn" onclick={() => (zoom = Math.min(12, Number((zoom + 0.2).toFixed(2))))}>+</button>
+        <button
+          type="button"
+          class="btn"
+          onclick={() => (zoom = Math.min(12, Number((zoom + 0.2).toFixed(2))))}
+        >
+          +
+        </button>
         <button type="button" class="btn" onclick={fitImage}>Fit</button>
         <button
           type="button"
           class="btn"
-          onclick={() => (bgMode = bgMode === "checker" ? "dark" : bgMode === "dark" ? "light" : "checker")}
+          onclick={() =>
+            (bgMode = bgMode === "checker" ? "dark" : bgMode === "dark" ? "light" : "checker")}
         >
           BG: {bgMode}
         </button>
@@ -214,7 +239,9 @@
     <div class="bin-fallback">
       <h3>Binary file</h3>
       <p><code>{relPath}</code> ({formatSize(size)}) cannot be previewed directly.</p>
-      <button type="button" class="btn" onclick={() => void openExternal()}>Open Externally ↗</button>
+      <button type="button" class="btn" onclick={() => void openExternal()}>
+        Open Externally ↗
+      </button>
     </div>
   {/if}
 </div>
@@ -332,7 +359,11 @@
       linear-gradient(45deg, transparent 75%, #262932 75%),
       linear-gradient(-45deg, transparent 75%, #262932 75%);
     background-size: 16px 16px;
-    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-position:
+      0 0,
+      0 8px,
+      8px -8px,
+      -8px 0;
   }
 
   .img-stage.dark {

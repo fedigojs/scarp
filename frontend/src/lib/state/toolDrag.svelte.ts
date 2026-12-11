@@ -62,7 +62,7 @@ function targetAt(x: number, y: number): ToolDropTarget | null {
 export function beginToolPress(
   e: PointerEvent,
   id: ToolWindowId,
-  onDrop: (target: ToolDropTarget) => void
+  onDrop: (target: ToolDropTarget) => void,
 ) {
   if (e.button !== 0) return;
   const startX = e.clientX;

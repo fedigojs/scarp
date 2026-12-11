@@ -355,8 +355,8 @@ func isSymbolAlreadyInFile(language string, content string, word string) bool {
 			if strings.HasPrefix(tr, "import ") && containsIdent(tr, word) {
 				return true
 			}
-			if (strings.Contains(tr, "function "+word+"(") || strings.Contains(tr, "class "+word+" ") ||
-				strings.Contains(tr, "interface "+word+" ") || strings.Contains(tr, "type "+word+" ")) {
+			if strings.Contains(tr, "function "+word+"(") || strings.Contains(tr, "class "+word+" ") ||
+				strings.Contains(tr, "interface "+word+" ") || strings.Contains(tr, "type "+word+" ") {
 				return true
 			}
 		case "go":

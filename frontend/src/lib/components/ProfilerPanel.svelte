@@ -19,7 +19,7 @@
       return true;
     });
     list = [...list].sort((a, b) =>
-      sortBy === "self" ? b.selfValue - a.selfValue : b.totalValue - a.totalValue
+      sortBy === "self" ? b.selfValue - a.selfValue : b.totalValue - a.totalValue,
     );
     return list;
   });
@@ -103,11 +103,17 @@
 
   {#if ide.profileRunning}
     <div class="empty">
-      Profiling <code>{ide.activeTab?.name || "active file"}</code> ({ide.profileMode.toUpperCase()})...
+      Profiling <code>{ide.activeTab?.name || "active file"}</code>
+      ({ide.profileMode.toUpperCase()})...
     </div>
   {:else if !report}
     <div class="empty">
-      Open a <strong>Go</strong> (<code>pprof</code>), <strong>Python</strong> (<code>cProfile</code> / <code>tracemalloc</code>), or <strong>TypeScript / JS</strong> (<code>V8 --cpu-prof</code> / <code>--heap-prof</code>) file, choose <strong>CPU</strong> or <strong>Memory</strong>, and click <strong>Profile Active File</strong>.
+      Open a <strong>Go</strong> (<code>pprof</code>), <strong>Python</strong> (<code>
+        cProfile
+      </code>
+      / <code>tracemalloc</code>), or <strong>TypeScript / JS</strong> (<code>V8 --cpu-prof</code> /
+      <code>--heap-prof</code>) file, choose <strong>CPU</strong> or <strong>Memory</strong>, and
+      click <strong>Profile Active File</strong>.
     </div>
   {:else if viewMode === "raw"}
     <div class="raw-wrap">
@@ -148,7 +154,9 @@
           {#if visibleHotspots.length === 0}
             <tr>
               <td colspan="5" class="no-rows">
-                No hotspots match the current filter{userCodeOnly ? " (try unchecking My Code)" : ""}.
+                No hotspots match the current filter{userCodeOnly
+                  ? " (try unchecking My Code)"
+                  : ""}.
               </td>
             </tr>
           {:else}

@@ -33,10 +33,10 @@ type ProfileHotspot struct {
 	FilePath     string  `json:"filePath"`
 	DisplayFile  string  `json:"displayFile"`
 	Line         int     `json:"line"`
-	SelfValue    float64 `json:"selfValue"`    // milliseconds (cpu) or bytes (memory)
-	SelfLabel    string  `json:"selfLabel"`    // e.g. "42.3 ms" or "1.4 MB"
-	SelfPercent  float64 `json:"selfPercent"`  // 0..100
-	TotalValue   float64 `json:"totalValue"`   // cumulative ms or bytes
+	SelfValue    float64 `json:"selfValue"`   // milliseconds (cpu) or bytes (memory)
+	SelfLabel    string  `json:"selfLabel"`   // e.g. "42.3 ms" or "1.4 MB"
+	SelfPercent  float64 `json:"selfPercent"` // 0..100
+	TotalValue   float64 `json:"totalValue"`  // cumulative ms or bytes
 	TotalLabel   string  `json:"totalLabel"`
 	TotalPercent float64 `json:"totalPercent"` // 0..100
 	Calls        int64   `json:"calls"`        // call count or sample hits
@@ -45,16 +45,16 @@ type ProfileHotspot struct {
 
 // ProfileReport holds the completed CPU or Memory profiling report.
 type ProfileReport struct {
-	Language    string           `json:"language"`
-	Mode        string           `json:"mode"` // "cpu" | "memory"
-	Tool        string           `json:"tool"` // "go pprof" | "cProfile" | "tracemalloc" | "V8 --cpu-prof" | "V8 --heap-prof"
-	Command     string           `json:"command"`
-	Unit        string           `json:"unit"` // "ms" | "bytes"
-	TotalValue  float64          `json:"totalValue"`
-	TotalLabel  string           `json:"totalLabel"`
-	DurationMs  int64            `json:"durationMs"`
-	Hotspots    []ProfileHotspot `json:"hotspots"`
-	RawOutput   string           `json:"rawOutput"`
+	Language   string           `json:"language"`
+	Mode       string           `json:"mode"` // "cpu" | "memory"
+	Tool       string           `json:"tool"` // "go pprof" | "cProfile" | "tracemalloc" | "V8 --cpu-prof" | "V8 --heap-prof"
+	Command    string           `json:"command"`
+	Unit       string           `json:"unit"` // "ms" | "bytes"
+	TotalValue float64          `json:"totalValue"`
+	TotalLabel string           `json:"totalLabel"`
+	DurationMs int64            `json:"durationMs"`
+	Hotspots   []ProfileHotspot `json:"hotspots"`
+	RawOutput  string           `json:"rawOutput"`
 }
 
 // Service runs CPU and Memory profilers for Go, Python, and TypeScript/JavaScript.

@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from "@codemirror/state";
+  import {
+    Compartment,
+    EditorState,
+    Prec,
+    StateEffect,
+    StateField,
+    type Extension,
+  } from "@codemirror/state";
   import { vim, Vim } from "@replit/codemirror-vim";
   import {
     Decoration,
@@ -90,8 +97,18 @@
     onRevertGutterHunk?: (patch: string) => void;
     onOpenFileDiff?: () => void;
     onFormat?: () => void;
-    onLSPComplete?: (filePath: string, language: string, line0: number, char0: number) => Promise<CompletionItem[]>;
-    onLSPHover?: (filePath: string, language: string, line0: number, char0: number) => Promise<string>;
+    onLSPComplete?: (
+      filePath: string,
+      language: string,
+      line0: number,
+      char0: number,
+    ) => Promise<CompletionItem[]>;
+    onLSPHover?: (
+      filePath: string,
+      language: string,
+      line0: number,
+      char0: number,
+    ) => Promise<string>;
     onLSPDefinition?: (filePath: string, language: string, line0: number, char0: number) => void;
     onChange: (tabId: string, nextContent: string) => void;
     onCursorChange: (info: CursorInfo) => void;
@@ -147,7 +164,13 @@
     lang: string;
     hasBp: boolean;
 
-    constructor(testName: string, suiteName: string, forTabId: string, lang: string, hasBp: boolean) {
+    constructor(
+      testName: string,
+      suiteName: string,
+      forTabId: string,
+      lang: string,
+      hasBp: boolean,
+    ) {
       super();
       this.testName = testName;
       this.suiteName = suiteName;
@@ -204,7 +227,7 @@
     lang: string,
     bpLines: number[],
     tests: Array<{ line: number; name: string; suite: string }>,
-    pausedLine: number | null
+    pausedLine: number | null,
   ): Extension {
     const bpSet = new Set(bpLines);
     const testByLine = new Map<number, { name: string; suite: string }>();
@@ -256,7 +279,7 @@
           }
           ranges.sort((a, b) => a.from - b.from);
           return Decoration.set(ranges);
-        })
+        }),
       );
     }
 
@@ -304,10 +327,7 @@
 
   let activeCmdRange: { from: number; to: number } | null = null;
   function updateCmdLink(v: EditorView, next: { from: number; to: number } | null) {
-    if (
-      activeCmdRange?.from === next?.from &&
-      activeCmdRange?.to === next?.to
-    ) {
+    if (activeCmdRange?.from === next?.from && activeCmdRange?.to === next?.to) {
       return;
     }
     activeCmdRange = next;
@@ -408,7 +428,7 @@
               return true;
             },
           },
-        })
+        }),
       );
       if (s.highlightActiveLine !== false) {
         exts.push(highlightActiveLineGutter());
@@ -431,11 +451,7 @@
     isContinuation: boolean;
     onClick?: (hash: string) => void;
 
-    constructor(
-      info: BlameLine,
-      isContinuation: boolean,
-      onClick?: (hash: string) => void
-    ) {
+    constructor(info: BlameLine, isContinuation: boolean, onClick?: (hash: string) => void) {
       super();
       this.info = info;
       this.isContinuation = isContinuation;
@@ -449,7 +465,11 @@
       if (!this.isContinuation) {
         const authorShort = this.info.author.split(" ")[0].slice(0, 10);
         // Commit metadata comes from the repository (untrusted), so never build it as HTML.
-        for (const [cls, text] of [["bh", this.info.shortHash], ["ba", authorShort], ["bd", this.info.relDate]]) {
+        for (const [cls, text] of [
+          ["bh", this.info.shortHash],
+          ["ba", authorShort],
+          ["bd", this.info.relDate],
+        ]) {
           const span = document.createElement("span");
           span.className = cls;
           span.textContent = text;
@@ -629,7 +649,9 @@
     for (let ln = firstLine; ln <= lastLine; ln++) {
       lines.push(v.state.doc.line(ln));
     }
-    const allCommented = lines.every((l) => l.text.trim() === "" || l.text.trimStart().startsWith(token));
+    const allCommented = lines.every(
+      (l) => l.text.trim() === "" || l.text.trimStart().startsWith(token),
+    );
     const changes = lines
       .filter((l) => l.text.trim() !== "")
       .map((l) => {
@@ -712,7 +734,13 @@
             ide.notify("Select a single-line expression for Extract Variable");
             return;
           }
-          ide.openExtractVariable(forTabId, lang, sObj.number, sel.from - sObj.from, sel.to - sObj.from);
+          ide.openExtractVariable(
+            forTabId,
+            lang,
+            sObj.number,
+            sel.from - sObj.from,
+            sel.to - sObj.from,
+          );
         },
       },
       {
@@ -743,7 +771,12 @@
             } as ContextMenuItem,
           ]
         : []),
-      ...(lang === "go" || lang === "python" || lang === "typescript" || lang === "tsx" || lang === "javascript" || lang === "jsx"
+      ...(lang === "go" ||
+      lang === "python" ||
+      lang === "typescript" ||
+      lang === "tsx" ||
+      lang === "javascript" ||
+      lang === "jsx"
         ? [
             {
               label: "Debug Current File",
@@ -855,24 +888,27 @@
   }
 
   function createLSPHoverExtension(forTabId: string, lang: string): Extension {
-    return hoverTooltip(async (v, pos) => {
-      if (!onLSPHover) return null;
-      const lineObj = v.state.doc.lineAt(pos);
-      const text = await onLSPHover(forTabId, lang, lineObj.number - 1, pos - lineObj.from);
-      if (!text) return null;
-      return {
-        pos,
-        above: true,
-        create() {
-          const dom = document.createElement("div");
-          dom.className = "scarp-hover-tip";
-          dom.textContent = text;
-          return { dom };
-        },
-      };
-      // CodeMirror waits 300ms by default before asking; the language server's
-      // own reply time comes on top of that.
-    }, { hoverTime: 100 });
+    return hoverTooltip(
+      async (v, pos) => {
+        if (!onLSPHover) return null;
+        const lineObj = v.state.doc.lineAt(pos);
+        const text = await onLSPHover(forTabId, lang, lineObj.number - 1, pos - lineObj.from);
+        if (!text) return null;
+        return {
+          pos,
+          above: true,
+          create() {
+            const dom = document.createElement("div");
+            dom.className = "scarp-hover-tip";
+            dom.textContent = text;
+            return { dom };
+          },
+        };
+        // CodeMirror waits 300ms by default before asking; the language server's
+        // own reply time comes on top of that.
+      },
+      { hoverTime: 100 },
+    );
   }
 
   // .http files: ▶ in the gutter next to each request line, ⌘↵ sends the request at the cursor.
@@ -923,7 +959,7 @@
               return true;
             },
           },
-        ])
+        ]),
       ),
     ];
   }
@@ -940,8 +976,8 @@
             lang,
             ide.breakpointsByFile[forTabId] ?? [],
             ide.testsByFile[forTabId] ?? [],
-            ide.debugPausedLoc?.file === forTabId ? ide.debugPausedLoc.line : null
-          )
+            ide.debugPausedLoc?.file === forTabId ? ide.debugPausedLoc.line : null,
+          ),
         ),
         lang === "http" ? buildHttpExtension(forTabId) : [],
         foldGutter(),
@@ -1096,7 +1132,13 @@
               const sObj = v.state.doc.lineAt(sel.from);
               const eObj = v.state.doc.lineAt(sel.to);
               if (sObj.number !== eObj.number) return true;
-              ide.openExtractVariable(forTabId, lang, sObj.number, sel.from - sObj.from, sel.to - sObj.from);
+              ide.openExtractVariable(
+                forTabId,
+                lang,
+                sObj.number,
+                sel.from - sObj.from,
+                sel.to - sObj.from,
+              );
               return true;
             },
           },
@@ -1328,7 +1370,9 @@
     const pausedLine = ide.debugPausedLoc?.file === id ? ide.debugPausedLoc.line : null;
     if (!view) return;
     view.dispatch({
-      effects: runDebugCompartment.reconfigure(buildRunDebugExtension(id, lang, bps, tests, pausedLine)),
+      effects: runDebugCompartment.reconfigure(
+        buildRunDebugExtension(id, lang, bps, tests, pausedLine),
+      ),
     });
   });
 
@@ -1668,7 +1712,9 @@
     height: 9px;
     border-radius: 50%;
     background: var(--red);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 20%, transparent), 0 0 6px color-mix(in srgb, var(--red) 55%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 20%, transparent),
+      0 0 6px color-mix(in srgb, var(--red) 55%, transparent);
     display: inline-block;
   }
 

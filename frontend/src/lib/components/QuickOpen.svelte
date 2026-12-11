@@ -22,7 +22,14 @@
   let inputEl: HTMLInputElement | undefined = $state();
   let symbolResults = $state<WorkspaceSymbolEntry[]>([]);
   let textResults = $state<
-    Array<{ filePath: string; relPath: string; fileName: string; line: number; col: number; lineText: string }>
+    Array<{
+      filePath: string;
+      relPath: string;
+      fileName: string;
+      line: number;
+      col: number;
+      lineText: string;
+    }>
   >([]);
   let remoteSearching = $state(false);
   let searchSeq = 0;
@@ -297,7 +304,7 @@
           title: "Local History: Show & Revert Current File",
           subtitle: rel,
           run: () => void ide.openFileHistory(rel, "local"),
-        }
+        },
       );
     }
 
@@ -353,7 +360,9 @@
         {
           id: "act:git-blame",
           kind: "action",
-          title: ide.blameEnabled ? "Git: Hide Inline Blame (Annotate)" : "Git: Show Inline Blame (Annotate)",
+          title: ide.blameEnabled
+            ? "Git: Hide Inline Blame (Annotate)"
+            : "Git: Show Inline Blame (Annotate)",
           subtitle: "Per-line author gutter",
           run: () => void ide.toggleBlame(),
         },
@@ -363,7 +372,7 @@
           title: "Git: Stash Changes",
           subtitle: "Save uncommitted changes to stash",
           run: () => void ide.stashSave("", true),
-        }
+        },
       );
     }
 
@@ -382,7 +391,7 @@
           title: `Git: Abort ${ide.gitStatus?.state} & Revert All`,
           subtitle: "Cancel operation and restore original files",
           run: () => void ide.abortCurrentOperation(),
-        }
+        },
       );
     }
 
@@ -491,9 +500,7 @@
         }
       }
       if (!q) return list;
-      return list.filter(
-        (it) => fuzzyScore(it.title, q) > 0 || fuzzyScore(it.subtitle, q) > 0
-      );
+      return list.filter((it) => fuzzyScore(it.title, q) > 0 || fuzzyScore(it.subtitle, q) > 0);
     };
 
     const symbolItems = (): PaletteItem[] =>
@@ -613,11 +620,7 @@
 </script>
 
 {#if ide.quickOpenVisible}
-  <div
-    class="backdrop"
-    role="presentation"
-    onclick={() => ide.closeQuickOpen()}
-  >
+  <div class="backdrop" role="presentation" onclick={() => ide.closeQuickOpen()}>
     <div
       class="modal"
       role="dialog"
@@ -645,7 +648,14 @@
       </div>
 
       <div class="input-row">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6">
+        <svg
+          viewBox="0 0 16 16"
+          width="14"
+          height="14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+        >
           <circle cx="7" cy="7" r="4.5" />
           <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
         </svg>
@@ -695,7 +705,11 @@
               {#if item.kind === "file"}
                 <FileIcon name={item.title} size={15} />
               {:else if item.kind === "symbol"}
-                <span class="sym-badge" class:cls={item.symbolKind === "class"} class:typ={item.symbolKind === "type"}>
+                <span
+                  class="sym-badge"
+                  class:cls={item.symbolKind === "class"}
+                  class:typ={item.symbolKind === "type"}
+                >
                   {symShort(item.symbolKind)}
                 </span>
               {:else if item.kind === "text"}

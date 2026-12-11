@@ -5,14 +5,7 @@
 // Activity) always open in the bottom panel.
 
 export type ToolWindowId =
-  | "project"
-  | "search"
-  | "commit"
-  | "remote"
-  | "terminal"
-  | "docker"
-  | "gitLog"
-  | "activity";
+  "project" | "search" | "commit" | "remote" | "terminal" | "docker" | "gitLog" | "activity";
 
 export type StripeId = "leftTop" | "leftBottom" | "rightTop" | "rightBottom";
 export type Side = "left" | "right";
@@ -64,7 +57,9 @@ export function stripeSide(stripe: StripeId): Side {
 }
 
 export function toolForSidePane(tool: SidePaneTool): ToolWindowId {
-  const id = (Object.keys(SIDE_PANE_TOOL) as ToolWindowId[]).find((k) => SIDE_PANE_TOOL[k] === tool);
+  const id = (Object.keys(SIDE_PANE_TOOL) as ToolWindowId[]).find(
+    (k) => SIDE_PANE_TOOL[k] === tool,
+  );
   return id ?? "project";
 }
 
@@ -77,7 +72,9 @@ export function stripeOf(layout: ToolLayout, id: ToolWindowId): StripeId {
  * stored layout does not mention (a new one, or an old settings file) goes to
  * its default stripe.
  */
-export function normalizeToolLayout(raw: { [K in StripeId]?: unknown } | null | undefined): ToolLayout {
+export function normalizeToolLayout(
+  raw: { [K in StripeId]?: unknown } | null | undefined,
+): ToolLayout {
   const seen = new Set<ToolWindowId>();
   const out: ToolLayout = { leftTop: [], leftBottom: [], rightTop: [], rightBottom: [] };
   for (const stripe of STRIPES) {
@@ -100,7 +97,12 @@ export function normalizeToolLayout(raw: { [K in StripeId]?: unknown } | null | 
 }
 
 /** Returns a new layout with `id` moved to `index` of `stripe`. */
-export function moveTool(layout: ToolLayout, id: ToolWindowId, stripe: StripeId, index: number): ToolLayout {
+export function moveTool(
+  layout: ToolLayout,
+  id: ToolWindowId,
+  stripe: StripeId,
+  index: number,
+): ToolLayout {
   const next: ToolLayout = { leftTop: [], leftBottom: [], rightTop: [], rightBottom: [] };
   for (const s of STRIPES) {
     const list = layout[s];

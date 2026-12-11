@@ -44,10 +44,7 @@
   let hasFittedInitial = false;
   let lastFilePath = "";
 
-  let effectiveBg = $derived(
-    bgMode === "auto" ? (darkMode ? "dark" : "light") : bgMode
-  );
-
+  let effectiveBg = $derived(bgMode === "auto" ? (darkMode ? "dark" : "light") : bgMode);
 
   async function renderNow(src: string, lang: string, dark: boolean, root: string, fp: string) {
     const seq = ++renderSeq;
@@ -152,8 +149,10 @@
     if (vw <= 0 || vh <= 0) return;
 
     const vb = svg.viewBox?.baseVal;
-    let sw = vb && vb.width > 0 ? vb.width : svg.getBoundingClientRect().width / Math.max(zoom, 0.01);
-    let sh = vb && vb.height > 0 ? vb.height : svg.getBoundingClientRect().height / Math.max(zoom, 0.01);
+    let sw =
+      vb && vb.width > 0 ? vb.width : svg.getBoundingClientRect().width / Math.max(zoom, 0.01);
+    let sh =
+      vb && vb.height > 0 ? vb.height : svg.getBoundingClientRect().height / Math.max(zoom, 0.01);
     if (!sw || !sh) return;
 
     const scale = Math.min(vw / sw, vh / sh, 1.25);
@@ -238,7 +237,13 @@
   async function exportDiagram(fmt: "svg" | "png") {
     if (language !== "plantuml") return;
     try {
-      const saved = await PreviewService.ExportPlantUML(workspaceRoot, filePath, source, fmt, false);
+      const saved = await PreviewService.ExportPlantUML(
+        workspaceRoot,
+        filePath,
+        source,
+        fmt,
+        false,
+      );
       ide.notify(`Exported ${saved.split("/").pop()}`);
     } catch (err) {
       ide.notify(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -246,7 +251,11 @@
   }
 </script>
 
-<svelte:window onmousemove={handleMouseMove} onmouseup={handleMouseUp} onkeydown={handleWindowKeyDown} />
+<svelte:window
+  onmousemove={handleMouseMove}
+  onmouseup={handleMouseUp}
+  onkeydown={handleWindowKeyDown}
+/>
 
 <div class="diag-wrap" class:fullscreen>
   <div class="diag-bar">
@@ -268,7 +277,9 @@
         {Math.round(zoom * 100)}%
       </button>
       <button type="button" class="btn" title="Zoom In" onclick={() => stepZoom(0.15)}>+</button>
-      <button type="button" class="btn" title="Fit diagram to panel" onclick={fitToViewport}>Fit</button>
+      <button type="button" class="btn" title="Fit diagram to panel" onclick={fitToViewport}>
+        Fit
+      </button>
 
       <span class="sep"></span>
 
@@ -293,17 +304,38 @@
         </button>
       {/if}
 
-      <button type="button" class="btn" title="Re-render diagram" onclick={() => void renderNow(source, language, darkMode, workspaceRoot, filePath)}>
+      <button
+        type="button"
+        class="btn"
+        title="Re-render diagram"
+        onclick={() => void renderNow(source, language, darkMode, workspaceRoot, filePath)}
+      >
         ↻
       </button>
-      <button type="button" class="btn" title="Copy SVG markup" disabled={!svgHtml} onclick={() => void copySvg()}>
+      <button
+        type="button"
+        class="btn"
+        title="Copy SVG markup"
+        disabled={!svgHtml}
+        onclick={() => void copySvg()}
+      >
         Copy SVG
       </button>
       {#if language === "plantuml"}
-        <button type="button" class="btn" title="Save .svg next to file" onclick={() => void exportDiagram("svg")}>
+        <button
+          type="button"
+          class="btn"
+          title="Save .svg next to file"
+          onclick={() => void exportDiagram("svg")}
+        >
           Save SVG
         </button>
-        <button type="button" class="btn" title="Save .png next to file" onclick={() => void exportDiagram("png")}>
+        <button
+          type="button"
+          class="btn"
+          title="Save .png next to file"
+          onclick={() => void exportDiagram("png")}
+        >
           Save PNG
         </button>
       {/if}
@@ -324,7 +356,8 @@
 
   {#if errorMsg}
     <div class="err-strip">
-      <strong>Diagram syntax / render issue:</strong> {errorMsg}
+      <strong>Diagram syntax / render issue:</strong>
+      {errorMsg}
     </div>
   {/if}
   {#if hintMsg && !errorMsg}

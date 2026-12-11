@@ -53,7 +53,7 @@
               onclick={() =>
                 void ide.openBranchCompare(
                   ide.branchCompareData!.baseRef,
-                  ide.branchCompareData!.targetRef
+                  ide.branchCompareData!.targetRef,
                 )}
             >
               ⇄ Swap
@@ -64,7 +64,12 @@
       </div>
 
       <div class="tabs-bar">
-        <button type="button" class="tab-btn" class:active={tab === "commits"} onclick={() => (tab = "commits")}>
+        <button
+          type="button"
+          class="tab-btn"
+          class:active={tab === "commits"}
+          onclick={() => (tab = "commits")}
+        >
           Commits
           {#if ide.branchCompareData}
             <span class="pill">
@@ -72,7 +77,12 @@
             </span>
           {/if}
         </button>
-        <button type="button" class="tab-btn" class:active={tab === "files"} onclick={() => (tab = "files")}>
+        <button
+          type="button"
+          class="tab-btn"
+          class:active={tab === "files"}
+          onclick={() => (tab = "files")}
+        >
           Changed Files
           {#if ide.branchCompareData}
             <span class="pill">{files.length}</span>
@@ -93,7 +103,9 @@
               </div>
               <div class="col-scroll">
                 {#if targetOnly.length === 0}
-                  <div class="empty-sm">No commits unique to {ide.branchCompareData.targetRef}.</div>
+                  <div class="empty-sm">
+                    No commits unique to {ide.branchCompareData.targetRef}.
+                  </div>
                 {:else}
                   {#each targetOnly as c (c.hash)}
                     <div class="c-row">
@@ -146,7 +158,7 @@
                     void ide.openBranchCompareDiff(
                       ide.branchCompareData!.baseRef,
                       ide.branchCompareData!.targetRef,
-                      f.path
+                      f.path,
                     )}
                 >
                   <span class="f-st" style:color={statusColor(f.status)}>{f.status}</span>

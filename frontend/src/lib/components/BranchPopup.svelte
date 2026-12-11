@@ -25,13 +25,17 @@
   let currentBranch = $derived(ide.gitStatus?.branch || "HEAD");
   let localBranches = $derived(
     ide.gitBranches.filter(
-      (b) => !b.isRemote && (!search.trim() || b.name.toLowerCase().includes(search.trim().toLowerCase()))
-    )
+      (b) =>
+        !b.isRemote &&
+        (!search.trim() || b.name.toLowerCase().includes(search.trim().toLowerCase())),
+    ),
   );
   let remoteBranches = $derived(
     ide.gitBranches.filter(
-      (b) => b.isRemote && (!search.trim() || b.name.toLowerCase().includes(search.trim().toLowerCase()))
-    )
+      (b) =>
+        b.isRemote &&
+        (!search.trim() || b.name.toLowerCase().includes(search.trim().toLowerCase())),
+    ),
   );
 
   function matchesAction(label: string): boolean {
@@ -82,16 +86,19 @@
   }}
 />
 
-<button
-  type="button"
-  class="bp-backdrop"
-  aria-label="Close branches popup"
-  onclick={onClose}
+<button type="button" class="bp-backdrop" aria-label="Close branches popup" onclick={onClose}
 ></button>
 
 <div class="bp-popup" style:left={`${left}px`} role="dialog" aria-label="Git Branches and Actions">
   <div class="bp-search">
-    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+    <svg
+      viewBox="0 0 16 16"
+      width="13"
+      height="13"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+    >
       <circle cx="7" cy="7" r="4.5" />
       <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
     </svg>
@@ -102,17 +109,17 @@
       autocomplete="off"
       spellcheck="false"
     />
-        <button
-          type="button"
-          class="hdr-icon"
-          title="Fetch & Prune All Remotes"
-          onclick={() => {
-            onClose();
-            void ide.fetchPruneRepo();
-          }}
-        >
-          ↻
-        </button>
+    <button
+      type="button"
+      class="hdr-icon"
+      title="Fetch & Prune All Remotes"
+      onclick={() => {
+        onClose();
+        void ide.fetchPruneRepo();
+      }}
+    >
+      ↻
+    </button>
   </div>
 
   {#if inlineMode}
@@ -152,7 +159,9 @@
           }}
         >
           <span class="ico">↙</span>
-          <span class="lbl">Update Project ({ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"})...</span>
+          <span class="lbl">
+            Update Project ({ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"})...
+          </span>
           <span class="key">⌘T</span>
         </button>
       {/if}
@@ -204,11 +213,7 @@
       {/if}
 
       {#if matchesAction("Checkout Tag or Revision")}
-        <button
-          type="button"
-          class="bp-item"
-          onclick={() => startInline("checkout-rev")}
-        >
+        <button type="button" class="bp-item" onclick={() => startInline("checkout-rev")}>
           <span class="ico"></span>
           <span class="lbl">Checkout Tag or Revision...</span>
         </button>
@@ -306,10 +311,14 @@
                 </span>
               {:else}
                 {#if b.ahead > 0}
-                  <span class="ab out" title={`${b.ahead} outgoing commit(s) to push`}>↗{b.ahead}</span>
+                  <span class="ab out" title={`${b.ahead} outgoing commit(s) to push`}>
+                    ↗{b.ahead}
+                  </span>
                 {/if}
                 {#if b.behind > 0}
-                  <span class="ab in" title={`${b.behind} incoming commit(s) to pull`}>↙{b.behind}</span>
+                  <span class="ab in" title={`${b.behind} incoming commit(s) to pull`}>
+                    ↙{b.behind}
+                  </span>
                 {/if}
               {/if}
               <span class="sub-arrow">›</span>

@@ -6,7 +6,8 @@ import DOMPurify from "dompurify";
 // execution there equals arbitrary command execution on the user's machine. All HTML/SVG that goes
 // into `{@html}` or `innerHTML` must pass through these helpers.
 
-const SAFE_URI = /^(?:(?:https?|mailto|blob):|data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon);|\/__scarp_media__|#|[^a-z]|[a-z0-9+.-]+(?:[^a-z0-9+.:-]|$))/i;
+const SAFE_URI =
+  /^(?:(?:https?|mailto|blob):|data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon);|\/__scarp_media__|#|[^a-z]|[a-z0-9+.-]+(?:[^a-z0-9+.:-]|$))/i;
 
 let hooksInstalled = false;
 
@@ -36,7 +37,20 @@ export function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     ALLOWED_URI_REGEXP: SAFE_URI,
-    FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "iframe", "object", "embed", "base", "meta", "link"],
+    FORBID_TAGS: [
+      "style",
+      "form",
+      "input",
+      "button",
+      "textarea",
+      "select",
+      "iframe",
+      "object",
+      "embed",
+      "base",
+      "meta",
+      "link",
+    ],
     FORBID_ATTR: ["style", "formaction", "srcdoc"],
     ADD_ATTR: ["data-diag-id"],
   });

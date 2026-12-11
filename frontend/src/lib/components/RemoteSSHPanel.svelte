@@ -33,7 +33,7 @@
       (h) =>
         h.alias.toLowerCase().includes(q) ||
         h.hostName.toLowerCase().includes(q) ||
-        h.user.toLowerCase().includes(q)
+        h.user.toLowerCase().includes(q),
     );
   });
 
@@ -84,7 +84,7 @@
           forwardAgent: fForwardAgent,
           connected: false,
         },
-        editingAlias
+        editingAlias,
       );
       formOpen = false;
     } finally {
@@ -187,7 +187,14 @@
     <span class="title">REMOTE SSH</span>
     <div class="tools">
       <button type="button" class="icon-btn" title="Add SSH Host" onclick={startAddHost}>
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+        <svg
+          viewBox="0 0 16 16"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
           <path d="M8 3.2v9.6M3.2 8h9.6" stroke-linecap="round" />
         </svg>
       </button>
@@ -197,7 +204,14 @@
         title="Edit ~/.ssh/config"
         onclick={() => void ide.openSSHConfigFile()}
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.35">
+        <svg
+          viewBox="0 0 16 16"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.35"
+        >
           <path d="M4 2h5.2L12.5 5.3V14H4V2Z" />
           <path d="M6.2 8h3.6M6.2 10.6h2.6" stroke-linecap="round" />
         </svg>
@@ -208,8 +222,19 @@
         title="Reload ~/.ssh/config"
         onclick={() => void ide.refreshSSHHosts()}
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M13 8a5 5 0 1 1-1.35-3.42M13 3v2.5h-2.5" stroke-linecap="round" stroke-linejoin="round" />
+        <svg
+          viewBox="0 0 16 16"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        >
+          <path
+            d="M13 8a5 5 0 1 1-1.35-3.42M13 3v2.5h-2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
     </div>
@@ -255,7 +280,9 @@
         <span>ForwardAgent</span>
       </label>
       <div class="form-actions">
-        <button type="button" class="btn-secondary" onclick={() => (formOpen = false)}>Cancel</button>
+        <button type="button" class="btn-secondary" onclick={() => (formOpen = false)}>
+          Cancel
+        </button>
         <button
           type="button"
           class="btn-primary"
@@ -302,7 +329,9 @@
                 {/if}
               </div>
               <div class="host-sub">
-                {h.user ? `${h.user}@` : ""}{h.hostName}{h.port && h.port !== 22 ? `:${h.port}` : ""}
+                {h.user ? `${h.user}@` : ""}{h.hostName}{h.port && h.port !== 22
+                  ? `:${h.port}`
+                  : ""}
               </div>
             </div>
 
@@ -316,8 +345,19 @@
                   ide.openSSHTerminal(h.alias);
                 }}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.45">
-                  <path d="M2.5 4.5 6.2 8 2.5 11.5M7.5 11.5h6" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.45"
+                >
+                  <path
+                    d="M2.5 4.5 6.2 8 2.5 11.5M7.5 11.5h6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
               <button
@@ -329,7 +369,14 @@
                   ide.openDockerPanel(h.alias);
                 }}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3">
+                <svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                >
                   <rect x="2.4" y="6.8" width="2.4" height="2.3" rx="0.2" />
                   <rect x="5.5" y="6.8" width="2.4" height="2.3" rx="0.2" />
                   <rect x="8.6" y="6.8" width="2.4" height="2.3" rx="0.2" />
@@ -445,7 +492,9 @@
       </div>
 
       <div class="path-bar">
-        <button type="button" class="up-btn" title="Parent Directory" onclick={goParentDir}>↑</button>
+        <button type="button" class="up-btn" title="Parent Directory" onclick={goParentDir}>
+          ↑
+        </button>
         <input
           class="path-input"
           bind:value={pathInput}
@@ -468,7 +517,9 @@
               if (e.key === "Escape") creatingKind = null;
             }}
           />
-          <button type="button" class="mini-btn accent" onclick={() => void submitCreate()}>Add</button>
+          <button type="button" class="mini-btn accent" onclick={() => void submitCreate()}>
+            Add
+          </button>
           <button type="button" class="mini-btn" onclick={() => (creatingKind = null)}>×</button>
         </div>
       {/if}
@@ -490,7 +541,9 @@
                     if (e.key === "Escape") renamingPath = null;
                   }}
                 />
-                <button type="button" class="mini-btn accent" onclick={() => void submitRename()}>OK</button>
+                <button type="button" class="mini-btn accent" onclick={() => void submitRename()}>
+                  OK
+                </button>
               </div>
             {:else}
               <div class="file-row">
@@ -560,12 +613,7 @@
 </div>
 
 {#if ctxMenu}
-  <ContextMenu
-    x={ctxMenu.x}
-    y={ctxMenu.y}
-    items={ctxMenu.items}
-    onClose={() => (ctxMenu = null)}
-  />
+  <ContextMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenu.items} onClose={() => (ctxMenu = null)} />
 {/if}
 
 <style>

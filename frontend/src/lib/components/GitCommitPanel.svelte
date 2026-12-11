@@ -46,17 +46,17 @@
   let status = $derived(ide.gitStatus);
   let changes = $derived(status?.changes ?? []);
 
-  let conflictedFiles = $derived<FileChange[]>(
-    changes.filter((c) => c.conflicted)
-  );
+  let conflictedFiles = $derived<FileChange[]>(changes.filter((c) => c.conflicted));
   let stagedFiles = $derived<FileChange[]>(
-    changes.filter((c) => !c.conflicted && (c.staged === "full" || c.staged === "partial"))
+    changes.filter((c) => !c.conflicted && (c.staged === "full" || c.staged === "partial")),
   );
   let trackedChanges = $derived<FileChange[]>(
-    changes.filter((c) => !c.conflicted && !c.untracked && (c.staged === "none" || c.staged === "partial"))
+    changes.filter(
+      (c) => !c.conflicted && !c.untracked && (c.staged === "none" || c.staged === "partial"),
+    ),
   );
   let unversionedFiles = $derived<FileChange[]>(
-    changes.filter((c) => !c.conflicted && c.untracked)
+    changes.filter((c) => !c.conflicted && c.untracked),
   );
 
   let groupByDir = $state(true);
@@ -124,7 +124,7 @@
   function statusLetter(ch: FileChange, staged: boolean): string {
     if (ch.conflicted) return "U";
     if (ch.untracked) return "?";
-    return staged ? (ch.indexStatus || "M") : (ch.workStatus || "M");
+    return staged ? ch.indexStatus || "M" : ch.workStatus || "M";
   }
 
   function statusColor(letter: string): string {
@@ -172,14 +172,26 @@
 </script>
 
 {#snippet chevSvg(open: boolean)}
-  <svg class="chev-svg" class:open viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5">
+  <svg
+    class="chev-svg"
+    class:open
+    viewBox="0 0 12 12"
+    width="11"
+    height="11"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+  >
     <path d="M4.25 2.5 7.75 6l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 {/snippet}
 
 {#snippet fileRow(ch: FileChange, staged: boolean, allowDiscard: boolean, indentLevel: 0 | 1 | 2)}
   {@const code = statusLetter(ch, staged)}
-  {@const active = ide.activeDiff?.kind === "working" && ide.activeDiff.relPath === ch.path && ide.activeDiff.staged === staged}
+  {@const active =
+    ide.activeDiff?.kind === "working" &&
+    ide.activeDiff.relPath === ch.path &&
+    ide.activeDiff.staged === staged}
   <div
     class="file-row"
     class:active
@@ -220,7 +232,9 @@
           type="button"
           class="ract"
           class:danger={confirmDiscardPath === ch.path}
-          title={confirmDiscardPath === ch.path ? "Click again to rollback/discard file" : "Rollback / Discard file"}
+          title={confirmDiscardPath === ch.path
+            ? "Click again to rollback/discard file"
+            : "Rollback / Discard file"}
           onclick={(e) => {
             e.stopPropagation();
             if (confirmDiscardPath !== ch.path) {
@@ -248,7 +262,9 @@
           type="button"
           class="tbtn"
           class:on={groupByDir}
-          title={groupByDir ? "Grouped by Directory (click for flat list)" : "Flat list (click to group by directory)"}
+          title={groupByDir
+            ? "Grouped by Directory (click for flat list)"
+            : "Flat list (click to group by directory)"}
           onclick={() => (groupByDir = !groupByDir)}
         >
           {groupByDir ? "Tree" : "Flat"}
@@ -307,9 +323,17 @@
         <span>MERGE IN PROGRESS</span>
         <div class="sb-acts">
           {#if conflictedFiles.length > 0}
-            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>Resolve...</button>
+            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>
+              Resolve...
+            </button>
           {/if}
-          <button type="button" class="sb-btn danger" onclick={() => void ide.abortCurrentOperation()}>Abort</button>
+          <button
+            type="button"
+            class="sb-btn danger"
+            onclick={() => void ide.abortCurrentOperation()}
+          >
+            Abort
+          </button>
         </div>
       </div>
     {:else if status.state === "rebasing"}
@@ -317,12 +341,22 @@
         <span>REBASE IN PROGRESS</span>
         <div class="sb-acts">
           {#if conflictedFiles.length > 0}
-            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>Resolve...</button>
+            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>
+              Resolve...
+            </button>
           {:else}
-            <button type="button" class="sb-btn primary" onclick={() => void ide.continueRebase()}>Continue</button>
+            <button type="button" class="sb-btn primary" onclick={() => void ide.continueRebase()}>
+              Continue
+            </button>
           {/if}
           <button type="button" class="sb-btn" onclick={() => void ide.skipRebase()}>Skip</button>
-          <button type="button" class="sb-btn danger" onclick={() => void ide.abortCurrentOperation()}>Abort</button>
+          <button
+            type="button"
+            class="sb-btn danger"
+            onclick={() => void ide.abortCurrentOperation()}
+          >
+            Abort
+          </button>
         </div>
       </div>
     {:else if status.state === "cherry-picking" || status.state === "reverting"}
@@ -330,9 +364,17 @@
         <span>{status.state === "cherry-picking" ? "CHERRY-PICK" : "REVERT"} IN PROGRESS</span>
         <div class="sb-acts">
           {#if conflictedFiles.length > 0}
-            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>Resolve...</button>
+            <button type="button" class="sb-btn primary" onclick={() => ide.openConflictsDialog()}>
+              Resolve...
+            </button>
           {/if}
-          <button type="button" class="sb-btn danger" onclick={() => void ide.abortCurrentOperation()}>Abort</button>
+          <button
+            type="button"
+            class="sb-btn danger"
+            onclick={() => void ide.abortCurrentOperation()}
+          >
+            Abort
+          </button>
         </div>
       </div>
     {/if}
@@ -341,7 +383,9 @@
       {#if conflictedFiles.length > 0}
         <div class="group">
           <div class="group-hdr">
-            <span class="group-title conflict-title">Merge Conflicts <span class="cnt">{conflictedFiles.length}</span></span>
+            <span class="group-title conflict-title">
+              Merge Conflicts <span class="cnt">{conflictedFiles.length}</span>
+            </span>
           </div>
           {#each conflictedFiles as ch (ch.path + ":conflict")}
             {@const active = ide.activeConflict?.relPath === ch.path}
@@ -370,7 +414,12 @@
       {#if stagedFiles.length > 0}
         <div class="group">
           <div class="group-hdr">
-            <button type="button" class="chev-btn" onclick={() => (openStaged = !openStaged)} aria-label="Toggle Staged Changes">
+            <button
+              type="button"
+              class="chev-btn"
+              onclick={() => (openStaged = !openStaged)}
+              aria-label="Toggle Staged Changes"
+            >
               {@render chevSvg(openStaged)}
             </button>
             <input
@@ -380,9 +429,16 @@
               title="Unstage all files"
             />
             <button type="button" class="group-toggle" onclick={() => (openStaged = !openStaged)}>
-              <span class="group-title">Staged Changes <span class="cnt">{stagedFiles.length}</span></span>
+              <span class="group-title">
+                Staged Changes <span class="cnt">{stagedFiles.length}</span>
+              </span>
             </button>
-            <button type="button" class="gact" onclick={() => void ide.unstageAll()} title="Unstage All">
+            <button
+              type="button"
+              class="gact"
+              onclick={() => void ide.unstageAll()}
+              title="Unstage All"
+            >
               Unstage All
             </button>
           </div>
@@ -393,7 +449,12 @@
                 {@const collapsed = isDirCollapsed("staged", bucket.dir)}
                 {#if bucket.dir !== "."}
                   <div class="dir-row">
-                    <button type="button" class="chev-btn" onclick={() => toggleDir("staged", bucket.dir)} aria-label="Toggle folder">
+                    <button
+                      type="button"
+                      class="chev-btn"
+                      onclick={() => toggleDir("staged", bucket.dir)}
+                      aria-label="Toggle folder"
+                    >
                       {@render chevSvg(!collapsed)}
                     </button>
                     <input
@@ -403,7 +464,11 @@
                       title="Unstage directory"
                     />
                     <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={15} />
-                    <button type="button" class="dir-name" onclick={() => toggleDir("staged", bucket.dir)}>
+                    <button
+                      type="button"
+                      class="dir-name"
+                      onclick={() => toggleDir("staged", bucket.dir)}
+                    >
                       {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                     </button>
                   </div>
@@ -426,7 +491,12 @@
       <!-- Tracked Changes -->
       <div class="group">
         <div class="group-hdr">
-          <button type="button" class="chev-btn" onclick={() => (openTracked = !openTracked)} aria-label="Toggle Changes">
+          <button
+            type="button"
+            class="chev-btn"
+            onclick={() => (openTracked = !openTracked)}
+            aria-label="Toggle Changes"
+          >
             {@render chevSvg(openTracked)}
           </button>
           <input
@@ -437,7 +507,9 @@
             title="Stage all tracked changes"
           />
           <button type="button" class="group-toggle" onclick={() => (openTracked = !openTracked)}>
-            <span class="group-title">Changes <span class="cnt">{trackedChanges.length}</span></span>
+            <span class="group-title">
+              Changes <span class="cnt">{trackedChanges.length}</span>
+            </span>
           </button>
           {#if trackedChanges.length > 0}
             <div class="gacts">
@@ -447,7 +519,9 @@
                 class:danger={confirmRollbackAll}
                 onclick={() => void rollbackAllTracked()}
                 onmouseleave={() => (confirmRollbackAll = false)}
-                title={confirmRollbackAll ? "Click again to rollback all tracked changes" : "Rollback all tracked changes"}
+                title={confirmRollbackAll
+                  ? "Click again to rollback all tracked changes"
+                  : "Rollback all tracked changes"}
               >
                 {confirmRollbackAll ? "Confirm Rollback" : "Rollback"}
               </button>
@@ -471,7 +545,12 @@
               {@const collapsed = isDirCollapsed("tracked", bucket.dir)}
               {#if bucket.dir !== "."}
                 <div class="dir-row">
-                  <button type="button" class="chev-btn" onclick={() => toggleDir("tracked", bucket.dir)} aria-label="Toggle folder">
+                  <button
+                    type="button"
+                    class="chev-btn"
+                    onclick={() => toggleDir("tracked", bucket.dir)}
+                    aria-label="Toggle folder"
+                  >
                     {@render chevSvg(!collapsed)}
                   </button>
                   <input
@@ -481,7 +560,11 @@
                     title="Stage directory"
                   />
                   <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={15} />
-                  <button type="button" class="dir-name" onclick={() => toggleDir("tracked", bucket.dir)}>
+                  <button
+                    type="button"
+                    class="dir-name"
+                    onclick={() => toggleDir("tracked", bucket.dir)}
+                  >
                     {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                   </button>
                 </div>
@@ -504,7 +587,12 @@
       {#if unversionedFiles.length > 0}
         <div class="group">
           <div class="group-hdr">
-            <button type="button" class="chev-btn" onclick={() => (openUnversioned = !openUnversioned)} aria-label="Toggle Unversioned Files">
+            <button
+              type="button"
+              class="chev-btn"
+              onclick={() => (openUnversioned = !openUnversioned)}
+              aria-label="Toggle Unversioned Files"
+            >
               {@render chevSvg(openUnversioned)}
             </button>
             <input
@@ -513,8 +601,14 @@
               onchange={() => void ide.stageFiles(unversionedFiles.map((c) => c.path))}
               title="Stage all unversioned files"
             />
-            <button type="button" class="group-toggle" onclick={() => (openUnversioned = !openUnversioned)}>
-              <span class="group-title unversioned-title">Unversioned Files <span class="cnt">{unversionedFiles.length}</span></span>
+            <button
+              type="button"
+              class="group-toggle"
+              onclick={() => (openUnversioned = !openUnversioned)}
+            >
+              <span class="group-title unversioned-title">
+                Unversioned Files <span class="cnt">{unversionedFiles.length}</span>
+              </span>
             </button>
             <button
               type="button"
@@ -532,7 +626,12 @@
                 {@const collapsed = isDirCollapsed("unv", bucket.dir)}
                 {#if bucket.dir !== "."}
                   <div class="dir-row">
-                    <button type="button" class="chev-btn" onclick={() => toggleDir("unv", bucket.dir)} aria-label="Toggle folder">
+                    <button
+                      type="button"
+                      class="chev-btn"
+                      onclick={() => toggleDir("unv", bucket.dir)}
+                      aria-label="Toggle folder"
+                    >
                       {@render chevSvg(!collapsed)}
                     </button>
                     <input
@@ -542,7 +641,11 @@
                       title="Stage directory"
                     />
                     <FileIcon name={bucket.dir} isDir={true} open={!collapsed} size={15} />
-                    <button type="button" class="dir-name" onclick={() => toggleDir("unv", bucket.dir)}>
+                    <button
+                      type="button"
+                      class="dir-name"
+                      onclick={() => toggleDir("unv", bucket.dir)}
+                    >
                       {bucket.dir} <span class="dcnt">{bucket.files.length}</span>
                     </button>
                   </div>
@@ -575,8 +678,7 @@
           bind:value={ide.activeProject.commitMessage}
           placeholder="Commit message... (⌘Enter to commit)"
           rows="4"
-          onkeydown={handleCommitKeydown}
-        ></textarea>
+          onkeydown={handleCommitKeydown}></textarea>
 
         <div class="commit-btns">
           <button

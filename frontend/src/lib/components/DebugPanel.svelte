@@ -121,7 +121,12 @@
   <div class="dbg-toolbar">
     <div class="tb-left">
       {#if ide.debugState === "idle"}
-        <button type="button" class="tb-btn start" title="Start Debugging" onclick={() => void runDebug()}>
+        <button
+          type="button"
+          class="tb-btn start"
+          title="Start Debugging"
+          onclick={() => void runDebug()}
+        >
           ▶ Debug
         </button>
       {:else}
@@ -217,7 +222,11 @@
         />
       {/if}
 
-      <span class="state-badge" class:paused={ide.debugState === "paused"} class:running={ide.debugState === "running"}>
+      <span
+        class="state-badge"
+        class:paused={ide.debugState === "paused"}
+        class:running={ide.debugState === "running"}
+      >
         {#if ide.debugState === "paused" && ide.debugPausedLoc}
           Paused at {ide.debugPausedLoc.file.split("/").pop()}:{ide.debugPausedLoc.line}
         {:else if ide.debugState === "running"}
@@ -267,7 +276,9 @@
         disabled={installingAdapter}
         onclick={() => void installMissingAdapter()}
       >
-        {installingAdapter ? `Installing ${missingAdapter.adapter}...` : `Install ${missingAdapter.adapter}`}
+        {installingAdapter
+          ? `Installing ${missingAdapter.adapter}...`
+          : `Install ${missingAdapter.adapter}`}
       </button>
     </div>
   {/if}
@@ -281,9 +292,21 @@
           {#if ide.debugState === "running"}
             Running — execution will pause automatically when a red breakpoint <strong>●</strong> is hit.
           {:else}
-            <div class="guide-step"><span class="g-num">1</span>Click any <strong>line number</strong> (or <code>⌘F8</code>) to place a red breakpoint <span class="g-dot"></span></div>
-            <div class="guide-step"><span class="g-num">2</span>Choose <strong>Active File</strong> or <strong>Entrypoint</strong> (e.g. <code>src/manage.py</code> + <code>runserver --noreload</code>) and press <strong>▶ Debug</strong></div>
-            <div class="guide-step"><span class="g-num">3</span>Use <strong>F8</strong> Over · <strong>F7</strong> Into · <strong>F9</strong> Resume · <strong>■ Stop</strong></div>
+            <div class="guide-step">
+              <span class="g-num">1</span>Click any <strong>line number</strong> (or
+              <code>⌘F8</code>) to place a red breakpoint <span class="g-dot"></span>
+            </div>
+            <div class="guide-step">
+              <span class="g-num">2</span>Choose <strong>Active File</strong> or
+              <strong>Entrypoint</strong>
+              (e.g. <code>src/manage.py</code> + <code>runserver --noreload</code>) and press
+              <strong>▶ Debug</strong>
+            </div>
+            <div class="guide-step">
+              <span class="g-num">3</span>Use <strong>F8</strong> Over · <strong>F7</strong> Into ·
+              <strong>F9</strong>
+              Resume · <strong>■ Stop</strong>
+            </div>
           {/if}
         </div>
       {:else}
@@ -295,7 +318,9 @@
             onclick={() => void ide.selectDebugFrame(f)}
           >
             <span class="fr-fn">{f.name}</span>
-            <span class="fr-loc">{f.file ? `${f.file.split("/").pop()}:${f.line}` : `:${f.line}`}</span>
+            <span class="fr-loc">
+              {f.file ? `${f.file.split("/").pop()}:${f.line}` : `:${f.line}`}
+            </span>
           </button>
         {/each}
       {/if}
@@ -341,7 +366,9 @@
           <input
             class="eval-inp"
             bind:value={evalExpr}
-            placeholder={ide.debugState === "paused" ? "Evaluate expression in current frame (Enter)..." : "Pause at a breakpoint to evaluate expressions..."}
+            placeholder={ide.debugState === "paused"
+              ? "Evaluate expression in current frame (Enter)..."
+              : "Pause at a breakpoint to evaluate expressions..."}
             disabled={ide.debugState !== "paused"}
             onkeydown={(e) => {
               if (e.key === "Enter") void runEval();
@@ -363,7 +390,9 @@
         <div class="var-list">
           {#if ide.debugVariables.length === 0}
             <div class="dim-note">
-              {ide.debugState === "paused" ? "No local variables in this frame." : "Variables will appear here when paused at a breakpoint."}
+              {ide.debugState === "paused"
+                ? "No local variables in this frame."
+                : "Variables will appear here when paused at a breakpoint."}
             </div>
           {:else}
             {#each ide.debugVariables as v (v.name + ":" + v.variablesReference)}
@@ -399,7 +428,8 @@
           {/if}
         </div>
       {:else}
-        <pre class="dbg-console">{ide.debugConsoleLines.join("\n") || "Debugger output will appear here."}</pre>
+        <pre class="dbg-console">{ide.debugConsoleLines.join("\n") ||
+            "Debugger output will appear here."}</pre>
       {/if}
     </div>
   </div>

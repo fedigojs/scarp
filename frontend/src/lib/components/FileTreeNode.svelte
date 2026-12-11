@@ -17,9 +17,7 @@
   let isActive = $derived(!ide.activeDiff && ide.activeTabId === entry.path);
   let isSelected = $derived(ide.selectedTreePath === entry.path);
   let children = $derived(entry.isDir ? (ide.treeMap[entry.path] ?? []) : []);
-  let isDirty = $derived(
-    !entry.isDir && ide.tabs.some((t) => t.id === entry.path && t.dirty)
-  );
+  let isDirty = $derived(!entry.isDir && ide.tabs.some((t) => t.id === entry.path && t.dirty));
   let gitChange = $derived(!entry.isDir ? ide.gitStatusByRelPath[entry.relPath] : undefined);
 
   let gitColor = $derived.by<string | undefined>(() => {
@@ -30,9 +28,7 @@
     return "var(--blue)";
   });
 
-  let showInlineHere = $derived(
-    entry.isDir && ide.inlineCreate?.parentDir === entry.path
-  );
+  let showInlineHere = $derived(entry.isDir && ide.inlineCreate?.parentDir === entry.path);
 
   let renaming = $state(false);
   let renameValue = $state("");
@@ -58,7 +54,7 @@
           disabled: !ide.gitStatus?.isRepo,
           action: () => void ide.openFileHistory(entry.relPath, "git"),
         },
-        { divider: true }
+        { divider: true },
       );
     } else {
       items.push(
@@ -76,7 +72,7 @@
             ide.startInlineCreate("dir");
           },
         },
-        { divider: true }
+        { divider: true },
       );
     }
     items.push(
@@ -93,7 +89,7 @@
         label: "Delete",
         danger: true,
         action: () => void ide.deleteEntry(entry.path),
-      }
+      },
     );
     nodeCtx = { x: e.clientX, y: e.clientY, items };
   }
@@ -171,7 +167,14 @@
   >
     {#if entry.isDir}
       <span class="chevron" class:open={isExpanded}>
-        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5">
+        <svg
+          viewBox="0 0 12 12"
+          width="10"
+          height="10"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
           <path d="M4.25 2.5 7.75 6l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
@@ -261,12 +264,7 @@
 </div>
 
 {#if nodeCtx}
-  <ContextMenu
-    x={nodeCtx.x}
-    y={nodeCtx.y}
-    items={nodeCtx.items}
-    onClose={() => (nodeCtx = null)}
-  />
+  <ContextMenu x={nodeCtx.x} y={nodeCtx.y} items={nodeCtx.items} onClose={() => (nodeCtx = null)} />
 {/if}
 
 <style>

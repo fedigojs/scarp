@@ -89,11 +89,7 @@
         >
           Side-by-Side
         </button>
-        <button
-          type="button"
-          class:active={mode === "hunks"}
-          onclick={() => (mode = "hunks")}
-        >
+        <button type="button" class:active={mode === "hunks"} onclick={() => (mode = "hunks")}>
           Hunks ({(activeDiff.diff.hunks ?? []).length})
         </button>
       </div>
@@ -137,12 +133,7 @@
         Edit File ↗
       </button>
 
-      <button
-        type="button"
-        class="close"
-        onclick={() => ide.closeDiff()}
-        title="Close Diff (Esc)"
-      >
+      <button type="button" class="close" onclick={() => ide.closeDiff()} title="Close Diff (Esc)">
         ×
       </button>
     </div>
@@ -168,21 +159,36 @@
               {#if activeDiff.kind === "working"}
                 <div class="hunk-btns">
                   {#if activeDiff.staged}
-                    <button type="button" class="hbtn" onclick={() => void ide.unstageHunk(hunk.patch)}>
+                    <button
+                      type="button"
+                      class="hbtn"
+                      onclick={() => void ide.unstageHunk(hunk.patch)}
+                    >
                       Unstage Hunk
                     </button>
                   {:else}
-                    <button type="button" class="hbtn primary" onclick={() => void ide.stageHunk(hunk.patch)}>
+                    <button
+                      type="button"
+                      class="hbtn primary"
+                      onclick={() => void ide.stageHunk(hunk.patch)}
+                    >
                       Stage Hunk
                     </button>
-                    <button type="button" class="hbtn danger" onclick={() => void ide.discardHunk(hunk.patch)}>
+                    <button
+                      type="button"
+                      class="hbtn danger"
+                      onclick={() => void ide.discardHunk(hunk.patch)}
+                    >
                       Revert Hunk
                     </button>
                   {/if}
                 </div>
               {/if}
             </div>
-            <pre class="hunk-code">{#each hunk.lines as line}<div class="hline" class:add={line.startsWith("+")} class:del={line.startsWith("-")}>{line || " "}</div>{/each}</pre>
+            <pre class="hunk-code">{#each hunk.lines as line}<div
+                  class="hline"
+                  class:add={line.startsWith("+")}
+                  class:del={line.startsWith("-")}>{line || " "}</div>{/each}</pre>
           </div>
         {/each}
       {/if}

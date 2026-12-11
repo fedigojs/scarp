@@ -114,11 +114,9 @@
   let oursLabel = $derived(ctx?.oursLabel || "Your Version (Local)");
   let theirsLabel = $derived(ctx?.theirsLabel || "Incoming Changes (Theirs)");
   let repoState = $derived(ide.gitStatus?.state ?? "normal");
-  let conflictedFiles = $derived(
-    (ide.gitStatus?.changes ?? []).filter((c) => c.conflicted)
-  );
+  let conflictedFiles = $derived((ide.gitStatus?.changes ?? []).filter((c) => c.conflicted));
   let currentFileIndex = $derived(
-    conflictedFiles.findIndex((f) => f.path === activeConflict.relPath)
+    conflictedFiles.findIndex((f) => f.path === activeConflict.relPath),
   );
   let fileName = $derived(activeConflict.relPath.split("/").pop() || activeConflict.relPath);
 
@@ -139,12 +137,12 @@
   }
 
   let unresolvedConflicts = $derived(
-    hunks.filter((h) => h.region.kind === "conflict" && !isHunkResolved(h))
+    hunks.filter((h) => h.region.kind === "conflict" && !isHunkResolved(h)),
   );
   let unresolvedNonConflicts = $derived(
     hunks.filter(
-      (h) => (h.region.kind === "leftOnly" || h.region.kind === "rightOnly") && !isHunkResolved(h)
-    )
+      (h) => (h.region.kind === "leftOnly" || h.region.kind === "rightOnly") && !isHunkResolved(h),
+    ),
   );
   let totalUnresolved = $derived(unresolvedConflicts.length + unresolvedNonConflicts.length);
   let hasLeftMarkers = $derived(/^<<<<<<<(?: |$)/m.test(resultText));
@@ -162,7 +160,7 @@
     view: EditorView,
     cStart: number,
     cEnd: number,
-    newLines: string[]
+    newLines: string[],
   ): void {
     const doc = view.state.doc;
     const logCount = logicalLineCount(doc);
@@ -278,8 +276,14 @@
     let appliedCount = 0;
     // Apply from top to bottom cleanly
     const ids = hunks
-      .filter((h) => (h.region.kind === "leftOnly" || h.region.kind === "rightOnly") && !isHunkResolved(h))
-      .map((h) => ({ id: h.id, side: h.region.kind === "leftOnly" ? ("left" as const) : ("right" as const) }));
+      .filter(
+        (h) =>
+          (h.region.kind === "leftOnly" || h.region.kind === "rightOnly") && !isHunkResolved(h),
+      )
+      .map((h) => ({
+        id: h.id,
+        side: h.region.kind === "leftOnly" ? ("left" as const) : ("right" as const),
+      }));
     for (const item of ids) {
       applyHunkSide(item.id, item.side);
       appliedCount++;
@@ -297,7 +301,8 @@
 
   function acceptEntireSide(side: "left" | "right") {
     if (!resultView) return;
-    const text = side === "left" ? activeConflict.conflict.oursContent : activeConflict.conflict.theirsContent;
+    const text =
+      side === "left" ? activeConflict.conflict.oursContent : activeConflict.conflict.theirsContent;
     applyingProgrammatically = true;
     try {
       resultView.dispatch({
@@ -311,8 +316,10 @@
       ...h,
       cStart: side === "left" ? h.region.leftStart : h.region.rightStart,
       cEnd: side === "left" ? h.region.leftEnd : h.region.rightEnd,
-      leftApplied: side === "left" && (h.region.kind === "leftOnly" || h.region.kind === "conflict"),
-      rightApplied: side === "right" && (h.region.kind === "rightOnly" || h.region.kind === "conflict"),
+      leftApplied:
+        side === "left" && (h.region.kind === "leftOnly" || h.region.kind === "conflict"),
+      rightApplied:
+        side === "right" && (h.region.kind === "rightOnly" || h.region.kind === "conflict"),
       leftIgnored: side === "right",
       rightIgnored: side === "left",
       editedManually: false,
@@ -360,10 +367,7 @@
     return list;
   }
 
-  function buildPaneDecorations(
-    doc: Text,
-    pane: "left" | "center" | "right"
-  ): DecorationSet {
+  function buildPaneDecorations(doc: Text, pane: "left" | "center" | "right"): DecorationSet {
     const entries: Array<{ from: number; deco: Decoration }> = [];
     const total = doc.lines;
     if (total === 0) return Decoration.none;
@@ -423,17 +427,27 @@
 
   function refreshAllDecorations() {
     if (oursView) {
-      oursView.dispatch({ effects: setDecosEffect.of(buildPaneDecorations(oursView.state.doc, "left")) });
+      oursView.dispatch({
+        effects: setDecosEffect.of(buildPaneDecorations(oursView.state.doc, "left")),
+      });
     }
     if (resultView) {
-      resultView.dispatch({ effects: setDecosEffect.of(buildPaneDecorations(resultView.state.doc, "center")) });
+      resultView.dispatch({
+        effects: setDecosEffect.of(buildPaneDecorations(resultView.state.doc, "center")),
+      });
     }
     if (theirsView) {
-      theirsView.dispatch({ effects: setDecosEffect.of(buildPaneDecorations(theirsView.state.doc, "right")) });
+      theirsView.dispatch({
+        effects: setDecosEffect.of(buildPaneDecorations(theirsView.state.doc, "right")),
+      });
     }
   }
 
-  function getLineRangePixels(view: EditorView, startLine: number, endLine: number): { top: number; bottom: number } {
+  function getLineRangePixels(
+    view: EditorView,
+    startLine: number,
+    endLine: number,
+  ): { top: number; bottom: number } {
     const doc = view.state.doc;
     const total = doc.lines;
     const scrollTop = view.scrollDOM.scrollTop;
@@ -502,17 +516,20 @@
       const cBox = getLineRangePixels(resultView, h.cStart, h.cEnd);
 
       // Left <-> Center connector
-      if (h.region.kind === "leftOnly" || h.region.kind === "conflict" || h.region.kind === "bothSame") {
+      if (
+        h.region.kind === "leftOnly" ||
+        h.region.kind === "conflict" ||
+        h.region.kind === "bothSame"
+      ) {
         const lBox = getLineRangePixels(oursView, h.region.leftStart, h.region.leftEnd);
-        const visible = Math.max(lBox.bottom, cBox.bottom) > -20 && Math.min(lBox.top, cBox.top) < hPx + 20;
+        const visible =
+          Math.max(lBox.bottom, cBox.bottom) > -20 && Math.min(lBox.top, cBox.top) < hPx + 20;
         if (visible) {
           const colors = connectorColors(h.region.kind, resolved, active);
           const d = `M 0 ${lBox.top} C ${cx} ${lBox.top}, ${cx} ${cBox.top}, ${GUTTER_W} ${cBox.top} L ${GUTTER_W} ${cBox.bottom} C ${cx} ${cBox.bottom}, ${cx} ${lBox.bottom}, 0 ${lBox.bottom} Z`;
           const isAppend = h.region.kind === "conflict" && h.rightApplied && !h.leftApplied;
           const showApply =
-            h.region.kind !== "bothSame" &&
-            !h.leftApplied &&
-            (!h.leftIgnored || isAppend);
+            h.region.kind !== "bothSame" && !h.leftApplied && (!h.leftIgnored || isAppend);
           const showIgnore = h.region.kind !== "bothSame" && !resolved && !h.leftIgnored;
           const btnTop = Math.max(2, Math.min(hPx - 22, lBox.top + 1));
           nextLeft.push({
@@ -532,17 +549,20 @@
       }
 
       // Center <-> Right connector
-      if (h.region.kind === "rightOnly" || h.region.kind === "conflict" || h.region.kind === "bothSame") {
+      if (
+        h.region.kind === "rightOnly" ||
+        h.region.kind === "conflict" ||
+        h.region.kind === "bothSame"
+      ) {
         const rBox = getLineRangePixels(theirsView, h.region.rightStart, h.region.rightEnd);
-        const visible = Math.max(rBox.bottom, cBox.bottom) > -20 && Math.min(rBox.top, cBox.top) < hPx + 20;
+        const visible =
+          Math.max(rBox.bottom, cBox.bottom) > -20 && Math.min(rBox.top, cBox.top) < hPx + 20;
         if (visible) {
           const colors = connectorColors(h.region.kind, resolved, active);
           const d = `M 0 ${cBox.top} C ${cx} ${cBox.top}, ${cx} ${rBox.top}, ${GUTTER_W} ${rBox.top} L ${GUTTER_W} ${rBox.bottom} C ${cx} ${rBox.bottom}, ${cx} ${cBox.bottom}, 0 ${cBox.bottom} Z`;
           const isAppend = h.region.kind === "conflict" && h.leftApplied && !h.rightApplied;
           const showApply =
-            h.region.kind !== "bothSame" &&
-            !h.rightApplied &&
-            (!h.rightIgnored || isAppend);
+            h.region.kind !== "bothSame" && !h.rightApplied && (!h.rightIgnored || isAppend);
           const showIgnore = h.region.kind !== "bothSame" && !resolved && !h.rightIgnored;
           const btnTop = Math.max(2, Math.min(hPx - 22, rBox.top + 1));
           nextRight.push({
@@ -595,7 +615,10 @@
   }
 
   function jumpNextChange(dir: -1 | 1) {
-    const targets = unresolvedConflicts.length > 0 ? unresolvedConflicts : hunks.filter((h) => !isHunkResolved(h));
+    const targets =
+      unresolvedConflicts.length > 0
+        ? unresolvedConflicts
+        : hunks.filter((h) => !isHunkResolved(h));
     const list = targets.length > 0 ? targets : hunks;
     if (list.length === 0) return;
 
@@ -661,7 +684,7 @@
     const p = buildThreeWayPlan(
       ac.conflict.baseContent || "",
       ac.conflict.oursContent || "",
-      ac.conflict.theirsContent || ""
+      ac.conflict.theirsContent || "",
     );
     plan = p;
     const initialHunks = buildInitialHunks(p);
@@ -725,14 +748,20 @@
                   const mappedFrom = update.changes.mapPos(fromPos, 1);
                   const mappedTo = update.changes.mapPos(toPos, -1);
 
-                  const newStart = Math.max(0, Math.min(nextDoc.lineAt(mappedFrom).number - 1, nextLog));
+                  const newStart = Math.max(
+                    0,
+                    Math.min(nextDoc.lineAt(mappedFrom).number - 1, nextLog),
+                  );
                   let newEnd = newStart;
                   if (mappedTo > mappedFrom) {
                     const endPosAdjusted =
                       mappedTo > mappedFrom && nextDoc.sliceString(mappedTo - 1, mappedTo) === "\n"
                         ? mappedTo - 1
                         : mappedTo;
-                    newEnd = Math.max(newStart, Math.min(nextDoc.lineAt(endPosAdjusted).number, nextLog));
+                    newEnd = Math.max(
+                      newStart,
+                      Math.min(nextDoc.lineAt(endPosAdjusted).number, nextLog),
+                    );
                   }
 
                   // Check if user's edit touched inside this hunk
@@ -775,7 +804,8 @@
     requestAnimationFrame(() => {
       drawConnectorsNow();
       // Jump automatically to the first conflict (or first change)
-      const firstConflict = initialHunks.find((h) => h.region.kind === "conflict") ?? initialHunks[0];
+      const firstConflict =
+        initialHunks.find((h) => h.region.kind === "conflict") ?? initialHunks[0];
       if (firstConflict) {
         scrollToHunk(firstConflict.id);
       }
@@ -857,11 +887,7 @@
     tabindex="-1"
   >
     <!-- Window Title Bar (double-click to maximize/restore) -->
-    <div
-      class="win-hdr"
-      role="presentation"
-      ondblclick={() => (maximized = !maximized)}
-    >
+    <div class="win-hdr" role="presentation" ondblclick={() => (maximized = !maximized)}>
       <div class="win-left">
         <span class="win-badge">3-WAY MERGE</span>
         <span class="win-title">Merge Revisions for <strong>{fileName}</strong></span>
@@ -907,12 +933,34 @@
           onclick={() => (maximized = !maximized)}
         >
           {#if maximized}
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M6 2v4H2M10 14v-4h4M14 6h-4V2M2 10h4v4" stroke-linecap="round" stroke-linejoin="round" />
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            >
+              <path
+                d="M6 2v4H2M10 14v-4h4M14 6h-4V2M2 10h4v4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
           {:else}
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M2 6V2h4M14 10v4h-4M10 2h4v4M6 14H2v-4" stroke-linecap="round" stroke-linejoin="round" />
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            >
+              <path
+                d="M2 6V2h4M14 10v4h-4M10 2h4v4M6 14H2v-4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
           {/if}
         </button>
@@ -996,13 +1044,28 @@
 
         <span class="tb-sep"></span>
 
-        <button type="button" class="tb-btn" title="Replace entire result with Left" onclick={() => acceptEntireSide("left")}>
+        <button
+          type="button"
+          class="tb-btn"
+          title="Replace entire result with Left"
+          onclick={() => acceptEntireSide("left")}
+        >
           Accept Left »
         </button>
-        <button type="button" class="tb-btn" title="Replace entire result with Right" onclick={() => acceptEntireSide("right")}>
+        <button
+          type="button"
+          class="tb-btn"
+          title="Replace entire result with Right"
+          onclick={() => acceptEntireSide("right")}
+        >
           « Accept Right
         </button>
-        <button type="button" class="tb-btn" title="Reset all merge decisions back to Base" onclick={resetMerge}>
+        <button
+          type="button"
+          class="tb-btn"
+          title="Reset all merge decisions back to Base"
+          onclick={resetMerge}
+        >
           ↺ Reset
         </button>
 
@@ -1019,8 +1082,13 @@
     {#if confirmApplyWithUnresolved}
       <div class="warn-bar">
         <span class="wb-txt">
-          <strong>{unresolvedConflicts.length} unresolved conflict{unresolvedConflicts.length === 1 ? "" : "s"} remaining.</strong>
-          Click <code>»</code> or <code>«</code> in the gutters to pull changes into Result, or apply current Result as-is.
+          <strong>
+            {unresolvedConflicts.length} unresolved conflict{unresolvedConflicts.length === 1
+              ? ""
+              : "s"} remaining.
+          </strong>
+          Click <code>»</code> or <code>«</code> in the gutters to pull changes into Result, or apply
+          current Result as-is.
         </span>
         <div class="wb-acts">
           <button type="button" class="tb-btn" onclick={() => (confirmApplyWithUnresolved = false)}>
@@ -1231,12 +1299,14 @@
             disabled={ide.gitBusy}
             onclick={() => void ide.abortCurrentOperation()}
           >
-            Abort {repoState === "rebasing" ? "Rebase" : repoState === "merging" ? "Merge" : "Operation"}
+            Abort {repoState === "rebasing"
+              ? "Rebase"
+              : repoState === "merging"
+                ? "Merge"
+                : "Operation"}
           </button>
         {/if}
-        <button type="button" class="ft-btn" onclick={() => ide.closeConflict()}>
-          Cancel
-        </button>
+        <button type="button" class="ft-btn" onclick={() => ide.closeConflict()}> Cancel </button>
         <button
           type="button"
           class="ft-btn primary"
@@ -1278,7 +1348,10 @@
     border-radius: 8px;
     box-shadow: 0 28px 80px var(--shadow-color);
     overflow: hidden;
-    transition: width 120ms ease, height 120ms ease, border-radius 120ms ease;
+    transition:
+      width 120ms ease,
+      height 120ms ease,
+      border-radius 120ms ease;
   }
 
   .merge-window.maximized {
@@ -1691,7 +1764,9 @@
 
   .conn-path {
     cursor: pointer;
-    transition: fill 80ms ease, stroke 80ms ease;
+    transition:
+      fill 80ms ease,
+      stroke 80ms ease;
   }
 
   .gutter-btns {
@@ -1721,7 +1796,9 @@
     justify-content: center;
     cursor: pointer;
     box-shadow: 0 1px 4px var(--shadow-color);
-    transition: transform 80ms ease, background 80ms ease;
+    transition:
+      transform 80ms ease,
+      background 80ms ease;
   }
 
   .g-arrow:hover {

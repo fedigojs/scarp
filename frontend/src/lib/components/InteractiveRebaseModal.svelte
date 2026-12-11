@@ -31,7 +31,9 @@
 
   let projectName = $derived(ide.workspace?.name ?? "Repository");
   let primaryIndex = $derived(
-    selectedIndices.length > 0 ? Math.min(selectedIndices[selectedIndices.length - 1], draftItems.length - 1) : 0
+    selectedIndices.length > 0
+      ? Math.min(selectedIndices[selectedIndices.length - 1], draftItems.length - 1)
+      : 0,
   );
   let primaryItem = $derived<RebaseTodoItem | null>(draftItems[primaryIndex] ?? null);
 
@@ -76,7 +78,7 @@
   }
 
   let activeDetail = $derived<CommitDetail | null>(
-    primaryItem ? detailCache[primaryItem.hash] ?? null : null
+    primaryItem ? (detailCache[primaryItem.hash] ?? null) : null,
   );
   let activeFiles = $derived<CommitFileChange[]>(activeDetail?.files ?? []);
 
@@ -186,7 +188,13 @@
   }
 
   function handleDropReorder(fromIdx: number, toIdx: number) {
-    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= draftItems.length || toIdx >= draftItems.length) {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= draftItems.length ||
+      toIdx >= draftItems.length
+    ) {
       return;
     }
     const copy = [...draftItems];
@@ -480,8 +488,19 @@
                 title="Move Up (⌥↑)"
                 onclick={() => moveSelected(-1)}
               >
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                >
+                  <path
+                    d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
               <button
@@ -491,18 +510,35 @@
                 title="Move Down (⌥↓)"
                 onclick={() => moveSelected(1)}
               >
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                >
+                  <path
+                    d="M8 3.5v9M4.5 9 8 12.5 11.5 9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
-              <button
-                type="button"
-                class="rt-ico"
-                title="Reset All Changes"
-                onclick={resetAll}
-              >
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.45">
-                  <path d="M3.5 6.5A5 5 0 1 1 4.2 11M3.5 3.5v3h3" stroke-linecap="round" stroke-linejoin="round" />
+              <button type="button" class="rt-ico" title="Reset All Changes" onclick={resetAll}>
+                <svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.45"
+                >
+                  <path
+                    d="M3.5 6.5A5 5 0 1 1 4.2 11M3.5 3.5v3h3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
             </div>
@@ -540,7 +576,14 @@
                     squashMenuOpen = !squashMenuOpen;
                   }}
                 >
-                  <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <svg
+                    viewBox="0 0 12 12"
+                    width="9"
+                    height="9"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                  >
                     <path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </button>
@@ -624,19 +667,61 @@
                 <span class="rail" aria-hidden="true">
                   <svg viewBox="0 0 18 24" width="18" height="24">
                     {#if idx > 0}
-                      <line x1="9" y1="0" x2="9" y2="12" style="stroke: var(--text-muted)" stroke-width="1.5" />
+                      <line
+                        x1="9"
+                        y1="0"
+                        x2="9"
+                        y2="12"
+                        style="stroke: var(--text-muted)"
+                        stroke-width="1.5"
+                      />
                     {/if}
                     {#if idx < draftItems.length - 1}
-                      <line x1="9" y1="12" x2="9" y2="24" style="stroke: var(--text-muted)" stroke-width="1.5" />
+                      <line
+                        x1="9"
+                        y1="12"
+                        x2="9"
+                        y2="24"
+                        style="stroke: var(--text-muted)"
+                        stroke-width="1.5"
+                      />
                     {/if}
                     {#if item.action === "reword"}
-                      <circle cx="9" cy="12" r="3.4" fill="#d8ad5e" style="stroke: var(--bg-elevated)" stroke-width="1.2" />
+                      <circle
+                        cx="9"
+                        cy="12"
+                        r="3.4"
+                        fill="#d8ad5e"
+                        style="stroke: var(--bg-elevated)"
+                        stroke-width="1.2"
+                      />
                     {:else if isSquashed}
-                      <circle cx="9" cy="12" r="3" fill="#a77ef2" style="stroke: var(--bg-elevated)" stroke-width="1.2" />
+                      <circle
+                        cx="9"
+                        cy="12"
+                        r="3"
+                        fill="#a77ef2"
+                        style="stroke: var(--bg-elevated)"
+                        stroke-width="1.2"
+                      />
                     {:else if item.action === "drop"}
-                      <circle cx="9" cy="12" r="2.8" fill="none" stroke="#de5d68" stroke-width="1.4" />
+                      <circle
+                        cx="9"
+                        cy="12"
+                        r="2.8"
+                        fill="none"
+                        stroke="#de5d68"
+                        stroke-width="1.4"
+                      />
                     {:else}
-                      <circle cx="9" cy="12" r="3" fill="#8f9bb3" style="stroke: var(--bg-elevated)" stroke-width="1.1" />
+                      <circle
+                        cx="9"
+                        cy="12"
+                        r="3"
+                        fill="#8f9bb3"
+                        style="stroke: var(--bg-elevated)"
+                        stroke-width="1.1"
+                      />
                     {/if}
                   </svg>
                 </span>
@@ -647,7 +732,7 @@
 
                 <span class="csub">
                   {item.action === "reword"
-                    ? (item.newMessage.split("\n")[0] || item.subject)
+                    ? item.newMessage.split("\n")[0] || item.subject
                     : item.subject}
                 </span>
 
@@ -680,8 +765,19 @@
                   if (selectedFilePath) void openDiffForFile(selectedFilePath);
                 }}
               >
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
-                  <path d="M5.5 3.5 3 6l2.5 2.5M3 6h6.5M10.5 7.5 13 10l-2.5 2.5M13 10H6.5" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.35"
+                >
+                  <path
+                    d="M5.5 3.5 3 6l2.5 2.5M3 6h6.5M10.5 7.5 13 10l-2.5 2.5M13 10H6.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
             </div>
@@ -692,8 +788,19 @@
                 title="Expand All"
                 onclick={() => triggerExpand("expand")}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-                  <path d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                >
+                  <path
+                    d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
               <button
@@ -702,8 +809,19 @@
                 title="Collapse All"
                 onclick={() => triggerExpand("collapse")}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-                  <path d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  width="12"
+                  height="12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                >
+                  <path
+                    d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               </button>
             </div>
@@ -743,9 +861,9 @@
                   bind:this={msgTextareaEl}
                   class="msg-editor"
                   value={primaryItem.newMessage}
-                  oninput={(e) => updatePrimaryMessage((e.currentTarget as HTMLTextAreaElement).value)}
-                  placeholder="Enter commit message..."
-                ></textarea>
+                  oninput={(e) =>
+                    updatePrimaryMessage((e.currentTarget as HTMLTextAreaElement).value)}
+                  placeholder="Enter commit message..."></textarea>
               {:else}
                 <div class="msg-view">
                   {primaryItem.body || primaryItem.subject}
@@ -762,7 +880,9 @@
           {#if validationError}
             <span class="err-text">{validationError}</span>
           {:else}
-            <span class="hint">{summaryText} · Shift+Click to multi-select, drag or ⌥↑/↓ to reorder</span>
+            <span class="hint">
+              {summaryText} · Shift+Click to multi-select, drag or ⌥↑/↓ to reorder
+            </span>
           {/if}
         </div>
         <div class="btns">

@@ -46,12 +46,12 @@ type IndexStats struct {
 }
 
 type workspaceIndex struct {
-	mu      sync.RWMutex
-	root    string
-	ready   bool
-	byName  map[string][]IndexedSymbol
-	byFile  map[string][]IndexedSymbol
-	allSyms []IndexedSymbol
+	mu        sync.RWMutex
+	root      string
+	ready     bool
+	byName    map[string][]IndexedSymbol
+	byFile    map[string][]IndexedSymbol
+	allSyms   []IndexedSymbol
 	flatDirty bool
 }
 

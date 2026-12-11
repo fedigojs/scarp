@@ -43,13 +43,28 @@ type RGB = [number, number, number];
 
 function parseHex(hex: string): RGB {
   const h = hex.replace("#", "");
-  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6);
+  const full =
+    h.length === 3
+      ? h
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : h.slice(0, 6);
   const n = parseInt(full, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 function toHex([r, g, b]: RGB): string {
-  return "#" + [r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+  return (
+    "#" +
+    [r, g, b]
+      .map((v) =>
+        Math.round(Math.min(255, Math.max(0, v)))
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
 }
 
 /** Mixes `b` into `a` by `t` (0 → a, 1 → b). */
@@ -128,33 +143,48 @@ export function resolveTheme(preset: ThemePreset, o: ThemeOverrides = {}): Resol
   const surfaces = {
     editor: background,
     panel,
-    elevated: tokens["--bg-elevated"] ?? (dark ? mix(background, foreground, 0.065) : mix(background, "#ffffff", 0.6)),
+    elevated:
+      tokens["--bg-elevated"] ??
+      (dark ? mix(background, foreground, 0.065) : mix(background, "#ffffff", 0.6)),
     hover: tokens["--bg-hover"] ?? mix(background, foreground, dark ? 0.075 : 0.06),
     active: tokens["--bg-active"] ?? mix(background, foreground, dark ? 0.11 : 0.09),
   };
   // Chips and selected rows sit one step above bg-active.
   const chip = mix(surfaces.active, foreground, 0.05);
-  const textBgs = [surfaces.editor, surfaces.panel, surfaces.elevated, surfaces.hover, surfaces.active, chip];
+  const textBgs = [
+    surfaces.editor,
+    surfaces.panel,
+    surfaces.elevated,
+    surfaces.hover,
+    surfaces.active,
+    chip,
+  ];
   const codeBgs = [surfaces.editor, surfaces.panel];
-  const readable = (c: string, bgs: string[], r: number = CONTRAST.text) => ensureContrast(c, bgs, r, dark);
+  const readable = (c: string, bgs: string[], r: number = CONTRAST.text) =>
+    ensureContrast(c, bgs, r, dark);
 
   const fg = readable(foreground, textBgs, CONTRAST.primary);
-  const rawMuted = !bgChanged && !fgChanged && preset.muted ? preset.muted : mix(foreground, background, 0.5);
+  const rawMuted =
+    !bgChanged && !fgChanged && preset.muted ? preset.muted : mix(foreground, background, 0.5);
   const muted = readable(rawMuted, textBgs);
   // Status colors also sit on chips tinted with themselves (badges, pills,
   // danger buttons), so they are checked against those tints as well.
-  const tinted = (c: string) => [surfaces.editor, surfaces.elevated, surfaces.hover].map((b) => mix(b, c, TINT));
+  const tinted = (c: string) =>
+    [surfaces.editor, surfaces.elevated, surfaces.hover].map((b) => mix(b, c, TINT));
   const hues = Object.fromEntries(
     Object.entries(preset.hues).map(([k, v]) => {
       // The tint follows the adjusted color, so settle it in a few passes.
       let c = v;
       for (let i = 0; i < 4; i++) c = readable(c, [...textBgs, ...tinted(c)]);
       return [k, c];
-    })
+    }),
   ) as unknown as ThemePreset["hues"];
-  const baseSyntax = { ...preset.syntax, comment: fgChanged || bgChanged ? rawMuted : preset.syntax.comment };
+  const baseSyntax = {
+    ...preset.syntax,
+    comment: fgChanged || bgChanged ? rawMuted : preset.syntax.comment,
+  };
   const syntax = Object.fromEntries(
-    Object.entries(baseSyntax).map(([k, v]) => [k, readable(v, codeBgs)])
+    Object.entries(baseSyntax).map(([k, v]) => [k, readable(v, codeBgs)]),
   ) as unknown as ThemeSyntax;
   return {
     preset,
@@ -219,7 +249,7 @@ export function themeTokens(t: ResolvedTheme): Record<string, string> {
       dark ? mix(t.accent, fg, 0.2) : t.accent,
       [...textBgs, mix(sf.elevated, t.accent, TINT), mix(sf.hover, t.accent, TINT)],
       CONTRAST.text,
-      dark
+      dark,
     ),
     "--on-accent": onAccent,
     "--on-red": onFill(t.hues.red),
@@ -278,17 +308,21 @@ export function terminalTheme(t: ResolvedTheme) {
 // ---------- live state ----------
 
 class ThemeState {
-  config = $state<ThemeConfig>({ mode: "dark", lightTheme: "default-light", darkTheme: "default-dark" });
+  config = $state<ThemeConfig>({
+    mode: "dark",
+    lightTheme: "default-light",
+    darkTheme: "default-dark",
+  });
   systemDark = $state<boolean>(true);
 
   kind = $derived<ThemeKind>(
-    this.config.mode === "system" ? (this.systemDark ? "dark" : "light") : this.config.mode
+    this.config.mode === "system" ? (this.systemDark ? "dark" : "light") : this.config.mode,
   );
 
   current = $derived<ResolvedTheme>(
     this.kind === "dark"
       ? resolveTheme(findPreset(this.config.darkTheme, "dark"), this.config.darkColors)
-      : resolveTheme(findPreset(this.config.lightTheme, "light"), this.config.lightColors)
+      : resolveTheme(findPreset(this.config.lightTheme, "light"), this.config.lightColors),
   );
 
   constructor() {

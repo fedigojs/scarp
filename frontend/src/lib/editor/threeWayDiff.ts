@@ -215,7 +215,7 @@ function buildPlanFromRegions(
   leftLines: string[],
   rightLines: string[],
   regions: MergeRegion[],
-  hasTrailingNewline: boolean
+  hasTrailingNewline: boolean,
 ): ThreeWayPlan {
   const centerLines: string[] = [];
   const initialCenterRanges: Array<{ start: number; end: number }> = [];
@@ -250,7 +250,11 @@ function buildPlanFromRegions(
 /**
  * Builds a complete 3-way merge plan aligning Left (ours), Base (ancestor), and Right (theirs).
  */
-export function buildThreeWayPlan(baseText: string, leftText: string, rightText: string): ThreeWayPlan {
+export function buildThreeWayPlan(
+  baseText: string,
+  leftText: string,
+  rightText: string,
+): ThreeWayPlan {
   const baseSplit = splitLinesPreserve(baseText);
   const leftSplit = splitLinesPreserve(leftText);
   const rightSplit = splitLinesPreserve(rightText);
@@ -389,7 +393,8 @@ export function buildThreeWayPlan(baseText: string, leftText: string, rightText:
         const sp = leftSpans[li];
         const overlaps =
           sp.baseStart < chunkBaseEnd ||
-          (sp.baseStart === chunkBaseEnd && (sp.baseStart === chunkBaseStart || chunkBaseStart === chunkBaseEnd));
+          (sp.baseStart === chunkBaseEnd &&
+            (sp.baseStart === chunkBaseStart || chunkBaseStart === chunkBaseEnd));
         if (!overlaps) break;
         touchedLeft = true;
         if (sp.baseEnd > chunkBaseEnd) chunkBaseEnd = sp.baseEnd;
@@ -401,7 +406,8 @@ export function buildThreeWayPlan(baseText: string, leftText: string, rightText:
         const sp = rightSpans[ri];
         const overlaps =
           sp.baseStart < chunkBaseEnd ||
-          (sp.baseStart === chunkBaseEnd && (sp.baseStart === chunkBaseStart || chunkBaseStart === chunkBaseEnd));
+          (sp.baseStart === chunkBaseEnd &&
+            (sp.baseStart === chunkBaseStart || chunkBaseStart === chunkBaseEnd));
         if (!overlaps) break;
         touchedRight = true;
         if (sp.baseEnd > chunkBaseEnd) chunkBaseEnd = sp.baseEnd;
@@ -413,10 +419,14 @@ export function buildThreeWayPlan(baseText: string, leftText: string, rightText:
 
     // Account for any trailing unchanged base lines absorbed inside the merged interval on the other side.
     const lastL = touchedLeft ? leftSpans[li - 1] : null;
-    const finalLeftEnd = lastL ? lastL.otherEnd + (chunkBaseEnd - lastL.baseEnd) : lPos + (chunkBaseEnd - chunkBaseStart);
+    const finalLeftEnd = lastL
+      ? lastL.otherEnd + (chunkBaseEnd - lastL.baseEnd)
+      : lPos + (chunkBaseEnd - chunkBaseStart);
 
     const lastR = touchedRight ? rightSpans[ri - 1] : null;
-    const finalRightEnd = lastR ? lastR.otherEnd + (chunkBaseEnd - lastR.baseEnd) : rPos + (chunkBaseEnd - chunkBaseStart);
+    const finalRightEnd = lastR
+      ? lastR.otherEnd + (chunkBaseEnd - lastR.baseEnd)
+      : rPos + (chunkBaseEnd - chunkBaseStart);
 
     const bSlice = baseLines.slice(chunkBaseStart, chunkBaseEnd);
     const lSlice = leftLines.slice(lPos, finalLeftEnd);

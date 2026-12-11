@@ -89,10 +89,11 @@ const REGISTRY: Record<string, LanguageMeta> = {
           if (stream.match(/^@(?:start|end)[a-zA-Z]+/)) return "keyword";
           if (stream.match(/^![a-zA-Z_]+/)) return "meta";
           if (stream.match(/^"([^"\\]|\\.)*"/)) return "string";
-          if (stream.match(/^(?:<-->|<->|<--|<--|-->|->|\.\.>|\.\.>|<\.\.|<-|--|\.\.)/)) return "operator";
+          if (stream.match(/^(?:<-->|<->|<--|<--|-->|->|\.\.>|\.\.>|<\.\.|<-|--|\.\.)/))
+            return "operator";
           if (
             stream.match(
-              /^(?:title|header|footer|caption|legend|endlegend|skinparam|actor|participant|boundary|control|entity|database|collections|queue|node|cloud|package|folder|frame|component|rectangle|artifact|storage|card|agent|file|stack|usecase|class|interface|abstract|enum|struct|state|object|note|end\s+note|as|if|then|elseif|else|endif|while|endwhile|repeat|fork|again|end\s+fork|start|stop|detach|return|activate|deactivate|autonumber|group|alt|opt|loop|par|break|critical|end|box|left|right|top|bottom|of|over|across|hide|show|scale|newpage)\b/i
+              /^(?:title|header|footer|caption|legend|endlegend|skinparam|actor|participant|boundary|control|entity|database|collections|queue|node|cloud|package|folder|frame|component|rectangle|artifact|storage|card|agent|file|stack|usecase|class|interface|abstract|enum|struct|state|object|note|end\s+note|as|if|then|elseif|else|endif|while|endwhile|repeat|fork|again|end\s+fork|start|stop|detach|return|activate|deactivate|autonumber|group|alt|opt|loop|par|break|critical|end|box|left|right|top|bottom|of|over|across|hide|show|scale|newpage)\b/i,
             )
           ) {
             return "keyword";
@@ -119,7 +120,7 @@ const REGISTRY: Record<string, LanguageMeta> = {
           if (stream.match(/^(?:-->|==>|-.->|---|===|<-->)/)) return "operator";
           if (
             stream.match(
-              /^(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram|stateDiagram-v2|erDiagram|gantt|pie|mindmap|timeline|gitGraph|subgraph|end|participant|actor|Note|loop|alt|else|opt|par|and|rect|activate|deactivate|classDef|class|style|click|TB|TD|BT|RL|LR)\b/
+              /^(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram|stateDiagram-v2|erDiagram|gantt|pie|mindmap|timeline|gitGraph|subgraph|end|participant|actor|Note|loop|alt|else|opt|par|and|rect|activate|deactivate|classDef|class|style|click|TB|TD|BT|RL|LR)\b/,
             )
           ) {
             return "keyword";
@@ -250,6 +251,7 @@ export function getFileBadgeColor(fileName: string): string {
   if (lower === "dockerfile" || lower.startsWith("dockerfile.")) return "#4da6ff";
   if (lower.endsWith(".toml")) return "#b38be0";
   if (lower.endsWith(".conf") || lower === "nginx.conf") return "#4fb878";
-  if (lower.startsWith(".env") || lower.endsWith(".ini") || lower.endsWith(".cfg")) return "#d8ad5e";
+  if (lower.startsWith(".env") || lower.endsWith(".ini") || lower.endsWith(".cfg"))
+    return "#d8ad5e";
   return "#6b758d";
 }

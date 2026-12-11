@@ -97,13 +97,17 @@
 
   let localBranches = $derived(
     ide.gitBranches.filter(
-      (b) => !b.isRemote && (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase()))
-    )
+      (b) =>
+        !b.isRemote &&
+        (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase())),
+    ),
   );
   let remoteBranches = $derived(
     ide.gitBranches.filter(
-      (b) => b.isRemote && (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase()))
-    )
+      (b) =>
+        b.isRemote &&
+        (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase())),
+    ),
   );
   let localBranchTree = $derived(buildBranchTree(localBranches));
   let remoteBranchTree = $derived(buildBranchTree(remoteBranches));
@@ -113,7 +117,9 @@
   let detail = $derived(ide.activeProject?.selectedCommitDetail ?? null);
   let selectedHash = $derived(ide.activeProject?.selectedCommitHash ?? null);
   let selectedHashes = $derived(ide.activeProject?.selectedCommitHashes ?? []);
-  let selectedHashSet = $derived(new Set(selectedHashes.length > 0 ? selectedHashes : selectedHash ? [selectedHash] : []));
+  let selectedHashSet = $derived(
+    new Set(selectedHashes.length > 0 ? selectedHashes : selectedHash ? [selectedHash] : []),
+  );
 
   function handleCommitClick(e: MouseEvent, commit: CommitEntry, idx: number) {
     if (e.metaKey || e.ctrlKey) {
@@ -179,7 +185,7 @@
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   let hasExtraFilters = $derived(
-    !!searchInput.trim() || !!authorFilter || !!sinceFilter || !!pathFilter.trim()
+    !!searchInput.trim() || !!authorFilter || !!sinceFilter || !!pathFilter.trim(),
   );
 
   function applyFilters() {
@@ -190,7 +196,7 @@
       searchCase,
       authorFilter,
       sinceFilter,
-      pathFilter
+      pathFilter,
     );
   }
 
@@ -335,8 +341,7 @@
         .map(finalize)
         .sort((a, b) => a.name.localeCompare(b.name));
       const sortedFiles = [...cur.files].sort((a, b) => a.path.localeCompare(b.path));
-      const totalFiles =
-        sortedFiles.length + dirs.reduce((acc, d) => acc + d.totalFiles, 0);
+      const totalFiles = sortedFiles.length + dirs.reduce((acc, d) => acc + d.totalFiles, 0);
 
       return { key, name, dirs, files: sortedFiles, totalFiles };
     }
@@ -349,7 +354,7 @@
       ? ide.compareView.files
       : selectedHashes.length > 1
         ? (ide.activeProject?.multiCommitFiles ?? [])
-        : (detail?.files ?? [])
+        : (detail?.files ?? []),
   );
   let rightPaneTree = $derived<FileTreeGroup>(buildFileTree(rightPaneFiles));
 
@@ -540,7 +545,10 @@
         action: () => void ide.updateBranch(b.name),
       });
       items.push({
-        label: ide.settings.gitUpdateStrategy === "merge" ? "Update (Pull --rebase)" : "Update (Pull --merge)",
+        label:
+          ide.settings.gitUpdateStrategy === "merge"
+            ? "Update (Pull --rebase)"
+            : "Update (Pull --merge)",
         action: () =>
           ide.settings.gitUpdateStrategy === "merge" ? void ide.pullRebase() : void ide.pullRepo(),
       });
@@ -651,7 +659,8 @@
       void ide.selectCommit(commit.hash);
     }
 
-    const isHead = !!headHash && (headHash === commit.hash || headHash.startsWith(commit.shortHash));
+    const isHead =
+      !!headHash && (headHash === commit.hash || headHash.startsWith(commit.shortHash));
     const items: ContextMenuItem[] = [];
 
     if (isInMulti) {
@@ -790,7 +799,7 @@
             submitLabel: "Create Tag",
             onSubmit: (tag) => void ide.createTag(tag, commit.hash),
           }),
-      }
+      },
     );
 
     const commitTags = (commit.refs ?? []).filter((r) => r.kind === "tag");
@@ -827,7 +836,14 @@
         title={branchesVisible ? "Hide Branches Tree" : "Show Branches Tree"}
         onclick={() => (branchesVisible = !branchesVisible)}
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+        <svg
+          viewBox="0 0 16 16"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
           {#if branchesVisible}
             <path d="M10 3.5 5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round" />
           {:else}
@@ -850,7 +866,14 @@
             onSubmit: (name) => void ide.createBranch(name, true, selectedBranch?.name || ""),
           })}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
           <path d="M8 3.25v9.5M3.25 8h9.5" stroke-linecap="round" />
         </svg>
       </button>
@@ -863,9 +886,18 @@
           ? `Update '${selectedBranch.name}' from remote`
           : `Update '${currentBranch}' (⌘T)`}
         onclick={() =>
-          void ide.updateBranch(selectedBranch && !selectedBranch.isRemote ? selectedBranch.name : "")}
+          void ide.updateBranch(
+            selectedBranch && !selectedBranch.isRemote ? selectedBranch.name : "",
+          )}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45">
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.45"
+        >
           <path d="M12 4 4.5 11.5M4.5 6.5v5h5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
@@ -877,8 +909,19 @@
         title="Fetch & Prune All Remotes"
         onclick={() => void ide.fetchPruneRepo()}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M13 8a5 5 0 1 1-1.4-3.5M13 2.75v2.75h-2.75" stroke-linecap="round" stroke-linejoin="round" />
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        >
+          <path
+            d="M13 8a5 5 0 1 1-1.4-3.5M13 2.75v2.75h-2.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
 
@@ -906,8 +949,19 @@
           }
         }}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
-          <path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" stroke-linecap="round" stroke-linejoin="round" />
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.35"
+        >
+          <path
+            d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
 
@@ -922,8 +976,19 @@
           if (selectedBranch) void ide.openBranchCompare(selectedBranch.name);
         }}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
-          <path d="M5.5 4 3 6.5 5.5 9M3 6.5h6.5M10.5 7 13 9.5 10.5 12M13 9.5H6.5" stroke-linecap="round" stroke-linejoin="round" />
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.35"
+        >
+          <path
+            d="M5.5 4 3 6.5 5.5 9M3 6.5h6.5M10.5 7 13 9.5 10.5 12M13 9.5H6.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
 
@@ -935,8 +1000,19 @@
         title="Git Reflog (Recover Lost Commits)"
         onclick={() => void ide.openReflogModal()}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
-          <path d="M3.5 8a4.5 4.5 0 1 0 1.2-3.1M3 3v2.6h2.6M8 5.4V8l1.9 1.2" stroke-linecap="round" stroke-linejoin="round" />
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.35"
+        >
+          <path
+            d="M3.5 8a4.5 4.5 0 1 0 1.2-3.1M3 3v2.6h2.6M8 5.4V8l1.9 1.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
 
@@ -946,7 +1022,14 @@
         title="Manage Git Remotes..."
         onclick={() => void ide.openRemotesModal()}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.35"
+        >
           <circle cx="8" cy="8" r="5.5" />
           <path d="M2.5 8h11M8 2.5c1.7 1.6 1.7 9.4 0 11M8 2.5c-1.7 1.6-1.7 9.4 0 11" />
         </svg>
@@ -958,7 +1041,14 @@
         title="Stash Changes / Create or Apply Patch..."
         onclick={() => ide.openStashModal([])}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.35"
+        >
           <rect x="2.5" y="3.5" width="11" height="9" rx="1.4" />
           <path d="M2.5 6.8h11M6.3 9.4h3.4" stroke-linecap="round" />
         </svg>
@@ -972,7 +1062,14 @@
         title="Navigate to HEAD"
         onclick={() => void navigateToHead()}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.35"
+        >
           <circle cx="8" cy="8" r="4.5" />
           <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
           <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" stroke-linecap="round" />
@@ -985,23 +1082,60 @@
         title="Git Settings (⌘,)"
         onclick={() => ide.openSettings()}
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3">
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.3"
+        >
           <circle cx="8" cy="8" r="2.2" />
-          <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.75 3.75l1.15 1.15M11.1 11.1l1.15 1.15M12.25 3.75 11.1 4.9M4.9 11.1l-1.15 1.15" stroke-linecap="round" />
+          <path
+            d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.75 3.75l1.15 1.15M11.1 11.1l1.15 1.15M12.25 3.75 11.1 4.9M4.9 11.1l-1.15 1.15"
+            stroke-linecap="round"
+          />
         </svg>
       </button>
 
       <div class="glr-sep"></div>
 
       <button type="button" class="glr-btn" title="Expand All Sections" onclick={expandAllSections}>
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5" stroke-linecap="round" stroke-linejoin="round" />
+        <svg
+          viewBox="0 0 16 16"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        >
+          <path
+            d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
 
-      <button type="button" class="glr-btn" title="Collapse All Sections" onclick={collapseAllSections}>
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5" stroke-linecap="round" stroke-linejoin="round" />
+      <button
+        type="button"
+        class="glr-btn"
+        title="Collapse All Sections"
+        onclick={collapseAllSections}
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        >
+          <path
+            d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
     </div>
@@ -1010,7 +1144,14 @@
     {#if branchesVisible}
       <div class="branches-pane">
         <div class="branch-search-hdr">
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+          <svg
+            viewBox="0 0 16 16"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          >
             <circle cx="7" cy="7" r="4.5" />
             <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
           </svg>
@@ -1028,7 +1169,9 @@
             type="button"
             class="branch-mode-btn"
             class:on={branchTreeMode}
-            title={branchTreeMode ? "Grouped by '/' prefix (click for Flat list)" : "Flat branch list (click for Folder Tree)"}
+            title={branchTreeMode
+              ? "Grouped by '/' prefix (click for Flat list)"
+              : "Flat branch list (click for Folder Tree)"}
             onclick={() => (branchTreeMode = !branchTreeMode)}
           >
             {branchTreeMode ? "Tree" : "Flat"}
@@ -1120,17 +1263,30 @@
                       </span>
                     {:else}
                       {#if b.ahead > 0}
-                        <span class="trk out" title={`${b.ahead} outgoing commit(s) to push to ${b.upstream || "origin"}`}>↗{b.ahead}</span>
+                        <span
+                          class="trk out"
+                          title={`${b.ahead} outgoing commit(s) to push to ${b.upstream || "origin"}`}
+                        >
+                          ↗{b.ahead}
+                        </span>
                       {/if}
                       {#if b.behind > 0}
-                        <span class="trk in" title={`${b.behind} incoming commit(s) to pull from ${b.upstream || "origin"}`}>↙{b.behind}</span>
+                        <span
+                          class="trk in"
+                          title={`${b.behind} incoming commit(s) to pull from ${b.upstream || "origin"}`}
+                        >
+                          ↙{b.behind}
+                        </span>
                       {/if}
                     {/if}
                     {#if !b.isCurrent}
                       {#if b.mergedIntoHead}
                         <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
                       {:else if b.aheadOfHead > 0}
-                        <span class="m-badge unmerged" title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}>
+                        <span
+                          class="m-badge unmerged"
+                          title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}
+                        >
                           +{b.aheadOfHead}
                         </span>
                       {/if}
@@ -1166,7 +1322,8 @@
                 {#each remoteBranches as b (b.fullName)}
                   <div
                     class="b-row"
-                    class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
+                    class:active={activeFilter === b.name ||
+                      selectedBranch?.fullName === b.fullName}
                     role="button"
                     tabindex="0"
                     onclick={() => selectBranchRow(b)}
@@ -1279,7 +1436,14 @@
     <div class="graph-pane">
       <div class="graph-toolbar">
         <div class="log-search-box">
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+          <svg
+            viewBox="0 0 16 16"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          >
             <circle cx="7" cy="7" r="4.5" />
             <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
           </svg>
@@ -1359,7 +1523,12 @@
         >
           ↑
         </button>
-        <button type="button" class="mini-btn" title="Refresh Log" onclick={() => void ide.refreshGit()}>
+        <button
+          type="button"
+          class="mini-btn"
+          title="Refresh Log"
+          onclick={() => void ide.refreshGit()}
+        >
           ↻
         </button>
       </div>
@@ -1368,7 +1537,11 @@
         <div class="multi-bar">
           <span class="mb-cnt">{selectedHashes.length} commits selected</span>
           <div class="mb-acts">
-            <button type="button" class="mb-btn" onclick={() => void ide.cherryPickCommits([...selectedHashes])}>
+            <button
+              type="button"
+              class="mb-btn"
+              onclick={() => void ide.cherryPickCommits([...selectedHashes])}
+            >
               Cherry-Pick
             </button>
             <button
@@ -1439,9 +1612,9 @@
                   {@const yMid = ROW_H / 2}
                   {#if edge.fromLane === edge.toLane}
                     <line
-                      x1={x1}
+                      {x1}
                       y1={edge.fromLane === commit.lane ? yMid : 0}
-                      x2={x2}
+                      {x2}
                       y2={ROW_H}
                       stroke={laneColor(edge.colorIdx)}
                       stroke-width="1.8"
@@ -1573,7 +1746,9 @@
       <div class="files-scroll">
         {#if rightPaneFiles.length === 0}
           <div class="empty-pane">
-            {ide.compareView ? "No differences with working tree." : "Select a commit to inspect files."}
+            {ide.compareView
+              ? "No differences with working tree."
+              : "Select a commit to inspect files."}
           </div>
         {:else if fileTreeMode === "tree"}
           <CommitFileTree
@@ -1631,12 +1806,7 @@
 {/if}
 
 {#if ctxMenu}
-  <ContextMenu
-    x={ctxMenu.x}
-    y={ctxMenu.y}
-    items={ctxMenu.items}
-    onClose={() => (ctxMenu = null)}
-  />
+  <ContextMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenu.items} onClose={() => (ctxMenu = null)} />
 {/if}
 
 {#if promptModal}
@@ -1662,7 +1832,9 @@
       />
       <div class="pm-btns">
         <button type="button" class="pm-btn" onclick={() => (promptModal = null)}>Cancel</button>
-        <button type="button" class="pm-btn primary" onclick={submitPrompt}>{promptModal.submitLabel}</button>
+        <button type="button" class="pm-btn primary" onclick={submitPrompt}>
+          {promptModal.submitLabel}
+        </button>
       </div>
     </div>
   </div>

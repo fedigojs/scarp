@@ -3,7 +3,12 @@
   import mermaid from "mermaid";
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
-  import { isExternalHttpUrl, sanitizeHtml, sanitizeMermaidSvg, sanitizeSvg } from "../security/sanitize";
+  import {
+    isExternalHttpUrl,
+    sanitizeHtml,
+    sanitizeMermaidSvg,
+    sanitizeSvg,
+  } from "../security/sanitize";
 
   interface Props {
     workspaceRoot: string;

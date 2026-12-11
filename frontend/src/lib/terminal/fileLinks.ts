@@ -59,7 +59,8 @@ export function createFileLinkProvider(term: Terminal, h: FileLinkHandlers): ILi
         // or hostnames (region1.v2.argotunnel.com) don't all become links.
         if (!ln && !path.includes("/")) continue;
         if (/^\d+(\.\d+)+$/.test(path)) continue; // version numbers, IPs
-        if (links.some((l) => m!.index + 1 >= l.range.start.x && m!.index + 1 <= l.range.end.x)) continue;
+        if (links.some((l) => m!.index + 1 >= l.range.start.x && m!.index + 1 <= l.range.end.x))
+          continue;
         // URLs are handled by the web-links addon.
         const before = text.slice(Math.max(0, m.index - 3), m.index);
         if (before.endsWith("://") || /:\/\/\S*$/.test(text.slice(0, m.index))) continue;

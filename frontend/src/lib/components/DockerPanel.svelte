@@ -3,10 +3,7 @@
   import { ide } from "../state/ide.svelte";
   import type { DockerContainer } from "../../../bindings/scarp/internal/remote/models";
 
-  type Selection =
-    | { kind: "container"; name: string }
-    | { kind: "images" }
-    | { kind: "volumes" };
+  type Selection = { kind: "container"; name: string } | { kind: "images" } | { kind: "volumes" };
 
   type DetailTab = "logs" | "inspect" | "mounts" | "env";
 
@@ -31,7 +28,7 @@
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.image.toLowerCase().includes(q) ||
-        c.composeProject.toLowerCase().includes(q)
+        c.composeProject.toLowerCase().includes(q),
     );
   });
 
@@ -68,14 +65,16 @@
       (im) =>
         im.repository.toLowerCase().includes(q) ||
         im.tag.toLowerCase().includes(q) ||
-        im.id.toLowerCase().includes(q)
+        im.id.toLowerCase().includes(q),
     );
   });
 
   let filteredVolumes = $derived.by(() => {
     const q = detailFilter.trim().toLowerCase();
     if (!q) return volumes;
-    return volumes.filter((v) => v.name.toLowerCase().includes(q) || v.driver.toLowerCase().includes(q));
+    return volumes.filter(
+      (v) => v.name.toLowerCase().includes(q) || v.driver.toLowerCase().includes(q),
+    );
   });
 
   let filteredLogLines = $derived.by(() => {
@@ -105,11 +104,19 @@
     const projRoot = ide.activeProjectRoot ?? "";
     const host = ide.activeProject?.remoteHost ?? "";
     untrack(() => {
-      if (projRoot === lastSyncedProjectRoot && ide.dockerResources && ide.dockerResources.host === ide.dockerTargetHost) {
+      if (
+        projRoot === lastSyncedProjectRoot &&
+        ide.dockerResources &&
+        ide.dockerResources.host === ide.dockerTargetHost
+      ) {
         return;
       }
       lastSyncedProjectRoot = projRoot;
-      if (ide.dockerTargetHost !== host || !ide.dockerResources || ide.dockerResources.host !== host) {
+      if (
+        ide.dockerTargetHost !== host ||
+        !ide.dockerResources ||
+        ide.dockerResources.host !== host
+      ) {
         void ide.refreshDocker(host);
       }
     });
@@ -253,7 +260,9 @@
         <div class="err-box">
           <div class="err-title">Docker unavailable ({ide.dockerTargetHost || "Local"})</div>
           <div class="err-msg">{ide.dockerResources.error || "Check Docker daemon."}</div>
-          <button type="button" class="mini-btn" onclick={() => void ide.refreshDocker()}>Retry</button>
+          <button type="button" class="mini-btn" onclick={() => void ide.refreshDocker()}>
+            Retry
+          </button>
         </div>
       {:else}
         <!-- Containers grouped by Compose stack -->
@@ -271,9 +280,30 @@
               </button>
               {#if grp.project}
                 <div class="stack-acts">
-                  <button type="button" class="sact" title="Start Stack" onclick={() => void ide.dockerComposeAction(grp.project, "start")}>▶</button>
-                  <button type="button" class="sact" title="Restart Stack" onclick={() => void ide.dockerComposeAction(grp.project, "restart")}>↻</button>
-                  <button type="button" class="sact" title="Stop Stack" onclick={() => void ide.dockerComposeAction(grp.project, "stop")}>■</button>
+                  <button
+                    type="button"
+                    class="sact"
+                    title="Start Stack"
+                    onclick={() => void ide.dockerComposeAction(grp.project, "start")}
+                  >
+                    ▶
+                  </button>
+                  <button
+                    type="button"
+                    class="sact"
+                    title="Restart Stack"
+                    onclick={() => void ide.dockerComposeAction(grp.project, "restart")}
+                  >
+                    ↻
+                  </button>
+                  <button
+                    type="button"
+                    class="sact"
+                    title="Stop Stack"
+                    onclick={() => void ide.dockerComposeAction(grp.project, "stop")}
+                  >
+                    ■
+                  </button>
                 </div>
               {/if}
             </div>
@@ -353,8 +383,20 @@
 
         <div class="detail-acts">
           {#if st === "running"}
-            <button type="button" class="mini-btn" onclick={() => void ide.dockerContainerAction(c.name, "stop")}>■ Stop</button>
-            <button type="button" class="mini-btn" onclick={() => void ide.dockerContainerAction(c.name, "restart")}>↻ Restart</button>
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() => void ide.dockerContainerAction(c.name, "stop")}
+            >
+              ■ Stop
+            </button>
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() => void ide.dockerContainerAction(c.name, "restart")}
+            >
+              ↻ Restart
+            </button>
             <button
               type="button"
               class="mini-btn accent"
@@ -364,14 +406,19 @@
               &gt;_ Exec
             </button>
           {:else}
-            <button type="button" class="mini-btn ok" onclick={() => void ide.dockerContainerAction(c.name, "start")}>▶ Start</button>
+            <button
+              type="button"
+              class="mini-btn ok"
+              onclick={() => void ide.dockerContainerAction(c.name, "start")}
+            >
+              ▶ Start
+            </button>
           {/if}
           <button
             type="button"
             class="mini-btn danger"
             onclick={() =>
-              handleConfirmRemove(`c:${c.id}`, () => void ide.dockerContainerAction(c.name, "rm"))
-            }
+              handleConfirmRemove(`c:${c.id}`, () => void ide.dockerContainerAction(c.name, "rm"))}
           >
             {confirmRemove === `c:${c.id}` ? "Sure?" : "Remove"}
           </button>
@@ -380,22 +427,42 @@
 
       <div class="detail-subbar">
         <div class="dtabs">
-          <button type="button" class="dtab" class:active={detailTab === "logs"} onclick={() => switchDetailTab("logs")}>
+          <button
+            type="button"
+            class="dtab"
+            class:active={detailTab === "logs"}
+            onclick={() => switchDetailTab("logs")}
+          >
             Log
             {#if ide.dockerLogStream && ide.dockerLogStream.container === c.name && !ide.dockerLogStream.closed}
               <span class="live-dot"></span>
             {/if}
           </button>
-          <button type="button" class="dtab" class:active={detailTab === "inspect"} onclick={() => switchDetailTab("inspect")}>
+          <button
+            type="button"
+            class="dtab"
+            class:active={detailTab === "inspect"}
+            onclick={() => switchDetailTab("inspect")}
+          >
             Properties &amp; Ports
           </button>
-          <button type="button" class="dtab" class:active={detailTab === "mounts"} onclick={() => switchDetailTab("mounts")}>
+          <button
+            type="button"
+            class="dtab"
+            class:active={detailTab === "mounts"}
+            onclick={() => switchDetailTab("mounts")}
+          >
             Mounts
             {#if ide.dockerInspect?.name === c.name && (ide.dockerInspect.mounts ?? []).length > 0}
               <span class="cnt">{(ide.dockerInspect.mounts ?? []).length}</span>
             {/if}
           </button>
-          <button type="button" class="dtab" class:active={detailTab === "env"} onclick={() => switchDetailTab("env")}>
+          <button
+            type="button"
+            class="dtab"
+            class:active={detailTab === "env"}
+            onclick={() => switchDetailTab("env")}
+          >
             Env
             {#if ide.dockerInspect?.name === c.name && (ide.dockerInspect.env ?? []).length > 0}
               <span class="cnt">{(ide.dockerInspect.env ?? []).length}</span>
@@ -415,13 +482,21 @@
             <button type="button" class="mini-btn" onclick={() => ide.toggleDockerLogsPause()}>
               {ide.dockerLogStream.paused ? "Resume" : "Pause"}
             </button>
-            <button type="button" class="mini-btn" onclick={() => ide.clearDockerLogs()}>Clear</button>
+            <button type="button" class="mini-btn" onclick={() => ide.clearDockerLogs()}>
+              Clear
+            </button>
             {#if ide.dockerLogStream.closed}
-              <button type="button" class="mini-btn accent" onclick={() => void ide.streamDockerLogsInline(c.name, 250)}>
+              <button
+                type="button"
+                class="mini-btn accent"
+                onclick={() => void ide.streamDockerLogsInline(c.name, 250)}
+              >
                 Reconnect
               </button>
             {:else}
-              <button type="button" class="mini-btn" onclick={() => void ide.stopDockerLogs()}>Stop</button>
+              <button type="button" class="mini-btn" onclick={() => void ide.stopDockerLogs()}>
+                Stop
+              </button>
             {/if}
           {/if}
         </div>
@@ -432,7 +507,9 @@
           <div class="log-scroll" bind:this={logEl}>
             {#if filteredLogLines.length === 0}
               <div class="detail-empty">
-                {ide.dockerLogStream?.container === c.name ? "Waiting for container logs..." : "Click Log to stream output."}
+                {ide.dockerLogStream?.container === c.name
+                  ? "Waiting for container logs..."
+                  : "Click Log to stream output."}
               </div>
             {:else}
               {#each filteredLogLines as line, idx (idx)}
@@ -448,9 +525,13 @@
             <div class="kv-grid">
               <span class="k">Container ID</span><code class="v">{info.id}</code>
               <span class="k">Image</span><code class="v">{info.image}</code>
-              <span class="k">State</span><code class="v">{info.state} (restarts: {info.restartCount})</code>
+              <span class="k">State</span><code class="v">
+                {info.state} (restarts: {info.restartCount})
+              </code>
               <span class="k">Started At</span><code class="v">{info.startedAt || "—"}</code>
-              <span class="k">Restart Policy</span><code class="v">{info.restartPolicy || "no"}</code>
+              <span class="k">Restart Policy</span><code class="v">
+                {info.restartPolicy || "no"}
+              </code>
               <span class="k">Command</span><code class="v">{info.command || "—"}</code>
               <span class="k">Ports</span>
               <div class="v-list">
@@ -500,7 +581,11 @@
     {:else if selection.kind === "images"}
       <div class="detail-hdr">
         <span class="detail-name">Docker Images ({filteredImages.length} / {images.length})</span>
-        <input class="dfilter wide" bind:value={detailFilter} placeholder="Filter images by repository, tag or ID..." />
+        <input
+          class="dfilter wide"
+          bind:value={detailFilter}
+          placeholder="Filter images by repository, tag or ID..."
+        />
       </div>
       <div class="table-scroll">
         {#if filteredImages.length === 0}
@@ -530,8 +615,10 @@
                       type="button"
                       class="mini-btn danger"
                       onclick={() =>
-                        handleConfirmRemove(`im:${im.id}`, () => void ide.removeDockerImage(im.id, false))
-                      }
+                        handleConfirmRemove(
+                          `im:${im.id}`,
+                          () => void ide.removeDockerImage(im.id, false),
+                        )}
                     >
                       {confirmRemove === `im:${im.id}` ? "Sure?" : "Remove"}
                     </button>
@@ -544,7 +631,9 @@
       </div>
     {:else if selection.kind === "volumes"}
       <div class="detail-hdr">
-        <span class="detail-name">Docker Volumes ({filteredVolumes.length} / {volumes.length})</span>
+        <span class="detail-name">
+          Docker Volumes ({filteredVolumes.length} / {volumes.length})
+        </span>
         <input class="dfilter wide" bind:value={detailFilter} placeholder="Filter volumes..." />
       </div>
       <div class="table-scroll">
@@ -569,8 +658,10 @@
                       type="button"
                       class="mini-btn danger"
                       onclick={() =>
-                        handleConfirmRemove(`vol:${v.name}`, () => void ide.removeDockerVolume(v.name))
-                      }
+                        handleConfirmRemove(
+                          `vol:${v.name}`,
+                          () => void ide.removeDockerVolume(v.name),
+                        )}
                     >
                       {confirmRemove === `vol:${v.name}` ? "Sure?" : "Remove"}
                     </button>
@@ -582,7 +673,9 @@
         {/if}
       </div>
     {:else}
-      <div class="detail-empty">Select a container, Images, or Volumes from the list on the left.</div>
+      <div class="detail-empty">
+        Select a container, Images, or Volumes from the list on the left.
+      </div>
     {/if}
   </div>
 </div>

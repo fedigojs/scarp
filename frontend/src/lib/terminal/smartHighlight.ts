@@ -24,7 +24,16 @@ const C = {
 };
 
 // Distinct, stable colors for `[name]` prefixes (same process name -> same color).
-const PREFIX_COLORS = ["\x1b[1;36m", "\x1b[1;35m", "\x1b[1;34m", "\x1b[1;33m", "\x1b[1;32m", "\x1b[1;96m", "\x1b[1;95m", "\x1b[1;94m"];
+const PREFIX_COLORS = [
+  "\x1b[1;36m",
+  "\x1b[1;35m",
+  "\x1b[1;34m",
+  "\x1b[1;33m",
+  "\x1b[1;32m",
+  "\x1b[1;96m",
+  "\x1b[1;95m",
+  "\x1b[1;94m",
+];
 
 function prefixColor(name: string): string {
   let h = 0;
@@ -33,12 +42,34 @@ function prefixColor(name: string): string {
 }
 
 const LEVEL_COLORS: Record<string, string> = {
-  ERROR: C.red, ERR: C.red, FATAL: C.red, CRITICAL: C.red, CRIT: C.red, PANIC: C.red, EMERG: C.red, ALERT: C.red,
-  FAIL: C.red, FAILED: C.red, FAILURE: C.red,
-  WARN: C.yellow, WARNING: C.yellow, WRN: C.yellow, DEPRECATED: C.yellow,
-  INFO: C.green, INF: C.green, NOTICE: C.green,
-  PASS: C.green, PASSED: C.green, OK: C.green, SUCCESS: C.green, DONE: C.green, READY: C.green,
-  DEBUG: C.dim, DBG: C.dim, TRACE: C.dim, TRC: C.dim,
+  ERROR: C.red,
+  ERR: C.red,
+  FATAL: C.red,
+  CRITICAL: C.red,
+  CRIT: C.red,
+  PANIC: C.red,
+  EMERG: C.red,
+  ALERT: C.red,
+  FAIL: C.red,
+  FAILED: C.red,
+  FAILURE: C.red,
+  WARN: C.yellow,
+  WARNING: C.yellow,
+  WRN: C.yellow,
+  DEPRECATED: C.yellow,
+  INFO: C.green,
+  INF: C.green,
+  NOTICE: C.green,
+  PASS: C.green,
+  PASSED: C.green,
+  OK: C.green,
+  SUCCESS: C.green,
+  DONE: C.green,
+  READY: C.green,
+  DEBUG: C.dim,
+  DBG: C.dim,
+  TRACE: C.dim,
+  TRC: C.dim,
 };
 
 // One combined pattern; the first matching named group decides the color.
@@ -62,7 +93,7 @@ const TOKEN_RE = new RegExp(
     String.raw`(?<okmark>[✓✔])`,
     String.raw`(?<failmark>[✗✘×])`,
   ].join("|"),
-  "g"
+  "g",
 );
 
 // `[worker] `, `[tunnel]`, `web.1 | ` style process prefixes at line start.
@@ -74,7 +105,8 @@ export interface HighlightOptions {
 }
 
 /** Splits terminal data into escape sequences and printable text. */
-const SEQ_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|[@-Z\\-_]|.)/g;
+const SEQ_RE =
+  /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|[@-Z\\-_]|.)/g;
 
 /** An escape sequence cut off at the end of a chunk (completed by the next chunk). */
 const INCOMPLETE_TAIL_RE = /\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[PX^_][^\x1b]*\x1b?)?$/;

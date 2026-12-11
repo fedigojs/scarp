@@ -5,9 +5,7 @@
   let status = $derived(ide.gitStatus);
   let repoState = $derived(status?.state ?? "normal");
   let ctx = $derived(ide.conflictContext);
-  let conflictedFiles = $derived<FileChange[]>(
-    (status?.changes ?? []).filter((c) => c.conflicted)
-  );
+  let conflictedFiles = $derived<FileChange[]>((status?.changes ?? []).filter((c) => c.conflicted));
   let selectedPath = $state<string | null>(null);
   let confirmClose = $state(false);
 
@@ -63,11 +61,7 @@
 </script>
 
 {#if ide.conflictsDialogOpen && status?.isRepo}
-  <div
-    class="backdrop"
-    role="presentation"
-    onclick={requestClose}
-  >
+  <div class="backdrop" role="presentation" onclick={requestClose}>
     <div
       class="modal"
       role="dialog"
@@ -88,14 +82,7 @@
       <div class="header">
         <div class="hdr-spacer"></div>
         <h3>{titleText()}</h3>
-        <button
-          type="button"
-          class="close"
-          title="Close (Esc)"
-          onclick={requestClose}
-        >
-          ×
-        </button>
+        <button type="button" class="close" title="Close (Esc)" onclick={requestClose}> × </button>
       </div>
 
       <!-- Commit context & safety gate banner -->
@@ -132,7 +119,12 @@
             Do you want to abort and revert everything cleanly, or leave the operation paused?
           </div>
           <div class="guard-acts">
-            <button type="button" class="gbtn danger" disabled={ide.gitBusy} onclick={() => void abortOperation()}>
+            <button
+              type="button"
+              class="gbtn danger"
+              disabled={ide.gitBusy}
+              onclick={() => void abortOperation()}
+            >
               Abort &amp; Revert All
             </button>
             <button type="button" class="gbtn" onclick={() => ide.closeConflictsDialog()}>
@@ -264,7 +256,9 @@
               type="button"
               class="btn primary"
               disabled={conflictedFiles.length > 0 || ide.gitBusy}
-              title={conflictedFiles.length > 0 ? "Resolve all conflicts first" : "Continue Rebase (⌘Enter)"}
+              title={conflictedFiles.length > 0
+                ? "Resolve all conflicts first"
+                : "Continue Rebase (⌘Enter)"}
               onclick={() => void ide.continueRebase()}
             >
               {ide.gitBusy ? "Continuing..." : "Continue Rebase"}

@@ -83,7 +83,7 @@
     node: TermSplitNode,
     targetPaneId: number,
     dir: SplitDir,
-    newPane: TermPaneSpec
+    newPane: TermPaneSpec,
   ): TermSplitNode {
     if (node.kind === "pane") {
       if (node.pane.id !== targetPaneId) return node;
@@ -277,9 +277,7 @@
         </div>
       {/each}
 
-      <button type="button" class="add-btn" title="New Terminal Tab" onclick={addTab}>
-        +
-      </button>
+      <button type="button" class="add-btn" title="New Terminal Tab" onclick={addTab}> + </button>
     </div>
 
     <div class="acts">
@@ -290,7 +288,14 @@
           title="Split Terminal Right"
           onclick={() => splitPaneInTab(activeTab!.id, activeTab!.focusedPaneId, "horizontal")}
         >
-          <svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3">
+          <svg
+            viewBox="0 0 14 14"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+          >
             <rect x="1.5" y="2" width="11" height="10" rx="1.2" />
             <path d="M7 2v10" />
           </svg>
@@ -302,7 +307,14 @@
           title="Split Terminal Down"
           onclick={() => splitPaneInTab(activeTab!.id, activeTab!.focusedPaneId, "vertical")}
         >
-          <svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3">
+          <svg
+            viewBox="0 0 14 14"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+          >
             <rect x="1.5" y="2" width="11" height="10" rx="1.2" />
             <path d="M1.5 7h11" />
           </svg>

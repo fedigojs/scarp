@@ -24,7 +24,11 @@
         </button>
 
         {#if ide.defaultFolder}
-          <button type="button" class="btn secondary" onclick={() => ide.openFolder(ide.defaultFolder)}>
+          <button
+            type="button"
+            class="btn secondary"
+            onclick={() => ide.openFolder(ide.defaultFolder)}
+          >
             Open Current Directory
             <span class="sub">{ide.defaultFolder.split("/").slice(-2).join("/")}</span>
           </button>
@@ -51,7 +55,11 @@
         <p class="tagline err-line">SSH connection to <strong>{rp.remoteHost}</strong> failed</p>
         <p class="err-detail">{rp.remoteError}</p>
         <div class="actions">
-          <button type="button" class="btn primary" onclick={() => void ide.connectRemoteTab(rp.remoteHost!)}>
+          <button
+            type="button"
+            class="btn primary"
+            onclick={() => void ide.connectRemoteTab(rp.remoteHost!)}
+          >
             <span>Retry Connection</span>
           </button>
         </div>
@@ -67,8 +75,7 @@
             type="button"
             class="btn primary"
             onclick={() =>
-              ide.openRemoteFolderPicker(rp.remoteHost!, rInfo?.homeDir || "~", rp.info.root)
-            }
+              ide.openRemoteFolderPicker(rp.remoteHost!, rInfo?.homeDir || "~", rp.info.root)}
           >
             <span>Choose Folder on {rp.remoteHost}...</span>
           </button>

@@ -20,24 +20,42 @@
   class={className}
 >
   <defs>
-    <linearGradient id={`${uid}-top`} x1="20" y1="20" x2="180" y2="110" gradientUnits="userSpaceOnUse">
+    <linearGradient
+      id={`${uid}-top`}
+      x1="20"
+      y1="20"
+      x2="180"
+      y2="110"
+      gradientUnits="userSpaceOnUse"
+    >
       <stop offset="0%" stop-color="#F6F7F9" />
       <stop offset="100%" stop-color="#E6E8ED" />
     </linearGradient>
-    <linearGradient id={`${uid}-mid`} x1="76" y1="84" x2="124" y2="116" gradientUnits="userSpaceOnUse">
+    <linearGradient
+      id={`${uid}-mid`}
+      x1="76"
+      y1="84"
+      x2="124"
+      y2="116"
+      gradientUnits="userSpaceOnUse"
+    >
       <stop offset="0%" stop-color="#6A6F7A" />
       <stop offset="50%" stop-color="#9197A3" />
       <stop offset="100%" stop-color="#AEB3BE" />
     </linearGradient>
-    <linearGradient id={`${uid}-bot`} x1="20" y1="90" x2="180" y2="180" gradientUnits="userSpaceOnUse">
+    <linearGradient
+      id={`${uid}-bot`}
+      x1="20"
+      y1="90"
+      x2="180"
+      y2="180"
+      gradientUnits="userSpaceOnUse"
+    >
       <stop offset="0%" stop-color="#EBEDF1" />
       <stop offset="100%" stop-color="#D7DBE3" />
     </linearGradient>
   </defs>
-  <path
-    d="M 58 107.5 L 115 78.5 L 142 92.5 L 85 121.5 Z"
-    fill={`url(#${uid}-mid)`}
-  />
+  <path d="M 58 107.5 L 115 78.5 L 142 92.5 L 85 121.5 Z" fill={`url(#${uid}-mid)`} />
   <path
     d="M 124 17.5 Q 129 15 134 17.5 L 182 41.5 Q 186 43.5 182 45.5 L 58 107.5 L 20 88.5 Q 15 86 15 80.5 L 15 74 Q 15 68.5 20 66 Z"
     fill={`url(#${uid}-top)`}

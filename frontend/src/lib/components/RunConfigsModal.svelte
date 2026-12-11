@@ -58,7 +58,14 @@
   function addDraft() {
     drafts = [
       ...drafts,
-      { id: "", name: `Configuration ${drafts.length + 1}`, command: "", cwd: "", envFile: "", envText: "" },
+      {
+        id: "",
+        name: `Configuration ${drafts.length + 1}`,
+        command: "",
+        cwd: "",
+        envFile: "",
+        envText: "",
+      },
     ];
     selected = drafts.length - 1;
   }
@@ -96,7 +103,7 @@
         cwd: d.cwd.trim(),
         envFile: d.envFile.trim(),
         env: parseEnv(d.envText),
-      }))
+      })),
     );
     saving = false;
     if (!ok) return;
@@ -125,22 +132,45 @@
     >
       <div class="modal-hdr">
         <span class="title">Run Configurations</span>
-        <span class="hint">saved to <code>.scarp/run.json</code> — commit it to share with your team</span>
+        <span class="hint">
+          saved to <code>.scarp/run.json</code> — commit it to share with your team
+        </span>
         <button type="button" class="hdr-btn" onclick={close}>✕</button>
       </div>
 
       <div class="body">
         <div class="list">
           {#each drafts as d, i (i)}
-            <button type="button" class="item" class:active={i === selected} onclick={() => (selected = i)}>
+            <button
+              type="button"
+              class="item"
+              class:active={i === selected}
+              onclick={() => (selected = i)}
+            >
               <span class="play">▶</span>
               <span class="nm">{d.name || "Unnamed"}</span>
             </button>
           {/each}
           <div class="list-acts">
             <button type="button" class="mini" title="Add" onclick={addDraft}>＋</button>
-            <button type="button" class="mini" title="Duplicate" disabled={!cur} onclick={() => duplicateDraft(selected)}>⧉</button>
-            <button type="button" class="mini" title="Remove" disabled={!cur} onclick={() => removeDraft(selected)}>−</button>
+            <button
+              type="button"
+              class="mini"
+              title="Duplicate"
+              disabled={!cur}
+              onclick={() => duplicateDraft(selected)}
+            >
+              ⧉
+            </button>
+            <button
+              type="button"
+              class="mini"
+              title="Remove"
+              disabled={!cur}
+              onclick={() => removeDraft(selected)}
+            >
+              −
+            </button>
           </div>
         </div>
 
@@ -158,7 +188,9 @@
                 spellcheck="false"
                 placeholder={"npm run dev\n# or: go run ./cmd/api, python manage.py runserver, docker compose up"}
               ></textarea>
-              <small>Runs in your login shell, so aliases, nvm/pyenv and <code>&amp;&amp;</code> chains work.</small>
+              <small>
+                Runs in your login shell, so aliases, nvm/pyenv and <code>&amp;&amp;</code> chains work.
+              </small>
             </label>
             <div class="two">
               <label>
@@ -172,8 +204,14 @@
             </div>
             <label>
               <span>Environment variables</span>
-              <textarea bind:value={cur.envText} rows="4" spellcheck="false" placeholder={"PORT=8080\nDEBUG=1"}></textarea>
-              <small>One <code>KEY=value</code> per line. Overrides values from the .env file.</small>
+              <textarea
+                bind:value={cur.envText}
+                rows="4"
+                spellcheck="false"
+                placeholder={"PORT=8080\nDEBUG=1"}></textarea>
+              <small>
+                One <code>KEY=value</code> per line. Overrides values from the .env file.
+              </small>
             </label>
           </div>
         {/if}
@@ -184,8 +222,15 @@
       {/if}
       <div class="acts">
         <button type="button" class="btn" onclick={close}>Cancel</button>
-        <button type="button" class="btn" disabled={saving} onclick={() => void save(false)}>Save</button>
-        <button type="button" class="btn primary" disabled={saving || !cur} onclick={() => void save(true)}>
+        <button type="button" class="btn" disabled={saving} onclick={() => void save(false)}>
+          Save
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          disabled={saving || !cur}
+          onclick={() => void save(true)}
+        >
           Save &amp; Run
         </button>
       </div>

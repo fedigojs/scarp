@@ -124,8 +124,7 @@
             class="patch-area"
             bind:value={patchText}
             placeholder="Paste a unified git diff / .patch here, or click Export / Load .patch File..."
-            spellcheck="false"
-          ></textarea>
+            spellcheck="false"></textarea>
 
           <div class="footer">
             <button type="button" class="btn" onclick={close}>Close</button>

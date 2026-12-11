@@ -355,17 +355,17 @@ func symbolKindLabel(kind int) string {
 }
 
 var (
-	reGoFunc      = regexp.MustCompile(`^func\s+(?:\(([^)]+)\)\s+)?([A-Za-z_]\w*)\s*\(`)
-	reGoType      = regexp.MustCompile(`^type\s+([A-Za-z_]\w*)\s+(struct|interface|\w+)`)
-	rePyDef       = regexp.MustCompile(`^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(`)
-	rePyClass     = regexp.MustCompile(`^(\s*)class\s+([A-Za-z_]\w*)`)
-	reTSFunc      = regexp.MustCompile(`^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(`)
-	reTSClass     = regexp.MustCompile(`^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)`)
-	reTSType      = regexp.MustCompile(`^\s*(?:export\s+)?(?:interface|type)\s+([A-Za-z_$][\w$]*)`)
-	reTSArrow     = regexp.MustCompile(`^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?\(`)
-	reRustFn      = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)`)
-	reRustType    = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|impl)\s+([A-Za-z_]\w*)`)
-	reMDHeading   = regexp.MustCompile(`^(#{1,4})\s+(.+)$`)
+	reGoFunc    = regexp.MustCompile(`^func\s+(?:\(([^)]+)\)\s+)?([A-Za-z_]\w*)\s*\(`)
+	reGoType    = regexp.MustCompile(`^type\s+([A-Za-z_]\w*)\s+(struct|interface|\w+)`)
+	rePyDef     = regexp.MustCompile(`^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(`)
+	rePyClass   = regexp.MustCompile(`^(\s*)class\s+([A-Za-z_]\w*)`)
+	reTSFunc    = regexp.MustCompile(`^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(`)
+	reTSClass   = regexp.MustCompile(`^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)`)
+	reTSType    = regexp.MustCompile(`^\s*(?:export\s+)?(?:interface|type)\s+([A-Za-z_$][\w$]*)`)
+	reTSArrow   = regexp.MustCompile(`^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?\(`)
+	reRustFn    = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)`)
+	reRustType  = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|impl)\s+([A-Za-z_]\w*)`)
+	reMDHeading = regexp.MustCompile(`^(#{1,4})\s+(.+)$`)
 )
 
 func fallbackOutline(language string, content string) []DocumentSymbolEntry {

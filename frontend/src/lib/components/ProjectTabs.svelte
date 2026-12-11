@@ -57,7 +57,10 @@
 
           <span class="tab-center">
             {#if project.remoteHost}
-              <span class="ssh-badge" title={`SSH Remote Project (${project.remoteHost}:${project.remoteRoot})`}>
+              <span
+                class="ssh-badge"
+                title={`SSH Remote Project (${project.remoteHost}:${project.remoteRoot})`}
+              >
                 SSH:{project.remoteHost}
               </span>
             {/if}
@@ -131,7 +134,10 @@
     color: var(--text-secondary);
     font-size: 12.5px;
     cursor: pointer;
-    transition: background 0.1s, color 0.1s, border-color 0.1s;
+    transition:
+      background 0.1s,
+      color 0.1s,
+      border-color 0.1s;
   }
 
   .project-tab:hover:not(.active) {
@@ -186,7 +192,10 @@
     font-size: 13px;
     color: var(--text-muted);
     opacity: 0;
-    transition: opacity 0.1s, background 0.1s, color 0.1s;
+    transition:
+      opacity 0.1s,
+      background 0.1s,
+      color 0.1s;
   }
 
   .project-tab:hover .close-btn,
@@ -210,7 +219,9 @@
     color: var(--text-muted);
     font-size: 15px;
     flex-shrink: 0;
-    transition: background 0.1s, color 0.1s;
+    transition:
+      background 0.1s,
+      color 0.1s;
   }
 
   .add-btn:hover {

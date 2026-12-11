@@ -25,18 +25,23 @@
       </div>
       <div class="body">
         <p>
-          Scarp needs to <b>{ide.trustPrompt.action}</b>. This executes code from the project folder:
+          Scarp needs to <b>{ide.trustPrompt.action}</b>. This executes code from the project
+          folder:
         </p>
         <code class="path">{ide.trustPrompt.root}</code>
         <p class="muted">
-          Only trust projects whose authors you trust. A trusted project may also use language servers and
-          formatters from its own <code>node_modules/.bin</code> and <code>.venv/bin</code>. You can revoke trust
-          in Settings → Privacy &amp; Security.
+          Only trust projects whose authors you trust. A trusted project may also use language
+          servers and formatters from its own <code>node_modules/.bin</code> and
+          <code>.venv/bin</code>. You can revoke trust in Settings → Privacy &amp; Security.
         </p>
       </div>
       <div class="acts">
-        <button type="button" class="btn" onclick={() => answer(false)}>Stay in Restricted Mode</button>
-        <button type="button" class="btn primary" onclick={() => answer(true)}>Trust &amp; Continue</button>
+        <button type="button" class="btn" onclick={() => answer(false)}>
+          Stay in Restricted Mode
+        </button>
+        <button type="button" class="btn primary" onclick={() => answer(true)}>
+          Trust &amp; Continue
+        </button>
       </div>
     </div>
   </div>

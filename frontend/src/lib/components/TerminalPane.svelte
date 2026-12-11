@@ -138,9 +138,21 @@
       let info;
       if (run) {
         term.writeln(`\x1b[90m▶ ${run.command}\x1b[0m`);
-        info = await TerminalService.CreateRunSession(targetCwd, run.command, run.env ?? {}, term.cols || 100, term.rows || 20);
+        info = await TerminalService.CreateRunSession(
+          targetCwd,
+          run.command,
+          run.env ?? {},
+          term.cols || 100,
+          term.rows || 20,
+        );
       } else if (program) {
-        info = await TerminalService.CreateCommandSession(targetCwd, program, args ?? [], term.cols || 100, term.rows || 20);
+        info = await TerminalService.CreateCommandSession(
+          targetCwd,
+          program,
+          args ?? [],
+          term.cols || 100,
+          term.rows || 20,
+        );
       } else {
         info = await TerminalService.CreateSession(targetCwd, term.cols || 100, term.rows || 20);
       }
@@ -248,7 +260,7 @@
     term.loadAddon(
       new WebLinksAddon((_ev, uri) => {
         if (isExternalHttpUrl(uri)) void ide.openExternalURL(uri);
-      })
+      }),
     );
     term.open(hostEl);
     loadWebgl();
@@ -259,7 +271,7 @@
       createFileLinkProvider(term, {
         baseDir: () => cwd || ide.workspace?.root || ide.defaultFolder || "",
         open: (abs, line, col) => void ide.openFileAt(abs, line, col),
-      })
+      }),
     );
 
     highlighter = new SmartHighlighter({
@@ -307,9 +319,11 @@
       Events.On("terminal:data", (ev: { data?: DataEvent }) => {
         if (ev?.data && ev.data.sessionId === sessionId) {
           const raw = ev.data.data;
-          term?.write(ide.settings.terminalSmartHighlight && highlighter ? highlighter.transform(raw) : raw);
+          term?.write(
+            ide.settings.terminalSmartHighlight && highlighter ? highlighter.transform(raw) : raw,
+          );
         }
-      })
+      }),
     );
 
     unsubs.push(
@@ -322,10 +336,12 @@
             const color = code === 0 ? "32" : "31";
             term?.writeln(`\r\n\x1b[${color}m■ Process finished with exit code ${code}\x1b[0m`);
           } else {
-            term?.writeln("\r\n\x1b[90m[shell exited — click Restart to open a new session]\x1b[0m");
+            term?.writeln(
+              "\r\n\x1b[90m[shell exited — click Restart to open a new session]\x1b[0m",
+            );
           }
         }
-      })
+      }),
     );
 
     resizeObserver = new ResizeObserver(() => {
@@ -371,8 +387,10 @@
         onclick={() => {
           searchCase = !searchCase;
           findNext();
-        }}>Aa</button
+        }}
       >
+        Aa
+      </button>
       <button
         type="button"
         class="ts-opt"
@@ -381,15 +399,23 @@
         onclick={() => {
           searchRegex = !searchRegex;
           findNext();
-        }}>.*</button
+        }}
       >
+        .*
+      </button>
       <span class="ts-count">
         {#if searchQuery && searchResult}
-          {searchResult.count === 0 ? "No results" : `${searchResult.index + 1} of ${searchResult.count}`}
+          {searchResult.count === 0
+            ? "No results"
+            : `${searchResult.index + 1} of ${searchResult.count}`}
         {/if}
       </span>
-      <button type="button" class="ts-btn" title="Previous (⇧Enter)" onclick={() => findNext(true)}>↑</button>
-      <button type="button" class="ts-btn" title="Next (Enter)" onclick={() => findNext()}>↓</button>
+      <button type="button" class="ts-btn" title="Previous (⇧Enter)" onclick={() => findNext(true)}>
+        ↑
+      </button>
+      <button type="button" class="ts-btn" title="Next (Enter)" onclick={() => findNext()}>
+        ↓
+      </button>
       <button type="button" class="ts-btn" title="Close (Esc)" onclick={closeSearch}>×</button>
     </div>
   {/if}
@@ -399,7 +425,12 @@
       <button type="button" class="ts-btn rerun" onclick={() => void restart(cwd)}>▶ Rerun</button>
     </div>
   {/if}
-  <div class="term-host" role="presentation" onmousedown={() => onFocus?.()} bind:this={hostEl}></div>
+  <div
+    class="term-host"
+    role="presentation"
+    onmousedown={() => onFocus?.()}
+    bind:this={hostEl}
+  ></div>
 </div>
 
 <style>

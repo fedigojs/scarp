@@ -27,18 +27,18 @@ type FileChange struct {
 
 // BranchInfo describes a local or remote Git branch with tracking & merge status.
 type BranchInfo struct {
-	Name            string `json:"name"`
-	FullName        string `json:"fullName"`
-	IsCurrent       bool   `json:"isCurrent"`
-	IsRemote        bool   `json:"isRemote"`
-	Upstream        string `json:"upstream"`
-	Ahead           int    `json:"ahead"`
-	Behind          int    `json:"behind"`
-	Gone            bool   `json:"gone"`
-	MergedIntoHead  bool   `json:"mergedIntoHead"`
-	AheadOfHead     int    `json:"aheadOfHead"`
-	Hash            string `json:"hash"`
-	Subject         string `json:"subject"`
+	Name           string `json:"name"`
+	FullName       string `json:"fullName"`
+	IsCurrent      bool   `json:"isCurrent"`
+	IsRemote       bool   `json:"isRemote"`
+	Upstream       string `json:"upstream"`
+	Ahead          int    `json:"ahead"`
+	Behind         int    `json:"behind"`
+	Gone           bool   `json:"gone"`
+	MergedIntoHead bool   `json:"mergedIntoHead"`
+	AheadOfHead    int    `json:"aheadOfHead"`
+	Hash           string `json:"hash"`
+	Subject        string `json:"subject"`
 }
 
 // TagInfo represents a Git tag in the repository.
@@ -172,7 +172,7 @@ type BranchCompareResult struct {
 
 // WebURLs holds derived web hosting links (GitHub, GitLab, Bitbucket) for a repo/commit/branch.
 type WebURLs struct {
-	Provider  string `json:"provider"`  // "github" | "gitlab" | "bitbucket" | ""
+	Provider  string `json:"provider"` // "github" | "gitlab" | "bitbucket" | ""
 	RepoURL   string `json:"repoUrl"`
 	CommitURL string `json:"commitUrl"`
 	PRURL     string `json:"prUrl"`

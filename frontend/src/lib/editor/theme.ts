@@ -208,7 +208,7 @@ const scarpEditorTheme = EditorView.theme(
       borderRight: "1px solid var(--border-subtle)",
     },
   },
-  { dark: true }
+  { dark: true },
 );
 
 const scarpHighlightStyle = HighlightStyle.define([
@@ -216,12 +216,21 @@ const scarpHighlightStyle = HighlightStyle.define([
   { tag: [t.controlKeyword, t.moduleKeyword], color: "var(--syn-keyword)" },
   { tag: [t.name, t.deleted, t.character, t.macroName], color: "var(--text-primary)" },
   { tag: [t.propertyName], color: "var(--syn-property)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName], color: "var(--syn-func)" },
+  {
+    tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName],
+    color: "var(--syn-func)",
+  },
   { tag: [t.color, t.constant(t.name), t.standard(t.name)], color: "var(--syn-constant)" },
   { tag: [t.definition(t.name), t.separator], color: "var(--text-primary)" },
-  { tag: [t.typeName, t.className, t.changed, t.annotation, t.self, t.namespace], color: "var(--syn-type)" },
+  {
+    tag: [t.typeName, t.className, t.changed, t.annotation, t.self, t.namespace],
+    color: "var(--syn-type)",
+  },
   { tag: [t.number, t.bool, t.null, t.atom], color: "var(--syn-number)" },
-  { tag: [t.operator, t.url, t.escape, t.regexp, t.link, t.special(t.string)], color: "var(--syn-operator)" },
+  {
+    tag: [t.operator, t.url, t.escape, t.regexp, t.link, t.special(t.string)],
+    color: "var(--syn-operator)",
+  },
   { tag: [t.meta, t.comment], color: "var(--syn-comment)", fontStyle: "italic" },
   { tag: t.strong, fontWeight: "bold" },
   { tag: t.emphasis, fontStyle: "italic" },
@@ -235,7 +244,4 @@ const scarpHighlightStyle = HighlightStyle.define([
   { tag: t.punctuation, color: "var(--syn-punctuation)" },
 ]);
 
-export const scarpTheme: Extension = [
-  scarpEditorTheme,
-  syntaxHighlighting(scarpHighlightStyle),
-];
+export const scarpTheme: Extension = [scarpEditorTheme, syntaxHighlighting(scarpHighlightStyle)];

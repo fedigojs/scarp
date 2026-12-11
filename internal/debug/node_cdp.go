@@ -36,9 +36,9 @@ type cdpEnvelope struct {
 }
 
 type cdpCallFrame struct {
-	CallFrameID string `json:"callFrameId"`
+	CallFrameID  string `json:"callFrameId"`
 	FunctionName string `json:"functionName"`
-	Location    struct {
+	Location     struct {
 		ScriptID     string `json:"scriptId"`
 		LineNumber   int    `json:"lineNumber"`   // 0-based
 		ColumnNumber int    `json:"columnNumber"` // 0-based

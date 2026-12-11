@@ -242,11 +242,16 @@
       <div class="console-view">
         <div class="hist-hdr">
           <span class="h-path">Git Command Output (stdout / stderr)</span>
-          <button type="button" class="lbl-btn" onclick={() => void ide.clearGitConsole()}>Clear</button>
+          <button type="button" class="lbl-btn" onclick={() => void ide.clearGitConsole()}>
+            Clear
+          </button>
         </div>
         <div class="console-scroll">
           {#if ide.gitConsole.length === 0}
-            <div class="empty">No Git commands executed yet. Commit, Push, Pull, Rebase, Merge, and Stash outputs appear here.</div>
+            <div class="empty">
+              No Git commands executed yet. Commit, Push, Pull, Rebase, Merge, and Stash outputs
+              appear here.
+            </div>
           {:else}
             {#each ide.gitConsole as entry (entry.id)}
               <div class="c-block" class:failed={entry.failed}>
@@ -315,7 +320,9 @@
               <span
                 class="lsp-chip"
                 class:on={st.running}
-                title={st.running ? `${st.serverName} running` : `${st.serverName} not installed: ${st.installHint}`}
+                title={st.running
+                  ? `${st.serverName} running`
+                  : `${st.serverName} not installed: ${st.installHint}`}
               >
                 <span class="lsp-dot"></span>
                 {st.serverName}
@@ -331,7 +338,9 @@
             <div class="empty">
               No problems detected in open files.
               {#if ide.projectLSPStatuses.some((s) => !s.running)}
-                Open <strong>LSP Settings</strong> to see language server install commands (<code>gopls</code>, <code>pyright-langserver</code>, <code>typescript-language-server</code>).
+                Open <strong>LSP Settings</strong> to see language server install commands (<code>
+                  gopls
+                </code>, <code>pyright-langserver</code>, <code>typescript-language-server</code>).
               {/if}
             </div>
           {:else}
@@ -349,7 +358,11 @@
                     class="p-row"
                     onclick={() => void ide.openFileAt(grp.filePath, d.line, d.col)}
                   >
-                    <span class="p-sev" class:err={d.severity === "error"} class:warn={d.severity === "warning"}>
+                    <span
+                      class="p-sev"
+                      class:err={d.severity === "error"}
+                      class:warn={d.severity === "warning"}
+                    >
                       {d.severity === "error" ? "✕" : d.severity === "warning" ? "▲" : "i"}
                     </span>
                     <span class="p-msg">{d.message}</span>
@@ -397,7 +410,9 @@
                       if (e.key === "Escape") labelOpen = false;
                     }}
                   />
-                  <button type="button" class="restore-btn" onclick={() => void submitLabel()}>Save</button>
+                  <button type="button" class="restore-btn" onclick={() => void submitLabel()}>
+                    Save
+                  </button>
                 </div>
               {:else}
                 <button
@@ -414,7 +429,10 @@
         </div>
 
         {#if !ide.fileHistoryPath}
-          <div class="empty">Open a file (or right-click any file → <strong>Local History</strong>) to compare and revert changes.</div>
+          <div class="empty">
+            Open a file (or right-click any file → <strong>Local History</strong>) to compare and
+            revert changes.
+          </div>
         {:else if ide.historyMode === "git"}
           {#if ide.fileHistoryEntries.length === 0}
             <div class="empty">No Git commits found for <code>{ide.fileHistoryPath}</code>.</div>
@@ -437,7 +455,10 @@
           {/if}
         {:else}
           {#if ide.localHistorySnapshots.length === 0}
-            <div class="empty">No Local History snapshots yet. Every save or auto-save automatically records a snapshot you can diff &amp; revert.</div>
+            <div class="empty">
+              No Local History snapshots yet. Every save or auto-save automatically records a
+              snapshot you can diff &amp; revert.
+            </div>
           {:else}
             <div class="hist-list">
               {#each ide.localHistorySnapshots as snap (snap.id)}
@@ -447,7 +468,8 @@
                   tabindex="0"
                   onclick={() => void ide.openLocalSnapshotDiff(ide.fileHistoryPath!, snap.id)}
                   onkeydown={(e) => {
-                    if (e.key === "Enter") void ide.openLocalSnapshotDiff(ide.fileHistoryPath!, snap.id);
+                    if (e.key === "Enter")
+                      void ide.openLocalSnapshotDiff(ide.fileHistoryPath!, snap.id);
                   }}
                 >
                   <span class="h-hash">{snap.timeLabel}</span>

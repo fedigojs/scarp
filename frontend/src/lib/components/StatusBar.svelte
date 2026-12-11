@@ -11,9 +11,7 @@
 
   let { cursor }: Props = $props();
 
-  let langMeta = $derived(
-    ide.activeTab ? getLanguageMeta(ide.activeTab.language) : null
-  );
+  let langMeta = $derived(ide.activeTab ? getLanguageMeta(ide.activeTab.language) : null);
   let changesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
   let errCount = $derived(ide.totalProblemErrors);
   let warnCount = $derived(ide.totalProblemWarnings);
@@ -59,7 +57,14 @@
       }}
       title="Toggle Git Log (Cmd+9)"
     >
-      <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5">
+      <svg
+        viewBox="0 0 16 16"
+        width="11"
+        height="11"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+      >
         <circle cx="4.5" cy="3.5" r="1.6" />
         <circle cx="4.5" cy="12.5" r="1.6" />
         <circle cx="11.5" cy="6.5" r="1.6" />
@@ -77,10 +82,14 @@
           </span>
         {:else}
           {#if ide.gitStatus.ahead > 0}
-            <span class="ab out" title={`${ide.gitStatus.ahead} outgoing commit(s) to push`}>↗{ide.gitStatus.ahead}</span>
+            <span class="ab out" title={`${ide.gitStatus.ahead} outgoing commit(s) to push`}>
+              ↗{ide.gitStatus.ahead}
+            </span>
           {/if}
           {#if ide.gitStatus.behind > 0}
-            <span class="ab in" title={`${ide.gitStatus.behind} incoming commit(s) to pull`}>↙{ide.gitStatus.behind}</span>
+            <span class="ab in" title={`${ide.gitStatus.behind} incoming commit(s) to pull`}>
+              ↙{ide.gitStatus.behind}
+            </span>
           {/if}
         {/if}
         {#if changesCount > 0}
@@ -158,7 +167,13 @@
         <div class="bg-popup" role="dialog" aria-label="Background Tasks">
           <div class="bg-pop-hdr">
             <span>Background Tasks ({ide.backgroundTasks.length})</span>
-            <button type="button" class="bg-pop-x" onclick={() => (ide.backgroundPopupOpen = false)}>×</button>
+            <button
+              type="button"
+              class="bg-pop-x"
+              onclick={() => (ide.backgroundPopupOpen = false)}
+            >
+              ×
+            </button>
           </div>
           {#each ide.backgroundTasks as t (t.id)}
             <div class="bg-pop-row">
@@ -219,7 +234,9 @@
         title="Click to cycle indentation (Spaces: 2 / Spaces: 4 / Tabs: 4)"
         onclick={cycleIndent}
       >
-        {ide.settings.insertSpaces ? `Spaces: ${ide.settings.tabSize}` : `Tabs: ${ide.settings.tabSize}`}
+        {ide.settings.insertSpaces
+          ? `Spaces: ${ide.settings.tabSize}`
+          : `Tabs: ${ide.settings.tabSize}`}
       </button>
       <span class="sep"></span>
       <button

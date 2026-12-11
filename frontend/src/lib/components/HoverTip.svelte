@@ -97,7 +97,13 @@
 </script>
 
 {#if visible}
-  <div class="hover-tip" role="tooltip" bind:this={tipEl} style:left={`${left}px`} style:top={`${top}px`}>
+  <div
+    class="hover-tip"
+    role="tooltip"
+    bind:this={tipEl}
+    style:left={`${left}px`}
+    style:top={`${top}px`}
+  >
     {text}
   </div>
 {/if}

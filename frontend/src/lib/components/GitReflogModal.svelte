@@ -14,7 +14,7 @@
         r.shortHash.toLowerCase().includes(q) ||
         r.selector.toLowerCase().includes(q) ||
         r.action.toLowerCase().includes(q) ||
-        r.message.toLowerCase().includes(q)
+        r.message.toLowerCase().includes(q),
     );
   });
 
@@ -63,7 +63,12 @@
           <span class="hdr-sub">Recover commits after reset, rebase, or drop</span>
         </div>
         <div class="hdr-actions">
-          <button type="button" class="hdr-btn" title="Refresh Reflog" onclick={() => void ide.loadReflog()}>
+          <button
+            type="button"
+            class="hdr-btn"
+            title="Refresh Reflog"
+            onclick={() => void ide.loadReflog()}
+          >
             ↻
           </button>
           <button type="button" class="hdr-btn" title="Close (Esc)" onclick={close}>✕</button>
@@ -82,7 +87,9 @@
 
       {#if branchPromptFor}
         <div class="branch-bar">
-          <span>New branch at <code>{branchPromptFor.shortHash}</code> ({branchPromptFor.selector}):</span>
+          <span>
+            New branch at <code>{branchPromptFor.shortHash}</code> ({branchPromptFor.selector}):
+          </span>
           <input
             type="text"
             bind:value={newBranchName}
@@ -92,7 +99,9 @@
               if (e.key === "Escape") branchPromptFor = null;
             }}
           />
-          <button type="button" class="btn primary" onclick={() => void submitNewBranch()}>Create</button>
+          <button type="button" class="btn primary" onclick={() => void submitNewBranch()}>
+            Create
+          </button>
           <button type="button" class="btn" onclick={() => (branchPromptFor = null)}>Cancel</button>
         </div>
       {/if}

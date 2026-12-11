@@ -1,5 +1,11 @@
 import { RangeSetBuilder, type Extension } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+} from "@codemirror/view";
 
 function buildIndentDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
@@ -31,7 +37,7 @@ function buildIndentDecorations(view: EditorView): DecorationSet {
             attributes: {
               style: `--ig-step: ${tabSize}ch; --ig-width: ${levels * tabSize}ch;`,
             },
-          })
+          }),
         );
       }
       if (line.to >= to) break;
@@ -49,13 +55,17 @@ export function indentGuidesExtension(): Extension {
         this.decorations = buildIndentDecorations(view);
       }
       update(update: ViewUpdate) {
-        if (update.docChanged || update.viewportChanged || update.startState.tabSize !== update.state.tabSize) {
+        if (
+          update.docChanged ||
+          update.viewportChanged ||
+          update.startState.tabSize !== update.state.tabSize
+        ) {
           this.decorations = buildIndentDecorations(update.view);
         }
       }
     },
     {
       decorations: (v) => v.decorations,
-    }
+    },
   );
 }

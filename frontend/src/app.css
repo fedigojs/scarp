@@ -146,7 +146,10 @@ input[type="checkbox"] {
   place-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+  transition:
+    background-color 0.1s ease,
+    border-color 0.1s ease,
+    box-shadow 0.1s ease;
 }
 
 input[type="checkbox"]:hover:not(:disabled) {

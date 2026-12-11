@@ -3,7 +3,8 @@
   import ScarpLogo from "./ScarpLogo.svelte";
   import AppearanceSettings from "./AppearanceSettings.svelte";
 
-  type Section = "appearance" | "editor" | "git" | "interface" | "terminal" | "tools" | "privacy" | "usage";
+  type Section =
+    "appearance" | "editor" | "git" | "interface" | "terminal" | "tools" | "privacy" | "usage";
 
   let livePoll = $state(true);
   let confirmClearKey = $state<string | null>(null);
@@ -71,7 +72,7 @@
   let formatterTools = $derived(ide.toolsList.filter((t) => t.category === "formatter"));
   let debuggerTools = $derived(ide.toolsList.filter((t) => t.category === "debugger"));
   let totalManagedToolsBytes = $derived(
-    ide.toolsList.reduce((acc, t) => acc + (t.source === "managed" ? (t.sizeBytes || 0) : 0), 0)
+    ide.toolsList.reduce((acc, t) => acc + (t.source === "managed" ? t.sizeBytes || 0 : 0), 0),
   );
   let installedToolsCount = $derived(ide.toolsList.filter((t) => t.installed).length);
 
@@ -85,11 +86,7 @@
 </script>
 
 {#if ide.settingsOpen}
-  <div
-    class="backdrop"
-    role="presentation"
-    onclick={() => ide.closeSettings()}
-  >
+  <div class="backdrop" role="presentation" onclick={() => ide.closeSettings()}>
     <div
       class="modal"
       role="dialog"
@@ -189,7 +186,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Update Project Strategy</div>
-                <div class="r-desc">Default strategy used by <code>⌘T</code>, Update button, and branch Update.</div>
+                <div class="r-desc">
+                  Default strategy used by <code>⌘T</code>, Update button, and branch Update.
+                </div>
               </div>
               <select
                 class="ctrl-select"
@@ -207,7 +206,11 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Auto-stash on Rebase / Update</div>
-                <div class="r-desc">Automatically stash &amp; re-apply local uncommitted changes (<code>--autostash</code>).</div>
+                <div class="r-desc">
+                  Automatically stash &amp; re-apply local uncommitted changes (<code>
+                    --autostash
+                  </code>).
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -223,7 +226,10 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Background Auto-Fetch</div>
-                <div class="r-desc">Periodically run <code>git fetch --all --prune</code> so incoming commits stay up to date.</div>
+                <div class="r-desc">
+                  Periodically run <code>git fetch --all --prune</code> so incoming commits stay up to
+                  date.
+                </div>
               </div>
               <select
                 class="ctrl-select"
@@ -263,7 +269,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Inline Git Blame (Annotate) by Default</div>
-                <div class="r-desc">Show per-line Git author &amp; commit hash gutter when opening projects.</div>
+                <div class="r-desc">
+                  Show per-line Git author &amp; commit hash gutter when opening projects.
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -393,7 +401,10 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Keymap</div>
-                <div class="r-desc">Vim mode adds modal editing (normal / insert / visual) with :w, dd, ciw and friends.</div>
+                <div class="r-desc">
+                  Vim mode adds modal editing (normal / insert / visual) with :w, dd, ciw and
+                  friends.
+                </div>
               </div>
               <select
                 class="ctrl-select"
@@ -427,7 +438,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Highlight Active Line</div>
-                <div class="r-desc">Subtly highlight the line where the cursor is currently located.</div>
+                <div class="r-desc">
+                  Subtly highlight the line where the cursor is currently located.
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -443,7 +456,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Auto-close Brackets &amp; Quotes</div>
-                <div class="r-desc">Automatically insert matching closing brackets and quotes while typing.</div>
+                <div class="r-desc">
+                  Automatically insert matching closing brackets and quotes while typing.
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -459,7 +474,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Trim Trailing Whitespace on Save</div>
-                <div class="r-desc">Strip trailing spaces and tabs from every line on explicit Save (⌘S).</div>
+                <div class="r-desc">
+                  Strip trailing spaces and tabs from every line on explicit Save (⌘S).
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -475,7 +492,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Ensure Final Newline on Save</div>
-                <div class="r-desc">End every saved file with a newline character (prevents Git EOF warnings).</div>
+                <div class="r-desc">
+                  End every saved file with a newline character (prevents Git EOF warnings).
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -492,8 +511,13 @@
 
             <div class="row">
               <div class="r-info">
-                <div class="r-lbl">Save files on focus change (app switch, minimize, tabs &amp; projects)</div>
-                <div class="r-desc">Uses native macOS app/window focus events — silently saves dirty files without losing cursor or focus.</div>
+                <div class="r-lbl">
+                  Save files on focus change (app switch, minimize, tabs &amp; projects)
+                </div>
+                <div class="r-desc">
+                  Uses native macOS app/window focus events — silently saves dirty files without
+                  losing cursor or focus.
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -509,7 +533,10 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Save files before Git operations</div>
-                <div class="r-desc">Automatically flush modified files to disk before Commit, Stage, Stash, Rebase, or Update.</div>
+                <div class="r-desc">
+                  Automatically flush modified files to disk before Commit, Stage, Stash, Rebase, or
+                  Update.
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -525,7 +552,10 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Save files when idle</div>
-                <div class="r-desc">Silently saves modified files after typing pauses (records Local History automatically).</div>
+                <div class="r-desc">
+                  Silently saves modified files after typing pauses (records Local History
+                  automatically).
+                </div>
               </div>
               <div class="num-wrap">
                 <input
@@ -563,7 +593,9 @@
                   <div class="r-lbl">Scarp v{ide.appVersion}</div>
                   <div class="r-desc">
                     {#if ide.updateInfo?.available}
-                      <span class="upd-avail">Update available: <strong>v{ide.updateInfo.latestVersion}</strong></span>
+                      <span class="upd-avail">
+                        Update available: <strong>v{ide.updateInfo.latestVersion}</strong>
+                      </span>
                     {:else if ide.updateInfo}
                       Up to date (checked GitHub Releases)
                     {:else}
@@ -587,7 +619,9 @@
                       disabled={ide.updateInstalling}
                       onclick={() => void ide.installAvailableUpdate()}
                     >
-                      {ide.updateInstalling ? "Updating..." : `Update & Restart (v${ide.updateInfo.latestVersion})`}
+                      {ide.updateInstalling
+                        ? "Updating..."
+                        : `Update & Restart (v${ide.updateInfo.latestVersion})`}
                     </button>
                   {/if}
                 </div>
@@ -595,7 +629,10 @@
               {#if ide.updateInstalling && ide.updateProgress}
                 <div class="upd-prog">
                   <div class="upd-bar-track">
-                    <div class="upd-bar-fill" style:width={`${Math.max(4, ide.updateProgress.percent)}%`}></div>
+                    <div
+                      class="upd-bar-fill"
+                      style:width={`${Math.max(4, ide.updateProgress.percent)}%`}
+                    ></div>
                   </div>
                   <span class="upd-msg">{ide.updateProgress.message}</span>
                 </div>
@@ -608,7 +645,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Show Hidden Files (dotfiles)</div>
-                <div class="r-desc">Display files and directories starting with <code>.</code> in the Project tree.</div>
+                <div class="r-desc">
+                  Display files and directories starting with <code>.</code> in the Project tree.
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -665,7 +704,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Terminal Font</div>
-                <div class="r-desc">Ligature fonts (Fira Code, JetBrains Mono) and Nerd Fonts are supported.</div>
+                <div class="r-desc">
+                  Ligature fonts (Fira Code, JetBrains Mono) and Nerd Fonts are supported.
+                </div>
               </div>
               <select
                 class="ctrl-select wide"
@@ -725,7 +766,9 @@
               <div class="r-info">
                 <div class="r-lbl">Smart Highlighting</div>
                 <div class="r-desc">
-                  Colorize plain output: log levels (ERROR / WARN / INFO), timestamps, URLs, <code>[process]</code>
+                  Colorize plain output: log levels (ERROR / WARN / INFO), timestamps, URLs, <code>
+                    [process]
+                  </code>
                   prefixes, <code>key=value</code> pairs. Output that is already colored is left untouched.
                 </div>
               </div>
@@ -743,7 +786,9 @@
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Copy on Select</div>
-                <div class="r-desc">Copy selected terminal text to the clipboard automatically.</div>
+                <div class="r-desc">
+                  Copy selected terminal text to the clipboard automatically.
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -766,7 +811,10 @@
             <div class="info-box">
               <div class="ib-hdr">Language Servers &amp; Formatters</div>
               <div class="term-tools-row">
-                <span class="r-desc">Install and manage isolated LSP servers &amp; code formatters directly inside Scarp.</span>
+                <span class="r-desc">
+                  Install and manage isolated LSP servers &amp; code formatters directly inside
+                  Scarp.
+                </span>
                 <button type="button" class="copy-btn" onclick={() => setSection("tools")}>
                   Open Languages &amp; Tools →
                 </button>
@@ -779,8 +827,10 @@
               <div class="r-info">
                 <div class="r-lbl">Online Diagram Rendering</div>
                 <div class="r-desc">
-                  When PlantUML / Graphviz are not installed locally, send diagram sources (including
-                  <code>!include</code>d files) to plantuml.com and kroki.io for rendering. Off by default.
+                  When PlantUML / Graphviz are not installed locally, send diagram sources
+                  (including
+                  <code>!include</code>d files) to plantuml.com and kroki.io for rendering. Off by
+                  default.
                 </div>
               </div>
               <input
@@ -796,10 +846,10 @@
 
             <div class="sec-title sub">Trusted Projects</div>
             <div class="r-desc trust-desc">
-              Untrusted projects open in Restricted Mode: Scarp does not start language servers or formatters
-              shipped inside the project (<code>node_modules/.bin</code>, <code>.venv/bin</code>) and asks before
-              running tests, debug sessions, profiles or Run Configurations. Trusting a folder also trusts
-              everything inside it.
+              Untrusted projects open in Restricted Mode: Scarp does not start language servers or
+              formatters shipped inside the project (<code>node_modules/.bin</code>,
+              <code>.venv/bin</code>) and asks before running tests, debug sessions, profiles or Run
+              Configurations. Trusting a folder also trusts everything inside it.
             </div>
             {#if ide.trustedRoots.length === 0}
               <div class="r-desc">No trusted folders yet.</div>
@@ -807,7 +857,11 @@
               {#each ide.trustedRoots as root (root)}
                 <div class="row">
                   <div class="r-info"><code class="trust-path">{root}</code></div>
-                  <button type="button" class="copy-btn" onclick={() => void ide.setProjectTrust(root, false)}>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    onclick={() => void ide.setProjectTrust(root, false)}
+                  >
                     Revoke
                   </button>
                 </div>
@@ -819,7 +873,8 @@
               <div class="usage-tools">
                 {#if ide.toolsList.length > 0}
                   <span class="tools-summary">
-                    {installedToolsCount}/{ide.toolsList.length} ready{#if totalManagedToolsBytes > 0} · {formatBytes(totalManagedToolsBytes)}{/if}
+                    {installedToolsCount}/{ide.toolsList.length} ready{#if totalManagedToolsBytes > 0}
+                      · {formatBytes(totalManagedToolsBytes)}{/if}
                   </span>
                 {/if}
                 <button
@@ -834,13 +889,18 @@
             </div>
 
             <div class="tools-note">
-              Modules install into Scarp's isolated folder (<code>Application Support/scarp/tools</code>) without modifying global system binaries, and activate automatically across open projects.
+              Modules install into Scarp's isolated folder (<code>
+                Application Support/scarp/tools
+              </code>) without modifying global system binaries, and activate automatically across
+              open projects.
             </div>
 
             {#if ide.toolsLoading && ide.toolsList.length === 0}
               <div class="usage-loading">Checking installed language servers and formatters...</div>
             {:else}
-              <div class="sub-hdr" style="margin-top:10px">Language Servers (LSP — Autocomplete, Types &amp; Problems)</div>
+              <div class="sub-hdr" style="margin-top:10px">
+                Language Servers (LSP — Autocomplete, Types &amp; Problems)
+              </div>
               <div class="tool-list">
                 {#each lspTools as t (t.id)}
                   {@const prog = ide.toolProgressById[t.id]}
@@ -1172,7 +1232,9 @@
                 <div class="kpi-card">
                   <div class="kpi-lbl">Go Heap / Allocated</div>
                   <div class="kpi-val">{formatBytes(mem.goHeapAllocBytes)}</div>
-                  <div class="kpi-sub">Inuse {formatBytes(mem.goHeapInuseBytes)} · Sys {formatBytes(mem.goSysBytes)}</div>
+                  <div class="kpi-sub">
+                    Inuse {formatBytes(mem.goHeapInuseBytes)} · Sys {formatBytes(mem.goSysBytes)}
+                  </div>
                 </div>
                 <div class="kpi-card">
                   <div class="kpi-lbl">Total App Disk Cache</div>
@@ -1184,23 +1246,47 @@
               <div class="ram-bar-box">
                 <div class="ram-bar" title="Total process-tree RAM breakdown">
                   {#if mem.mainProcessBytes > 0}
-                    <div class="seg seg-core" style:width={`${pct(mem.mainProcessBytes, mem.totalAppBytes)}%`}></div>
+                    <div
+                      class="seg seg-core"
+                      style:width={`${pct(mem.mainProcessBytes, mem.totalAppBytes)}%`}
+                    ></div>
                   {/if}
                   {#if mem.webViewBytes > 0}
-                    <div class="seg seg-web" style:width={`${pct(mem.webViewBytes, mem.totalAppBytes)}%`}></div>
+                    <div
+                      class="seg seg-web"
+                      style:width={`${pct(mem.webViewBytes, mem.totalAppBytes)}%`}
+                    ></div>
                   {/if}
                   {#if mem.lspServersBytes > 0}
-                    <div class="seg seg-lsp" style:width={`${pct(mem.lspServersBytes, mem.totalAppBytes)}%`}></div>
+                    <div
+                      class="seg seg-lsp"
+                      style:width={`${pct(mem.lspServersBytes, mem.totalAppBytes)}%`}
+                    ></div>
                   {/if}
                   {#if mem.terminalsBytes > 0}
-                    <div class="seg seg-term" style:width={`${pct(mem.terminalsBytes, mem.totalAppBytes)}%`}></div>
+                    <div
+                      class="seg seg-term"
+                      style:width={`${pct(mem.terminalsBytes, mem.totalAppBytes)}%`}
+                    ></div>
                   {/if}
                 </div>
                 <div class="ram-legend">
-                  <span><i class="lg-dot seg-core"></i>Scarp Core: <strong>{formatBytes(mem.mainProcessBytes)}</strong></span>
-                  <span><i class="lg-dot seg-web"></i>WebView: <strong>{formatBytes(mem.webViewBytes)}</strong></span>
-                  <span><i class="lg-dot seg-lsp"></i>LSP Servers: <strong>{formatBytes(mem.lspServersBytes)}</strong></span>
-                  <span><i class="lg-dot seg-term"></i>Terminals: <strong>{formatBytes(mem.terminalsBytes)}</strong></span>
+                  <span>
+                    <i class="lg-dot seg-core"></i>Scarp Core:
+                    <strong>{formatBytes(mem.mainProcessBytes)}</strong>
+                  </span>
+                  <span>
+                    <i class="lg-dot seg-web"></i>WebView:
+                    <strong>{formatBytes(mem.webViewBytes)}</strong>
+                  </span>
+                  <span>
+                    <i class="lg-dot seg-lsp"></i>LSP Servers:
+                    <strong>{formatBytes(mem.lspServersBytes)}</strong>
+                  </span>
+                  <span>
+                    <i class="lg-dot seg-term"></i>Terminals:
+                    <strong>{formatBytes(mem.terminalsBytes)}</strong>
+                  </span>
                 </div>
               </div>
 
@@ -1223,7 +1309,10 @@
                       </div>
 
                       <div class="proj-meter">
-                        <div class="proj-meter-fill" style:width={`${pct(p.combinedRam, maxProjRam)}%`}></div>
+                        <div
+                          class="proj-meter-fill"
+                          style:width={`${pct(p.combinedRam, maxProjRam)}%`}
+                        ></div>
                       </div>
 
                       <div class="proj-metrics">
@@ -1233,7 +1322,9 @@
                             {formatBytes(p.lspRamBytes)}
                             {#if (p.lspServers ?? []).length > 0}
                               <span class="pm-dim">
-                                ({(p.lspServers ?? []).map((s) => `${s.serverName} ${formatBytes(s.rssBytes)}`).join(", ")})
+                                ({(p.lspServers ?? [])
+                                  .map((s) => `${s.serverName} ${formatBytes(s.rssBytes)}`)
+                                  .join(", ")})
                               </span>
                             {:else}
                               <span class="pm-dim">(none running)</span>
@@ -1245,7 +1336,9 @@
                           <span class="pm-k">Symbol Index</span>
                           <span class="pm-v">
                             {formatBytes(p.indexRamBytes)}
-                            <span class="pm-dim">({p.indexFiles} files · {p.indexSymbols} symbols)</span>
+                            <span class="pm-dim">
+                              ({p.indexFiles} files · {p.indexSymbols} symbols)
+                            </span>
                             {#if p.indexRamBytes > 0}
                               <button
                                 type="button"
@@ -1262,7 +1355,9 @@
                           <span class="pm-k">Editor Buffers</span>
                           <span class="pm-v">
                             {formatBytes(p.uiBytes)}
-                            <span class="pm-dim">({p.uiTabs} open {p.uiTabs === 1 ? "tab" : "tabs"} + tree/git state)</span>
+                            <span class="pm-dim">
+                              ({p.uiTabs} open {p.uiTabs === 1 ? "tab" : "tabs"} + tree/git state)
+                            </span>
                           </span>
                         </div>
 
@@ -1276,10 +1371,10 @@
                                 type="button"
                                 class="inline-act danger"
                                 onclick={() =>
-                                  confirmAction(`hist:${p.root}`, () =>
-                                    void ide.clearProjectHistoryCache(p.root, p.name)
-                                  )
-                                }
+                                  confirmAction(
+                                    `hist:${p.root}`,
+                                    () => void ide.clearProjectHistoryCache(p.root, p.name),
+                                  )}
                               >
                                 {confirmClearKey === `hist:${p.root}` ? "Confirm?" : "Clear"}
                               </button>
@@ -1299,9 +1394,14 @@
                     <div class="cache-info">
                       <div class="cache-lbl">
                         {c.label}
-                        <span class="pm-dim">({c.fileCount} {c.key === "local-history" ? "snapshots" : "files"})</span>
+                        <span class="pm-dim">
+                          ({c.fileCount}
+                          {c.key === "local-history" ? "snapshots" : "files"})
+                        </span>
                         {#if c.key === "local-history" && u.closedHistoryBytes > 0}
-                          <span class="pm-dim">· closed projects: {formatBytes(u.closedHistoryBytes)}</span>
+                          <span class="pm-dim">
+                            · closed projects: {formatBytes(u.closedHistoryBytes)}
+                          </span>
                         {/if}
                       </div>
                       <div class="cache-path" title={c.path}>{c.path || "—"}</div>
@@ -1317,8 +1417,7 @@
                               if (c.key === "local-history") void ide.clearAllHistoryCache();
                               if (c.key === "language-tools") void ide.clearManagedToolsDiskCache();
                               if (c.key === "webkit-cache") void ide.clearWebKitDiskCache();
-                            })
-                          }
+                            })}
                         >
                           {confirmClearKey === `cache:${c.key}` ? "Sure?" : "Clear"}
                         </button>
@@ -1329,12 +1428,16 @@
               </div>
 
               {#if (u.terminals ?? []).length > 0}
-                <div class="sub-hdr">Active Terminals &amp; SSH Sessions ({(u.terminals ?? []).length})</div>
+                <div class="sub-hdr">
+                  Active Terminals &amp; SSH Sessions ({(u.terminals ?? []).length})
+                </div>
                 <div class="cache-list">
                   {#each u.terminals ?? [] as t (t.id)}
                     <div class="cache-row">
                       <div class="cache-info">
-                        <div class="cache-lbl">{t.shell} <span class="pm-dim">PID {t.pid}</span></div>
+                        <div class="cache-lbl">
+                          {t.shell} <span class="pm-dim">PID {t.pid}</span>
+                        </div>
                         <div class="cache-path">{t.cwd}</div>
                       </div>
                       <span class="cache-size">{formatBytes(t.rssBytes)}</span>

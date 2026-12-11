@@ -19,13 +19,31 @@
         <div class="b-icon" aria-hidden="true">
           {#if done}
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
-              <circle cx="8" cy="8" r="6.5" fill="rgba(87, 178, 122, 0.18)" stroke="#57b27a" stroke-width="1.3" />
-              <path d="M5.1 8.2 7.1 10.2 11 6" stroke="#57b27a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6.5"
+                fill="rgba(87, 178, 122, 0.18)"
+                stroke="#57b27a"
+                stroke-width="1.3"
+              />
+              <path
+                d="M5.1 8.2 7.1 10.2 11 6"
+                stroke="#57b27a"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
           {:else}
             <svg class="spin" viewBox="0 0 16 16" width="15" height="15" fill="none">
               <circle cx="8" cy="8" r="6" stroke="rgba(78, 142, 247, 0.22)" stroke-width="1.6" />
-              <path d="M8 2a6 6 0 0 1 6 6" stroke="#589df6" stroke-width="1.6" stroke-linecap="round" />
+              <path
+                d="M8 2a6 6 0 0 1 6 6"
+                stroke="#589df6"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              />
             </svg>
           {/if}
         </div>
@@ -65,23 +83,71 @@
         <div class="b-icon" aria-hidden="true">
           {#if item.type === "success"}
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
-              <circle cx="8" cy="8" r="6.5" fill="rgba(87, 178, 122, 0.18)" stroke="#57b27a" stroke-width="1.3" />
-              <path d="M5.1 8.2 7.1 10.2 11 6" stroke="#57b27a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6.5"
+                fill="rgba(87, 178, 122, 0.18)"
+                stroke="#57b27a"
+                stroke-width="1.3"
+              />
+              <path
+                d="M5.1 8.2 7.1 10.2 11 6"
+                stroke="#57b27a"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
           {:else if item.type === "warning"}
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
-              <path d="M8 2.2 14.2 13H1.8L8 2.2Z" fill="rgba(229, 192, 123, 0.18)" stroke="#e5c07b" stroke-width="1.3" stroke-linejoin="round" />
-              <path d="M8 6.2v3.3M8 11.2v.4" stroke="#e5c07b" stroke-width="1.4" stroke-linecap="round" />
+              <path
+                d="M8 2.2 14.2 13H1.8L8 2.2Z"
+                fill="rgba(229, 192, 123, 0.18)"
+                stroke="#e5c07b"
+                stroke-width="1.3"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M8 6.2v3.3M8 11.2v.4"
+                stroke="#e5c07b"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
             </svg>
           {:else if item.type === "error"}
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
-              <circle cx="8" cy="8" r="6.5" fill="rgba(222, 93, 104, 0.2)" stroke="#e06c75" stroke-width="1.3" />
-              <path d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3" stroke="#e06c75" stroke-width="1.4" stroke-linecap="round" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6.5"
+                fill="rgba(222, 93, 104, 0.2)"
+                stroke="#e06c75"
+                stroke-width="1.3"
+              />
+              <path
+                d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3"
+                stroke="#e06c75"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
             </svg>
           {:else}
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
-              <circle cx="8" cy="8" r="6.5" fill="rgba(74, 136, 240, 0.18)" stroke="#589df6" stroke-width="1.3" />
-              <path d="M8 7.3v3.8M8 5v.4" stroke="#589df6" stroke-width="1.5" stroke-linecap="round" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6.5"
+                fill="rgba(74, 136, 240, 0.18)"
+                stroke="#589df6"
+                stroke-width="1.3"
+              />
+              <path
+                d="M8 7.3v3.8M8 5v.4"
+                stroke="#589df6"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
             </svg>
           {/if}
         </div>
@@ -104,11 +170,7 @@
           {#if item.actions.length > 0}
             <div class="b-actions">
               {#each item.actions.slice(0, 3) as act (act.label)}
-                <button
-                  type="button"
-                  class="b-link"
-                  onclick={() => runAction(item, act.run, true)}
-                >
+                <button type="button" class="b-link" onclick={() => runAction(item, act.run, true)}>
                   {act.label}
                 </button>
               {/each}
@@ -133,7 +195,12 @@
       <span class="d-title">Notifications</span>
       <div class="d-tools">
         {#if ide.notifications.length > 0}
-          <button type="button" class="d-btn" onclick={() => ide.clearNotifications()} title="Clear all notifications">
+          <button
+            type="button"
+            class="d-btn"
+            onclick={() => ide.clearNotifications()}
+            title="Clear all notifications"
+          >
             Clear All
           </button>
         {/if}
@@ -152,7 +219,10 @@
       {#if ide.notifications.length === 0}
         <div class="d-empty">
           <p>Nothing here yet.</p>
-          <span>Git operations (Fetch, Pull, Push, Rebase, Merge, Commit) and background task results appear here.</span>
+          <span>
+            Git operations (Fetch, Pull, Push, Rebase, Merge, Commit) and background task results
+            appear here.
+          </span>
         </div>
       {:else}
         <div class="d-sec-lbl">Timeline</div>
@@ -167,23 +237,71 @@
             <div class="b-icon" aria-hidden="true">
               {#if item.type === "success"}
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
-                  <circle cx="8" cy="8" r="6.5" fill="rgba(87, 178, 122, 0.16)" stroke="#57b27a" stroke-width="1.3" />
-                  <path d="M5.1 8.2 7.1 10.2 11 6" stroke="#57b27a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="6.5"
+                    fill="rgba(87, 178, 122, 0.16)"
+                    stroke="#57b27a"
+                    stroke-width="1.3"
+                  />
+                  <path
+                    d="M5.1 8.2 7.1 10.2 11 6"
+                    stroke="#57b27a"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
                 </svg>
               {:else if item.type === "warning"}
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
-                  <path d="M8 2.2 14.2 13H1.8L8 2.2Z" fill="rgba(229, 192, 123, 0.16)" stroke="#e5c07b" stroke-width="1.3" stroke-linejoin="round" />
-                  <path d="M8 6.2v3.3M8 11.2v.4" stroke="#e5c07b" stroke-width="1.4" stroke-linecap="round" />
+                  <path
+                    d="M8 2.2 14.2 13H1.8L8 2.2Z"
+                    fill="rgba(229, 192, 123, 0.16)"
+                    stroke="#e5c07b"
+                    stroke-width="1.3"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M8 6.2v3.3M8 11.2v.4"
+                    stroke="#e5c07b"
+                    stroke-width="1.4"
+                    stroke-linecap="round"
+                  />
                 </svg>
               {:else if item.type === "error"}
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
-                  <circle cx="8" cy="8" r="6.5" fill="rgba(222, 93, 104, 0.18)" stroke="#e06c75" stroke-width="1.3" />
-                  <path d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3" stroke="#e06c75" stroke-width="1.4" stroke-linecap="round" />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="6.5"
+                    fill="rgba(222, 93, 104, 0.18)"
+                    stroke="#e06c75"
+                    stroke-width="1.3"
+                  />
+                  <path
+                    d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3"
+                    stroke="#e06c75"
+                    stroke-width="1.4"
+                    stroke-linecap="round"
+                  />
                 </svg>
               {:else}
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
-                  <circle cx="8" cy="8" r="6.5" fill="rgba(74, 136, 240, 0.16)" stroke="#589df6" stroke-width="1.3" />
-                  <path d="M8 7.3v3.8M8 5v.4" stroke="#589df6" stroke-width="1.5" stroke-linecap="round" />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="6.5"
+                    fill="rgba(74, 136, 240, 0.16)"
+                    stroke="#589df6"
+                    stroke-width="1.3"
+                  />
+                  <path
+                    d="M8 7.3v3.8M8 5v.4"
+                    stroke="#589df6"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  />
                 </svg>
               {/if}
             </div>
@@ -250,7 +368,9 @@
     border-radius: 6px;
     background: var(--bg-hover);
     border: 1px solid var(--border-strong);
-    box-shadow: 0 10px 28px var(--shadow-color), 0 1px 0 color-mix(in srgb, var(--text-primary) 4%, transparent) inset;
+    box-shadow:
+      0 10px 28px var(--shadow-color),
+      0 1px 0 color-mix(in srgb, var(--text-primary) 4%, transparent) inset;
     animation: balloon-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
@@ -322,7 +442,9 @@
     height: 100%;
     border-radius: 3px;
     background: linear-gradient(90deg, var(--blue), var(--accent-text));
-    transition: width 0.12s linear, background 0.15s ease;
+    transition:
+      width 0.12s linear,
+      background 0.15s ease;
   }
 
   .p-fill.done {

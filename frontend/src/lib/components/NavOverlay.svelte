@@ -31,7 +31,7 @@
     const q = query.trim().toLowerCase();
     if (!q) return ov.symbols;
     return ov.symbols.filter(
-      (s) => s.name.toLowerCase().includes(q) || s.kind.toLowerCase().includes(q)
+      (s) => s.name.toLowerCase().includes(q) || s.kind.toLowerCase().includes(q),
     );
   });
 
@@ -41,7 +41,7 @@
     const q = query.trim().toLowerCase();
     if (!q) return ov.refs;
     return ov.refs.filter(
-      (r) => r.relPath.toLowerCase().includes(q) || r.preview.toLowerCase().includes(q)
+      (r) => r.relPath.toLowerCase().includes(q) || r.preview.toLowerCase().includes(q),
     );
   });
 
@@ -51,7 +51,7 @@
     const q = query.trim().toLowerCase();
     if (!q) return ov.actions;
     return ov.actions.filter(
-      (a) => a.title.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q)
+      (a) => a.title.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q),
     );
   });
 

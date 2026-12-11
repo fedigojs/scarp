@@ -42,13 +42,13 @@ type HostConnectionInfo struct {
 
 // Service manages ~/.ssh/config hosts, multiplexed SSH connections, remote files, and local/remote Docker.
 type Service struct {
-	mu           sync.Mutex
-	sshConfig    string // optional override for tests; defaults to ~/.ssh/config
-	ctlDir       string
-	ctlMu        sync.Mutex
-	connected    map[string]*HostConnectionInfo
-	logStreams   map[string]context.CancelFunc
-	logEmit      func(DockerLogEvent)
+	mu         sync.Mutex
+	sshConfig  string // optional override for tests; defaults to ~/.ssh/config
+	ctlDir     string
+	ctlMu      sync.Mutex
+	connected  map[string]*HostConnectionInfo
+	logStreams map[string]context.CancelFunc
+	logEmit    func(DockerLogEvent)
 }
 
 // NewService constructs a Remote Service.

@@ -69,21 +69,33 @@
 
       <div class="body">
         {#if ide.gitRemotes.length === 0}
-          <div class="empty">No remotes configured yet. Add one below (e.g. <code>origin</code>).</div>
+          <div class="empty">
+            No remotes configured yet. Add one below (e.g. <code>origin</code>).
+          </div>
         {:else}
           <div class="remote-list">
             {#each ide.gitRemotes as r (r.name)}
               <div class="remote-row">
                 {#if editingName === r.name}
                   <input class="in-name" bind:value={editNewName} placeholder="origin" />
-                  <input class="in-url" bind:value={editURL} placeholder="git@github.com:user/repo.git" />
-                  <button type="button" class="btn primary" onclick={() => void saveEdit(r.name)}>Save</button>
-                  <button type="button" class="btn" onclick={() => (editingName = null)}>Cancel</button>
+                  <input
+                    class="in-url"
+                    bind:value={editURL}
+                    placeholder="git@github.com:user/repo.git"
+                  />
+                  <button type="button" class="btn primary" onclick={() => void saveEdit(r.name)}>
+                    Save
+                  </button>
+                  <button type="button" class="btn" onclick={() => (editingName = null)}>
+                    Cancel
+                  </button>
                 {:else}
                   <span class="r-name">{r.name}</span>
                   <span class="r-url" title={r.fetchUrl}>{r.fetchUrl}</span>
                   <div class="r-acts">
-                    <button type="button" class="btn" onclick={() => startEdit(r.name, r.fetchUrl)}>Edit</button>
+                    <button type="button" class="btn" onclick={() => startEdit(r.name, r.fetchUrl)}>
+                      Edit
+                    </button>
                     <button
                       type="button"
                       class="btn danger"

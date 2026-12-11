@@ -243,9 +243,10 @@ func resolvePythonChain(
 }
 
 // findPythonAssignedType extracts `ClassName` from lines like:
-//   `features = Features()`
-//   `self.document_hub = DocumentHubService(...)`
-//   `document_hub: DocumentHubService = ...`
+//
+//	`features = Features()`
+//	`self.document_hub = DocumentHubService(...)`
+//	`document_hub: DocumentHubService = ...`
 func findPythonAssignedType(filePath, varName string) string {
 	data, err := os.ReadFile(filePath)
 	if err != nil {

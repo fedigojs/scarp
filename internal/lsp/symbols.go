@@ -21,23 +21,23 @@ type NavigateResult struct {
 }
 
 var skipNavDirs = map[string]bool{
-	".git":         true,
-	"node_modules": true,
-	"dist":         true,
-	"build":        true,
-	"bin":          true,
-	"out":          true,
-	"target":       true,
-	".venv":        true,
-	"venv":         true,
-	"__pycache__":  true,
+	".git":          true,
+	"node_modules":  true,
+	"dist":          true,
+	"build":         true,
+	"bin":           true,
+	"out":           true,
+	"target":        true,
+	".venv":         true,
+	"venv":          true,
+	"__pycache__":   true,
 	".pytest_cache": true,
-	".mypy_cache":  true,
-	".next":        true,
-	".svelte-kit":  true,
-	".idea":        true,
-	".task":        true,
-	"vendor":       true,
+	".mypy_cache":   true,
+	".next":         true,
+	".svelte-kit":   true,
+	".idea":         true,
+	".task":         true,
+	"vendor":        true,
 }
 
 var navKeywords = map[string]bool{
@@ -58,12 +58,13 @@ var navKeywords = map[string]bool{
 }
 
 // NavigateSymbol performs "Go to Declaration" at 0-based (line0, char0):
-// 1. Tries running LSP textDocument/definition first.
-// 2. Traces full qualifier chains (`a.b.c.symbol`) & imports of the current file
-//    (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
-//    directly to the root file where the symbol is defined!
-// 3. Checks local declaration in the same file (ONLY for unqualified or self/this calls!).
-// 4. Falls back to workspace-wide symbol resolution weighted heavily by chain segments (e.g. `features`/`document_hub`).
+//  1. Tries running LSP textDocument/definition first.
+//  2. Traces full qualifier chains (`a.b.c.symbol`) & imports of the current file
+//     (Python, TS/JS/Svelte with tsconfig aliases & re-exports, Go with go.mod & package files)
+//     directly to the root file where the symbol is defined!
+//  3. Checks local declaration in the same file (ONLY for unqualified or self/this calls!).
+//  4. Falls back to workspace-wide symbol resolution weighted heavily by chain segments (e.g. `features`/`document_hub`).
+//
 // If the cursor is already on the symbol's own declaration, returns Usages instead.
 func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath string, line0 int, char0 int) (*NavigateResult, error) {
 	symbol, chain, currentLine := extractSymbolAndChainAt(filePath, line0, char0)

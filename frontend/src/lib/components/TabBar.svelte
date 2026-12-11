@@ -3,13 +3,17 @@
   import FileIcon from "./FileIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
-  let breadcrumbs = $derived(
-    ide.activeTab ? ide.activeTab.relPath.split("/") : []
-  );
+  let breadcrumbs = $derived(ide.activeTab ? ide.activeTab.relPath.split("/") : []);
   let showingEditor = $derived(!!ide.activeTab && !ide.activeDiff && !ide.activeConflict);
   let tabCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
-  function openTabMenu(e: MouseEvent, tabId: string, relPath: string, pinned: boolean, isDiff: boolean) {
+  function openTabMenu(
+    e: MouseEvent,
+    tabId: string,
+    relPath: string,
+    pinned: boolean,
+    isDiff: boolean,
+  ) {
     e.preventDefault();
     tabCtx = {
       x: e.clientX,
@@ -77,7 +81,9 @@
           role="tab"
           aria-selected={active}
           tabindex="0"
-          title={tab.diffTab ? `Diff: ${tab.relPath} (${tab.diffTab.diff.oldLabel} → ${tab.diffTab.diff.newLabel})` : tab.relPath}
+          title={tab.diffTab
+            ? `Diff: ${tab.relPath} (${tab.diffTab.diff.oldLabel} → ${tab.diffTab.diff.newLabel})`
+            : tab.relPath}
           onclick={() => {
             if (ide.activeTabId !== tab.id) {
               void ide.handleFocusLossAutoSave();
@@ -103,7 +109,9 @@
           {/if}
           <FileIcon name={tab.name} size={15} />
           {#if tab.remoteHost && tab.remoteHost !== "__ssh_config__" && ide.activeProject?.remoteHost !== tab.remoteHost}
-            <span class="remote-pill" title={`Remote SSH: ${tab.remoteHost}`}>{tab.remoteHost}</span>
+            <span class="remote-pill" title={`Remote SSH: ${tab.remoteHost}`}>
+              {tab.remoteHost}
+            </span>
           {/if}
           <span class="label">{tab.name}</span>
           {#if tab.dirty}
@@ -119,8 +127,16 @@
                 ide.togglePinTab(tab.id);
               }}
             >
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
-                <path d="M9.8 1.6a.6.6 0 0 1 .85 0l3.75 3.75a.6.6 0 0 1 0 .85l-.5.5a1.6 1.6 0 0 1-1.6.4l-2 2.3.3 2.4a.6.6 0 0 1-.17.5l-.6.6a.6.6 0 0 1-.85 0L6.5 10.4l-3.4 3.4a.5.5 0 0 1-.7-.7l3.4-3.4-2.5-2.5a.6.6 0 0 1 0-.85l.6-.6a.6.6 0 0 1 .5-.17l2.4.3 2.3-2a1.6 1.6 0 0 1 .4-1.6l.5-.5Z" />
+              <svg
+                viewBox="0 0 16 16"
+                width="12"
+                height="12"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  d="M9.8 1.6a.6.6 0 0 1 .85 0l3.75 3.75a.6.6 0 0 1 0 .85l-.5.5a1.6 1.6 0 0 1-1.6.4l-2 2.3.3 2.4a.6.6 0 0 1-.17.5l-.6.6a.6.6 0 0 1-.85 0L6.5 10.4l-3.4 3.4a.5.5 0 0 1-.7-.7l3.4-3.4-2.5-2.5a.6.6 0 0 1 0-.85l.6-.6a.6.6 0 0 1 .5-.17l2.4.3 2.3-2a1.6 1.6 0 0 1 .4-1.6l.5-.5Z"
+                />
               </svg>
             </button>
           {:else}
@@ -199,7 +215,9 @@
           <span>File changed on disk while you had unsaved edits.</span>
           <div class="banner-actions">
             <button type="button" onclick={() => ide.reloadTab(ide.activeTab!.id)}>Reload</button>
-            <button type="button" class="primary" onclick={() => ide.saveActiveTab()}>Overwrite</button>
+            <button type="button" class="primary" onclick={() => ide.saveActiveTab()}>
+              Overwrite
+            </button>
           </div>
         </div>
       {/if}
@@ -208,12 +226,7 @@
 {/if}
 
 {#if tabCtx}
-  <ContextMenu
-    x={tabCtx.x}
-    y={tabCtx.y}
-    items={tabCtx.items}
-    onClose={() => (tabCtx = null)}
-  />
+  <ContextMenu x={tabCtx.x} y={tabCtx.y} items={tabCtx.items} onClose={() => (tabCtx = null)} />
 {/if}
 
 <style>
@@ -266,7 +279,9 @@
     cursor: pointer;
     position: relative;
     flex-shrink: 0;
-    transition: background 0.1s, color 0.1s;
+    transition:
+      background 0.1s,
+      color 0.1s;
   }
 
   .tabs.multi-row .tab {

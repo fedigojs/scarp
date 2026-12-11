@@ -51,16 +51,38 @@
     try {
       const resp: SearchResponse | null =
         project.remoteHost && project.remoteRoot
-          ? await RemoteService.SearchRemoteInProject(project.remoteHost, project.remoteRoot, QUERY, true, true, "", 1000)
-          : await WorkspaceService.SearchInWorkspace(project.info.root, QUERY, true, true, "", 3000);
+          ? await RemoteService.SearchRemoteInProject(
+              project.remoteHost,
+              project.remoteRoot,
+              QUERY,
+              true,
+              true,
+              "",
+              1000,
+            )
+          : await WorkspaceService.SearchInWorkspace(
+              project.info.root,
+              QUERY,
+              true,
+              true,
+              "",
+              3000,
+            );
       truncated = !!resp?.truncated;
       files = (resp?.files ?? []).map((f) => ({
         path: f.path,
         relPath: f.relPath,
         name: f.name,
         items: (f.matches ?? []).map((m) => {
-          const tag = (m.lineText.slice(m.matchStart, m.matchEnd).match(TAG_RE)?.[1] ?? "TODO") as Tag;
-          return { path: f.path, line: m.line, col: m.col, tag, text: cleanText(m.lineText, m.matchStart) };
+          const tag = (m.lineText.slice(m.matchStart, m.matchEnd).match(TAG_RE)?.[1] ??
+            "TODO") as Tag;
+          return {
+            path: f.path,
+            line: m.line,
+            col: m.col,
+            tag,
+            text: cleanText(m.lineText, m.matchStart),
+          };
         }),
       }));
     } catch (err) {
@@ -86,7 +108,7 @@
       const items = f.items.filter(
         (it) =>
           activeTags.has(it.tag) &&
-          (!q || it.text.toLowerCase().includes(q) || f.relPath.toLowerCase().includes(q))
+          (!q || it.text.toLowerCase().includes(q) || f.relPath.toLowerCase().includes(q)),
       );
       if (items.length) out.push({ ...f, items });
     }
@@ -134,7 +156,15 @@
     <span class="summary">
       {#if busy}Scanning…{:else}{totalVisible} items{truncated ? " (truncated)" : ""}{/if}
     </span>
-    <button type="button" class="rescan" onclick={() => void scan()} disabled={busy} title="Rescan project">⟳</button>
+    <button
+      type="button"
+      class="rescan"
+      onclick={() => void scan()}
+      disabled={busy}
+      title="Rescan project"
+    >
+      ⟳
+    </button>
   </div>
 
   <div class="list">
@@ -155,9 +185,15 @@
         </button>
         {#if !collapsed.has(f.path)}
           {#each f.items as it (`${it.line}:${it.col}`)}
-            <button type="button" class="item" onclick={() => void ide.openFileAt(it.path, it.line, it.col)}>
+            <button
+              type="button"
+              class="item"
+              onclick={() => void ide.openFileAt(it.path, it.line, it.col)}
+            >
               <span class="badge tag-{it.tag.toLowerCase()}">{it.tag}</span>
-              <span class="text">{it.text.replace(TAG_RE, "").replace(/^[\s:(\-]+/, "") || it.tag}</span>
+              <span class="text">
+                {it.text.replace(TAG_RE, "").replace(/^[\s:(\-]+/, "") || it.tag}
+              </span>
               <span class="ln">:{it.line}</span>
             </button>
           {/each}

@@ -113,17 +113,24 @@
             </span>
           {:else}
             {#if b.ahead > 0}
-              <span class="trk out" title={`${b.ahead} outgoing commit(s) to push`}>↗{b.ahead}</span>
+              <span class="trk out" title={`${b.ahead} outgoing commit(s) to push`}>
+                ↗{b.ahead}
+              </span>
             {/if}
             {#if b.behind > 0}
-              <span class="trk in" title={`${b.behind} incoming commit(s) to pull`}>↙{b.behind}</span>
+              <span class="trk in" title={`${b.behind} incoming commit(s) to pull`}>
+                ↙{b.behind}
+              </span>
             {/if}
           {/if}
           {#if !b.isCurrent}
             {#if b.mergedIntoHead}
               <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
             {:else if b.aheadOfHead > 0}
-              <span class="m-badge unmerged" title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}>
+              <span
+                class="m-badge unmerged"
+                title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}
+              >
                 +{b.aheadOfHead}
               </span>
             {/if}

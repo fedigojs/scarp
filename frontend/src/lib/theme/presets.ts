@@ -65,7 +65,12 @@ export interface ThemePreset {
   syntax: ThemeSyntax;
 }
 
-function syntaxFrom(h: ThemeHues, comment: string, fg: string, extra: Partial<ThemeSyntax> = {}): ThemeSyntax {
+function syntaxFrom(
+  h: ThemeHues,
+  comment: string,
+  fg: string,
+  extra: Partial<ThemeSyntax> = {},
+): ThemeSyntax {
   return {
     keyword: h.purple,
     func: h.blue,
