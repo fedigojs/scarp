@@ -554,6 +554,7 @@ class IDEStore {
   updateProgress = $state<UpdateProgressEvent | null>(null);
   private lastNotifiedUpdateVer = "";
   private updatePollTimer: ReturnType<typeof setInterval> | null = null;
+  private ciPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   // Built-in Test Runner state
   testsByFile = $state<Record<string, TestItem[]>>({});
@@ -2629,6 +2630,7 @@ class IDEStore {
   async refreshGit() {
     if (!this.activeProject) return;
     await this.refreshGitFor(this.activeProject);
+    void this.refreshCIStatusFor(this.activeProject, true);
   }
 
   private async refreshGitFor(project: ProjectSession) {
@@ -2807,9 +2809,31 @@ class IDEStore {
 
   async refreshCIStatusFor(project: ProjectSession, force = false) {
     if (!project || project.remoteHost || !project.gitStatus?.isRepo) return;
+    const key = project.info.root;
+    const prevTimer = this.ciPollTimers.get(key);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      this.ciPollTimers.delete(key);
+    }
     try {
-      const ci = await GitService.GetCIStatus(project.info.root, force);
-      if (ci) project.ciStatus = ci;
+      const ci = await GitService.GetCIStatus(key, force);
+      if (!ci) return;
+      project.ciStatus = ci;
+
+      // If any workflow run is still in progress/queued, auto-poll every 12s until it finishes.
+      const hasPending =
+        Object.values(ci.byBranch ?? {}).some((c) => c?.status === "pending") ||
+        Object.values(ci.byCommit ?? {}).some((c) => c?.status === "pending");
+      if (hasPending && this.projects.some((p) => p.info.root === key)) {
+        const timer = setTimeout(() => {
+          this.ciPollTimers.delete(key);
+          const stillOpen = this.projects.find((p) => p.info.root === key);
+          if (stillOpen) {
+            void this.refreshCIStatusFor(stillOpen, true);
+          }
+        }, 12_000);
+        this.ciPollTimers.set(key, timer);
+      }
     } catch {
       // ignore offline / rate-limit errors silently
     }
