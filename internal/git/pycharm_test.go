@@ -9,7 +9,7 @@ import (
 func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 	// Create a bare remote repo + a working clone so we can test real pushed vs unpushed tracking!
 	bare := t.TempDir()
-	if _, err := runGitOK(bare, "init", "--bare"); err != nil {
+	if _, err := runGitOK(bare, "init", "--bare", "-b", "main"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -140,7 +140,7 @@ func TestPyCharmGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 
 func TestUpdateNonCurrentBranchWithoutCheckout(t *testing.T) {
 	bare := t.TempDir()
-	if _, err := runGitOK(bare, "init", "--bare"); err != nil {
+	if _, err := runGitOK(bare, "init", "--bare", "-b", "main"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -158,7 +158,7 @@ func TestUpdateNonCurrentBranchWithoutCheckout(t *testing.T) {
 
 	// Create a second clone, commit c2 on main, and push to origin
 	repo2 := t.TempDir()
-	if _, err := runGitOK(repo2, "clone", bare, "."); err != nil {
+	if _, err := runGitOK(repo2, "clone", "-b", "main", bare, "."); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = runGitOK(repo2, "config", "user.name", "Test")

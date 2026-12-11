@@ -548,6 +548,8 @@ class IDEStore {
   updateChecking = $state<boolean>(false);
   updateInstalling = $state<boolean>(false);
   updateProgress = $state<UpdateProgressEvent | null>(null);
+  private lastNotifiedUpdateVer = "";
+  private updatePollTimer: ReturnType<typeof setInterval> | null = null;
 
   // Built-in Test Runner state
   testsByFile = $state<Record<string, TestItem[]>>({});
@@ -1033,6 +1035,10 @@ class IDEStore {
       setTimeout(() => {
         void this.checkForUpdates(true);
       }, 4500);
+      if (this.updatePollTimer) clearInterval(this.updatePollTimer);
+      this.updatePollTimer = setInterval(() => {
+        void this.checkForUpdates(true);
+      }, 15 * 60 * 1000);
       this.defaultFolder = defDir || "";
       if (loadedSettings) {
         this.applySettingsLocally(loadedSettings);
@@ -5678,24 +5684,29 @@ class IDEStore {
       this.updateInfo = info;
       this.appVersion = info.currentVersion || this.appVersion;
       if (info.available) {
-        const actions: NotificationAction[] = [];
-        if (info.canSelfUpdate) {
+        const shouldNotify = !silent || this.lastNotifiedUpdateVer !== info.latestVersion;
+        if (shouldNotify) {
+          this.lastNotifiedUpdateVer = info.latestVersion;
+          const actions: NotificationAction[] = [];
+          if (info.canSelfUpdate) {
+            actions.push({
+              label: "Update & Restart",
+              run: () => void this.installAvailableUpdate(),
+            });
+          }
           actions.push({
-            label: "Update & Restart",
-            run: () => void this.installAvailableUpdate(),
+            label: "View in Settings",
+            run: () => this.openSettings("interface"),
+          });
+          this.pushNotification({
+            type: "info",
+            title: `Scarp v${info.latestVersion} Available`,
+            body: `You are running v${info.currentVersion}. Click Update & Restart to install automatically.`,
+            group: "Updates",
+            sticky: true,
+            actions,
           });
         }
-        actions.push({
-          label: "View in Settings",
-          run: () => this.openSettings("interface"),
-        });
-        this.pushNotification({
-          type: "info",
-          title: `Scarp v${info.latestVersion} Available`,
-          body: `You are running v${info.currentVersion}. Click Update & Restart to install automatically.`,
-          group: "Updates",
-          actions,
-        });
       } else if (!silent) {
         this.pushNotification({
           type: "success",
