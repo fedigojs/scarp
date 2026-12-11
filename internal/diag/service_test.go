@@ -27,15 +27,16 @@ func TestParseProcessTableAndSubtreeRSS(t *testing.T) {
 	}
 
 	accounted := map[int]bool{100: true}
-	lspRSS := subtreeRSS(102, procs, accounted)
+	rss := func(pid int) int64 { return procs[pid].rssBytes }
+	lspRSS := subtreeRSS(102, procs, accounted, rss)
 	if lspRSS != (61440+20480)*1024 {
 		t.Fatalf("unexpected lspRSS: %d", lspRSS)
 	}
-	termRSS := subtreeRSS(104, procs, accounted)
+	termRSS := subtreeRSS(104, procs, accounted, rss)
 	if termRSS != 10240*1024 {
 		t.Fatalf("unexpected termRSS: %d", termRSS)
 	}
-	webRSS := unaccountedChildrenRSS(100, procs, accounted)
+	webRSS := unaccountedChildrenRSS(100, procs, accounted, rss)
 	if webRSS != 81920*1024 {
 		t.Fatalf("unexpected webViewRSS: %d", webRSS)
 	}

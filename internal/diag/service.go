@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"scarp/internal/history"
@@ -64,18 +66,34 @@ type CacheItem struct {
 	Clearable bool   `json:"clearable"`
 }
 
+// HelperProcUsage describes one process that works for Scarp, such as a WebKit helper.
+type HelperProcUsage struct {
+	Name  string `json:"name"`
+	PID   int    `json:"pid"`
+	Bytes int64  `json:"bytes"`
+}
+
 // AppMemorySummary captures total process-tree RAM and Go runtime memory stats.
+//
+// On macOS every process is measured by its physical footprint, the figure Activity
+// Monitor shows; elsewhere by RSS. Metric says which one was used.
 type AppMemorySummary struct {
-	MainPID          int   `json:"mainPid"`
-	MainProcessBytes int64 `json:"mainProcessBytes"`
-	WebViewBytes     int64 `json:"webViewBytes"`
-	LSPServersBytes  int64 `json:"lspServersBytes"`
-	TerminalsBytes   int64 `json:"terminalsBytes"`
-	TotalAppBytes    int64 `json:"totalAppBytes"`
-	GoHeapAllocBytes int64 `json:"goHeapAllocBytes"`
-	GoHeapInuseBytes int64 `json:"goHeapInuseBytes"`
-	GoSysBytes       int64 `json:"goSysBytes"`
-	Goroutines       int   `json:"goroutines"`
+	Metric           string            `json:"metric"`
+	MainPID          int               `json:"mainPid"`
+	MainProcessBytes int64             `json:"mainProcessBytes"`
+	WebViewBytes     int64             `json:"webViewBytes"`
+	WebViewProcesses []HelperProcUsage `json:"webViewProcesses"`
+	LSPServersBytes  int64             `json:"lspServersBytes"`
+	TerminalsBytes   int64             `json:"terminalsBytes"`
+	TotalAppBytes    int64             `json:"totalAppBytes"`
+	GoHeapAllocBytes int64             `json:"goHeapAllocBytes"`
+	GoHeapInuseBytes int64             `json:"goHeapInuseBytes"`
+	GoSysBytes       int64             `json:"goSysBytes"`
+	// GoRetainedBytes is memory the Go runtime holds from the OS (Sys minus pages already returned).
+	GoRetainedBytes int64 `json:"goRetainedBytes"`
+	// GoMemoryLimitBytes is the soft limit set with GOMEMLIMIT / debug.SetMemoryLimit.
+	GoMemoryLimitBytes int64 `json:"goMemoryLimitBytes"`
+	Goroutines         int   `json:"goroutines"`
 }
 
 // ResourceUsage is the complete real-time memory and disk storage snapshot for Scarp.
@@ -98,7 +116,23 @@ type Service struct {
 	hist  *history.Service
 	term  *terminal.Service
 	tools *tools.Service
+
+	diskMu sync.Mutex
+	disk   *diskSnapshot
 }
+
+// diskSnapshot holds the on-disk sizes, which need directory walks: the status bar
+// polls usage every few seconds, while these sizes change rarely.
+type diskSnapshot struct {
+	at          time.Time
+	projectHist map[string][2]int64 // root -> {bytes, snapshots}
+	totalBytes  int64
+	totalSnaps  int
+	histBaseDir string
+	caches      []CacheItem
+}
+
+const diskSnapshotTTL = 30 * time.Second
 
 // NewService creates a Diagnostics Service wired to the live IDE subsystems.
 func NewService(ws *workspace.Service, lspSvc *lsp.Service, histSvc *history.Service, termSvc *terminal.Service, toolsSvc *tools.Service) *Service {
@@ -116,6 +150,7 @@ func NewService(ws *workspace.Service, lspSvc *lsp.Service, histSvc *history.Ser
 func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 	procs := snapshotProcessTable()
 	mainPID := os.Getpid()
+	measure, metric := processMeter(procs)
 
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
@@ -128,7 +163,7 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 	var totalLSPRam int64
 	if s.lsp != nil {
 		for _, srv := range s.lsp.SnapshotRunningServers() {
-			rss := subtreeRSS(srv.PID, procs, accounted)
+			rss := subtreeRSS(srv.PID, procs, accounted, measure)
 			totalLSPRam += rss
 			lspRamByRoot[srv.WorkspaceRoot] += rss
 			lspByRoot[srv.WorkspaceRoot] = append(lspByRoot[srv.WorkspaceRoot], LSPProcUsage{
@@ -144,7 +179,7 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 	var totalTermRam int64
 	if s.term != nil {
 		for _, sess := range s.term.SnapshotRunningSessions() {
-			rss := subtreeRSS(sess.PID, procs, accounted)
+			rss := subtreeRSS(sess.PID, procs, accounted, measure)
 			totalTermRam += rss
 			termList = append(termList, TerminalProcUsage{
 				ID:       sess.ID,
@@ -156,18 +191,29 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 		}
 	}
 
-	// 3. Measure main Scarp process + remaining child processes (WebKit / helpers).
-	var mainRSS int64
-	if p, ok := procs[mainPID]; ok {
-		mainRSS = p.rssBytes
+	// 3. Measure main Scarp process + remaining child processes + the WebKit helpers
+	// macOS attributes to Scarp (they are spawned by launchd, not by Scarp).
+	mainRSS := measure(mainPID)
+	webViewRSS := unaccountedChildrenRSS(mainPID, procs, accounted, measure)
+	var webViewProcs []HelperProcUsage
+	for _, pid := range helperProcesses(mainPID) {
+		if accounted[pid] {
+			continue
+		}
+		accounted[pid] = true
+		b := measure(pid)
+		webViewRSS += b
+		webViewProcs = append(webViewProcs, HelperProcUsage{Name: helperName(procs[pid].comm), PID: pid, Bytes: b})
 	}
-	webViewRSS := unaccountedChildrenRSS(mainPID, procs, accounted)
+	sort.Slice(webViewProcs, func(i, j int) bool { return webViewProcs[i].Bytes > webViewProcs[j].Bytes })
 
 	// 4. Snapshot symbol index memory per workspace.
 	indexMem := map[string]lsp.IndexMemoryInfo{}
 	if s.lsp != nil {
 		indexMem = s.lsp.SnapshotIndexMemory()
 	}
+
+	disk := s.diskUsage()
 
 	// 5. Build per-open-project breakdown.
 	var projects []ProjectResourceUsage
@@ -191,8 +237,11 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 
 				var histBytes int64
 				var histSnaps int
-				if s.hist != nil {
+				if h, ok := disk.projectHist[cleanRoot]; ok {
+					histBytes, histSnaps = h[0], int(h[1])
+				} else if s.hist != nil {
 					histBytes, histSnaps = s.hist.ProjectDiskUsage(cleanRoot)
+					disk.projectHist[cleanRoot] = [2]int64{histBytes, int64(histSnaps)}
 				}
 				openHistoryBytes += histBytes
 				openHistorySnaps += histSnaps
@@ -221,18 +270,11 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 		}
 	}
 
-	// 6. Measure on-disk application cache & storage.
-	var totalHistBytes int64
-	var totalHistSnaps int
-	histBaseDir := ""
-	if s.hist != nil {
-		histBaseDir = s.hist.BaseDir()
-		totalHistBytes, totalHistSnaps = s.hist.TotalDiskUsage()
-	}
-	closedHistBytes := maxInt64(0, totalHistBytes-openHistoryBytes)
-	closedHistSnaps := maxInt(0, totalHistSnaps-openHistorySnaps)
+	// 6. On-disk application cache & storage (cached, see diskSnapshot).
+	closedHistBytes := maxInt64(0, disk.totalBytes-openHistoryBytes)
+	closedHistSnaps := maxInt(0, disk.totalSnaps-openHistorySnaps)
 
-	caches := s.collectCaches(histBaseDir, totalHistBytes, totalHistSnaps)
+	caches := disk.caches
 	var totalDisk int64
 	for _, c := range caches {
 		totalDisk += c.Bytes
@@ -241,16 +283,25 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 	return &ResourceUsage{
 		CollectedAtUnix: time.Now().Unix(),
 		Memory: AppMemorySummary{
+			Metric:           metric,
 			MainPID:          mainPID,
 			MainProcessBytes: mainRSS,
 			WebViewBytes:     webViewRSS,
+			WebViewProcesses: webViewProcs,
 			LSPServersBytes:  totalLSPRam,
 			TerminalsBytes:   totalTermRam,
 			TotalAppBytes:    mainRSS + webViewRSS + totalLSPRam + totalTermRam,
 			GoHeapAllocBytes: int64(ms.HeapAlloc),
 			GoHeapInuseBytes: int64(ms.HeapInuse),
 			GoSysBytes:       int64(ms.Sys),
-			Goroutines:       runtime.NumGoroutine(),
+			GoRetainedBytes:  int64(ms.Sys - ms.HeapReleased),
+			GoMemoryLimitBytes: func() int64 {
+				if l := debug.SetMemoryLimit(-1); l != math.MaxInt64 {
+					return l
+				}
+				return 0
+			}(),
+			Goroutines: runtime.NumGoroutine(),
 		},
 		Projects:              projects,
 		Terminals:             termList,
@@ -266,6 +317,7 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 func (s *Service) RunGC() (*ResourceUsage, error) {
 	runtime.GC()
 	debug.FreeOSMemory()
+	s.invalidateDisk()
 	return s.GetResourceUsage()
 }
 
@@ -276,6 +328,7 @@ func (s *Service) ClearProjectHistory(workspaceRoot string) (*ResourceUsage, err
 			return nil, err
 		}
 	}
+	s.invalidateDisk()
 	return s.GetResourceUsage()
 }
 
@@ -286,6 +339,7 @@ func (s *Service) ClearAllHistory() (*ResourceUsage, error) {
 			return nil, err
 		}
 	}
+	s.invalidateDisk()
 	return s.GetResourceUsage()
 }
 
@@ -296,6 +350,7 @@ func (s *Service) ClearProjectIndex(workspaceRoot string) (*ResourceUsage, error
 	}
 	runtime.GC()
 	debug.FreeOSMemory()
+	s.invalidateDisk()
 	return s.GetResourceUsage()
 }
 
@@ -304,6 +359,7 @@ func (s *Service) ClearWebKitCache() (*ResourceUsage, error) {
 	for _, p := range webKitCacheDirs() {
 		_ = os.RemoveAll(p)
 	}
+	s.invalidateDisk()
 	return s.GetResourceUsage()
 }
 
@@ -314,6 +370,7 @@ func (s *Service) ClearManagedTools() (*ResourceUsage, error) {
 			return nil, err
 		}
 	}
+	s.invalidateDisk()
 	return s.GetResourceUsage()
 }
 
@@ -508,7 +565,7 @@ func buildChildrenMap(procs map[int]procEntry) map[int][]int {
 	return children
 }
 
-func subtreeRSS(rootPID int, procs map[int]procEntry, accounted map[int]bool) int64 {
+func subtreeRSS(rootPID int, procs map[int]procEntry, accounted map[int]bool, measure func(int) int64) int64 {
 	if rootPID <= 0 {
 		return 0
 	}
@@ -522,8 +579,8 @@ func subtreeRSS(rootPID int, procs map[int]procEntry, accounted map[int]bool) in
 			continue
 		}
 		accounted[cur] = true
-		if entry, ok := procs[cur]; ok {
-			sum += entry.rssBytes
+		if _, ok := procs[cur]; ok {
+			sum += measure(cur)
 		}
 		for _, ch := range children[cur] {
 			if !accounted[ch] {
@@ -534,7 +591,7 @@ func subtreeRSS(rootPID int, procs map[int]procEntry, accounted map[int]bool) in
 	return sum
 }
 
-func unaccountedChildrenRSS(rootPID int, procs map[int]procEntry, accounted map[int]bool) int64 {
+func unaccountedChildrenRSS(rootPID int, procs map[int]procEntry, accounted map[int]bool, measure func(int) int64) int64 {
 	children := buildChildrenMap(procs)
 	var sum int64
 	stack := append([]int{}, children[rootPID]...)
@@ -545,8 +602,8 @@ func unaccountedChildrenRSS(rootPID int, procs map[int]procEntry, accounted map[
 			continue
 		}
 		accounted[cur] = true
-		if entry, ok := procs[cur]; ok {
-			sum += entry.rssBytes
+		if _, ok := procs[cur]; ok {
+			sum += measure(cur)
 		}
 		for _, ch := range children[cur] {
 			if !accounted[ch] {
@@ -569,4 +626,51 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// processMeter returns how to measure one process: physical footprint where the OS
+// reports it (macOS), RSS from the ps table otherwise.
+func processMeter(procs map[int]procEntry) (func(int) int64, string) {
+	if physFootprint(os.Getpid()) > 0 {
+		return func(pid int) int64 {
+			if b := physFootprint(pid); b >= 0 {
+				return b
+			}
+			return procs[pid].rssBytes
+		}, "footprint"
+	}
+	return func(pid int) int64 { return procs[pid].rssBytes }, "rss"
+}
+
+// helperName turns an executable path such as
+// .../com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent into "WebContent".
+func helperName(comm string) string {
+	name := filepath.Base(comm)
+	name = strings.TrimPrefix(name, "com.apple.WebKit.")
+	if name == "" || name == "." {
+		return "helper"
+	}
+	return name
+}
+
+func (s *Service) diskUsage() *diskSnapshot {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	if s.disk != nil && time.Since(s.disk.at) < diskSnapshotTTL {
+		return s.disk
+	}
+	d := &diskSnapshot{at: time.Now(), projectHist: map[string][2]int64{}}
+	if s.hist != nil {
+		d.histBaseDir = s.hist.BaseDir()
+		d.totalBytes, d.totalSnaps = s.hist.TotalDiskUsage()
+	}
+	d.caches = s.collectCaches(d.histBaseDir, d.totalBytes, d.totalSnaps)
+	s.disk = d
+	return d
+}
+
+func (s *Service) invalidateDisk() {
+	s.diskMu.Lock()
+	s.disk = nil
+	s.diskMu.Unlock()
 }

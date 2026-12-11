@@ -3,17 +3,32 @@
 
 /**
  * AppMemorySummary captures total process-tree RAM and Go runtime memory stats.
+ * 
+ * On macOS every process is measured by its physical footprint, the figure Activity
+ * Monitor shows; elsewhere by RSS. Metric says which one was used.
  */
 export interface AppMemorySummary {
+    "metric": string;
     "mainPid": number;
     "mainProcessBytes": number;
     "webViewBytes": number;
+    "webViewProcesses": HelperProcUsage[] | null;
     "lspServersBytes": number;
     "terminalsBytes": number;
     "totalAppBytes": number;
     "goHeapAllocBytes": number;
     "goHeapInuseBytes": number;
     "goSysBytes": number;
+
+    /**
+     * GoRetainedBytes is memory the Go runtime holds from the OS (Sys minus pages already returned).
+     */
+    "goRetainedBytes": number;
+
+    /**
+     * GoMemoryLimitBytes is the soft limit set with GOMEMLIMIT / debug.SetMemoryLimit.
+     */
+    "goMemoryLimitBytes": number;
     "goroutines": number;
 }
 
@@ -27,6 +42,15 @@ export interface CacheItem {
     "bytes": number;
     "fileCount": number;
     "clearable": boolean;
+}
+
+/**
+ * HelperProcUsage describes one process that works for Scarp, such as a WebKit helper.
+ */
+export interface HelperProcUsage {
+    "name": string;
+    "pid": number;
+    "bytes": number;
 }
 
 /**

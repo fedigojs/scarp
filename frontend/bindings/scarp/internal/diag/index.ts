@@ -9,6 +9,7 @@ export {
 export type {
     AppMemorySummary,
     CacheItem,
+    HelperProcUsage,
     LSPProcUsage,
     ProjectResourceUsage,
     ResourceUsage,

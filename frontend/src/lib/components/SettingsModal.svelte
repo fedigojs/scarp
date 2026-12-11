@@ -1225,15 +1225,20 @@
 
               <div class="kpi-grid">
                 <div class="kpi-card">
-                  <div class="kpi-lbl">Total App RAM (RSS)</div>
+                  <div class="kpi-lbl">
+                    Total App RAM ({mem.metric === "footprint" ? "Footprint" : "RSS"})
+                  </div>
                   <div class="kpi-val">{formatBytes(mem.totalAppBytes)}</div>
-                  <div class="kpi-sub">PID {mem.mainPid} · {mem.goroutines} goroutines</div>
+                  <div class="kpi-sub">
+                    PID {mem.mainPid} · {mem.goroutines} goroutines · incl. WebView
+                  </div>
                 </div>
                 <div class="kpi-card">
                   <div class="kpi-lbl">Go Heap / Allocated</div>
                   <div class="kpi-val">{formatBytes(mem.goHeapAllocBytes)}</div>
                   <div class="kpi-sub">
-                    Inuse {formatBytes(mem.goHeapInuseBytes)} · Sys {formatBytes(mem.goSysBytes)}
+                    Held from OS {formatBytes(mem.goRetainedBytes)}{#if mem.goMemoryLimitBytes > 0}
+                      · limit {formatBytes(mem.goMemoryLimitBytes)}{/if}
                   </div>
                 </div>
                 <div class="kpi-card">
@@ -1275,7 +1280,11 @@
                     <i class="lg-dot seg-core"></i>Scarp Core:
                     <strong>{formatBytes(mem.mainProcessBytes)}</strong>
                   </span>
-                  <span>
+                  <span
+                    title={(mem.webViewProcesses ?? [])
+                      .map((p) => `${p.name} (PID ${p.pid}): ${formatBytes(p.bytes)}`)
+                      .join("\n")}
+                  >
                     <i class="lg-dot seg-web"></i>WebView:
                     <strong>{formatBytes(mem.webViewBytes)}</strong>
                   </span>
