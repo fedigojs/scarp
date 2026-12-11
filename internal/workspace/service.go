@@ -1165,7 +1165,7 @@ func DetectLanguage(filePath string) string {
 		return "xml"
 	case ".svg":
 		return "svg"
-	case ".puml", ".plantuml", ".pu", ".iuml", ".wsd":
+	case ".puml", ".plantuml", ".pu", ".iuml", ".wsd", ".dot", ".gv":
 		return "plantuml"
 	case ".mmd", ".mermaid":
 		return "mermaid"

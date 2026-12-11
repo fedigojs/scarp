@@ -105,6 +105,54 @@ func (s *Service) RenderPlantUML(workspaceRoot string, filePath string, source s
 		}
 	}
 
+	// Detect Graphviz DOT diagrams (`@startdot ... @enddot` or standalone `.dot`/`.gv` files).
+	// PlantUML 1.2025+ suppresses `@startdot` by default, so we render DOT directly via Graphviz `dot`
+	// (respecting `layout=neato/fdp/circo/...` inside the graph), with Kroki fallback if `dot` is absent.
+	if isDotDiagram(filePath, source) {
+		dotBody := stripStartEndDot(source)
+		cacheKey := diagramCacheKey(baseDir, false, "dot:"+dotBody)
+		if entry, ok := s.getCache(cacheKey); ok {
+			return &DiagramRenderResult{
+				SVG:        entry.svg,
+				Engine:     entry.engine,
+				DurationMs: time.Since(started).Milliseconds(),
+				Cached:     true,
+			}, nil
+		}
+		if dotBin := tools.FindBinary("dot"); dotBin != "" {
+			svg, err := s.renderGraphvizLocal(dotBin, baseDir, dotBody)
+			if err != nil {
+				return &DiagramRenderResult{
+					Engine:     "graphviz",
+					DurationMs: time.Since(started).Milliseconds(),
+					Error:      err.Error(),
+				}, nil
+			}
+			s.putCache(cacheKey, svg, "graphviz")
+			return &DiagramRenderResult{
+				SVG:        svg,
+				Engine:     "graphviz",
+				DurationMs: time.Since(started).Milliseconds(),
+			}, nil
+		}
+		svg, err := s.renderGraphvizServer(dotBody)
+		if err != nil {
+			return &DiagramRenderResult{
+				Engine:     "kroki",
+				DurationMs: time.Since(started).Milliseconds(),
+				Error:      err.Error(),
+				Hint:       "Install Graphviz locally for instant offline @startdot rendering (brew install graphviz)",
+			}, nil
+		}
+		s.putCache(cacheKey, svg, "kroki")
+		return &DiagramRenderResult{
+			SVG:        svg,
+			Engine:     "kroki",
+			DurationMs: time.Since(started).Milliseconds(),
+			Hint:       "Rendered via kroki.io — install Graphviz locally for offline rendering (brew install graphviz)",
+		}, nil
+	}
+
 	// Ensure diagram has @startuml/@enduml wrapper if user wrote bare PlantUML snippet (e.g. inside Markdown)
 	normalized := ensureStartEndUML(source)
 
@@ -200,6 +248,29 @@ func (s *Service) ExportPlantUML(workspaceRoot string, filePath string, source s
 			return "", err
 		}
 		return outPath, nil
+	}
+
+	// PNG export for @startdot / .dot via Graphviz dot
+	if isDotDiagram(absSrc, source) {
+		dotBody := stripStartEndDot(source)
+		if dotBin := tools.FindBinary("dot"); dotBin != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, dotBin, "-Tpng")
+			cmd.Dir = baseDir
+			cmd.Env = tools.AugmentedEnv()
+			cmd.Stdin = strings.NewReader(dotBody)
+			var outBuf, errBuf bytes.Buffer
+			cmd.Stdout = &outBuf
+			cmd.Stderr = &errBuf
+			if err := cmd.Run(); err != nil && outBuf.Len() == 0 {
+				return "", fmt.Errorf("graphviz png export failed: %s", strings.TrimSpace(errBuf.String()))
+			}
+			if err := os.WriteFile(outPath, outBuf.Bytes(), 0o644); err != nil {
+				return "", err
+			}
+			return outPath, nil
+		}
 	}
 
 	// PNG export via local plantuml (or server fallback)
@@ -425,6 +496,96 @@ func (s *Service) renderPlantUMLServer(source string, darkMode bool) (string, er
 	}
 	if svg == "" {
 		return "", errors.New("plantuml server did not return SVG")
+	}
+	return svg, nil
+}
+
+func isDotDiagram(filePath string, source string) bool {
+	ext := strings.ToLower(filepath.Ext(filePath))
+	if ext == ".dot" || ext == ".gv" {
+		return true
+	}
+	for _, line := range strings.Split(source, "\n") {
+		t := strings.TrimSpace(strings.ToLower(line))
+		if t == "" || strings.HasPrefix(t, "'") || strings.HasPrefix(t, "//") {
+			continue
+		}
+		return strings.HasPrefix(t, "@startdot") ||
+			strings.HasPrefix(t, "digraph ") ||
+			strings.HasPrefix(t, "digraph{") ||
+			strings.HasPrefix(t, "strict digraph")
+	}
+	return false
+}
+
+func stripStartEndDot(source string) string {
+	lines := strings.Split(source, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		t := strings.TrimSpace(strings.ToLower(line))
+		if strings.HasPrefix(t, "@startdot") || strings.HasPrefix(t, "@enddot") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+func (s *Service) renderGraphvizLocal(dotBin string, baseDir string, dotSource string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, dotBin, "-Tsvg")
+	if baseDir != "" {
+		if st, err := os.Stat(baseDir); err == nil && st.IsDir() {
+			cmd.Dir = baseDir
+		}
+	}
+	cmd.Env = tools.AugmentedEnv()
+	cmd.Stdin = strings.NewReader(dotSource)
+
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errBuf.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", errors.New(msg)
+	}
+	svg := extractSVG(outBuf.String())
+	if svg == "" {
+		return "", fmt.Errorf("graphviz returned no SVG (%s)", strings.TrimSpace(errBuf.String()))
+	}
+	return svg, nil
+}
+
+func (s *Service) renderGraphvizServer(dotSource string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://kroki.io/graphviz/svg", strings.NewReader(dotSource))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
+	req.Header.Set("User-Agent", "Scarp-IDE")
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("graphviz server request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("graphviz server returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	svg := extractSVG(string(body))
+	if svg == "" {
+		return "", errors.New("graphviz server did not return SVG")
 	}
 	return svg, nil
 }

@@ -202,6 +202,8 @@
       case "pu":
       case "iuml":
       case "wsd":
+      case "dot":
+      case "gv":
       case "mmd":
       case "mermaid":
         return "diagram";

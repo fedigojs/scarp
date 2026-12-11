@@ -85,6 +85,23 @@ func TestRenderPlantUMLLocalAndCache(t *testing.T) {
 	}
 }
 
+func TestRenderStartDotViaGraphviz(t *testing.T) {
+	svc := NewService(nil)
+	if svc.CheckPlantUMLStatus().GraphvizPath == "" {
+		t.Skip("local graphviz dot binary not installed")
+	}
+	dir := t.TempDir()
+	dotPuml := filepath.Join(dir, "01-overview.puml")
+	src := "@startdot 01-overview\ndigraph map {\n  layout=neato;\n  A -> B;\n}\n@enddot\n"
+	res, err := svc.RenderPlantUML(dir, dotPuml, src, true)
+	if err != nil {
+		t.Fatalf("RenderPlantUML @startdot error: %v", err)
+	}
+	if res.Error != "" || res.Engine != "graphviz" || !strings.Contains(res.SVG, "<svg") || strings.Contains(res.SVG, "suppressed") {
+		t.Fatalf("unexpected @startdot render result: engine=%s err=%q svgLen=%d", res.Engine, res.Error, len(res.SVG))
+	}
+}
+
 func TestServeMediaHTTPSecurity(t *testing.T) {
 	dir := t.TempDir()
 	realDir, _ := filepath.EvalSymlinks(dir)
