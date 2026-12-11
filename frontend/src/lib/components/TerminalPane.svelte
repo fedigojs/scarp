@@ -173,6 +173,7 @@
     height: 100%;
     padding: 6px 8px;
     overflow: hidden;
+    -webkit-user-select: text;
     user-select: text;
   }
 

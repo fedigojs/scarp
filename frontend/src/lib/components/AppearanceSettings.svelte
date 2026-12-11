@@ -447,6 +447,7 @@
     font-size: 12px;
     color: var(--text-primary);
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -481,6 +482,7 @@
   .ln {
     display: inline-block;
     width: 22px;
+    -webkit-user-select: none;
     user-select: none;
   }
 </style>

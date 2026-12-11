@@ -135,6 +135,7 @@
     height: 44px;
     width: auto;
     display: block;
+    -webkit-user-select: none;
     user-select: none;
     pointer-events: none;
     opacity: 0.94;

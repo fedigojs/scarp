@@ -779,6 +779,7 @@
     outline: none;
     font-size: 13px;
     color: var(--text-primary);
+    -webkit-user-select: text;
     user-select: text;
   }
 

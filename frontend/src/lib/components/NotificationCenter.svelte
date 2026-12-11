@@ -417,6 +417,7 @@
     line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    -webkit-user-select: text;
     user-select: text;
   }
 

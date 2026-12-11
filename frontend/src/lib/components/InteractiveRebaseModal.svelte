@@ -1202,6 +1202,7 @@
     color: var(--text-primary);
     white-space: pre-wrap;
     word-break: break-word;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1217,6 +1218,7 @@
     font-size: 11.5px;
     line-height: 1.5;
     color: var(--text-bright);
+    -webkit-user-select: text;
     user-select: text;
   }
 

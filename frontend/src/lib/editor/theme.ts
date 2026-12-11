@@ -42,6 +42,7 @@ const scarpEditorTheme = EditorView.theme(
       color: "var(--text-muted)",
       borderRight: "1px solid var(--border-subtle)",
       paddingRight: "6px",
+      WebkitUserSelect: "none",
       userSelect: "none",
     },
     ".cm-lineNumbers .cm-gutterElement": {

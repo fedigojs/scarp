@@ -85,6 +85,10 @@ body,
   font-size: var(--ui-font-size);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+  /* WebKit (the macOS webview) only honours the prefixed property: without it a
+     right-click selects the word under the pointer anywhere in the UI. Every
+     user-select in the app is written with its -webkit- twin for that reason. */
+  -webkit-user-select: none;
   user-select: none;
 }
 

@@ -972,6 +972,7 @@
     font-size: 12px;
     line-height: 1.45;
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 

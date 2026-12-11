@@ -472,6 +472,7 @@
     outline: none;
     font-size: 12.5px;
     color: var(--text-primary);
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -665,6 +666,7 @@
     font-family: var(--font-mono);
     font-size: 12px;
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 

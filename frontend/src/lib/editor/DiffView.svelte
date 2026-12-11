@@ -348,6 +348,7 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -375,6 +376,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    -webkit-user-select: text;
     user-select: text;
   }
 

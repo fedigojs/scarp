@@ -503,6 +503,7 @@
     color: var(--green);
     background: color-mix(in srgb, var(--green) 8%, transparent);
     border-bottom: 1px solid var(--border-strong);
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -565,6 +566,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -577,6 +579,7 @@
     font-size: 11.5px;
     line-height: 1.5;
     color: var(--text-primary);
+    -webkit-user-select: text;
     user-select: text;
     white-space: pre-wrap;
   }

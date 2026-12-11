@@ -1299,6 +1299,7 @@
     background: var(--bg-hover);
     border-bottom: 1px solid var(--border-strong);
     flex-shrink: 0;
+    -webkit-user-select: none;
     user-select: none;
   }
 
@@ -1514,6 +1515,7 @@
     font-size: 11px;
     color: var(--text-muted);
     cursor: pointer;
+    -webkit-user-select: none;
     user-select: none;
   }
 
@@ -1675,6 +1677,7 @@
     background: var(--bg-surface);
     border-left: 1px solid var(--border-strong);
     border-right: 1px solid var(--border-strong);
+    -webkit-user-select: none;
     user-select: none;
   }
 

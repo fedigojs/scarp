@@ -429,6 +429,7 @@
     font-size: 11.5px;
     line-height: 1.5;
     color: var(--text-primary);
+    -webkit-user-select: text;
     user-select: text;
     white-space: pre-wrap;
     word-break: break-word;

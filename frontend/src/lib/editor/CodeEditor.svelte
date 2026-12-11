@@ -1299,6 +1299,7 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1495,6 +1496,7 @@
     line-height: 1.45;
     background: color-mix(in srgb, var(--red) 8%, transparent);
     color: var(--red);
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1515,6 +1517,7 @@
     width: 18px;
     min-width: 18px;
     cursor: pointer;
+    -webkit-user-select: none;
     user-select: none;
   }
 

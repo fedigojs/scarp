@@ -1231,6 +1231,7 @@
     outline: none;
     font-size: 11.5px;
     color: var(--text-primary);
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1521,6 +1522,7 @@
     font-weight: 400;
     color: var(--text-primary);
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1581,6 +1583,7 @@
     font-family: var(--font-mono);
     font-size: 10.5px;
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
     flex-shrink: 0;
   }
@@ -1717,6 +1720,7 @@
     font-weight: 600;
     color: var(--text-primary);
     line-height: 1.4;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1726,6 +1730,7 @@
     font-size: 11px;
     color: var(--text-secondary);
     white-space: pre-wrap;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1851,6 +1856,7 @@
     font-size: 12px;
     color: var(--text-primary);
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 

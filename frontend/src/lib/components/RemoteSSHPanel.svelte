@@ -636,6 +636,7 @@
     color: var(--text-primary);
     font-size: 11px;
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -691,6 +692,7 @@
     font-size: 11.5px;
     font-family: var(--font-mono);
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -990,6 +992,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -1017,6 +1020,7 @@
     color: var(--text-primary);
     font-size: 11px;
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 

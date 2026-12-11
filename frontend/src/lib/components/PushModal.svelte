@@ -565,6 +565,7 @@
     cursor: pointer;
     flex-shrink: 0;
     border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 4%, transparent);
+    -webkit-user-select: none;
     user-select: none;
   }
 
@@ -619,6 +620,7 @@
     font-family: var(--font-mono);
     font-size: 11.5px;
     outline: none;
+    -webkit-user-select: text;
     user-select: text;
   }
 
@@ -833,6 +835,7 @@
     font-size: 12px;
     color: var(--text-secondary);
     cursor: pointer;
+    -webkit-user-select: none;
     user-select: none;
   }
 
