@@ -23,6 +23,12 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+//go:embed build/appicon.png
+var appIcon []byte
+
+//go:embed build/trayicon.png
+var trayIcon []byte
+
 const (
 	eventMenuCommand = "menu:command"
 	eventFocusLost   = "app:focus-lost"
@@ -78,8 +84,9 @@ func main() {
 	}
 
 	app := application.New(application.Options{
-		Name:        "scarp",
+		Name:        "Scarp",
 		Description: "Fast Go + Svelte code editor with JetBrains-grade Git",
+		Icon:        appIcon,
 		Services: []application.Service{
 			application.NewService(wsService),
 			application.NewService(gitService),
@@ -147,6 +154,35 @@ func main() {
 	win.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 		app.Event.Emit(eventFocusLost, "window-closing")
 	})
+
+	// macOS Menu Bar / System Tray icon with Scarp folded-S template mark
+	focusMainWindow := func() {
+		if win.IsMinimised() {
+			win.UnMinimise()
+		}
+		win.Show()
+		win.Focus()
+	}
+	trayMenu := app.Menu.New()
+	trayMenu.Add("Show Scarp").OnClick(func(_ *application.Context) {
+		focusMainWindow()
+	})
+	trayMenu.Add("Open Project...").OnClick(func(_ *application.Context) {
+		focusMainWindow()
+		app.Event.Emit(eventMenuCommand, "open-folder")
+	})
+	trayMenu.Add("Settings...").OnClick(func(_ *application.Context) {
+		focusMainWindow()
+		app.Event.Emit(eventMenuCommand, "open-settings")
+	})
+	trayMenu.AddSeparator()
+	trayMenu.Add("Quit Scarp").OnClick(func(_ *application.Context) {
+		app.Quit()
+	})
+	tray := app.SystemTray.New()
+	tray.SetTemplateIcon(trayIcon)
+	tray.SetTooltip("Scarp")
+	tray.SetMenu(trayMenu)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
