@@ -702,23 +702,6 @@
                 <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
 
                 <span class="b-badges">
-                  {#if ide.getBranchCI(b.name)}
-                    {@const ci = ide.getBranchCI(b.name)!}
-                    <button
-                      type="button"
-                      class="ci-dot"
-                      class:ok={ci.status === "success"}
-                      class:fail={ci.status === "failure"}
-                      class:pend={ci.status === "pending"}
-                      title={`CI (${b.name}): ${ci.summary} — click to open`}
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        void ide.openExternalURL(ci.url);
-                      }}
-                    >
-                      {ci.status === "success" ? "✓" : ci.status === "failure" ? "!" : "●"}
-                    </button>
-                  {/if}
                   {#if b.ahead > 0}
                     <span class="trk out" title={`${b.ahead} unpushed commit(s) to ${b.upstream}`}>↗{b.ahead}</span>
                   {/if}
@@ -763,25 +746,6 @@
                 >
                   <span class="b-icon remote">⑂</span>
                   <span class="b-name remote">{b.name}</span>
-                  {#if ide.getBranchCI(b.name)}
-                    {@const ci = ide.getBranchCI(b.name)!}
-                    <span class="b-badges">
-                      <button
-                        type="button"
-                        class="ci-dot"
-                        class:ok={ci.status === "success"}
-                        class:fail={ci.status === "failure"}
-                        class:pend={ci.status === "pending"}
-                        title={`CI (${b.name}): ${ci.summary} — click to open`}
-                        onclick={(e) => {
-                          e.stopPropagation();
-                          void ide.openExternalURL(ci.url);
-                        }}
-                      >
-                        {ci.status === "success" ? "✓" : ci.status === "failure" ? "!" : "●"}
-                      </button>
-                    </span>
-                  {/if}
                 </div>
               {/each}
             {/if}

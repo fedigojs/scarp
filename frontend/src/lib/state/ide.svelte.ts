@@ -3970,6 +3970,7 @@ class IDEStore {
       );
       this.pushDialog = null;
       await this.refreshGitFor(project);
+      setTimeout(() => void this.refreshCIStatusFor(project, true), 5000);
       if (/everything up-to-date/i.test(msg)) {
         this.pushNotification({
           type: "info",
@@ -4032,6 +4033,7 @@ class IDEStore {
         project.info.name
       );
       await this.refreshGitFor(project);
+      setTimeout(() => void this.refreshCIStatusFor(project, true), 5000);
       if (/everything up-to-date/i.test(msg)) {
         this.pushNotification({
           type: "info",
