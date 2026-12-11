@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { ide } from "./lib/state/ide.svelte";
+  import { ide, type BottomTab } from "./lib/state/ide.svelte";
+  import { SIDE_PANE_TOOL, type ToolWindowId } from "./lib/state/toolWindows";
+  import { toolDrag } from "./lib/state/toolDrag.svelte";
+  import ToolStripe from "./lib/components/ToolStripe.svelte";
+  import ToolWindowIcon from "./lib/components/ToolWindowIcon.svelte";
   import TitleBar from "./lib/components/TitleBar.svelte";
   import ProjectTabs from "./lib/components/ProjectTabs.svelte";
   import FileTree from "./lib/components/FileTree.svelte";
@@ -69,6 +73,67 @@
   function openSearchPanel() {
     ide.sidebarTool = "search";
     ide.sidebarVisible = true;
+  }
+
+  const BOTTOM_TAB_OF: Partial<Record<ToolWindowId, BottomTab>> = {
+    terminal: "terminal",
+    docker: "docker",
+    gitLog: "git",
+    activity: "activity",
+  };
+
+  function isToolActive(id: ToolWindowId): boolean {
+    const pane = SIDE_PANE_TOOL[id];
+    if (pane) return ide.isPaneToolOpen(pane);
+    return ide.bottomVisible && ide.bottomTab === BOTTOM_TAB_OF[id];
+  }
+
+  function toolBadge(id: ToolWindowId): number {
+    return id === "commit" ? gitChangesCount : 0;
+  }
+
+  /** Click on a stripe button: toggles its tool window. */
+  function activateTool(id: ToolWindowId) {
+    const pane = SIDE_PANE_TOOL[id];
+    if (pane && ide.isPaneToolOpen(pane)) {
+      ide.hidePane(ide.sideOfPaneTool(pane));
+      return;
+    }
+    switch (id) {
+      case "project":
+        ide.sidebarTool = "files";
+        ide.sidebarVisible = true;
+        break;
+      case "search":
+        openSearchPanel();
+        break;
+      case "commit":
+        openCommitPanel();
+        break;
+      case "remote":
+        ide.sidebarTool = "remote";
+        ide.sidebarVisible = true;
+        void ide.refreshSSHHosts();
+        break;
+      case "terminal":
+        toggleTerminal();
+        break;
+      case "gitLog":
+        toggleGitLog();
+        break;
+      case "docker":
+        if (ide.bottomVisible && ide.bottomTab === "docker") ide.bottomVisible = false;
+        else ide.openDockerPanel();
+        break;
+      case "activity":
+        if (ide.bottomVisible && ide.bottomTab === "activity") {
+          ide.bottomVisible = false;
+        } else {
+          ide.bottomTab = "activity";
+          ide.bottomVisible = true;
+        }
+        break;
+    }
   }
 
   function handleMenuCommand(cmd: string) {
@@ -389,6 +454,24 @@
     window.addEventListener("mouseup", onUp);
   }
 
+  function startRightPaneResize(e: MouseEvent) {
+    e.preventDefault();
+    dragging = "sidebar";
+    const startX = e.clientX;
+    const startW = ide.rightPaneWidth;
+
+    const onMove = (ev: MouseEvent) => {
+      ide.rightPaneWidth = Math.max(190, Math.min(640, startW - (ev.clientX - startX)));
+    };
+    const onUp = () => {
+      dragging = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
   function startBottomResize(e: MouseEvent) {
     e.preventDefault();
     dragging = "bottom";
@@ -522,171 +605,15 @@
   <ProjectTabs />
 
   <div class="workspace-body">
-    <nav class="rail" aria-label="Tool Windows">
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.sidebarVisible && ide.sidebarTool === "files"}
-        title="Project Files (Cmd+B)"
-        onclick={() => {
-          if (ide.sidebarVisible && ide.sidebarTool === "files") {
-            ide.sidebarVisible = false;
-          } else {
-            ide.sidebarTool = "files";
-            ide.sidebarVisible = true;
-          }
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.sidebarVisible && ide.sidebarTool === "search"}
-        title="Search in Project (Cmd+Shift+F)"
-        onclick={() => {
-          if (ide.sidebarVisible && ide.sidebarTool === "search") {
-            ide.sidebarVisible = false;
-          } else {
-            openSearchPanel();
-          }
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45">
-          <circle cx="7" cy="7" r="4.5" />
-          <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.sidebarVisible && ide.sidebarTool === "git"}
-        title="Commit / Git Changes (Cmd+K)"
-        onclick={() => {
-          if (ide.sidebarVisible && ide.sidebarTool === "git") {
-            ide.sidebarVisible = false;
-          } else {
-            openCommitPanel();
-          }
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4">
-          <circle cx="4.5" cy="3.5" r="1.6" />
-          <circle cx="4.5" cy="12.5" r="1.6" />
-          <circle cx="11.5" cy="6.5" r="1.6" />
-          <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
-        </svg>
-        {#if gitChangesCount > 0}
-          <span class="rail-badge">{gitChangesCount > 99 ? "99" : gitChangesCount}</span>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.sidebarVisible && ide.sidebarTool === "remote"}
-        title="Remote SSH (~/.ssh/config & Remote Files)"
-        onclick={() => {
-          if (ide.sidebarVisible && ide.sidebarTool === "remote") {
-            ide.sidebarVisible = false;
-          } else {
-            ide.sidebarTool = "remote";
-            ide.sidebarVisible = true;
-            void ide.refreshSSHHosts();
-          }
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35">
-          <rect x="2" y="2.5" width="12" height="4.2" rx="1" />
-          <rect x="2" y="9.3" width="12" height="4.2" rx="1" />
-          <circle cx="4.4" cy="4.6" r="0.6" fill="currentColor" />
-          <circle cx="4.4" cy="11.4" r="0.6" fill="currentColor" />
-          <path d="M8.5 4.6h3.2M8.5 11.4h3.2" stroke-linecap="round" />
-        </svg>
-      </button>
-
-      <div class="rail-spacer"></div>
-
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.bottomVisible && ide.bottomTab === "terminal"}
-        title="Terminal (Cmd+`)"
-        onclick={toggleTerminal}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M2.5 4.5 6.25 8 2.5 11.5M7.5 11.5h6" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.bottomVisible && ide.bottomTab === "docker"}
-        title="Docker Services (Local & Remote SSH)"
-        onclick={() => {
-          if (ide.bottomVisible && ide.bottomTab === "docker") {
-            ide.bottomVisible = false;
-          } else {
-            ide.openDockerPanel();
-          }
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3">
-          <rect x="2.2" y="6.8" width="2.5" height="2.4" rx="0.3" />
-          <rect x="5.4" y="6.8" width="2.5" height="2.4" rx="0.3" />
-          <rect x="8.6" y="6.8" width="2.5" height="2.4" rx="0.3" />
-          <rect x="5.4" y="3.8" width="2.5" height="2.4" rx="0.3" />
-          <rect x="8.6" y="3.8" width="2.5" height="2.4" rx="0.3" />
-          <path d="M1.6 10.2h11.6c.4 1.9-1.1 3.5-4.3 3.5H5.2c-2.2 0-3.6-1.3-3.6-3.5Z" />
-          <path d="M13.2 9.4c.7-.3 1.2-.8 1.3-1.4-.5-.2-1.1-.1-1.6.2" stroke-linecap="round" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.bottomVisible && ide.bottomTab === "git"}
-        title="Git Log & Graph (Cmd+9)"
-        onclick={toggleGitLog}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4">
-          <circle cx="4.5" cy="4" r="1.5" />
-          <circle cx="4.5" cy="12" r="1.5" />
-          <circle cx="11.5" cy="8" r="1.5" />
-          <path d="M4.5 5.5v5M5.8 4.8 10.2 7.2M10.2 8.8 5.8 11.2" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="rail-btn"
-        class:active={ide.bottomVisible && ide.bottomTab === "activity"}
-        title="Activity Log"
-        onclick={() => {
-          if (ide.bottomVisible && ide.bottomTab === "activity") {
-            ide.bottomVisible = false;
-          } else {
-            ide.bottomTab = "activity";
-            ide.bottomVisible = true;
-          }
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
-          <polyline points="2 9 5 9 7 4 9.5 12 11.5 8 14 8" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-    </nav>
+    {#if ide.toolLayout.leftTop.length + ide.toolLayout.leftBottom.length > 0 || toolDrag.active}
+      <ToolStripe side="left" isActive={isToolActive} badge={toolBadge} onActivate={activateTool} />
+    {/if}
 
     <div class="main-column">
       <div class="top-split">
-        {#if ide.sidebarVisible}
+        {#if ide.leftPaneVisible}
           <div class="sidebar-slot" style:width={`${ide.sidebarWidth}px`}>
-            <FileTree />
+            <FileTree tool={ide.leftPaneTool} />
           </div>
           <button
             type="button"
@@ -777,6 +704,18 @@
             <WelcomeView hasWorkspace={!!ide.workspace} />
           {/if}
         </div>
+
+        {#if ide.rightPaneVisible}
+          <button
+            type="button"
+            class="v-resizer"
+            aria-label="Resize right tool window"
+            onmousedown={startRightPaneResize}
+          ></button>
+          <div class="sidebar-slot" style:width={`${ide.rightPaneWidth}px`}>
+            <FileTree tool={ide.rightPaneTool} />
+          </div>
+        {/if}
       </div>
 
       {#if ide.bottomVisible}
@@ -791,7 +730,17 @@
         </div>
       {/if}
     </div>
+
+    {#if ide.toolLayout.rightTop.length + ide.toolLayout.rightBottom.length > 0 || toolDrag.active}
+      <ToolStripe side="right" isActive={isToolActive} badge={toolBadge} onActivate={activateTool} />
+    {/if}
   </div>
+
+  {#if toolDrag.id}
+    <div class="tool-drag-ghost" style:left={`${toolDrag.x + 10}px`} style:top={`${toolDrag.y + 10}px`}>
+      <ToolWindowIcon id={toolDrag.id} />
+    </div>
+  {/if}
 
   <StatusBar {cursor} />
   <QuickOpen />
@@ -828,58 +777,20 @@
     overflow: hidden;
   }
 
-  .rail {
-    width: var(--rail-w);
-    background: var(--bg-bar);
-    border-right: 1px solid var(--border-subtle);
+  .tool-drag-ghost {
+    position: fixed;
+    z-index: 1000;
+    width: 28px;
+    height: 28px;
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 6px 0;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-
-  .rail-btn {
-    width: 26px;
-    height: 26px;
-    border-radius: var(--radius-sm);
-    display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
-    position: relative;
-  }
-
-  .rail-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .rail-btn.active {
+    border-radius: var(--radius-sm);
     background: var(--bg-active);
     color: var(--accent-text);
-  }
-
-  .rail-badge {
-    position: absolute;
-    right: -1px;
-    bottom: -1px;
-    min-width: 13px;
-    height: 13px;
-    padding: 0 3px;
-    border-radius: 2px;
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    font-family: var(--font-mono);
-    font-size: 8.5px;
-    font-weight: 700;
-    line-height: 13px;
-    text-align: center;
-  }
-
-  .rail-spacer {
-    flex: 1;
+    border: 1px solid var(--accent-fill);
+    box-shadow: 0 4px 12px var(--shadow-color);
+    pointer-events: none;
   }
 
   .sidebar-slot {

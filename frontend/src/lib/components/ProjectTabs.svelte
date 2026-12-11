@@ -10,7 +10,8 @@
   }
 </script>
 
-{#if ide.projects.length > 0}
+{#if ide.projects.length > 1}
+  <!-- With a single project the bar only repeats the title bar; it appears once a second project opens. -->
   <div class="project-bar" role="tablist" aria-label="Open Projects">
     <div class="project-tabs">
       {#each ide.projects as project, idx (project.info.root)}

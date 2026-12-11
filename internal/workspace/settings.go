@@ -47,6 +47,56 @@ type AppSettings struct {
 	DarkTheme        string      `json:"darkTheme"`        // preset id used in dark mode
 	LightThemeColors ThemeColors `json:"lightThemeColors"` // per-color overrides on top of LightTheme
 	DarkThemeColors  ThemeColors `json:"darkThemeColors"`  // per-color overrides on top of DarkTheme
+
+	// Tool window stripes (PyCharm-style): which button sits on which stripe, in order
+	ToolWindowLayout ToolWindowLayout `json:"toolWindowLayout"`
+}
+
+// ToolWindowLayout lists the tool window ids on each of the four stripes, top
+// to bottom. The frontend owns the set of tools: it adds any tool missing here
+// to its default stripe.
+type ToolWindowLayout struct {
+	LeftTop     []string `json:"leftTop"`
+	LeftBottom  []string `json:"leftBottom"`
+	RightTop    []string `json:"rightTop"`
+	RightBottom []string `json:"rightBottom"`
+}
+
+var knownToolWindows = map[string]bool{
+	"project": true, "search": true, "commit": true, "remote": true,
+	"terminal": true, "docker": true, "gitLog": true, "activity": true,
+}
+
+func defaultToolWindowLayout() ToolWindowLayout {
+	return ToolWindowLayout{
+		LeftTop:     []string{"project", "search", "commit", "remote"},
+		LeftBottom:  []string{"terminal", "docker", "gitLog", "activity"},
+		RightTop:    []string{},
+		RightBottom: []string{},
+	}
+}
+
+// normalize drops unknown and repeated ids, and falls back to the default
+// layout when nothing valid is left.
+func (l *ToolWindowLayout) normalize() {
+	seen := map[string]bool{}
+	clean := func(ids []string) []string {
+		out := []string{}
+		for _, id := range ids {
+			if knownToolWindows[id] && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+		return out
+	}
+	l.LeftTop = clean(l.LeftTop)
+	l.LeftBottom = clean(l.LeftBottom)
+	l.RightTop = clean(l.RightTop)
+	l.RightBottom = clean(l.RightBottom)
+	if len(seen) == 0 {
+		*l = defaultToolWindowLayout()
+	}
 }
 
 // ThemeColors overrides a theme preset's base colors. An empty field keeps the
@@ -90,6 +140,8 @@ func DefaultSettings() AppSettings {
 		ThemeMode:  "dark",
 		LightTheme: "default-light",
 		DarkTheme:  "default-dark",
+
+		ToolWindowLayout: defaultToolWindowLayout(),
 	}
 }
 
@@ -136,6 +188,7 @@ func (cfg *AppSettings) normalize() {
 	}
 	cfg.LightThemeColors.normalize()
 	cfg.DarkThemeColors.normalize()
+	cfg.ToolWindowLayout.normalize()
 }
 
 var hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

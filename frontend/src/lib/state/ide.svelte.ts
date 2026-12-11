@@ -72,6 +72,21 @@ import type {
   WorkspaceSymbolEntry,
 } from "../../../bindings/scarp/internal/lsp/models";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
+import {
+  DEFAULT_TOOL_LAYOUT,
+  SIDE_PANE_TOOL,
+  STRIPES,
+  moveTool,
+  normalizeToolLayout,
+  sameLayout,
+  stripeOf,
+  stripeSide,
+  toolForSidePane,
+  type Side,
+  type StripeId,
+  type ToolLayout,
+  type ToolWindowId,
+} from "./toolWindows";
 
 export interface OpenTab {
   id: string; // absolute file path (or ssh://<host><path> / ssh-config://local)
@@ -387,9 +402,97 @@ class IDEStore {
 
   // Shared UI preferences
   showHidden = $state<boolean>(true);
-  sidebarVisible = $state<boolean>(true);
+  // Side panes: one on each side of the editor, each showing one tool window.
+  // Which side a tool opens on is decided by the stripe its button sits on.
+  leftPaneVisible = $state<boolean>(true);
+  leftPaneTool = $state<SidebarTool>("files");
   sidebarWidth = $state<number>(270);
-  sidebarTool = $state<SidebarTool>("files");
+  rightPaneVisible = $state<boolean>(false);
+  rightPaneTool = $state<SidebarTool>("git");
+  rightPaneWidth = $state<number>(320);
+  /** The pane a tool was last opened in; `sidebarTool` and `sidebarVisible` act on it. */
+  lastPaneSide = $state<Side>("left");
+  toolLayout = $state<ToolLayout>(normalizeToolLayout(DEFAULT_TOOL_LAYOUT));
+
+  /** Side a panel tool opens on, from the stripe its button sits on. */
+  sideOfPaneTool(tool: SidebarTool): Side {
+    return stripeSide(stripeOf(this.toolLayout, toolForSidePane(tool)));
+  }
+
+  /** The tool in the pane last used. Setting it opens the tool on its own side. */
+  get sidebarTool(): SidebarTool {
+    return this.lastPaneSide === "left" ? this.leftPaneTool : this.rightPaneTool;
+  }
+
+  set sidebarTool(tool: SidebarTool) {
+    const side = this.sideOfPaneTool(tool);
+    if (side === "left") this.leftPaneTool = tool;
+    else this.rightPaneTool = tool;
+    this.lastPaneSide = side;
+  }
+
+  /** Visibility of the pane last used. */
+  get sidebarVisible(): boolean {
+    return this.lastPaneSide === "left" ? this.leftPaneVisible : this.rightPaneVisible;
+  }
+
+  set sidebarVisible(visible: boolean) {
+    if (this.lastPaneSide === "left") this.leftPaneVisible = visible;
+    else this.rightPaneVisible = visible;
+  }
+
+  isPaneToolOpen(tool: SidebarTool): boolean {
+    return this.sideOfPaneTool(tool) === "left"
+      ? this.leftPaneVisible && this.leftPaneTool === tool
+      : this.rightPaneVisible && this.rightPaneTool === tool;
+  }
+
+  hidePane(side: Side) {
+    if (side === "left") this.leftPaneVisible = false;
+    else this.rightPaneVisible = false;
+  }
+
+  /** Moves a tool window button to `index` of `stripe` and saves the layout. */
+  moveToolWindow(id: ToolWindowId, stripe: StripeId, index: number) {
+    const next = moveTool(this.toolLayout, id, stripe, index);
+    if (sameLayout(next, this.toolLayout)) return;
+    const paneTool = SIDE_PANE_TOOL[id];
+    const wasOpen = paneTool ? this.isPaneToolOpen(paneTool) : false;
+    if (paneTool && wasOpen) this.hidePane(this.sideOfPaneTool(paneTool));
+    this.toolLayout = next;
+    this.reconcilePanes();
+    if (paneTool && wasOpen) {
+      // An open tool window moves with its button, as in PyCharm.
+      this.sidebarTool = paneTool;
+      this.sidebarVisible = true;
+    }
+    void this.saveSettings({ toolWindowLayout: next });
+  }
+
+  resetToolWindowLayout() {
+    this.toolLayout = normalizeToolLayout(DEFAULT_TOOL_LAYOUT);
+    this.reconcilePanes();
+    void this.saveSettings({ toolWindowLayout: this.toolLayout });
+  }
+
+  /** Keeps each pane's tool on that pane's side after the layout changes. */
+  private reconcilePanes() {
+    for (const side of ["left", "right"] as Side[]) {
+      const current = side === "left" ? this.leftPaneTool : this.rightPaneTool;
+      if (this.sideOfPaneTool(current) === side) continue;
+      const replacement = STRIPES.filter((s) => stripeSide(s) === side)
+        .flatMap((s) => this.toolLayout[s])
+        .map((id) => SIDE_PANE_TOOL[id])
+        .find((t): t is SidebarTool => !!t);
+      if (side === "left") {
+        if (replacement) this.leftPaneTool = replacement;
+        else this.leftPaneVisible = false;
+      } else {
+        if (replacement) this.rightPaneTool = replacement;
+        else this.rightPaneVisible = false;
+      }
+    }
+  }
   bottomVisible = $state<boolean>(false);
   bottomHeight = $state<number>(290);
   bottomTab = $state<BottomTab>("git");
@@ -492,6 +595,7 @@ class IDEStore {
     darkTheme: "default-dark",
     lightThemeColors: { background: "", foreground: "", accent: "" },
     darkThemeColors: { background: "", foreground: "", accent: "" },
+    toolWindowLayout: { ...DEFAULT_TOOL_LAYOUT },
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -957,6 +1061,11 @@ class IDEStore {
   private applySettingsLocally(cfg: AppSettings) {
     this.settings = { ...cfg };
     this.showHidden = cfg.showHiddenFiles;
+    const layout = normalizeToolLayout(cfg.toolWindowLayout);
+    if (!sameLayout(layout, this.toolLayout)) {
+      this.toolLayout = layout;
+      this.reconcilePanes();
+    }
     if (typeof document !== "undefined") {
       const scale = Math.min(125, Math.max(90, cfg.uiScale || 100)) / 100;
       const root = document.documentElement.style;
@@ -1931,8 +2040,8 @@ class IDEStore {
         targetDir = parentDirOf(project.selectedTreePath);
       }
     }
-    this.sidebarVisible = true;
     this.sidebarTool = "files";
+    this.sidebarVisible = true;
     project.expandedDirs = { ...project.expandedDirs, [targetDir]: true };
     void this.loadDirFor(project, targetDir);
     project.inlineCreate = { parentDir: targetDir, kind };

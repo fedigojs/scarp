@@ -1,10 +1,17 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { ide } from "../state/ide.svelte";
+  import { ide, type SidebarTool } from "../state/ide.svelte";
   import FileTreeNode from "./FileTreeNode.svelte";
   import GitCommitPanel from "./GitCommitPanel.svelte";
   import SearchPanel from "./SearchPanel.svelte";
   import RemoteSSHPanel from "./RemoteSSHPanel.svelte";
+
+  interface Props {
+    /** The tool window this side pane shows. */
+    tool: SidebarTool;
+  }
+
+  let { tool }: Props = $props();
 
   let rootEntries = $derived(
     ide.workspace ? (ide.treeMap[ide.workspace.root] ?? []) : []
@@ -26,7 +33,7 @@
 </script>
 
 <aside class="sidebar">
-  {#if ide.sidebarTool === "files"}
+  {#if tool === "files"}
     <div class="sidebar-header">
       <span class="title-wrap" title={ide.workspace?.root ?? ""}>
         {#if ide.activeProject?.remoteHost}
@@ -162,9 +169,9 @@
         {/each}
       </div>
     {/if}
-  {:else if ide.sidebarTool === "search"}
+  {:else if tool === "search"}
     <SearchPanel />
-  {:else if ide.sidebarTool === "remote"}
+  {:else if tool === "remote"}
     <RemoteSSHPanel />
   {:else}
     <GitCommitPanel />

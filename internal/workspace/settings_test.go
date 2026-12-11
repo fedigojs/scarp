@@ -51,3 +51,52 @@ func TestAppSettingsSaveLoadAndReset(t *testing.T) {
 		t.Fatalf("unexpected reset settings: %+v", reset)
 	}
 }
+
+func TestToolWindowLayoutPersistsAndNormalizes(t *testing.T) {
+	dir := t.TempDir()
+	svc := newServiceWithStatePath(filepath.Join(dir, "projects.json"))
+	defer svc.Close()
+
+	cfg, err := svc.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings failed: %v", err)
+	}
+	if len(cfg.ToolWindowLayout.LeftTop) != 4 || len(cfg.ToolWindowLayout.RightTop) != 0 {
+		t.Fatalf("unexpected default layout: %+v", cfg.ToolWindowLayout)
+	}
+
+	cfg.ToolWindowLayout = ToolWindowLayout{
+		LeftTop:     []string{"project", "bogus", "project"},
+		RightTop:    []string{"commit", "project"},
+		RightBottom: []string{"terminal"},
+	}
+	if _, err := svc.SaveSettings(*cfg); err != nil {
+		t.Fatalf("SaveSettings failed: %v", err)
+	}
+
+	svc2 := newServiceWithStatePath(filepath.Join(dir, "projects.json"))
+	defer svc2.Close()
+	loaded, err := svc2.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings reload failed: %v", err)
+	}
+	l := loaded.ToolWindowLayout
+	if len(l.LeftTop) != 1 || l.LeftTop[0] != "project" {
+		t.Fatalf("left top not cleaned: %+v", l.LeftTop)
+	}
+	if len(l.RightTop) != 1 || l.RightTop[0] != "commit" {
+		t.Fatalf("right top not cleaned: %+v", l.RightTop)
+	}
+	if len(l.RightBottom) != 1 || l.RightBottom[0] != "terminal" || l.LeftBottom == nil {
+		t.Fatalf("unexpected bottom stripes: %+v", l)
+	}
+
+	cfg.ToolWindowLayout = ToolWindowLayout{LeftTop: []string{"nope"}}
+	saved, err := svc2.SaveSettings(*cfg)
+	if err != nil {
+		t.Fatalf("SaveSettings failed: %v", err)
+	}
+	if len(saved.ToolWindowLayout.LeftBottom) != 4 {
+		t.Fatalf("expected default layout fallback, got %+v", saved.ToolWindowLayout)
+	}
+}

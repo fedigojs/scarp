@@ -104,6 +104,11 @@ export interface AppSettings {
      * per-color overrides on top of DarkTheme
      */
     "darkThemeColors": ThemeColors;
+
+    /**
+     * Tool window stripes (PyCharm-style): which button sits on which stripe, in order
+     */
+    "toolWindowLayout": ToolWindowLayout;
 }
 
 /**
@@ -215,6 +220,18 @@ export interface ThemeColors {
     "background": string;
     "foreground": string;
     "accent": string;
+}
+
+/**
+ * ToolWindowLayout lists the tool window ids on each of the four stripes, top
+ * to bottom. The frontend owns the set of tools: it adds any tool missing here
+ * to its default stripe.
+ */
+export interface ToolWindowLayout {
+    "leftTop": string[] | null;
+    "leftBottom": string[] | null;
+    "rightTop": string[] | null;
+    "rightBottom": string[] | null;
 }
 
 /**
