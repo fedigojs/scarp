@@ -16,9 +16,11 @@ import (
 	"scarp/internal/preview"
 	"scarp/internal/profiler"
 	"scarp/internal/remote"
+	"scarp/internal/runconfig"
 	"scarp/internal/terminal"
 	"scarp/internal/testrunner"
 	"scarp/internal/tools"
+	"scarp/internal/trust"
 	"scarp/internal/updater"
 	"scarp/internal/workspace"
 
@@ -57,6 +59,8 @@ func init() {
 
 func main() {
 	historyService := history.NewService()
+	// Apply Local History retention in the background so old autosave snapshots don't pile up.
+	go historyService.PruneAll()
 	wsService := workspace.NewService(historyService)
 	gitService := git.NewService()
 	termService := terminal.NewService()
@@ -71,6 +75,8 @@ func main() {
 	debugService := debug.NewService()
 	profilerService := profiler.NewService()
 	previewService := preview.NewService(wsService)
+	trustService := trust.Shared()
+	runConfigService := runconfig.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -115,6 +121,8 @@ func main() {
 			application.NewService(debugService),
 			application.NewService(profilerService),
 			application.NewService(previewService),
+			application.NewService(trustService),
+			application.NewService(runConfigService),
 		},
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {

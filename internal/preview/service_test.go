@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"scarp/internal/tools"
 )
 
 type stubValidator struct {
@@ -127,5 +129,26 @@ func TestServeMediaHTTPSecurity(t *testing.T) {
 	handler.ServeHTTP(recBad, reqBad)
 	if recBad.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for traversal, got %d", recBad.Code)
+	}
+}
+
+type offlineValidator struct{}
+
+func (offlineValidator) HasOpenWorkspace(string) bool { return true }
+
+func TestOnlineRenderingIsOptIn(t *testing.T) {
+	s := NewService(offlineValidator{})
+	if s.onlineAllowed() {
+		t.Fatal("online rendering must be disabled unless the user opts in")
+	}
+	if tools.FindBinary("plantuml") != "" {
+		t.Skip("local plantuml installed; server fallback not exercised")
+	}
+	res, err := s.RenderPlantUML(t.TempDir(), "a.puml", "@startuml\nA -> B\n@enduml", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Engine == "server" || res.SVG != "" || res.Hint == "" {
+		t.Fatalf("expected disabled-online result, got %+v", res)
 	}
 }

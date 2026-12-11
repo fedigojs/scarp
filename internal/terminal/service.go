@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"scarp/internal/trust"
+
 	"github.com/creack/pty"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -29,6 +31,7 @@ type DataEvent struct {
 // ExitEvent notifies the frontend that a PTY session has terminated.
 type ExitEvent struct {
 	SessionID string `json:"sessionId"`
+	ExitCode  int    `json:"exitCode"` // process exit code (-1 when killed / unknown)
 }
 
 // SessionInfo describes a running embedded terminal session.
@@ -80,20 +83,22 @@ func safeLocalCwd(cwd string) string {
 	return "/"
 }
 
-// CreateSession spawns an interactive shell inside cwd with the given initial cols/rows.
-func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, error) {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		for _, cand := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
-			if _, err := os.Stat(cand); err == nil {
-				shell = cand
-				break
-			}
-		}
-		if shell == "" {
-			shell = "/bin/sh"
+// userShell returns the user's login shell ($SHELL, falling back to zsh/bash/sh).
+func userShell() string {
+	if shell := os.Getenv("SHELL"); shell != "" {
+		return shell
+	}
+	for _, cand := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
+		if _, err := os.Stat(cand); err == nil {
+			return cand
 		}
 	}
+	return "/bin/sh"
+}
+
+// CreateSession spawns an interactive shell inside cwd with the given initial cols/rows.
+func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, error) {
+	shell := userShell()
 
 	cwd = safeLocalCwd(cwd)
 	if cols <= 0 {
@@ -199,6 +204,55 @@ func (s *Service) CreateCommandSession(cwd string, program string, args []string
 	return &info, nil
 }
 
+// CreateRunSession runs a Run Configuration command (`$SHELL -lc <command>`) in a PTY so the
+// program gets a real terminal (colors, progress bars, Ctrl+C). env entries override the
+// inherited environment. The project must be trusted: Run Configurations can come from the
+// repository itself (.scarp/run.json).
+func (s *Service) CreateRunSession(cwd string, command string, env map[string]string, cols int, rows int) (*SessionInfo, error) {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return nil, fmt.Errorf("run configuration has no command")
+	}
+	if !trust.Shared().IsTrusted(cwd) {
+		return nil, fmt.Errorf("project is in Restricted Mode: trust it to run commands")
+	}
+	cwd = safeLocalCwd(cwd)
+	if cols <= 0 {
+		cols = 100
+	}
+	if rows <= 0 {
+		rows = 24
+	}
+	shell := userShell()
+	cmd := exec.Command(shell, "-lc", command)
+	cmd.Dir = cwd
+	cmd.Env = append(augmentedTermEnv(),
+		"TERM=xterm-256color",
+		"COLORTERM=truecolor",
+		"TERM_PROGRAM=scarp",
+		"FORCE_COLOR=1",
+		"CLICOLOR_FORCE=1",
+	)
+	for k, v := range env {
+		if k = strings.TrimSpace(k); k != "" && !strings.ContainsAny(k, "=\x00") {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+	}
+
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)})
+	if err != nil {
+		return nil, fmt.Errorf("start run pty: %w", err)
+	}
+	id := fmt.Sprintf("term-%d", s.seq.Add(1))
+	info := SessionInfo{ID: id, Cwd: cwd, Shell: shell}
+	sess := &ptySession{info: info, ptmx: ptmx, cmd: cmd}
+	s.mu.Lock()
+	s.sessions[id] = sess
+	s.mu.Unlock()
+	go s.readLoop(sess)
+	return &info, nil
+}
+
 func augmentedTermEnv() []string {
 	env := os.Environ()
 	home, _ := os.UserHomeDir()
@@ -298,25 +352,73 @@ func (s *Service) CloseAll() {
 
 func (s *Service) readLoop(sess *ptySession) {
 	buf := make([]byte, 8192)
+	var carry []byte
 	for {
 		n, err := sess.ptmx.Read(buf)
 		if n > 0 {
-			chunk := string(buf[:n])
-			s.sendData(DataEvent{SessionID: sess.info.ID, Data: chunk})
+			data := append(carry, buf[:n]...)
+			// A read can end in the middle of a multi-byte UTF-8 character (Cyrillic, CJK,
+			// emoji, box drawing). Sending it as-is turns both halves into U+FFFD, so keep
+			// the incomplete tail for the next read.
+			cut := completeUTF8Prefix(data)
+			carry = append([]byte(nil), data[cut:]...)
+			if cut > 0 {
+				s.sendData(DataEvent{SessionID: sess.info.ID, Data: string(data[:cut])})
+			}
 		}
 		if err != nil {
 			break
 		}
 	}
+	if len(carry) > 0 {
+		s.sendData(DataEvent{SessionID: sess.info.ID, Data: string(carry)})
+	}
 
-	_ = sess.cmd.Wait()
+	exitCode := 0
+	if err := sess.cmd.Wait(); err != nil {
+		exitCode = -1
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			exitCode = exitErr.ExitCode()
+		}
+	}
 	_ = sess.ptmx.Close()
 
 	s.mu.Lock()
 	delete(s.sessions, sess.info.ID)
 	s.mu.Unlock()
 
-	s.sendExit(ExitEvent{SessionID: sess.info.ID})
+	s.sendExit(ExitEvent{SessionID: sess.info.ID, ExitCode: exitCode})
+}
+
+// completeUTF8Prefix returns the length of the longest prefix of b that does not end inside
+// an incomplete UTF-8 sequence. Invalid bytes are not held back (they can never complete).
+func completeUTF8Prefix(b []byte) int {
+	n := len(b)
+	// Look at most 3 bytes back for the start of a multi-byte sequence.
+	for i := n - 1; i >= 0 && i >= n-3; i-- {
+		c := b[i]
+		if c < 0x80 {
+			return n // ASCII: everything before is complete
+		}
+		if c >= 0xC0 { // leading byte
+			need := 0
+			switch {
+			case c >= 0xF0:
+				need = 4
+			case c >= 0xE0:
+				need = 3
+			default:
+				need = 2
+			}
+			if n-i < need {
+				return i
+			}
+			return n
+		}
+		// continuation byte: keep scanning backwards
+	}
+	return n
 }
 
 func (s *Service) sendData(ev DataEvent) {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { Compartment, EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
+  import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from "@codemirror/state";
+  import { vim, Vim } from "@replit/codemirror-vim";
   import {
     Decoration,
     type DecorationSet,
@@ -59,6 +60,13 @@
   import type { BlameLine, GutterHunk } from "../../../bindings/scarp/internal/git/models";
   import type { CompletionItem, Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
   import { ide, type EditorJump } from "../state/ide.svelte";
+
+  // Map Vim :w to the IDE save command (defined once per app).
+  const vimGlobal = globalThis as { __scarpVimExDefined?: boolean };
+  if (!vimGlobal.__scarpVimExDefined) {
+    vimGlobal.__scarpVimExDefined = true;
+    Vim.defineEx("write", "w", () => void ide.saveActiveTab());
+  }
 
   export interface CursorInfo {
     line: number;
@@ -361,9 +369,11 @@
   function buildSettingsExtension(forTabId: string): Extension {
     const s = ide.settings;
     const lh = s.editorLineHeight || 1.5;
+    // .editorconfig (per file) wins over the global indentation settings.
+    const indent = ide.effectiveIndent(forTabId);
     const exts: Extension[] = [
-      EditorState.tabSize.of(s.tabSize || 2),
-      indentUnit.of(s.insertSpaces ? " ".repeat(s.tabSize || 2) : "\t"),
+      EditorState.tabSize.of(indent.tabSize),
+      indentUnit.of(indent.insertSpaces ? " ".repeat(indent.indentSize) : "\t"),
       EditorView.theme({
         "&": {
           fontSize: `${s.editorFontSize || 13}px`,
@@ -382,6 +392,10 @@
         },
       }),
     ];
+    if (s.editorKeymap === "vim") {
+      // Must take precedence over all other keymaps; status panel shows the current mode.
+      exts.unshift(Prec.highest(vim({ status: true })));
+    }
     if (s.showLineNumbers) {
       exts.push(
         lineNumbers({
@@ -434,7 +448,13 @@
       el.title = `${this.info.shortHash} · ${this.info.author} (${this.info.relDate})\n${this.info.summary}`;
       if (!this.isContinuation) {
         const authorShort = this.info.author.split(" ")[0].slice(0, 10);
-        el.innerHTML = `<span class="bh">${this.info.shortHash}</span><span class="ba">${authorShort}</span><span class="bd">${this.info.relDate}</span>`;
+        // Commit metadata comes from the repository (untrusted), so never build it as HTML.
+        for (const [cls, text] of [["bh", this.info.shortHash], ["ba", authorShort], ["bd", this.info.relDate]]) {
+          const span = document.createElement("span");
+          span.className = cls;
+          span.textContent = text;
+          el.appendChild(span);
+        }
       }
       if (this.info.hash && !/^0+$/.test(this.info.hash) && this.onClick) {
         el.style.cursor = "pointer";
@@ -1214,10 +1234,18 @@
     void ide.settings.showLineNumbers;
     void ide.settings.highlightActiveLine;
     void ide.settings.autoCloseBrackets;
+    void ide.settings.editorKeymap;
+    void ide.editorConfigs[tabId];
     if (!view) return;
     view.dispatch({
       effects: settingsCompartment.reconfigure(buildSettingsExtension(tabId)),
     });
+  });
+
+  $effect(() => {
+    // Resolve .editorconfig for the file shown in this editor.
+    const id = tabId;
+    if (id) void ide.loadEditorConfig(id);
   });
 
   $effect(() => {

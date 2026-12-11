@@ -80,6 +80,41 @@ export interface AppSettings {
     "uiScale": number;
 
     /**
+     * empty = same as editor font
+     */
+    "terminalFontFamily": string;
+
+    /**
+     * "bar" | "block" | "underline"
+     */
+    "terminalCursorStyle": string;
+
+    /**
+     * lines kept in history (1000..100000)
+     */
+    "terminalScrollback": number;
+
+    /**
+     * colorize plain log output (levels, timestamps, URLs...)
+     */
+    "terminalSmartHighlight": boolean;
+
+    /**
+     * copy selection to clipboard automatically
+     */
+    "terminalCopyOnSelect": boolean;
+
+    /**
+     * Editor keymap: "default" | "vim"
+     */
+    "editorKeymap": string;
+
+    /**
+     * Privacy: send PlantUML/Graphviz sources to plantuml.com / kroki.io when no local renderer is installed.
+     */
+    "allowOnlineDiagramRendering": boolean;
+
+    /**
      * Appearance
      * "system" | "light" | "dark"
      */
@@ -109,6 +144,33 @@ export interface AppSettings {
      * Tool window stripes: which button sits on which stripe, in order
      */
     "toolWindowLayout": ToolWindowLayout;
+}
+
+/**
+ * EditorConfig holds the .editorconfig properties that apply to one file
+ * (https://spec.editorconfig.org). Empty / zero fields mean "not specified".
+ */
+export interface EditorConfig {
+    /**
+     * "space" | "tab"
+     */
+    "indentStyle": string;
+    "indentSize": number;
+    "tabWidth": number;
+
+    /**
+     * "lf" | "crlf" | "cr"
+     */
+    "endOfLine": string;
+    "charset": string;
+    "trimTrailingWhitespace": boolean | null;
+    "insertFinalNewline": boolean | null;
+    "maxLineLength": number;
+
+    /**
+     * at least one .editorconfig section matched
+     */
+    "found": boolean;
 }
 
 /**

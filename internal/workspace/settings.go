@@ -41,6 +41,18 @@ type AppSettings struct {
 	TerminalFontSize int  `json:"terminalFontSize"`
 	UIScale          int  `json:"uiScale"` // 90..125 (default 100)
 
+	TerminalFontFamily     string `json:"terminalFontFamily"`     // empty = same as editor font
+	TerminalCursorStyle    string `json:"terminalCursorStyle"`    // "bar" | "block" | "underline"
+	TerminalScrollback     int    `json:"terminalScrollback"`     // lines kept in history (1000..100000)
+	TerminalSmartHighlight bool   `json:"terminalSmartHighlight"` // colorize plain log output (levels, timestamps, URLs...)
+	TerminalCopyOnSelect   bool   `json:"terminalCopyOnSelect"`   // copy selection to clipboard automatically
+
+	// Editor keymap: "default" | "vim"
+	EditorKeymap string `json:"editorKeymap"`
+
+	// Privacy: send PlantUML/Graphviz sources to plantuml.com / kroki.io when no local renderer is installed.
+	AllowOnlineDiagramRendering bool `json:"allowOnlineDiagramRendering"`
+
 	// Appearance
 	ThemeMode        string      `json:"themeMode"`        // "system" | "light" | "dark"
 	LightTheme       string      `json:"lightTheme"`       // preset id used in light mode
@@ -137,6 +149,15 @@ func DefaultSettings() AppSettings {
 		TerminalFontSize: 12,
 		UIScale:          100,
 
+		TerminalCursorStyle:    "bar",
+		TerminalScrollback:     10000,
+		TerminalSmartHighlight: true,
+		TerminalCopyOnSelect:   false,
+
+		EditorKeymap: "default",
+
+		AllowOnlineDiagramRendering: false,
+
 		ThemeMode:  "dark",
 		LightTheme: "default-light",
 		DarkTheme:  "default-dark",
@@ -170,6 +191,15 @@ func (cfg *AppSettings) normalize() {
 	}
 	if cfg.TerminalFontSize < 10 || cfg.TerminalFontSize > 24 {
 		cfg.TerminalFontSize = def.TerminalFontSize
+	}
+	if cfg.TerminalCursorStyle != "bar" && cfg.TerminalCursorStyle != "block" && cfg.TerminalCursorStyle != "underline" {
+		cfg.TerminalCursorStyle = def.TerminalCursorStyle
+	}
+	if cfg.TerminalScrollback < 1000 || cfg.TerminalScrollback > 100000 {
+		cfg.TerminalScrollback = def.TerminalScrollback
+	}
+	if cfg.EditorKeymap != "default" && cfg.EditorKeymap != "vim" {
+		cfg.EditorKeymap = def.EditorKeymap
 	}
 	if cfg.AutoSaveIdleSeconds < 1 || cfg.AutoSaveIdleSeconds > 60 {
 		cfg.AutoSaveIdleSeconds = def.AutoSaveIdleSeconds
@@ -349,4 +379,11 @@ func (s *Service) SaveProjectTabs(workspaceRoot string, openPaths []string, acti
 		return err
 	}
 	return os.WriteFile(p, data, 0o644)
+}
+
+// AllowOnlineDiagramRendering reports the user's privacy choice for diagram previews
+// (used by the preview service before contacting plantuml.com / kroki.io).
+func (s *Service) AllowOnlineDiagramRendering() bool {
+	cfg, err := s.GetSettings()
+	return err == nil && cfg.AllowOnlineDiagramRendering
 }

@@ -23,6 +23,8 @@
   import GitBranchCompareModal from "./lib/components/GitBranchCompareModal.svelte";
   import GitStashPatchModal from "./lib/components/GitStashPatchModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
+  import TrustPromptModal from "./lib/components/TrustPromptModal.svelte";
+  import RunConfigsModal from "./lib/components/RunConfigsModal.svelte";
   import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
   import NavOverlay from "./lib/components/NavOverlay.svelte";
   import NotificationCenter from "./lib/components/NotificationCenter.svelte";
@@ -90,6 +92,14 @@
   }
 
   let unsubs: Array<() => void> = [];
+
+  // Workspace Trust & Run Configurations follow the active project.
+  $effect(() => {
+    const root = ide.activeProject?.info.root;
+    if (!root) return;
+    void ide.refreshTrust(root);
+    void ide.loadRunConfigs(root);
+  });
 
   $effect(() => {
     editorRef?.pruneCache(ide.openTabIdSet);
@@ -300,6 +310,16 @@
       return;
     } else if (e.key !== "Shift") {
       lastShiftTapAt = 0;
+    }
+
+    // ⌃R → Run selected Run Configuration (not inside the terminal, where ⌃R is shell history search)
+    if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r") {
+      const inTerminal = (e.target as HTMLElement | null)?.closest?.(".xterm");
+      if (!inTerminal) {
+        e.preventDefault();
+        void ide.runConfiguration();
+        return;
+      }
     }
 
     if (
@@ -892,6 +912,8 @@
     <MergeView3Way activeConflict={ide.activeConflict} />
   {/if}
   <SettingsModal />
+  <RunConfigsModal />
+  <TrustPromptModal />
   <RemoteFolderPickerModal />
   <NavOverlay />
   <NotificationCenter />

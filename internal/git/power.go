@@ -56,6 +56,9 @@ func (s *Service) DeleteRemoteBranch(repoRoot string, remote string, remoteBranc
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(remote, remoteBranch); err != nil {
+		return "", err
+	}
 	remote = strings.TrimSpace(remote)
 	remoteBranch = strings.TrimSpace(remoteBranch)
 	if remoteBranch == "" {
@@ -103,6 +106,9 @@ func (s *Service) CheckoutTag(repoRoot string, tagName string) error {
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(tagName); err != nil {
+		return err
+	}
 	tagName = strings.TrimSpace(tagName)
 	if tagName == "" {
 		return errors.New("tag name is required")
@@ -116,6 +122,9 @@ func (s *Service) PushTag(repoRoot string, remote string, tagName string) (strin
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(remote, tagName); err != nil {
+		return "", err
 	}
 	tagName = strings.TrimSpace(tagName)
 	if tagName == "" {
@@ -138,6 +147,9 @@ func (s *Service) DeleteLocalTag(repoRoot string, tagName string) error {
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(tagName); err != nil {
+		return err
+	}
 	tagName = strings.TrimSpace(tagName)
 	if tagName == "" {
 		return errors.New("tag name is required")
@@ -151,6 +163,9 @@ func (s *Service) DeleteRemoteTag(repoRoot string, remote string, tagName string
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(remote, tagName); err != nil {
+		return "", err
 	}
 	tagName = strings.TrimSpace(tagName)
 	if tagName == "" {
@@ -173,6 +188,9 @@ func (s *Service) CheckoutFileFromCommit(repoRoot string, ref string, relPath st
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(ref); err != nil {
+		return err
+	}
 	ref = strings.TrimSpace(ref)
 	relPath = strings.TrimSpace(relPath)
 	if ref == "" || relPath == "" {
@@ -189,6 +207,9 @@ func (s *Service) CompareBranches(repoRoot string, baseRef string, targetRef str
 	if !ok {
 		return nil, errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(baseRef, targetRef); err != nil {
+		return nil, err
+	}
 	baseRef = strings.TrimSpace(baseRef)
 	targetRef = strings.TrimSpace(targetRef)
 	if targetRef == "" {
@@ -202,11 +223,18 @@ func (s *Service) CompareBranches(repoRoot string, baseRef string, targetRef str
 		}
 	}
 
+	// Resolve both refs up front: a typo must surface as an error, not as "no differences".
+	for _, ref := range []string{baseRef, targetRef} {
+		if _, err := runGitOK(root, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err != nil {
+			return nil, fmt.Errorf("unknown branch or ref %q", ref)
+		}
+	}
+
 	targetOnly := parseSimpleCommitLog(root, baseRef+".."+targetRef, 200)
 	baseOnly := parseSimpleCommitLog(root, targetRef+".."+baseRef, 200)
 	files, err := diffFilesBetweenRefs(root, baseRef, targetRef)
 	if err != nil {
-		files = []CommitFileChange{}
+		return nil, fmt.Errorf("diff %s..%s: %w", baseRef, targetRef, err)
 	}
 	if files == nil {
 		files = []CommitFileChange{}
@@ -226,7 +254,7 @@ func parseSimpleCommitLog(root string, revRange string, limit int) []CommitEntry
 	const recSep = "\x1e"
 	format := strings.Join([]string{"%H", "%h", "%P", "%an", "%ae", "%aI", "%ar", "%s", "%D"}, fieldSep) + recSep
 
-	out, _, err := runGit(root, "", "log", fmt.Sprintf("-n%d", limit), "--format="+format, revRange)
+	out, _, err := runGit(root, "", "log", fmt.Sprintf("-n%d", limit), "--format="+format, "--end-of-options", revRange)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return []CommitEntry{}
 	}
@@ -266,6 +294,9 @@ func (s *Service) GetMultiCommitFiles(repoRoot string, hashes []string) ([]Commi
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return nil, errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(hashes...); err != nil {
+		return nil, err
 	}
 	if len(hashes) == 0 {
 		return []CommitFileChange{}, nil
@@ -335,6 +366,9 @@ func (s *Service) GetMultiCommitFileDiff(repoRoot string, hashes []string, relPa
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return nil, errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(hashes...); err != nil {
+		return nil, err
 	}
 	if len(hashes) == 0 {
 		return nil, errors.New("no commits selected")
@@ -411,6 +445,9 @@ func (s *Service) CherryPickCommits(repoRoot string, hashes []string) (string, e
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(hashes...); err != nil {
+		return "", err
+	}
 	ordered := orderHashesOldestFirst(root, hashes)
 	if len(ordered) == 0 {
 		return "", errors.New("no commits selected")
@@ -432,6 +469,9 @@ func (s *Service) DropCommits(repoRoot string, hashes []string) (string, error) 
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(hashes...); err != nil {
+		return "", err
 	}
 	ordered := orderHashesOldestFirst(root, hashes)
 	if len(ordered) == 0 {
@@ -472,6 +512,9 @@ func (s *Service) SquashCommits(repoRoot string, hashes []string, newMessage str
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(hashes...); err != nil {
+		return "", err
 	}
 	ordered := orderHashesOldestFirst(root, hashes)
 	if len(ordered) < 2 {
@@ -727,6 +770,9 @@ func (s *Service) AddRemote(repoRoot string, name string, rawURL string) error {
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(name); err != nil {
+		return err
+	}
 	name = strings.TrimSpace(name)
 	rawURL = strings.TrimSpace(rawURL)
 	if name == "" || rawURL == "" {
@@ -741,6 +787,9 @@ func (s *Service) SetRemoteURL(repoRoot string, name string, rawURL string) erro
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(name); err != nil {
+		return err
 	}
 	name = strings.TrimSpace(name)
 	rawURL = strings.TrimSpace(rawURL)
@@ -757,6 +806,9 @@ func (s *Service) RenameRemote(repoRoot string, oldName string, newName string) 
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(oldName, newName); err != nil {
+		return err
+	}
 	oldName = strings.TrimSpace(oldName)
 	newName = strings.TrimSpace(newName)
 	if oldName == "" || newName == "" {
@@ -772,6 +824,9 @@ func (s *Service) RemoveRemote(repoRoot string, name string) error {
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(name); err != nil {
+		return err
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return errors.New("remote name is required")
@@ -786,6 +841,9 @@ func (s *Service) SetBranchUpstream(repoRoot string, branch string, upstream str
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(branch, upstream); err != nil {
+		return err
 	}
 	branch = strings.TrimSpace(branch)
 	upstream = strings.TrimSpace(upstream)
@@ -893,6 +951,9 @@ func (s *Service) GetBranchCompareFileDiff(repoRoot string, baseRef string, targ
 	if !ok {
 		return nil, errors.New("not a git repository")
 	}
+	if err := rejectOptionLikeArgs(baseRef, targetRef); err != nil {
+		return nil, err
+	}
 	oldBytes := readGitObject(root, baseRef+":"+relPath)
 	newBytes := readGitObject(root, targetRef+":"+relPath)
 	diffOut, _, _ := runGit(root, "", "diff", "--no-color", "--unified=3", baseRef, targetRef, "--", relPath)
@@ -914,4 +975,16 @@ func (s *Service) GetBranchCompareFileDiff(repoRoot string, baseRef string, targ
 		NewLabel:   targetRef,
 		Hunks:      parseUnifiedDiffHunks(diffOut),
 	}, nil
+}
+
+// rejectOptionLikeArgs refuses ref, branch, tag, remote or hash arguments that start with "-".
+// Such values would be parsed by git as options (e.g. `git log --output=<file>` writes a file),
+// so they must never be passed through from the UI.
+func rejectOptionLikeArgs(values ...string) error {
+	for _, v := range values {
+		if strings.HasPrefix(strings.TrimSpace(v), "-") {
+			return fmt.Errorf("invalid git reference %q: must not start with '-'", strings.TrimSpace(v))
+		}
+	}
+	return nil
 }

@@ -37,6 +37,16 @@ export function CreateCommandSession(cwd: string, program: string, args: string[
 }
 
 /**
+ * CreateRunSession runs a Run Configuration command (`$SHELL -lc <command>`) in a PTY so the
+ * program gets a real terminal (colors, progress bars, Ctrl+C). env entries override the
+ * inherited environment. The project must be trusted: Run Configurations can come from the
+ * repository itself (.scarp/run.json).
+ */
+export function CreateRunSession(cwd: string, command: string, env: { [_ in string]?: string } | null, cols: number, rows: number): $CancellablePromise<$models.SessionInfo | null> {
+    return $Call.ByID(100912737, cwd, command, env, cols, rows);
+}
+
+/**
  * CreateSession spawns an interactive shell inside cwd with the given initial cols/rows.
  */
 export function CreateSession(cwd: string, cols: number, rows: number): $CancellablePromise<$models.SessionInfo | null> {

@@ -9,6 +9,10 @@ import * as UpdaterService from "../../../bindings/scarp/internal/updater/servic
 import * as TestRunnerService from "../../../bindings/scarp/internal/testrunner/service";
 import * as DebugService from "../../../bindings/scarp/internal/debug/service";
 import * as ProfilerService from "../../../bindings/scarp/internal/profiler/service";
+import * as TrustService from "../../../bindings/scarp/internal/trust/service";
+import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/service";
+import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
+import type { EditorConfig } from "../../../bindings/scarp/internal/workspace/models";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type { ToolInfo, ToolProgressEvent } from "../../../bindings/scarp/internal/tools/models";
 import type { UpdateInfo, UpdateProgressEvent } from "../../../bindings/scarp/internal/updater/models";
@@ -270,6 +274,7 @@ export type BottomTab =
   | "history"
   | "terminal"
   | "docker"
+  | "todo"
   | "activity";
 
 export interface DockerLogStreamState {
@@ -284,8 +289,11 @@ export interface DockerLogStreamState {
 export interface PendingTerminalCmd {
   seq: number;
   title: string;
-  program: "ssh" | "docker";
-  args: string[];
+  program?: "ssh" | "docker";
+  args?: string[];
+  /** Run Configuration: command run via the login shell in `cwd`. */
+  run?: { command: string; env: Record<string, string> };
+  cwd?: string;
 }
 
 function inferLanguageFromName(fileName: string): string {
@@ -539,6 +547,21 @@ class IDEStore {
   dockerInspect = $state<ContainerInspect | null>(null);
   dockerLogStream = $state<DockerLogStreamState | null>(null);
   pendingTerminalCmd = $state<PendingTerminalCmd | null>(null);
+
+  // ---- .editorconfig (resolved per open file path) ----
+  editorConfigs = $state<Record<string, EditorConfig>>({});
+
+  // ---- Workspace Trust ----
+  trustedRoots = $state<string[]>([]);
+  /** Roots known to be trusted (cache of TrustService.IsTrusted for open projects). */
+  trustByRoot = $state<Record<string, boolean>>({});
+  trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(null);
+
+  // ---- Run Configurations ----
+  runConfigs = $state<RunConfig[]>([]);
+  runConfigsRoot = $state<string>("");
+  selectedRunConfigId = $state<string>("");
+  runConfigModalOpen = $state<boolean>(false);
   private termCmdSeq = 1;
   navOverlay = $state<NavOverlayState | null>(null);
   private navHistory = $state<NavLocation[]>([]);
@@ -548,7 +571,7 @@ class IDEStore {
   canNavigateForward = $derived<boolean>(this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1);
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
-  settingsSection = $state<"appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "usage">("git");
+  settingsSection = $state<"appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage">("git");
   resourceUsage = $state<ResourceUsage | null>(null);
   usageLoading = $state<boolean>(false);
   toolsList = $state<ToolInfo[]>([]);
@@ -631,6 +654,13 @@ class IDEStore {
     multiRowTabs: true,
     terminalFontSize: 12,
     uiScale: 100,
+    terminalFontFamily: "",
+    terminalCursorStyle: "bar",
+    terminalScrollback: 10000,
+    terminalSmartHighlight: true,
+    terminalCopyOnSelect: false,
+    editorKeymap: "default",
+    allowOnlineDiagramRendering: false,
     themeMode: "dark",
     lightTheme: "default-light",
     darkTheme: "default-dark",
@@ -639,6 +669,7 @@ class IDEStore {
     toolWindowLayout: { ...DEFAULT_TOOL_LAYOUT },
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
+  private autoFetchInFlight = new Set<string>();
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Navigation jump trigger for CodeEditor
@@ -1165,17 +1196,20 @@ class IDEStore {
       this.autoFetchTimer = setInterval(() => {
         if (this.gitBusy) return;
         for (const p of this.projects) {
-          if (p.gitStatus?.isRepo) {
-            void GitService.Fetch(p.info.root)
-              .then(() => this.refreshGitFor(p))
-              .catch(() => {});
-          }
+          const root = p.info.root;
+          // Never stack fetches: a slow or stuck remote must not spawn a new git process every tick.
+          if (!p.gitStatus?.isRepo || this.autoFetchInFlight.has(root)) continue;
+          this.autoFetchInFlight.add(root);
+          void GitService.Fetch(root)
+            .then(() => this.refreshGitFor(p))
+            .catch(() => {})
+            .finally(() => this.autoFetchInFlight.delete(root));
         }
       }, minutes * 60 * 1000);
     }
   }
 
-  openSettings(section?: "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "usage") {
+  openSettings(section?: "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage") {
     if (section) {
       this.settingsSection = section;
     }
@@ -1701,6 +1735,140 @@ class IDEStore {
     }
   }
 
+  // ================= .editorconfig =================
+
+  async loadEditorConfig(tabId: string, force = false) {
+    if (!tabId || tabId.includes("://") || (!force && this.editorConfigs[tabId])) return;
+    const project = this.projects.find((p) => tabId.startsWith(p.info.root + "/"));
+    if (!project || project.remoteHost) return;
+    try {
+      const cfg = await WorkspaceService.ResolveEditorConfig(project.info.root, tabId);
+      if (cfg) this.editorConfigs = { ...this.editorConfigs, [tabId]: cfg };
+    } catch {
+      /* no .editorconfig support for this path */
+    }
+  }
+
+  /** Indentation for a file: .editorconfig first, then the global editor settings. */
+  effectiveIndent(tabId: string): { tabSize: number; indentSize: number; insertSpaces: boolean } {
+    const ec = this.editorConfigs[tabId];
+    const globalSize = this.settings.tabSize || 2;
+    const insertSpaces = ec?.indentStyle ? ec.indentStyle === "space" : this.settings.insertSpaces;
+    const indentSize = ec?.indentSize || globalSize;
+    const tabSize = ec?.tabWidth || (ec?.indentStyle === "tab" ? ec?.indentSize : 0) || globalSize;
+    return { tabSize, indentSize, insertSpaces };
+  }
+
+  // ================= Workspace Trust =================
+
+  async refreshTrust(root?: string) {
+    try {
+      this.trustedRoots = (await TrustService.ListTrusted()) ?? [];
+      const roots = root ? [root] : this.projects.map((p) => p.info.root);
+      const next = { ...this.trustByRoot };
+      for (const r of roots) next[r] = await TrustService.IsTrusted(r);
+      this.trustByRoot = next;
+    } catch {
+      /* trust service unavailable: keep previous state */
+    }
+  }
+
+  isProjectTrusted(root: string): boolean {
+    return !!this.trustByRoot[root];
+  }
+
+  async setProjectTrust(root: string, trusted: boolean) {
+    try {
+      await TrustService.SetTrusted(root, trusted);
+      this.trustByRoot = {};
+      await this.refreshTrust();
+      this.notify(trusted ? `Trusted ${root}` : `Restricted Mode enabled for ${root}`);
+    } catch (err) {
+      this.notify(`Could not update trust: ${String(err)}`);
+    }
+  }
+
+  /**
+   * Resolves true when the project is trusted; otherwise asks the user (Trust / Cancel).
+   * Used before anything that executes project code: tests, debug, profiling, checks, Run Configurations.
+   */
+  async ensureProjectTrusted(root: string, action: string): Promise<boolean> {
+    if (!root) return false;
+    if (this.trustByRoot[root] === undefined) await this.refreshTrust(root);
+    if (this.trustByRoot[root]) return true;
+    const ok = await new Promise<boolean>((resolve) => {
+      this.trustPrompt = { root, action, resolve };
+    });
+    this.trustPrompt = null;
+    if (ok) await this.setProjectTrust(root, true);
+    return ok;
+  }
+
+  // ================= Run Configurations =================
+
+  async loadRunConfigs(root?: string) {
+    const r = root ?? this.activeProject?.info.root ?? "";
+    if (!r || this.activeProject?.remoteHost) {
+      this.runConfigs = [];
+      this.runConfigsRoot = r;
+      return;
+    }
+    try {
+      this.runConfigs = (await RunConfigService.List(r)) ?? [];
+    } catch (err) {
+      this.runConfigs = [];
+      this.notify(`Run configurations: ${String(err)}`);
+    }
+    this.runConfigsRoot = r;
+    if (!this.runConfigs.some((c) => c.id === this.selectedRunConfigId)) {
+      this.selectedRunConfigId = this.runConfigs[0]?.id ?? "";
+    }
+  }
+
+  async saveRunConfigs(configs: RunConfig[]): Promise<boolean> {
+    const root = this.activeProject?.info.root;
+    if (!root) return false;
+    try {
+      await RunConfigService.Save(root, configs);
+      await this.loadRunConfigs(root);
+      return true;
+    } catch (err) {
+      this.notify(`Could not save run configurations: ${String(err)}`);
+      return false;
+    }
+  }
+
+  async runConfiguration(id?: string) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Run Configurations are available for local projects");
+      return;
+    }
+    if (this.runConfigsRoot !== project.info.root) await this.loadRunConfigs(project.info.root);
+    const cfgId = id || this.selectedRunConfigId || this.runConfigs[0]?.id;
+    if (!cfgId) {
+      this.runConfigModalOpen = true;
+      return;
+    }
+    if (!(await this.ensureProjectTrusted(project.info.root, "run this configuration"))) return;
+    try {
+      const resolved = await RunConfigService.Resolve(project.info.root, cfgId);
+      if (!resolved) return;
+      await this.saveAllDirtyTabs(true);
+      this.selectedRunConfigId = cfgId;
+      this.bottomTab = "terminal";
+      this.bottomVisible = true;
+      this.pendingTerminalCmd = {
+        seq: this.termCmdSeq++,
+        title: `▶ ${resolved.name}`,
+        cwd: resolved.cwd,
+        run: { command: resolved.command, env: Object.fromEntries(Object.entries(resolved.env ?? {}).map(([k, v]) => [k, v ?? ""])) },
+      };
+    } catch (err) {
+      this.notify(`Run failed: ${String(err)}`);
+    }
+  }
+
   async openFileAt(filePath: string, line: number, col = 1) {
     if (!this.navSuppressRecord && this.activeTab && this.activeTab.id !== filePath) {
       this.recordNavLocation(this.activeTab.id, 1, 1);
@@ -1897,11 +2065,17 @@ class IDEStore {
     // Never mutate editor buffer mid-typing during silent auto-save (keeps cursor & focus 100% stable!)
     if (!silent) {
       let modified = toWrite;
-      if (this.settings.trimTrailingWhitespace) {
+      const ec = this.editorConfigs[tabId];
+      const trim = ec?.trimTrailingWhitespace ?? this.settings.trimTrailingWhitespace;
+      const finalNewline = ec?.insertFinalNewline ?? this.settings.ensureFinalNewline;
+      if (trim) {
         modified = modified.replace(/[ \t]+$/gm, "");
       }
-      if (this.settings.ensureFinalNewline && modified.length > 0 && !modified.endsWith("\n")) {
+      if (finalNewline && modified.length > 0 && !modified.endsWith("\n")) {
         modified = modified + "\n";
+      }
+      if (ec?.endOfLine === "crlf") {
+        modified = modified.replace(/\r?\n/g, "\r\n");
       }
       if (modified !== toWrite) {
         toWrite = modified;
@@ -6822,6 +6996,7 @@ class IDEStore {
       this.notify("Test Runner is available for local projects");
       return;
     }
+    if (!(await this.ensureProjectTrusted(project.info.root, "run tests"))) return;
     const tab = this.activeTab;
     const filePath = opts?.filePath ?? tab?.id ?? "";
     const language = opts?.language ?? tab?.language ?? "";
@@ -6941,6 +7116,7 @@ class IDEStore {
       this.notify("Visual Debugger is available for local projects");
       return;
     }
+    if (!(await this.ensureProjectTrusted(project.info.root, "start the debugger"))) return;
     const tab = this.activeTab;
     const filePath = opts?.filePath ?? tab?.id ?? "";
     const language = opts?.language ?? tab?.language ?? "";
@@ -7125,6 +7301,7 @@ class IDEStore {
       this.notify("Project Error Check is available for local projects");
       return;
     }
+    if (!(await this.ensureProjectTrusted(project.info.root, "run project checks (go vet, tsc, ruff)"))) return;
     await this.saveAllDirtyTabs(true);
     this.bottomTab = "problems";
     this.bottomVisible = true;
@@ -7175,6 +7352,7 @@ class IDEStore {
       this.notify("Open a Go, Python, or TypeScript/JS file to profile");
       return;
     }
+    if (this.activeProject && !(await this.ensureProjectTrusted(this.activeProject.info.root, "profile code"))) return;
     if (modeOverride) this.profileMode = modeOverride;
     const mode = this.profileMode;
     await this.saveAllDirtyTabs(true);

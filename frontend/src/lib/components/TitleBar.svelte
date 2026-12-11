@@ -307,6 +307,53 @@
   </div>
 
   <div class="right">
+    {#if ide.workspace && !ide.activeProject?.remoteHost}
+      <div class="run-widget">
+        {#if !ide.isProjectTrusted(ide.activeProject?.info.root ?? "")}
+          <button
+            type="button"
+            class="restricted"
+            title="Restricted Mode: project binaries and commands don't run until you trust this project. Click to trust."
+            onclick={() => void ide.ensureProjectTrusted(ide.activeProject?.info.root ?? "", "use all features of this project")}
+          >
+            🛡 Restricted
+          </button>
+        {/if}
+        {#if ide.runConfigs.length > 0}
+          <select
+            class="run-select"
+            value={ide.selectedRunConfigId}
+            onchange={(e) => (ide.selectedRunConfigId = (e.currentTarget as HTMLSelectElement).value)}
+            title="Run Configuration"
+          >
+            {#each ide.runConfigs as c (c.id)}
+              <option value={c.id}>{c.name}</option>
+            {/each}
+          </select>
+        {/if}
+        <button
+          type="button"
+          class="icon-btn run-btn"
+          onclick={() => void ide.runConfiguration()}
+          title={ide.runConfigs.length > 0 ? "Run (⌃R)" : "Add Run Configuration..."}
+        >
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+            <path d="M4.5 2.8v10.4a.6.6 0 0 0 .92.5l8.1-5.2a.6.6 0 0 0 0-1L5.42 2.3a.6.6 0 0 0-.92.5Z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          onclick={() => (ide.runConfigModalOpen = true)}
+          title="Edit Run Configurations..."
+        >
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
+            <path d="M3 4h10M3 8h6M3 12h8" stroke-linecap="round" />
+          </svg>
+        </button>
+        <span class="tb-sep" aria-hidden="true"></span>
+      </div>
+    {/if}
     <button
       type="button"
       class="icon-btn"
@@ -557,6 +604,41 @@
     font-family: var(--font-mono);
     font-size: 10px;
     color: var(--text-muted);
+  }
+
+  .run-widget {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    --wails-draggable: no-drag;
+  }
+
+  .run-select {
+    --wails-draggable: no-drag;
+    max-width: 160px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+
+  .run-btn {
+    color: var(--green) !important;
+  }
+
+  .restricted {
+    --wails-draggable: no-drag;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--yellow) 45%, transparent);
+    background: color-mix(in srgb, var(--yellow) 12%, transparent);
+    color: var(--yellow);
+    font-size: 11px;
+    cursor: pointer;
   }
 
   .icon-btn {

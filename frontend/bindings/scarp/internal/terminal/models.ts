@@ -14,6 +14,11 @@ export interface DataEvent {
  */
 export interface ExitEvent {
     "sessionId": string;
+
+    /**
+     * process exit code (-1 when killed / unknown)
+     */
+    "exitCode": number;
 }
 
 /**

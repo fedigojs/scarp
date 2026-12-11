@@ -26,6 +26,23 @@ type WorkspaceValidator interface {
 	HasOpenWorkspace(root string) bool
 }
 
+// onlineRenderingPolicy is optionally implemented by the WorkspaceValidator (the workspace
+// service) to tell whether diagram sources may be sent to public rendering servers.
+type onlineRenderingPolicy interface {
+	AllowOnlineDiagramRendering() bool
+}
+
+const onlineDisabledHint = "Install a local renderer (brew install plantuml graphviz) or enable \"Online diagram rendering\" in Settings → Privacy. " +
+	"Online rendering sends the diagram source (including !include'd files) to plantuml.com / kroki.io."
+
+// onlineAllowed reports whether a public rendering server may be used.
+func (s *Service) onlineAllowed() bool {
+	if p, ok := s.validator.(onlineRenderingPolicy); ok {
+		return p.AllowOnlineDiagramRendering()
+	}
+	return false
+}
+
 // DiagramRenderResult holds the rendered SVG (or error) for a PlantUML diagram.
 type DiagramRenderResult struct {
 	SVG        string `json:"svg"`
@@ -135,6 +152,14 @@ func (s *Service) RenderPlantUML(workspaceRoot string, filePath string, source s
 				DurationMs: time.Since(started).Milliseconds(),
 			}, nil
 		}
+		if !s.onlineAllowed() {
+			return &DiagramRenderResult{
+				Engine:     "graphviz",
+				DurationMs: time.Since(started).Milliseconds(),
+				Error:      "Graphviz `dot` is not installed and online rendering is disabled",
+				Hint:       onlineDisabledHint,
+			}, nil
+		}
 		svg, err := s.renderGraphvizServer(dotBody)
 		if err != nil {
 			return &DiagramRenderResult{
@@ -196,7 +221,15 @@ func (s *Service) RenderPlantUML(workspaceRoot string, filePath string, source s
 		}
 	}
 
-	// 2. Zero-setup fallback: expand local !include directives and render via official PlantUML SVG endpoint
+	// 2. Zero-setup fallback (opt-in): expand local !include directives and render via the official PlantUML SVG endpoint
+	if !s.onlineAllowed() {
+		return &DiagramRenderResult{
+			Engine:     "local",
+			DurationMs: time.Since(started).Milliseconds(),
+			Error:      "PlantUML is not installed and online rendering is disabled",
+			Hint:       onlineDisabledHint,
+		}, nil
+	}
 	expanded := expandLocalIncludes(normalized, baseDir, 0)
 	svg, err := s.renderPlantUMLServer(expanded, darkMode)
 	if err != nil {
@@ -300,6 +333,9 @@ func (s *Service) ExportPlantUML(workspaceRoot string, filePath string, source s
 		return outPath, nil
 	}
 
+	if !s.onlineAllowed() {
+		return "", errors.New("PNG export needs a local PlantUML install, or enable online diagram rendering in Settings → Privacy")
+	}
 	expanded := expandLocalIncludes(normalized, baseDir, 0)
 	encoded := encodePlantUML(expanded)
 	endpoint := "https://www.plantuml.com/plantuml/png/" + encoded

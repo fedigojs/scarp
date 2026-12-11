@@ -159,9 +159,10 @@
       const pane: TermPaneSpec = {
         id: nextId++,
         title: cmd.title,
-        cwd: ide.defaultFolder || "",
+        cwd: cmd.cwd || ide.defaultFolder || "",
         program: cmd.program,
         args: cmd.args,
+        run: cmd.run,
       };
       const created = makeTabFromPane(pane);
       tabs = [...tabs, created];

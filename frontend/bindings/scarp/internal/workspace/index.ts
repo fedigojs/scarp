@@ -8,6 +8,7 @@ export {
 
 export type {
     AppSettings,
+    EditorConfig,
     FileChangeEvent,
     FileContent,
     FileEntry,

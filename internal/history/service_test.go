@@ -1,6 +1,8 @@
 package history
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,5 +57,35 @@ func TestLocalHistoryRecordDiffAndRestore(t *testing.T) {
 	disk, _ := os.ReadFile(target)
 	if string(disk) != "v1\n" {
 		t.Fatalf("expected disk content 'v1\\n', got %q", string(disk))
+	}
+}
+
+func TestPruneBucketRetention(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	old := now.Add(-60 * 24 * time.Hour).UnixMilli()
+	var metas []snapshotMeta
+	for i := 0; i < 15; i++ {
+		ts := now.UnixMilli() - int64(i)
+		label := "Saved"
+		if i >= 5 {
+			ts = old - int64(i)
+		}
+		if i == 14 {
+			label = "★ keep me"
+		}
+		m := snapshotMeta{ID: fmt.Sprintf("s%02d", i), Timestamp: ts, Label: label}
+		metas = append(metas, m)
+		_ = os.WriteFile(filepath.Join(dir, m.ID+".blob"), []byte("x"), 0o644)
+		raw, _ := json.Marshal(m)
+		_ = os.WriteFile(filepath.Join(dir, m.ID+".json"), raw, 0o644)
+	}
+	removed := pruneBucket(dir, metas, now)
+	// 15 total: first 10 kept unconditionally, 11..14 are old -> 4 removed except the labelled one.
+	if removed != 4 {
+		t.Fatalf("removed %d, want 4", removed)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "s14.json")); err != nil {
+		t.Fatal("labelled checkpoint must be kept")
 	}
 }

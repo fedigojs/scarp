@@ -3,11 +3,23 @@
   import { Events } from "@wailsio/runtime";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
+  import { SearchAddon } from "@xterm/addon-search";
+  import { Unicode11Addon } from "@xterm/addon-unicode11";
+  import { WebLinksAddon } from "@xterm/addon-web-links";
+  import { WebglAddon } from "@xterm/addon-webgl";
   import "@xterm/xterm/css/xterm.css";
   import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
   import type { DataEvent, ExitEvent } from "../../../bindings/scarp/internal/terminal/models";
   import { ide } from "../state/ide.svelte";
   import { terminalTheme, theme } from "../theme/theme.svelte";
+  import { SmartHighlighter } from "../terminal/smartHighlight";
+  import { createFileLinkProvider } from "../terminal/fileLinks";
+  import { isExternalHttpUrl } from "../security/sanitize";
+
+  export interface RunSpec {
+    command: string;
+    env: Record<string, string>;
+  }
 
   interface Props {
     cwd: string;
@@ -15,17 +27,37 @@
     focused?: boolean;
     program?: "ssh" | "docker";
     args?: string[];
+    /** Run Configuration: run `command` in the user's login shell instead of an interactive shell. */
+    run?: RunSpec;
     onFocus?: () => void;
   }
 
-  let { cwd, active, focused = active, program, args, onFocus }: Props = $props();
+  let { cwd, active, focused = active, program, args, run, onFocus }: Props = $props();
 
   let hostEl: HTMLDivElement | undefined = $state();
+  let searchInputEl: HTMLInputElement | undefined = $state();
   let sessionId = $state<string | null>(null);
   let term: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
+  let searchAddon: SearchAddon | null = null;
+  let webglAddon: WebglAddon | null = null;
+  let highlighter: SmartHighlighter | null = null;
   let resizeObserver: ResizeObserver | null = null;
   let unsubs: Array<() => void> = [];
+
+  // Find-in-terminal bar (⌘F)
+  let searchOpen = $state(false);
+  let searchQuery = $state("");
+  let searchCase = $state(false);
+  let searchRegex = $state(false);
+  let searchResult = $state<{ index: number; count: number } | null>(null);
+  let exited = $state<{ code: number } | null>(null);
+
+  const DEFAULT_FONT = "SF Mono, Menlo, Monaco, Consolas, monospace";
+
+  function fontFamily(): string {
+    return ide.settings.terminalFontFamily || ide.settings.editorFontFamily || DEFAULT_FONT;
+  }
 
   export function clear() {
     term?.clear();
@@ -36,6 +68,61 @@
     term?.focus();
   }
 
+  export function openSearch() {
+    searchOpen = true;
+    const sel = term?.getSelection();
+    if (sel && !sel.includes("\n")) searchQuery = sel;
+    requestAnimationFrame(() => {
+      searchInputEl?.focus();
+      searchInputEl?.select();
+    });
+  }
+
+  function closeSearch() {
+    searchOpen = false;
+    searchAddon?.clearDecorations();
+    searchResult = null;
+    term?.focus();
+  }
+
+  function searchDecorations() {
+    const t = terminalTheme(theme.current);
+    return {
+      matchBackground: t.selectionBackground,
+      matchBorder: "#00000000",
+      matchOverviewRuler: t.yellow,
+      activeMatchBackground: t.yellow,
+      activeMatchBorder: t.yellow,
+      activeMatchColorOverviewRuler: t.yellow,
+    };
+  }
+
+  function findNext(prev = false) {
+    if (!searchAddon || !searchQuery) {
+      searchAddon?.clearDecorations();
+      searchResult = null;
+      return;
+    }
+    const opts = {
+      caseSensitive: searchCase,
+      regex: searchRegex,
+      incremental: !prev,
+      decorations: searchDecorations(),
+    };
+    if (prev) searchAddon.findPrevious(searchQuery, opts);
+    else searchAddon.findNext(searchQuery, opts);
+  }
+
+  function onSearchKey(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeSearch();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      findNext(e.shiftKey);
+    }
+  }
+
   export async function restart(nextCwd?: string) {
     if (sessionId) {
       await TerminalService.CloseSession(sessionId);
@@ -43,28 +130,42 @@
     }
     if (!term || !fitAddon) return;
     term.reset();
+    highlighter?.reset();
+    exited = null;
     fitAddon.fit();
     const targetCwd = nextCwd || cwd || ide.workspace?.root || ide.defaultFolder || "";
     try {
-      const info = program
-        ? await TerminalService.CreateCommandSession(
-            targetCwd,
-            program,
-            args ?? [],
-            term.cols || 100,
-            term.rows || 20
-          )
-        : await TerminalService.CreateSession(
-            targetCwd,
-            term.cols || 100,
-            term.rows || 20
-          );
+      let info;
+      if (run) {
+        term.writeln(`\x1b[90m▶ ${run.command}\x1b[0m`);
+        info = await TerminalService.CreateRunSession(targetCwd, run.command, run.env ?? {}, term.cols || 100, term.rows || 20);
+      } else if (program) {
+        info = await TerminalService.CreateCommandSession(targetCwd, program, args ?? [], term.cols || 100, term.rows || 20);
+      } else {
+        info = await TerminalService.CreateSession(targetCwd, term.cols || 100, term.rows || 20);
+      }
       if (info) {
         sessionId = info.id;
       }
       term.focus();
     } catch (err) {
       term.writeln(`\r\n\x1b[31mFailed to start terminal: ${String(err)}\x1b[0m`);
+    }
+  }
+
+  function loadWebgl() {
+    if (!term || webglAddon) return;
+    try {
+      const addon = new WebglAddon();
+      // GPU context can be lost (sleep, driver reset): fall back to the DOM renderer.
+      addon.onContextLoss(() => {
+        addon.dispose();
+        webglAddon = null;
+      });
+      term.loadAddon(addon);
+      webglAddon = addon;
+    } catch {
+      webglAddon = null; // WebGL2 unavailable — DOM renderer keeps working
     }
   }
 
@@ -75,10 +176,26 @@
 
   $effect(() => {
     const fs = ide.settings.terminalFontSize || 12;
-    if (term && term.options.fontSize !== fs) {
+    const ff = fontFamily();
+    if (!term) return;
+    let changed = false;
+    if (term.options.fontSize !== fs) {
       term.options.fontSize = fs;
-      fitAddon?.fit();
+      changed = true;
     }
+    if (term.options.fontFamily !== ff) {
+      term.options.fontFamily = ff;
+      changed = true;
+    }
+    if (changed) fitAddon?.fit();
+  });
+
+  $effect(() => {
+    const style = (ide.settings.terminalCursorStyle || "bar") as "bar" | "block" | "underline";
+    const scrollback = ide.settings.terminalScrollback || 10000;
+    if (!term) return;
+    term.options.cursorStyle = style;
+    term.options.scrollback = scrollback;
   });
 
   $effect(() => {
@@ -101,16 +218,84 @@
 
     term = new Terminal({
       cursorBlink: true,
-      fontFamily: "SF Mono, Menlo, Monaco, Consolas, monospace",
+      cursorStyle: (ide.settings.terminalCursorStyle || "bar") as "bar" | "block" | "underline",
+      cursorInactiveStyle: "outline",
+      fontFamily: fontFamily(),
       fontSize: ide.settings.terminalFontSize || 12,
-      lineHeight: 1.35,
+      fontWeight: "normal",
+      fontWeightBold: "bold",
+      lineHeight: 1.3,
+      letterSpacing: 0,
+      scrollback: ide.settings.terminalScrollback || 10000,
+      smoothScrollDuration: 80,
+      fastScrollSensitivity: 5,
+      drawBoldTextInBrightColors: true,
+      minimumContrastRatio: 4.5,
+      macOptionIsMeta: true,
+      macOptionClickForcesSelection: true,
+      rightClickSelectsWord: true,
+      allowProposedApi: true,
       theme: terminalTheme(theme.current),
     });
 
     fitAddon = new FitAddon();
+    searchAddon = new SearchAddon();
     term.loadAddon(fitAddon);
+    term.loadAddon(searchAddon);
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
+    // Clickable http(s) links → system browser
+    term.loadAddon(
+      new WebLinksAddon((_ev, uri) => {
+        if (isExternalHttpUrl(uri)) void ide.openExternalURL(uri);
+      })
+    );
     term.open(hostEl);
+    loadWebgl();
     fitAddon.fit();
+
+    // Clickable file paths (src/app.ts:12:5, Python tracebacks) → open in editor
+    term.registerLinkProvider(
+      createFileLinkProvider(term, {
+        baseDir: () => cwd || ide.workspace?.root || ide.defaultFolder || "",
+        open: (abs, line, col) => void ide.openFileAt(abs, line, col),
+      })
+    );
+
+    highlighter = new SmartHighlighter({
+      isAlternateScreen: () => term?.buffer.active.type === "alternate",
+    });
+
+    searchAddon.onDidChangeResults((r) => {
+      searchResult = r ? { index: r.resultIndex, count: r.resultCount } : null;
+    });
+
+    term.onSelectionChange(() => {
+      if (!ide.settings.terminalCopyOnSelect) return;
+      const sel = term?.getSelection();
+      if (sel) void navigator.clipboard?.writeText(sel).catch(() => {});
+    });
+
+    // Terminal-local shortcuts. Returning false stops xterm from sending the key to the shell.
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      const mod = e.metaKey || (e.ctrlKey && e.shiftKey);
+      if (mod && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        openSearch();
+        return false;
+      }
+      if (e.metaKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        term?.clear();
+        return false;
+      }
+      if (e.metaKey && e.key.toLowerCase() === "c" && term?.hasSelection()) {
+        void navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+        return false;
+      }
+      return true;
+    });
 
     term.onData((data) => {
       if (sessionId) {
@@ -121,7 +306,8 @@
     unsubs.push(
       Events.On("terminal:data", (ev: { data?: DataEvent }) => {
         if (ev?.data && ev.data.sessionId === sessionId) {
-          term?.write(ev.data.data);
+          const raw = ev.data.data;
+          term?.write(ide.settings.terminalSmartHighlight && highlighter ? highlighter.transform(raw) : raw);
         }
       })
     );
@@ -130,7 +316,14 @@
       Events.On("terminal:exit", (ev: { data?: ExitEvent }) => {
         if (ev?.data && ev.data.sessionId === sessionId) {
           sessionId = null;
-          term?.writeln("\r\n\x1b[90m[shell exited — click Restart to open a new session]\x1b[0m");
+          const code = ev.data.exitCode ?? 0;
+          exited = { code };
+          if (run) {
+            const color = code === 0 ? "32" : "31";
+            term?.writeln(`\r\n\x1b[${color}m■ Process finished with exit code ${code}\x1b[0m`);
+          } else {
+            term?.writeln("\r\n\x1b[90m[shell exited — click Restart to open a new session]\x1b[0m");
+          }
         }
       })
     );
@@ -153,35 +346,174 @@
     if (sessionId) {
       void TerminalService.CloseSession(sessionId);
     }
+    webglAddon?.dispose();
     term?.dispose();
   });
 </script>
 
-<div
-  class="term-host"
-  class:hidden={!active}
-  role="presentation"
-  onmousedown={() => onFocus?.()}
-  bind:this={hostEl}
-></div>
+<div class="term-wrap" class:hidden={!active}>
+  {#if searchOpen}
+    <div class="term-search" role="search">
+      <input
+        bind:this={searchInputEl}
+        bind:value={searchQuery}
+        class="ts-input"
+        placeholder="Find in terminal"
+        spellcheck="false"
+        oninput={() => findNext()}
+        onkeydown={onSearchKey}
+      />
+      <button
+        type="button"
+        class="ts-opt"
+        class:on={searchCase}
+        title="Match Case"
+        onclick={() => {
+          searchCase = !searchCase;
+          findNext();
+        }}>Aa</button
+      >
+      <button
+        type="button"
+        class="ts-opt"
+        class:on={searchRegex}
+        title="Regex"
+        onclick={() => {
+          searchRegex = !searchRegex;
+          findNext();
+        }}>.*</button
+      >
+      <span class="ts-count">
+        {#if searchQuery && searchResult}
+          {searchResult.count === 0 ? "No results" : `${searchResult.index + 1} of ${searchResult.count}`}
+        {/if}
+      </span>
+      <button type="button" class="ts-btn" title="Previous (⇧Enter)" onclick={() => findNext(true)}>↑</button>
+      <button type="button" class="ts-btn" title="Next (Enter)" onclick={() => findNext()}>↓</button>
+      <button type="button" class="ts-btn" title="Close (Esc)" onclick={closeSearch}>×</button>
+    </div>
+  {/if}
+  {#if run && exited}
+    <div class="run-bar" class:fail={exited.code !== 0}>
+      <span>{exited.code === 0 ? "✓ Finished" : `✗ Exit code ${exited.code}`}</span>
+      <button type="button" class="ts-btn rerun" onclick={() => void restart(cwd)}>▶ Rerun</button>
+    </div>
+  {/if}
+  <div class="term-host" role="presentation" onmousedown={() => onFocus?.()} bind:this={hostEl}></div>
+</div>
 
 <style>
-  .term-host {
+  .term-wrap {
+    position: relative;
     flex: 1;
     min-height: 0;
     width: 100%;
     height: 100%;
-    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .term-wrap.hidden {
+    display: none;
+  }
+
+  .term-host {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    padding: 6px 4px 4px 10px;
     overflow: hidden;
     -webkit-user-select: text;
     user-select: text;
   }
 
-  .term-host.hidden {
-    display: none;
-  }
-
   .term-host :global(.xterm) {
     height: 100%;
+  }
+
+  .term-host :global(.xterm-viewport) {
+    scrollbar-width: thin;
+  }
+
+  .term-search {
+    position: absolute;
+    top: 6px;
+    right: 14px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    font-size: 12px;
+  }
+
+  .ts-input {
+    width: 200px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-input);
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  .ts-input:focus {
+    border-color: var(--accent);
+  }
+
+  .ts-opt,
+  .ts-btn {
+    height: 22px;
+    min-width: 22px;
+    padding: 0 5px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .ts-opt:hover,
+  .ts-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .ts-opt.on {
+    border-color: var(--accent);
+    color: var(--text-primary);
+  }
+
+  .ts-count {
+    min-width: 64px;
+    text-align: center;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .run-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 10px;
+    font-size: 12px;
+    color: var(--green);
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .run-bar.fail {
+    color: var(--red);
+  }
+
+  .rerun {
+    color: var(--text-primary);
   }
 </style>

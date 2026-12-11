@@ -174,3 +174,22 @@ func TestCompareBranchesMultiCommitReflogStashPatchRemotesAndWebURLs(t *testing.
 		t.Fatalf("RemoveRemote failed: %v", err)
 	}
 }
+
+func TestCompareBranchesRejectsUnknownAndOptionLikeRefs(t *testing.T) {
+	dir := initTestRepo(t)
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
+	s := NewService()
+	_ = s.StageAll(dir)
+	if _, err := s.Commit(dir, "init", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompareBranches(dir, "main", "main"); err != nil {
+		t.Fatalf("valid compare failed: %v", err)
+	}
+	if _, err := s.CompareBranches(dir, "main", "does-not-exist"); err == nil {
+		t.Fatal("expected error for unknown ref")
+	}
+	if _, err := s.CompareBranches(dir, "main", "--output=/tmp/scarp-pwn"); err == nil {
+		t.Fatal("expected error for option-like ref")
+	}
+}

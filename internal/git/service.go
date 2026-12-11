@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"scarp/internal/workspace"
 )
@@ -27,11 +29,14 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 		return "", "", errors.New("repository root is empty")
 	}
 	cmdArgs := append([]string{"-C", repoRoot}, args...)
-	cmd := exec.Command("git", cmdArgs...)
-	cmd.Env = append(os.Environ(),
-		"GIT_TERMINAL_PROMPT=0",
-		"LC_ALL=C",
-	)
+	timeout := gitTimeoutFor(args)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", cmdArgs...)
+	// If git is killed on timeout, don't wait forever for helpers (ssh, credential managers)
+	// that inherited its stdout/stderr pipes.
+	cmd.WaitDelay = 3 * time.Second
+	cmd.Env = gitEnv()
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -41,6 +46,10 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 	err := cmd.Run()
 	outStr := stdout.String()
 	errStr := stderr.String()
+	if ctx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("git %s timed out after %s (network or authentication prompt?)", firstGitSubcommand(args), timeout)
+		errStr = strings.TrimSpace(errStr + "\n" + err.Error())
+	}
 	recordGitConsole(repoRoot, args, outStr, errStr, err)
 	return outStr, errStr, err
 }
@@ -937,8 +946,10 @@ func (s *Service) StashDrop(repoRoot string, ref string) error {
 }
 
 func readGitObject(repoRoot string, spec string) []byte {
-	cmd := exec.Command("git", "-C", repoRoot, "show", spec)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	ctx, cancel := context.WithTimeout(context.Background(), localGitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "show", spec)
+	cmd.Env = gitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return nil

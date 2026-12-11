@@ -2,6 +2,7 @@
   import mermaid from "mermaid";
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
+  import { sanitizeMermaidSvg, sanitizeSvg } from "../security/sanitize";
 
   interface Props {
     workspaceRoot: string;
@@ -47,13 +48,6 @@
     bgMode === "auto" ? (darkMode ? "dark" : "light") : bgMode
   );
 
-  function sanitizeSvg(raw: string): string {
-    if (!raw) return "";
-    // Remove script tags and event handlers for safety while keeping diagram styling intact
-    return raw
-      .replace(/<script[\s\S]*?<\/script>/gi, "")
-      .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "");
-  }
 
   async function renderNow(src: string, lang: string, dark: boolean, root: string, fp: string) {
     const seq = ++renderSeq;
@@ -86,7 +80,7 @@
         const id = `scarp-mmd-${seq}-${Math.random().toString(36).slice(2, 7)}`;
         const { svg } = await mermaid.render(id, src.trim() || "flowchart LR\n  A[Empty]");
         if (seq !== renderSeq) return;
-        svgHtml = sanitizeSvg(svg);
+        svgHtml = sanitizeMermaidSvg(svg);
         engineLabel = "mermaid";
         durationMs = Math.round(performance.now() - t0);
         if (!hasFittedInitial) {

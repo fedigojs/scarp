@@ -3,6 +3,7 @@
   import mermaid from "mermaid";
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
+  import { isExternalHttpUrl, sanitizeHtml, sanitizeMermaidSvg, sanitizeSvg } from "../security/sanitize";
 
   interface Props {
     workspaceRoot: string;
@@ -84,7 +85,7 @@
       renderer,
     });
     if (seq !== renderSeq) return;
-    renderedHtml = html.replace(/<script[\s\S]*?<\/script>/gi, "");
+    renderedHtml = sanitizeHtml(html);
 
     if (diagramJobs.length === 0) return;
 
@@ -105,13 +106,13 @@
           });
           const { svg } = await mermaid.render(`mmd-inline-${job.id}`, job.code);
           if (seq !== renderSeq) return;
-          slot.innerHTML = svg.replace(/<script[\s\S]*?<\/script>/gi, "");
+          slot.innerHTML = sanitizeMermaidSvg(svg);
         } else {
           const res = await PreviewService.RenderPlantUML(root, fp, job.code, false);
           if (seq !== renderSeq) return;
           if (res?.svg) {
             slot.classList.add("puml-dark");
-            slot.innerHTML = res.svg.replace(/<script[\s\S]*?<\/script>/gi, "");
+            slot.innerHTML = sanitizeSvg(res.svg);
           } else {
             slot.innerHTML = `<div class="md-diag-err">${escapeHtml(res?.error || "PlantUML render failed")}</div>`;
           }
@@ -153,9 +154,11 @@
       return;
     }
     if (/^https?:\/\//i.test(href)) {
-      window.open(href, "_blank", "noopener");
+      if (isExternalHttpUrl(href)) void ide.openExternalURL(href);
       return;
     }
+    // Any other scheme (javascript:, file:, vscode:, ...) is never followed from a preview.
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return;
     // Open relative workspace file directly in Scarp!
     const targetRel = resolveRelativePath(relPath, href);
     if (targetRel && workspaceRoot) {

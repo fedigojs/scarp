@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AllowOnlineDiagramRendering reports the user's privacy choice for diagram previews
+ * (used by the preview service before contacting plantuml.com / kroki.io).
+ */
+export function AllowOnlineDiagramRendering(): $CancellablePromise<boolean> {
+    return $Call.ByID(1456328100);
+}
+
+/**
  * Close shuts down the filesystem watcher cleanly.
  */
 export function Close(): $CancellablePromise<void> {
@@ -157,6 +165,14 @@ export function ReplaceInWorkspace(workspaceRoot: string, query: string, replace
  */
 export function ResetSettings(): $CancellablePromise<$models.AppSettings | null> {
     return $Call.ByID(3144137983);
+}
+
+/**
+ * ResolveEditorConfig returns the .editorconfig settings for filePath, reading .editorconfig
+ * files from the file's directory up to the workspace root (or the first `root = true`).
+ */
+export function ResolveEditorConfig(workspaceRoot: string, filePath: string): $CancellablePromise<$models.EditorConfig | null> {
+    return $Call.ByID(1289360310, workspaceRoot, filePath);
 }
 
 /**

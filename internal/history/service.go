@@ -13,10 +13,18 @@ import (
 	"sync"
 	"time"
 
+	"scarp/internal/fsutil"
 	"scarp/internal/workspace"
 )
 
-const maxSnapshotsPerFile = 100
+const (
+	maxSnapshotsPerFile = 100
+	// Snapshots older than maxSnapshotAge are dropped, except the newest minSnapshotsKept of each
+	// file and user-labelled checkpoints ("★ ..."). Autosave on idle can otherwise produce
+	// thousands of full-file copies that are never cleaned up.
+	maxSnapshotAge   = 30 * 24 * time.Hour
+	minSnapshotsKept = 10
+)
 
 // SnapshotEntry describes a saved Local History revision of a file.
 type SnapshotEntry struct {
@@ -135,16 +143,52 @@ func (s *Service) recordSnapshotInternal(workspaceRoot string, relPath string, c
 		return err
 	}
 
-	// Prune old snapshots beyond maxSnapshotsPerFile.
 	existing = append([]snapshotMeta{meta}, existing...)
-	if len(existing) > maxSnapshotsPerFile {
-		for _, old := range existing[maxSnapshotsPerFile:] {
-			_ = os.Remove(filepath.Join(bucket, old.ID+".blob"))
-			_ = os.Remove(filepath.Join(bucket, old.ID+".json"))
-		}
-	}
+	pruneBucket(bucket, existing, now)
 
 	return nil
+}
+
+// pruneBucket removes snapshots beyond maxSnapshotsPerFile and those older than maxSnapshotAge
+// (keeping the newest minSnapshotsKept and labelled checkpoints). metas must be newest first.
+func pruneBucket(bucket string, metas []snapshotMeta, now time.Time) int {
+	removed := 0
+	cutoff := now.Add(-maxSnapshotAge).UnixMilli()
+	for i, m := range metas {
+		tooMany := i >= maxSnapshotsPerFile
+		tooOld := i >= minSnapshotsKept && m.Timestamp < cutoff && !strings.HasPrefix(m.Label, "★")
+		if tooMany || tooOld {
+			_ = os.Remove(filepath.Join(bucket, m.ID+".blob"))
+			_ = os.Remove(filepath.Join(bucket, m.ID+".json"))
+			removed++
+		}
+	}
+	return removed
+}
+
+// PruneAll applies the retention policy to every stored file and removes empty buckets.
+// Meant to run once in the background at startup. Returns the number of removed snapshots.
+func (s *Service) PruneAll() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	now := time.Now()
+	_ = filepath.WalkDir(s.baseDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || path == s.baseDir {
+			return nil
+		}
+		metas := s.readMetaLocked(path)
+		if len(metas) == 0 {
+			return nil
+		}
+		removed += pruneBucket(path, metas, now)
+		if entries, err := os.ReadDir(path); err == nil && len(entries) == 0 {
+			_ = os.Remove(path)
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	return removed
 }
 
 // ListSnapshots returns saved Local History entries for relPath (newest first).
@@ -221,7 +265,7 @@ func (s *Service) RestoreSnapshot(workspaceRoot string, relPath string, snapshot
 		return "", fmt.Errorf("read snapshot: %w", err)
 	}
 
-	if err := os.WriteFile(absPath, blobBytes, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(absPath, blobBytes, 0o644); err != nil {
 		return "", fmt.Errorf("restore file: %w", err)
 	}
 

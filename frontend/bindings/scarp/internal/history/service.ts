@@ -57,6 +57,14 @@ export function ProjectDiskUsage(workspaceRoot: string): $CancellablePromise<[nu
 }
 
 /**
+ * PruneAll applies the retention policy to every stored file and removes empty buckets.
+ * Meant to run once in the background at startup. Returns the number of removed snapshots.
+ */
+export function PruneAll(): $CancellablePromise<number> {
+    return $Call.ByID(3423073959);
+}
+
+/**
  * PutLabel records a named Local History checkpoint for relPath ("Put Label..."),
  * even if the file content matches the previous snapshot.
  */

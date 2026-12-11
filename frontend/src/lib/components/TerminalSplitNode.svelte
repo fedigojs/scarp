@@ -10,6 +10,7 @@
     cwd: string;
     program?: "ssh" | "docker";
     args?: string[];
+    run?: { command: string; env: Record<string, string> };
   }
 
   export type TermSplitNode =
@@ -139,6 +140,7 @@
         focused={isFocused}
         program={p.program}
         args={p.args}
+        run={p.run}
         onFocus={() => onFocusPane(p.id)}
       />
     </div>

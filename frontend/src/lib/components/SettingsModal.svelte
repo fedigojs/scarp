@@ -3,7 +3,7 @@
   import ScarpLogo from "./ScarpLogo.svelte";
   import AppearanceSettings from "./AppearanceSettings.svelte";
 
-  type Section = "appearance" | "editor" | "git" | "interface" | "terminal" | "tools" | "usage";
+  type Section = "appearance" | "editor" | "git" | "interface" | "terminal" | "tools" | "privacy" | "usage";
 
   let livePoll = $state(true);
   let confirmClearKey = $state<string | null>(null);
@@ -54,6 +54,15 @@
     { label: "Menlo", value: "Menlo, Monaco, Consolas, monospace" },
     { label: "Fira Code", value: "Fira Code, SF Mono, Menlo, monospace" },
     { label: "System Monospace", value: "ui-monospace, SF Mono, Menlo, monospace" },
+  ];
+
+  const TERMINAL_FONT_PRESETS = [
+    { label: "SF Mono", value: "SF Mono, Menlo, Monaco, monospace" },
+    { label: "Menlo", value: "Menlo, Monaco, monospace" },
+    { label: "JetBrains Mono", value: "JetBrains Mono, SF Mono, Menlo, monospace" },
+    { label: "Fira Code", value: "Fira Code, SF Mono, Menlo, monospace" },
+    { label: "MesloLGS Nerd Font", value: "MesloLGS NF, MesloLGS Nerd Font, Menlo, monospace" },
+    { label: "Hack Nerd Font", value: "Hack Nerd Font, Hack, Menlo, monospace" },
   ];
 
   let s = $derived(ide.settings);
@@ -151,6 +160,14 @@
             onclick={() => setSection("tools")}
           >
             Languages &amp; Tools
+          </button>
+          <button
+            type="button"
+            class="nav-item"
+            class:active={ide.settingsSection === "privacy"}
+            onclick={() => setSection("privacy")}
+          >
+            Privacy &amp; Security
           </button>
           <div class="nav-sep"></div>
           <button
@@ -371,6 +388,24 @@
                     wordWrap: (e.currentTarget as HTMLInputElement).checked,
                   })}
               />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Keymap</div>
+                <div class="r-desc">Vim mode adds modal editing (normal / insert / visual) with :w, dd, ciw and friends.</div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={s.editorKeymap || "default"}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    editorKeymap: (e.currentTarget as HTMLSelectElement).value,
+                  })}
+              >
+                <option value="default">Default</option>
+                <option value="vim">Vim</option>
+              </select>
             </div>
 
             <div class="row">
@@ -627,6 +662,107 @@
               </div>
             </div>
 
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Terminal Font</div>
+                <div class="r-desc">Ligature fonts (Fira Code, JetBrains Mono) and Nerd Fonts are supported.</div>
+              </div>
+              <select
+                class="ctrl-select wide"
+                value={s.terminalFontFamily}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    terminalFontFamily: (e.currentTarget as HTMLSelectElement).value,
+                  })}
+              >
+                <option value="">Same as editor</option>
+                {#each TERMINAL_FONT_PRESETS as f (f.value)}
+                  <option value={f.value}>{f.label}</option>
+                {/each}
+              </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Cursor Style</div>
+                <div class="r-desc">Shape of the terminal cursor.</div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={s.terminalCursorStyle}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    terminalCursorStyle: (e.currentTarget as HTMLSelectElement).value,
+                  })}
+              >
+                <option value="bar">Bar ▏</option>
+                <option value="block">Block █</option>
+                <option value="underline">Underline ▁</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Scrollback</div>
+                <div class="r-desc">Lines kept in terminal history.</div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={String(s.terminalScrollback)}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    terminalScrollback: Number((e.currentTarget as HTMLSelectElement).value),
+                  })}
+              >
+                <option value="5000">5 000</option>
+                <option value="10000">10 000</option>
+                <option value="50000">50 000</option>
+                <option value="100000">100 000</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Smart Highlighting</div>
+                <div class="r-desc">
+                  Colorize plain output: log levels (ERROR / WARN / INFO), timestamps, URLs, <code>[process]</code>
+                  prefixes, <code>key=value</code> pairs. Output that is already colored is left untouched.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.terminalSmartHighlight}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    terminalSmartHighlight: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Copy on Select</div>
+                <div class="r-desc">Copy selected terminal text to the clipboard automatically.</div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.terminalCopyOnSelect}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    terminalCopyOnSelect: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="info-box">
+              <div class="ib-hdr">Terminal Shortcuts</div>
+              <div class="kv"><span>Find in terminal</span><kbd>⌘F</kbd></div>
+              <div class="kv"><span>Clear</span><kbd>⌘K</kbd></div>
+              <div class="kv"><span>Open link / file:line</span><kbd>Click</kbd></div>
+            </div>
+
             <div class="info-box">
               <div class="ib-hdr">Language Servers &amp; Formatters</div>
               <div class="term-tools-row">
@@ -636,6 +772,47 @@
                 </button>
               </div>
             </div>
+          {:else if ide.settingsSection === "privacy"}
+            <div class="sec-title">Privacy &amp; Security</div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Online Diagram Rendering</div>
+                <div class="r-desc">
+                  When PlantUML / Graphviz are not installed locally, send diagram sources (including
+                  <code>!include</code>d files) to plantuml.com and kroki.io for rendering. Off by default.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.allowOnlineDiagramRendering}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    allowOnlineDiagramRendering: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="sec-title sub">Trusted Projects</div>
+            <div class="r-desc trust-desc">
+              Untrusted projects open in Restricted Mode: Scarp does not start language servers or formatters
+              shipped inside the project (<code>node_modules/.bin</code>, <code>.venv/bin</code>) and asks before
+              running tests, debug sessions, profiles or Run Configurations. Trusting a folder also trusts
+              everything inside it.
+            </div>
+            {#if ide.trustedRoots.length === 0}
+              <div class="r-desc">No trusted folders yet.</div>
+            {:else}
+              {#each ide.trustedRoots as root (root)}
+                <div class="row">
+                  <div class="r-info"><code class="trust-path">{root}</code></div>
+                  <button type="button" class="copy-btn" onclick={() => void ide.setProjectTrust(root, false)}>
+                    Revoke
+                  </button>
+                </div>
+              {/each}
+            {/if}
           {:else if ide.settingsSection === "tools"}
             <div class="usage-hdr">
               <div class="sec-title" style="margin-bottom:0">Languages &amp; Tools</div>
@@ -1299,6 +1476,21 @@
     flex-direction: column;
     gap: 10px;
     background: var(--bg-elevated);
+  }
+
+  .sec-title.sub {
+    margin-top: 18px;
+    font-size: 12.5px;
+  }
+
+  .trust-desc {
+    margin: 6px 0 10px;
+    line-height: 1.5;
+  }
+
+  .trust-path {
+    font-size: 12px;
+    word-break: break-all;
   }
 
   .sec-title {

@@ -42,3 +42,26 @@ func TestTerminalSessionRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateRunSessionRequiresTrust(t *testing.T) {
+	s := NewService()
+	if _, err := s.CreateRunSession(t.TempDir(), "echo hi", nil, 80, 24); err == nil {
+		t.Fatal("running a command in an untrusted folder must be refused")
+	}
+}
+
+func TestCompleteUTF8Prefix(t *testing.T) {
+	s := []byte("ok Привет")
+	full := len(s)
+	if got := completeUTF8Prefix(s); got != full {
+		t.Fatalf("complete string: got %d want %d", got, full)
+	}
+	// cut in the middle of the last 2-byte Cyrillic letter
+	if got := completeUTF8Prefix(s[:full-1]); got != full-2 {
+		t.Fatalf("split rune: got %d want %d", got, full-2)
+	}
+	emoji := []byte("a🚀")
+	if got := completeUTF8Prefix(emoji[:3]); got != 1 {
+		t.Fatalf("split emoji: got %d want 1", got)
+	}
+}

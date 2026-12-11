@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"scarp/internal/tools"
+	"scarp/internal/trust"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -657,7 +658,9 @@ func findServerBinary(workspaceRoot string, spec serverSpec) (string, string) {
 	candidates := append([]string{spec.binary}, spec.fallbacks...)
 
 	// 1. Check project-local virtualenvs / node_modules first when opening a local workspace.
-	if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") {
+	//    Only for trusted projects: language servers start automatically when a file is opened,
+	//    so an untrusted repo must never get its own binaries executed (Workspace Trust).
+	if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") && trust.Shared().IsTrusted(workspaceRoot) {
 		localDirs := []string{
 			filepath.Join(workspaceRoot, ".venv", "bin"),
 			filepath.Join(workspaceRoot, "venv", "bin"),

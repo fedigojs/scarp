@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"scarp/internal/fsutil"
+
 	"github.com/fsnotify/fsnotify"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -514,7 +516,7 @@ func (s *Service) WriteFile(workspaceRoot string, filePath string, content strin
 
 	s.markSelfWrite(resolved)
 
-	if err := os.WriteFile(resolved, []byte(content), perm); err != nil {
+	if err := fsutil.WriteFileAtomic(resolved, []byte(content), perm); err != nil {
 		return nil, fmt.Errorf("write file: %w", err)
 	}
 
@@ -801,7 +803,7 @@ func (s *Service) watchLoop(w *fsnotify.Watcher, stopCh chan struct{}) {
 func (s *Service) handleFSEvent(event fsnotify.Event) {
 	cleanPath := filepath.Clean(event.Name)
 	base := filepath.Base(cleanPath)
-	if base == ".DS_Store" || strings.HasPrefix(base, ".git") {
+	if base == ".DS_Store" || strings.HasPrefix(base, ".git") || fsutil.IsTempName(base) {
 		return
 	}
 
@@ -819,8 +821,12 @@ func (s *Service) handleFSEvent(event fsnotify.Event) {
 		return
 	}
 
-	if op == "write" && s.isRecentSelfWrite(cleanPath) {
-		return
+	if s.isRecentSelfWrite(cleanPath) {
+		// Our own save: atomic saves surface as write, create, rename or remove (old inode)
+		// depending on the platform backend. Drop them while the file is still there.
+		if _, err := os.Stat(cleanPath); err == nil {
+			return
+		}
 	}
 
 	ownerRoot := s.ownerRootFor(cleanPath)

@@ -3,6 +3,11 @@
 
   let tab = $state<"commits" | "files">("commits");
 
+  // Generated bindings type Go slices as nullable; normalize once so the template stays simple.
+  let targetOnly = $derived(ide.branchCompareData?.targetOnly ?? []);
+  let baseOnly = $derived(ide.branchCompareData?.baseOnly ?? []);
+  let files = $derived(ide.branchCompareData?.files ?? []);
+
   function close() {
     ide.branchCompareModalOpen = false;
   }
@@ -63,14 +68,14 @@
           Commits
           {#if ide.branchCompareData}
             <span class="pill">
-              +{ide.branchCompareData.targetOnly.length} / -{ide.branchCompareData.baseOnly.length}
+              +{targetOnly.length} / -{baseOnly.length}
             </span>
           {/if}
         </button>
         <button type="button" class="tab-btn" class:active={tab === "files"} onclick={() => (tab = "files")}>
           Changed Files
           {#if ide.branchCompareData}
-            <span class="pill">{ide.branchCompareData.files.length}</span>
+            <span class="pill">{files.length}</span>
           {/if}
         </button>
       </div>
@@ -84,13 +89,13 @@
           <div class="split-cols">
             <div class="col">
               <div class="col-hdr in">
-                Only in <code>{ide.branchCompareData.targetRef}</code> ({ide.branchCompareData.targetOnly.length})
+                Only in <code>{ide.branchCompareData.targetRef}</code> ({targetOnly.length})
               </div>
               <div class="col-scroll">
-                {#if ide.branchCompareData.targetOnly.length === 0}
+                {#if targetOnly.length === 0}
                   <div class="empty-sm">No commits unique to {ide.branchCompareData.targetRef}.</div>
                 {:else}
-                  {#each ide.branchCompareData.targetOnly as c (c.hash)}
+                  {#each targetOnly as c (c.hash)}
                     <div class="c-row">
                       <code class="hash">{c.shortHash}</code>
                       <span class="subj" title={c.subject}>{c.subject}</span>
@@ -111,13 +116,13 @@
 
             <div class="col">
               <div class="col-hdr out">
-                Only in <code>{ide.branchCompareData.baseRef}</code> ({ide.branchCompareData.baseOnly.length})
+                Only in <code>{ide.branchCompareData.baseRef}</code> ({baseOnly.length})
               </div>
               <div class="col-scroll">
-                {#if ide.branchCompareData.baseOnly.length === 0}
+                {#if baseOnly.length === 0}
                   <div class="empty-sm">No commits unique to {ide.branchCompareData.baseRef}.</div>
                 {:else}
-                  {#each ide.branchCompareData.baseOnly as c (c.hash)}
+                  {#each baseOnly as c (c.hash)}
                     <div class="c-row">
                       <code class="hash">{c.shortHash}</code>
                       <span class="subj" title={c.subject}>{c.subject}</span>
@@ -130,10 +135,10 @@
           </div>
         {:else}
           <div class="files-scroll">
-            {#if ide.branchCompareData.files.length === 0}
+            {#if files.length === 0}
               <div class="empty">Trees are identical — 0 changed files.</div>
             {:else}
-              {#each ide.branchCompareData.files as f (f.path)}
+              {#each files as f (f.path)}
                 <button
                   type="button"
                   class="f-row"

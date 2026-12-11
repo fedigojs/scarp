@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"scarp/internal/tools"
+	"scarp/internal/trust"
 )
 
 // FormatResult holds formatted text and which formatter produced it.
@@ -126,8 +127,9 @@ func runStdinFormatter(workspaceRoot string, content string, candidates []format
 }
 
 func resolveFormatterBin(workspaceRoot string, bin string, env []string) string {
-	// Prefer project-local node_modules/.bin or .venv/bin if present.
-	if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") {
+	// Prefer project-local node_modules/.bin or .venv/bin if present — but only in trusted
+	// projects: those binaries are code shipped by the repository (Workspace Trust).
+	if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") && trust.Shared().IsTrusted(workspaceRoot) {
 		localChecks := []string{
 			filepath.Join(workspaceRoot, "node_modules", ".bin", bin),
 			filepath.Join(workspaceRoot, "frontend", "node_modules", ".bin", bin),

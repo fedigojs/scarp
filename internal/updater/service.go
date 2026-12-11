@@ -330,6 +330,20 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 	if strings.TrimSpace(assetURL) == "" || strings.TrimSpace(assetName) == "" {
 		return errors.New("missing release asset URL")
 	}
+	// The arguments come from the WebView, so treat them as untrusted: only official release
+	// assets of this repository may be installed, and a checksum is mandatory.
+	if err := s.validateReleaseURL(assetURL); err != nil {
+		return fmt.Errorf("refusing update asset: %w", err)
+	}
+	if strings.TrimSpace(checksumsURL) == "" {
+		return errors.New("refusing update: release has no checksums.txt to verify the download")
+	}
+	if err := s.validateReleaseURL(checksumsURL); err != nil {
+		return fmt.Errorf("refusing checksums file: %w", err)
+	}
+	if assetName != filepath.Base(assetName) || strings.ContainsAny(assetName, `/\`) || strings.HasPrefix(assetName, ".") {
+		return errors.New("invalid release asset name")
+	}
 
 	var installTarget string
 	var err error
@@ -375,8 +389,8 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 		return err
 	}
 
-	// Verify SHA-256 checksum when checksums.txt is provided in the release.
-	if strings.TrimSpace(checksumsURL) != "" {
+	// Verify SHA-256 checksum (mandatory, validated above).
+	{
 		s.emit(UpdateProgressEvent{
 			Stage:   "verifying",
 			Percent: 85,
@@ -387,7 +401,12 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 			s.emitError(err)
 			return err
 		}
-		if expectedSHA != "" && !strings.EqualFold(expectedSHA, actualSHA) {
+		if expectedSHA == "" {
+			err := fmt.Errorf("checksums.txt has no entry for %s", assetName)
+			s.emitError(err)
+			return err
+		}
+		if !strings.EqualFold(expectedSHA, actualSHA) {
 			err := fmt.Errorf("checksum mismatch for %s (expected %s, got %s)", assetName, expectedSHA[:12], actualSHA[:12])
 			s.emitError(err)
 			return err
@@ -418,12 +437,17 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 			return err
 		}
 
-		_ = exec.Command("xattr", "-cr", newAppPath).Run()
 		if out, err := exec.Command("codesign", "--verify", "--deep", "--strict", newAppPath).CombinedOutput(); err != nil {
 			e := fmt.Errorf("downloaded bundle failed signature check: %v (%s)", err, strings.TrimSpace(string(out)))
 			s.emitError(e)
 			return e
 		}
+		if err := verifySameAppIdentity(installTarget, newAppPath); err != nil {
+			s.emitError(err)
+			return err
+		}
+		// Only after every check passed: drop the quarantine flag so the ad-hoc signed bundle can launch.
+		_ = exec.Command("xattr", "-cr", newAppPath).Run()
 
 		s.emit(UpdateProgressEvent{
 			Stage:   "installing",
@@ -502,7 +526,7 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 }
 
 func (s *Service) downloadFileWithProgress(url string, destPath string) (string, error) {
-	dlClient := &http.Client{Timeout: 5 * time.Minute}
+	dlClient := &http.Client{Timeout: 5 * time.Minute, CheckRedirect: s.checkReleaseRedirect}
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
@@ -574,7 +598,8 @@ func (s *Service) fetchExpectedChecksum(checksumsURL string, assetName string) (
 		return "", err
 	}
 	req.Header.Set("User-Agent", "Scarp/"+s.GetCurrentVersion())
-	resp, err := s.httpClient.Do(req)
+	client := &http.Client{Timeout: s.httpClient.Timeout, Transport: s.httpClient.Transport, CheckRedirect: s.checkReleaseRedirect}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("fetch checksums: %w", err)
 	}
