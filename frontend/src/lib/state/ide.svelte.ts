@@ -6922,6 +6922,19 @@ class IDEStore {
     }
   }
 
+  async dropInactiveIndexes() {
+    this.usageLoading = true;
+    try {
+      const res = await DiagService.DropInactiveIndexes();
+      if (res) this.resourceUsage = res;
+      this.notify("Dropped symbol indexes of inactive projects");
+    } catch (err) {
+      this.log("error", `DropInactiveIndexes: ${this.cleanErr(err)}`);
+    } finally {
+      this.usageLoading = false;
+    }
+  }
+
   async clearWebKitDiskCache() {
     this.usageLoading = true;
     try {

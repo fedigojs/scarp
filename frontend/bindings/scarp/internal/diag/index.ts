@@ -9,8 +9,12 @@ export {
 export type {
     AppMemorySummary,
     CacheItem,
+    GoHeapBreakdown,
     HelperProcUsage,
     LSPProcUsage,
+    MemoryHint,
+    MemoryPeaks,
+    MemorySample,
     ProjectResourceUsage,
     ResourceUsage,
     TerminalProcUsage

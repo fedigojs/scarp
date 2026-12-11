@@ -45,6 +45,36 @@ export interface CacheItem {
 }
 
 /**
+ * GoHeapBreakdown splits the Go runtime's memory by what holds it.
+ */
+export interface GoHeapBreakdown {
+    /**
+     * SymbolIndexBytes is the estimated size of all in-memory symbol indexes.
+     */
+    "symbolIndexBytes": number;
+
+    /**
+     * OtherLiveBytes is the rest of the allocated heap: caches, buffers, garbage not yet collected.
+     */
+    "otherLiveBytes": number;
+
+    /**
+     * StackBytes is goroutine stacks.
+     */
+    "stackBytes": number;
+
+    /**
+     * RuntimeBytes is GC metadata, span tables and other runtime structures.
+     */
+    "runtimeBytes": number;
+
+    /**
+     * FreeHeldBytes is heap the runtime has freed but not yet returned to the OS.
+     */
+    "freeHeldBytes": number;
+}
+
+/**
  * HelperProcUsage describes one process that works for Scarp, such as a WebKit helper.
  */
 export interface HelperProcUsage {
@@ -60,6 +90,47 @@ export interface LSPProcUsage {
     "serverName": string;
     "pid": number;
     "rssBytes": number;
+}
+
+/**
+ * MemoryHint is a suggestion to free memory, optionally with an action the UI can run.
+ */
+export interface MemoryHint {
+    "id": string;
+
+    /**
+     * "info" | "warn"
+     */
+    "severity": string;
+    "title": string;
+    "detail": string;
+    "bytes": number;
+
+    /**
+     * Action is "gc", "drop-index" (Target = workspace root), "drop-inactive-indexes" or "".
+     */
+    "action": string;
+    "target": string;
+}
+
+/**
+ * MemoryPeaks holds the highest values reached since launch.
+ */
+export interface MemoryPeaks {
+    "coreBytes": number;
+    "webViewBytes": number;
+    "totalBytes": number;
+}
+
+/**
+ * MemorySample is one point of the memory history shown as a chart.
+ */
+export interface MemorySample {
+    "atUnixMs": number;
+    "totalBytes": number;
+    "coreBytes": number;
+    "webViewBytes": number;
+    "goHeapBytes": number;
 }
 
 /**
@@ -92,6 +163,14 @@ export interface ResourceUsage {
     "closedHistoryBytes": number;
     "closedHistorySnapCnt": number;
     "orphanedIndexRamBytes": number;
+
+    /**
+     * History is the memory of the last minutes, oldest first, one sample every 5 seconds.
+     */
+    "history": MemorySample[] | null;
+    "peaks": MemoryPeaks;
+    "goBreakdown": GoHeapBreakdown;
+    "hints": MemoryHint[] | null;
 }
 
 /**

@@ -50,6 +50,14 @@ export function ClearWebKitCache(): $CancellablePromise<$models.ResourceUsage | 
 }
 
 /**
+ * DropInactiveIndexes drops the symbol indexes of every project except the active one,
+ * including indexes left from closed projects, then returns fresh usage.
+ */
+export function DropInactiveIndexes(): $CancellablePromise<$models.ResourceUsage | null> {
+    return $Call.ByID(326100025);
+}
+
+/**
  * GetResourceUsage collects real-time RAM (process RSS + Go runtime + LSP + symbol indexes)
  * and on-disk storage/cache sizes for the entire app and each open project.
  */

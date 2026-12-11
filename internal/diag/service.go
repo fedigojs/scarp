@@ -107,6 +107,11 @@ type ResourceUsage struct {
 	ClosedHistoryBytes    int64                  `json:"closedHistoryBytes"`
 	ClosedHistorySnapCnt  int                    `json:"closedHistorySnapCnt"`
 	OrphanedIndexRamBytes int64                  `json:"orphanedIndexRamBytes"`
+	// History is the memory of the last minutes, oldest first, one sample every 5 seconds.
+	History     []MemorySample  `json:"history"`
+	Peaks       MemoryPeaks     `json:"peaks"`
+	GoBreakdown GoHeapBreakdown `json:"goBreakdown"`
+	Hints       []MemoryHint    `json:"hints"`
 }
 
 // Service exposes real-time memory, per-project footprint, and disk cache inspection & cleanup.
@@ -119,6 +124,8 @@ type Service struct {
 
 	diskMu sync.Mutex
 	disk   *diskSnapshot
+
+	history memoryHistory
 }
 
 // diskSnapshot holds the on-disk sizes, which need directory walks: the status bar
@@ -148,6 +155,7 @@ func NewService(ws *workspace.Service, lspSvc *lsp.Service, histSvc *history.Ser
 // GetResourceUsage collects real-time RAM (process RSS + Go runtime + LSP + symbol indexes)
 // and on-disk storage/cache sizes for the entire app and each open project.
 func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
+	s.startSampler()
 	procs := snapshotProcessTable()
 	mainPID := os.Getpid()
 	measure, metric := processMeter(procs)
@@ -196,7 +204,8 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 	mainRSS := measure(mainPID)
 	webViewRSS := unaccountedChildrenRSS(mainPID, procs, accounted, measure)
 	var webViewProcs []HelperProcUsage
-	for _, pid := range helperProcesses(mainPID) {
+	helpers := helperProcesses(mainPID)
+	for _, pid := range helpers {
 		if accounted[pid] {
 			continue
 		}
@@ -263,8 +272,9 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 		}
 	}
 
-	var orphanedIndexRam int64
+	var orphanedIndexRam, totalIndexRam int64
 	for root, idxInfo := range indexMem {
+		totalIndexRam += idxInfo.EstimatedBytes
 		if !openSet[root] {
 			orphanedIndexRam += idxInfo.EstimatedBytes
 		}
@@ -280,7 +290,7 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 		totalDisk += c.Bytes
 	}
 
-	return &ResourceUsage{
+	u := &ResourceUsage{
 		CollectedAtUnix: time.Now().Unix(),
 		Memory: AppMemorySummary{
 			Metric:           metric,
@@ -310,7 +320,21 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 		ClosedHistoryBytes:    closedHistBytes,
 		ClosedHistorySnapCnt:  closedHistSnaps,
 		OrphanedIndexRamBytes: orphanedIndexRam,
-	}, nil
+	}
+
+	history := s.history.snapshot()
+	cur := MemorySample{
+		AtUnixMs:     time.Now().UnixMilli(),
+		TotalBytes:   mainRSS + webViewRSS,
+		CoreBytes:    mainRSS,
+		WebViewBytes: webViewRSS,
+		GoHeapBytes:  int64(ms.HeapAlloc), //nolint:gosec // heap size fits int64
+	}
+	u.History = history
+	u.Peaks = historyPeaks(history, cur, mainPID, helpers)
+	u.GoBreakdown = goHeapBreakdown(&ms, totalIndexRam)
+	u.Hints = buildHints(u, u.GoBreakdown)
+	return u, nil
 }
 
 // RunGC triggers Go garbage collection and returns unused memory pages to the OS, then returns fresh usage.

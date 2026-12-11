@@ -24,6 +24,15 @@ static long long scarp_phys_footprint(int pid) {
 	return (long long)ri.ri_phys_footprint;
 }
 
+// Highest phys_footprint the process has reached since it started.
+static long long scarp_phys_footprint_peak(int pid) {
+	struct rusage_info_v4 ri;
+	if (proc_pid_rusage(pid, RUSAGE_INFO_V4, (rusage_info_t *)&ri) != 0) {
+		return -1;
+	}
+	return (long long)ri.ri_lifetime_max_phys_footprint;
+}
+
 static int scarp_list_pids(int *buf, int cap) {
 	int n = proc_listallpids(buf, cap * (int)sizeof(int));
 	return n;
@@ -39,6 +48,14 @@ func physFootprint(pid int) int64 {
 		return -1
 	}
 	return int64(C.scarp_phys_footprint(C.int(pid)))
+}
+
+// physFootprintPeak returns the highest footprint the process has reached, or -1.
+func physFootprintPeak(pid int) int64 {
+	if pid <= 0 {
+		return -1
+	}
+	return int64(C.scarp_phys_footprint_peak(C.int(pid)))
 }
 
 // helperProcesses lists processes that macOS attributes to rootPID but that are not
