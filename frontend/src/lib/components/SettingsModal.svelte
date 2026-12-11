@@ -107,18 +107,18 @@
           <button
             type="button"
             class="nav-item"
-            class:active={ide.settingsSection === "appearance"}
-            onclick={() => setSection("appearance")}
-          >
-            Appearance
-          </button>
-          <button
-            type="button"
-            class="nav-item"
             class:active={ide.settingsSection === "git"}
             onclick={() => setSection("git")}
           >
             Git &amp; Version Control
+          </button>
+          <button
+            type="button"
+            class="nav-item"
+            class:active={ide.settingsSection === "appearance"}
+            onclick={() => setSection("appearance")}
+          >
+            Appearance
           </button>
           <button
             type="button"
@@ -134,7 +134,7 @@
             class:active={ide.settingsSection === "interface"}
             onclick={() => setSection("interface")}
           >
-            Files &amp; Interface
+            Files &amp; General
           </button>
           <button
             type="button"
@@ -520,7 +520,7 @@
               </div>
             </div>
           {:else if ide.settingsSection === "interface"}
-            <div class="sec-title">Files &amp; Interface</div>
+            <div class="sec-title">Files &amp; General</div>
 
             <div class="update-box">
               <div class="upd-top">
@@ -584,46 +584,6 @@
                     showHiddenFiles: (e.currentTarget as HTMLInputElement).checked,
                   })}
               />
-            </div>
-
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Show File Tabs in Multiple Rows</div>
-                <div class="r-desc">Wrap open editor tabs onto multiple rows so all open files stay visible at once.</div>
-              </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.multiRowTabs}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    multiRowTabs: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
-
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">UI Scale</div>
-                <div class="r-desc">Adjust interface sizing (shortcuts: ⌘+, ⌘-, ⌘0).</div>
-              </div>
-              <select
-                class="ctrl-select"
-                value={String(s.uiScale || 100)}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    uiScale: Number((e.currentTarget as HTMLSelectElement).value),
-                  })}
-              >
-                <option value="90">90% (Compact)</option>
-                <option value="95">95%</option>
-                <option value="100">100% (Default)</option>
-                <option value="105">105%</option>
-                <option value="110">110% (Large)</option>
-                <option value="115">115%</option>
-                <option value="120">120%</option>
-                <option value="125">125%</option>
-              </select>
             </div>
 
             <div class="info-box">
@@ -1520,14 +1480,14 @@
   }
 
   .btn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
     color: var(--on-accent);
     font-weight: 500;
   }
 
   .btn.primary:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .nav-sep {
@@ -1628,7 +1588,7 @@
   }
 
   .seg-core {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .seg-web {
@@ -2018,18 +1978,18 @@
     border-radius: 3px;
     font-size: 11px;
     font-weight: 500;
-    background: var(--accent);
+    background: var(--accent-fill);
     border: 1px solid var(--blue);
     color: var(--on-accent);
     cursor: pointer;
   }
 
   .install-btn:hover:not(:disabled) {
-    background: var(--blue);
+    background: var(--accent-fill);
   }
 
   .install-btn:disabled {
-    opacity: 0.45;
+    opacity: 0.6;
     cursor: not-allowed;
   }
 
@@ -2083,7 +2043,7 @@
 
   .upd-bar-fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--accent-fill);
     transition: width 120ms linear;
   }
 

@@ -153,7 +153,7 @@
   .branch-inline {
     font-family: var(--font-mono);
     font-size: 11.5px;
-    color: var(--accent);
+    color: var(--accent-text);
     margin-left: 6px;
   }
 
@@ -194,12 +194,12 @@
   }
 
   .btn.primary {
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
   }
 
   .btn.primary:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .btn.primary kbd {

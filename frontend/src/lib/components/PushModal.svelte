@@ -686,7 +686,7 @@
   }
 
   .splitter:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   /* Right Pane: Changed Files Tree */
@@ -737,7 +737,7 @@
   }
 
   .tb-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -854,7 +854,7 @@
   }
 
   .tags-select:disabled {
-    opacity: 0.45;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -888,12 +888,12 @@
     height: 27px;
     border-radius: 4px;
     overflow: hidden;
-    background: var(--accent);
+    background: var(--accent-fill);
     box-shadow: 0 1px 2px var(--shadow-color);
   }
 
   .split-push.disabled {
-    opacity: 0.5;
+    opacity: 0.6;
   }
 
   .sp-main {
@@ -905,7 +905,7 @@
   }
 
   .sp-main:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .sp-caret {
@@ -919,7 +919,7 @@
   }
 
   .sp-caret:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .force-menu {

@@ -602,7 +602,7 @@
   }
 
   .tbtn.on {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--accent-soft);
     border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   }
@@ -634,8 +634,8 @@
     height: 22px;
     padding: 0 8px;
     border-radius: 2px;
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
     font-size: 11px;
     font-weight: 500;
   }
@@ -733,7 +733,7 @@
 
   .gact {
     font-size: 10.5px;
-    color: var(--accent);
+    color: var(--accent-text);
     padding: 1px 5px;
     border-radius: 2px;
     white-space: nowrap;
@@ -911,9 +911,9 @@
   }
 
   .sb-btn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
-    color: var(--text-muted);
+    color: var(--on-accent);
   }
 
   .sb-btn.danger {
@@ -1000,17 +1000,26 @@
   }
 
   .cbtn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
-    color: var(--text-muted);
+    color: var(--on-accent);
   }
 
   .cbtn.primary:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .cbtn:disabled {
-    opacity: 0.4;
+    opacity: 0.6;
     cursor: default;
+  }
+
+  /* A faded accent fill hides its label; a disabled primary looks like a
+     plain button instead. */
+  .cbtn.primary:disabled {
+    opacity: 1;
+    background: var(--bg-hover);
+    border-color: var(--border-subtle);
+    color: var(--text-muted);
   }
 </style>

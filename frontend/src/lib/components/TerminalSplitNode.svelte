@@ -221,7 +221,7 @@
   }
 
   .split-divider:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .pane-box {

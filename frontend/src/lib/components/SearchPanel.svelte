@@ -249,7 +249,7 @@
   .flag-btn.active {
     background: var(--accent-soft);
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .rep-btn.danger {
@@ -259,7 +259,7 @@
   }
 
   .rep-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -314,7 +314,7 @@
   .fcnt {
     font-family: var(--font-mono);
     font-size: 10px;
-    color: var(--accent);
+    color: var(--accent-text);
     flex-shrink: 0;
   }
 

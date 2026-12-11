@@ -722,13 +722,13 @@
   }
 
   .btn-primary {
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
     font-weight: 600;
   }
 
   .btn-primary:disabled {
-    opacity: 0.5;
+    opacity: 0.6;
   }
 
   .btn-secondary {
@@ -936,12 +936,12 @@
     border-radius: 4px;
     font-size: 11px;
     font-weight: 600;
-    background: var(--accent);
+    background: var(--accent-fill);
     color: var(--on-accent);
   }
 
   .open-proj-btn:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .path-bar {

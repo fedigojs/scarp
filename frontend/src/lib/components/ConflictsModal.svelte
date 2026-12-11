@@ -417,12 +417,12 @@
   .gbtn.danger {
     background: var(--red);
     border-color: transparent;
-    color: #ffffff;
+    color: var(--on-red);
     font-weight: 500;
   }
 
   .gbtn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
     color: var(--on-accent);
     font-weight: 500;
@@ -509,18 +509,18 @@
   }
 
   .act-btn.merge {
-    background: var(--blue);
+    background: var(--accent-fill);
     border-color: var(--blue);
     color: var(--on-accent);
     font-weight: 500;
   }
 
   .act-btn.merge:hover:not(:disabled) {
-    background: var(--blue);
+    background: var(--accent-fill);
   }
 
   .act-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -558,14 +558,14 @@
   }
 
   .btn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
     color: var(--on-accent);
     font-weight: 500;
   }
 
   .btn.primary:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .btn.danger {
@@ -578,7 +578,7 @@
   }
 
   .btn:disabled {
-    opacity: 0.42;
+    opacity: 0.6;
     cursor: default;
   }
 </style>

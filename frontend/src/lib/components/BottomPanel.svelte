@@ -493,7 +493,7 @@
     right: 0;
     bottom: 0;
     height: 2px;
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .pill {
@@ -614,7 +614,7 @@
   .h-hash {
     font-family: var(--font-mono);
     font-size: 10.5px;
-    color: var(--accent);
+    color: var(--accent-text);
     min-width: 60px;
     flex-shrink: 0;
   }
@@ -653,8 +653,8 @@
   }
 
   .restore-btn:hover {
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
     border-color: transparent;
   }
 

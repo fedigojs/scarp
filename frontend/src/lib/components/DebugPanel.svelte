@@ -306,7 +306,7 @@
   }
 
   .tb-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.6;
     cursor: not-allowed;
   }
 

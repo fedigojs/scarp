@@ -410,14 +410,14 @@
     height: 24px;
     padding: 0 11px;
     border-radius: 4px;
-    background: var(--accent);
+    background: var(--accent-fill);
     color: var(--on-accent);
     font-size: 11.5px;
     font-weight: 500;
   }
 
   .go-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.6;
     cursor: default;
   }
 

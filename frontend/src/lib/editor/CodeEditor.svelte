@@ -1345,7 +1345,7 @@
   }
 
   .editor-host :global(.scarp-blame-cell .bh) {
-    color: var(--accent);
+    color: var(--accent-text);
     width: 48px;
     flex-shrink: 0;
   }
@@ -1388,7 +1388,7 @@
   }
 
   .editor-host :global(.scarp-vcs-mark.vcs-modified) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .editor-host :global(.scarp-vcs-mark.vcs-deleted) {
@@ -1483,7 +1483,7 @@
 
   .hp-btn.danger:hover {
     background: var(--red);
-    color: #ffffff;
+    color: var(--on-red);
   }
 
   .hp-old {

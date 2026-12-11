@@ -634,7 +634,7 @@
 
   .sub-btn.danger:hover {
     background: var(--red);
-    color: var(--text-muted);
+    color: var(--on-red);
   }
 
   .inline-form {
@@ -674,7 +674,7 @@
     border-radius: 4px;
     font-size: 11.5px;
     font-weight: 600;
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
   }
 </style>

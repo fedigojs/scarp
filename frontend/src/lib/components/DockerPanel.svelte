@@ -847,7 +847,7 @@
   }
 
   .v-resizer:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .right-detail {
@@ -953,7 +953,7 @@
     right: 0;
     bottom: 0;
     height: 2px;
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .live-dot {

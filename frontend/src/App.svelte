@@ -858,7 +858,7 @@
 
   .rail-btn.active {
     background: var(--bg-active);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .rail-badge {
@@ -869,8 +869,8 @@
     height: 13px;
     padding: 0 3px;
     border-radius: 2px;
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
     font-family: var(--font-mono);
     font-size: 8.5px;
     font-weight: 700;
@@ -898,7 +898,7 @@
   }
 
   .v-resizer:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .main-column {
@@ -991,7 +991,7 @@
   }
 
   .h-resizer:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .bottom-slot {
@@ -1022,6 +1022,6 @@
 
   .binary-notice code {
     font-family: var(--font-mono);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 </style>

@@ -510,7 +510,7 @@
   }
 
   .search-trigger:disabled {
-    opacity: 0.45;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -546,7 +546,7 @@
   }
 
   .icon-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -606,14 +606,14 @@
   }
 
   .pm-item:hover {
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
   }
 
   .pm-item:hover .pm-branch,
   .pm-item:hover .pm-path,
   .pm-item:hover kbd {
-    color: rgba(11, 14, 20, 0.72);
+    color: color-mix(in srgb, var(--on-accent) 78%, transparent);
   }
 
   .pm-item.primary {
@@ -655,7 +655,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--accent-fill);
     box-shadow: 0 0 0 1.5px var(--bg-elevated);
   }
 

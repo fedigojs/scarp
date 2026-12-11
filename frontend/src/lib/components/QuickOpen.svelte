@@ -754,7 +754,7 @@
     right: 6px;
     bottom: 0;
     height: 2px;
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .se-tab kbd {

@@ -252,7 +252,7 @@
     right: 0;
     bottom: 0;
     height: 2.5px;
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .label {
@@ -338,7 +338,7 @@
 
   .crumb-btn.active {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
@@ -349,7 +349,7 @@
     height: 17px;
     border-radius: 2px;
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .external-banner {
@@ -377,8 +377,8 @@
   }
 
   .banner-actions button.primary {
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
     border-color: transparent;
     font-weight: 500;
   }

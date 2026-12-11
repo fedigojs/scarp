@@ -1200,7 +1200,7 @@
   }
 
   .glr-btn:disabled {
-    opacity: 0.3;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -1325,7 +1325,7 @@
   }
 
   .cmp-title {
-    color: var(--accent);
+    color: var(--accent-text);
     text-transform: none;
     letter-spacing: normal;
     font-family: var(--font-mono);
@@ -1542,7 +1542,7 @@
 
   .sflag.active {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .flt-select {
@@ -1742,7 +1742,7 @@
     margin-left: auto;
     font-family: var(--font-mono);
     font-size: 10.5px;
-    color: var(--accent);
+    color: var(--accent-text);
     padding: 0 4px;
     border-radius: 2px;
   }
@@ -1875,9 +1875,9 @@
   }
 
   .pm-btn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
-    color: var(--text-muted);
+    color: var(--on-accent);
     font-weight: 600;
   }
 </style>

@@ -324,7 +324,7 @@
   .ab {
     font-family: var(--font-mono);
     font-size: 10px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .chg {
@@ -344,7 +344,7 @@
   }
 
   .toast-inline {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 11px;
   }
 
@@ -401,7 +401,7 @@
 
   .op-act.danger:hover:not(:disabled) {
     background: var(--red);
-    color: #ffffff;
+    color: var(--on-red);
   }
 
   .bg-task-wrap {
@@ -436,7 +436,7 @@
   .bg-more {
     font-family: var(--font-mono);
     font-size: 10px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .bg-track {

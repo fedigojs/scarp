@@ -473,7 +473,7 @@
   }
 
   .open-this-btn:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
     color: var(--on-accent);
     border-color: transparent;
   }
@@ -542,17 +542,17 @@
   }
 
   .btn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
     color: var(--on-accent);
     font-weight: 500;
   }
 
   .btn.primary:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .btn.primary:disabled {
-    opacity: 0.5;
+    opacity: 0.6;
   }
 </style>

@@ -31,6 +31,8 @@ export interface ResolvedTheme {
   muted: string;
   hues: ThemePreset["hues"];
   syntax: ThemeSyntax;
+  /** Surfaces text is drawn on; every text color is checked against all. */
+  surfaces: { editor: string; panel: string; elevated: string; hover: string };
   /** Preset's hand-tuned token values; empty once base colors are overridden. */
   tokens: Record<string, string>;
 }
@@ -70,6 +72,40 @@ function luminance(hex: string): number {
   return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
 }
 
+export function contrast(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** Lowest contrast of `fg` against any of `bgs`. */
+export function minContrast(fg: string, bgs: string[]): number {
+  return Math.min(...bgs.map((b) => contrast(fg, b)));
+}
+
+/**
+ * Moves `fg` away from the backgrounds (toward white on dark themes, toward
+ * black on light ones) in small steps until it reaches `ratio` against all of
+ * them. The hue is kept; only lightness changes, as little as needed.
+ */
+export function ensureContrast(fg: string, bgs: string[], ratio: number, dark: boolean): string {
+  if (minContrast(fg, bgs) >= ratio) return fg;
+  const target = dark ? "#ffffff" : "#000000";
+  for (let t = 0.04; t <= 1.0001; t += 0.04) {
+    const c = mix(fg, target, t);
+    if (minContrast(c, bgs) >= ratio) return c;
+  }
+  return target;
+}
+
+/** WCAG 2.x AA targets used across the UI. */
+export const CONTRAST = {
+  text: 4.5, // body text, labels, syntax tokens, comments
+  primary: 7, // main text (AAA where the palette allows)
+  secondary: 5.5,
+  control: 3, // non-text: control borders, focus rings (WCAG 1.4.11)
+} as const;
+
 export function isHexColor(v: string | undefined): v is string {
   return !!v && /^#[0-9a-fA-F]{6}$/.test(v);
 }
@@ -82,19 +118,41 @@ export function resolveTheme(preset: ThemePreset, o: ThemeOverrides = {}): Resol
   const accent = isHexColor(o.accent) ? o.accent.toLowerCase() : preset.accent;
   const bgChanged = background !== preset.background;
   const fgChanged = foreground !== preset.foreground;
+  const dark = preset.kind === "dark";
+  const tokens = bgChanged || fgChanged ? {} : (preset.tokens ?? {});
   const panel = !bgChanged && preset.panel ? preset.panel : mix(background, foreground, 0.035);
-  const muted = !bgChanged && !fgChanged && preset.muted ? preset.muted : mix(foreground, background, 0.55);
+  const surfaces = {
+    editor: background,
+    panel,
+    elevated: tokens["--bg-elevated"] ?? (dark ? mix(background, foreground, 0.065) : mix(background, "#ffffff", 0.6)),
+    hover: tokens["--bg-hover"] ?? mix(background, foreground, dark ? 0.075 : 0.06),
+  };
+  const textBgs = [surfaces.editor, surfaces.panel, surfaces.elevated, surfaces.hover];
+  const codeBgs = [surfaces.editor, surfaces.panel];
+  const readable = (c: string, bgs: string[], r: number = CONTRAST.text) => ensureContrast(c, bgs, r, dark);
+
+  const fg = readable(foreground, textBgs, CONTRAST.primary);
+  const rawMuted = !bgChanged && !fgChanged && preset.muted ? preset.muted : mix(foreground, background, 0.5);
+  const muted = readable(rawMuted, textBgs);
+  const hues = Object.fromEntries(
+    Object.entries(preset.hues).map(([k, v]) => [k, readable(v, textBgs)])
+  ) as unknown as ThemePreset["hues"];
+  const baseSyntax = { ...preset.syntax, comment: fgChanged || bgChanged ? rawMuted : preset.syntax.comment };
+  const syntax = Object.fromEntries(
+    Object.entries(baseSyntax).map(([k, v]) => [k, readable(v, codeBgs)])
+  ) as unknown as ThemeSyntax;
   return {
     preset,
     kind: preset.kind,
     background,
-    foreground,
+    foreground: fg,
     accent,
     panel,
     muted,
-    hues: preset.hues,
-    tokens: bgChanged || fgChanged ? {} : (preset.tokens ?? {}),
-    syntax: { ...preset.syntax, comment: fgChanged || bgChanged ? muted : preset.syntax.comment },
+    hues,
+    syntax,
+    surfaces,
+    tokens,
   };
 }
 
@@ -103,31 +161,49 @@ export function themeTokens(t: ResolvedTheme): Record<string, string> {
   const dark = t.kind === "dark";
   const bg = t.background;
   const fg = t.foreground;
+  const sf = t.surfaces;
+  const textBgs = [sf.editor, sf.panel, sf.elevated, sf.hover];
+  const readable = (c: string, r: number = CONTRAST.text) => ensureContrast(c, textBgs, r, dark);
+
+  // Text on a solid accent fill: take whichever of light/dark reads better,
+  // and darken (or lighten) the fill itself if neither reaches AA.
+  const light = "#ffffff";
+  const darkInk = mix(dark ? bg : fg, "#000000", 0.35);
+  let accentFill = t.accent;
+  let onAccent = contrast(light, accentFill) >= contrast(darkInk, accentFill) ? light : darkInk;
+  for (let i = 0; i < 20 && contrast(onAccent, accentFill) < CONTRAST.text; i++) {
+    accentFill = mix(accentFill, onAccent === light ? "#000000" : "#ffffff", 0.06);
+  }
+  const onFill = (c: string) => (contrast(light, c) >= contrast(darkInk, c) ? light : darkInk);
+
   const tokens: Record<string, string> = {
     "--bg-editor": bg,
     "--bg-panel": t.panel,
     "--bg-surface": t.panel,
     "--bg-bar": mix(t.panel, bg, 0.5),
-    "--bg-elevated": dark ? mix(bg, fg, 0.065) : mix(bg, "#ffffff", 0.6),
+    "--bg-elevated": sf.elevated,
     "--bg-input": dark ? mix(bg, "#000000", 0.12) : mix(bg, "#ffffff", 0.7),
-    "--bg-hover": mix(bg, fg, dark ? 0.075 : 0.06),
+    "--bg-hover": sf.hover,
     "--bg-active": mix(bg, fg, dark ? 0.11 : 0.09),
-    "--bg-selection": alpha(t.accent, dark ? 0.22 : 0.2),
-    "--bg-selected": alpha(t.accent, 0.16),
+    "--bg-selection": alpha(t.accent, dark ? 0.24 : 0.22),
+    "--bg-selected": alpha(t.accent, 0.18),
 
-    "--border-subtle": mix(bg, fg, dark ? 0.09 : 0.1),
-    "--border-strong": mix(bg, fg, dark ? 0.17 : 0.2),
+    "--border-subtle": mix(bg, fg, dark ? 0.1 : 0.12),
+    "--border-strong": mix(bg, fg, dark ? 0.2 : 0.24),
 
     "--text-primary": fg,
-    "--text-secondary": mix(fg, bg, 0.33),
+    "--text-secondary": readable(mix(fg, bg, 0.3), CONTRAST.secondary),
     "--text-muted": t.muted,
     "--text-bright": dark ? mix(fg, "#ffffff", 0.6) : mix(fg, "#000000", 0.4),
 
     "--accent": t.accent,
-    "--accent-hover": mix(t.accent, fg, 0.18),
-    "--accent-soft": alpha(t.accent, 0.14),
-    "--accent-text": dark ? mix(t.accent, fg, 0.35) : mix(t.accent, "#000000", 0.15),
-    "--on-accent": luminance(t.accent) > 0.45 ? mix(bg, "#000000", 0.5) : "#ffffff",
+    "--accent-fill": accentFill,
+    "--accent-hover": mix(accentFill, onAccent, 0.12),
+    "--accent-soft": alpha(t.accent, 0.16),
+    "--accent-text": readable(dark ? mix(t.accent, fg, 0.2) : t.accent),
+    "--on-accent": onAccent,
+    "--on-red": onFill(t.hues.red),
+    "--on-green": onFill(t.hues.green),
 
     "--dirty": t.hues.orange,
     "--red": t.hues.red,
@@ -142,6 +218,8 @@ export function themeTokens(t: ResolvedTheme): Record<string, string> {
     "--backdrop": dark ? "rgba(5, 6, 10, 0.58)" : "rgba(20, 24, 32, 0.28)",
   };
   Object.assign(tokens, t.tokens);
+  // Hand-tuned tokens must still pass the same checks.
+  tokens["--text-secondary"] = readable(tokens["--text-secondary"], CONTRAST.secondary);
   for (const [role, color] of Object.entries(t.syntax)) {
     tokens[`--syn-${role}`] = color;
   }

@@ -48,6 +48,8 @@ export interface ThemeSyntax {
 export interface ThemePreset {
   id: string;
   name: string;
+  /** Theme family shared by a light and a dark variant (e.g. "catppuccin"). */
+  family: string;
   kind: ThemeKind;
   background: string;
   foreground: string;
@@ -231,6 +233,16 @@ const tokyoNight: ThemeHues = {
   purple: "#bb9af7",
 };
 
+const tokyoDay: ThemeHues = {
+  red: "#f52a65",
+  orange: "#b15c00",
+  yellow: "#8c6c3e",
+  green: "#587539",
+  cyan: "#007197",
+  blue: "#2e7de9",
+  purple: "#9854f1",
+};
+
 const vesper: ThemeHues = {
   red: "#ff8080",
   orange: "#ffc799",
@@ -244,6 +256,7 @@ const vesper: ThemeHues = {
 export const DARK_PRESETS: ThemePreset[] = [
   {
     id: "default-dark",
+    family: "default",
     name: "Default Dark",
     kind: "dark",
     background: "#0e1013",
@@ -278,6 +291,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "catppuccin-dark",
+    family: "catppuccin",
     name: "Catppuccin",
     kind: "dark",
     background: "#24273a",
@@ -295,6 +309,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "dracula",
+    family: "dracula",
     name: "Dracula",
     kind: "dark",
     background: "#282a36",
@@ -318,6 +333,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "everforest-dark",
+    family: "everforest",
     name: "Everforest",
     kind: "dark",
     background: "#2d353b",
@@ -341,6 +357,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "gruvbox-dark",
+    family: "gruvbox",
     name: "Gruvbox Material",
     kind: "dark",
     background: "#292828",
@@ -364,6 +381,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "monokai",
+    family: "monokai",
     name: "Monokai",
     kind: "dark",
     background: "#272822",
@@ -387,6 +405,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "nord",
+    family: "nord",
     name: "Nord",
     kind: "dark",
     background: "#2e3440",
@@ -410,6 +429,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "one-dark-pro",
+    family: "one",
     name: "One Dark Pro",
     kind: "dark",
     background: "#282c34",
@@ -425,6 +445,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "tokyo-night",
+    family: "tokyo-night",
     name: "Tokyo Night",
     kind: "dark",
     background: "#1a1b26",
@@ -444,6 +465,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "solarized-dark",
+    family: "solarized",
     name: "Solarized Dark",
     kind: "dark",
     background: "#002b36",
@@ -467,6 +489,7 @@ export const DARK_PRESETS: ThemePreset[] = [
   },
   {
     id: "vesper",
+    family: "vesper",
     name: "Vesper",
     kind: "dark",
     background: "#101010",
@@ -495,6 +518,7 @@ export const DARK_PRESETS: ThemePreset[] = [
 export const LIGHT_PRESETS: ThemePreset[] = [
   {
     id: "default-light",
+    family: "default",
     name: "Default Light",
     kind: "light",
     background: "#ffffff",
@@ -513,6 +537,7 @@ export const LIGHT_PRESETS: ThemePreset[] = [
   },
   {
     id: "catppuccin-light",
+    family: "catppuccin",
     name: "Catppuccin",
     kind: "light",
     background: "#eff1f5",
@@ -530,6 +555,7 @@ export const LIGHT_PRESETS: ThemePreset[] = [
   },
   {
     id: "everforest-light",
+    family: "everforest",
     name: "Everforest",
     kind: "light",
     background: "#fdf6e3",
@@ -553,6 +579,7 @@ export const LIGHT_PRESETS: ThemePreset[] = [
   },
   {
     id: "gruvbox-light",
+    family: "gruvbox",
     name: "Gruvbox Material",
     kind: "light",
     background: "#fbf1c7",
@@ -576,6 +603,7 @@ export const LIGHT_PRESETS: ThemePreset[] = [
   },
   {
     id: "one-light",
+    family: "one",
     name: "One Light",
     kind: "light",
     background: "#fafafa",
@@ -590,7 +618,28 @@ export const LIGHT_PRESETS: ThemePreset[] = [
     }),
   },
   {
+    id: "tokyo-night-day",
+    family: "tokyo-night",
+    name: "Tokyo Night Day",
+    kind: "light",
+    background: "#e1e2e7",
+    foreground: "#3760bf",
+    accent: "#2e7de9",
+    panel: "#d0d5e3",
+    muted: "#848cb5",
+    hues: tokyoDay,
+    syntax: syntaxFrom(tokyoDay, "#848cb5", "#6172b0", {
+      keyword: "#9854f1",
+      property: "#118c74",
+      type: "#188092",
+      operator: "#006a83",
+      tag: "#f52a65",
+      attribute: "#9854f1",
+    }),
+  },
+  {
     id: "solarized-light",
+    family: "solarized",
     name: "Solarized Light",
     kind: "light",
     background: "#fdf6e3",
@@ -615,6 +664,35 @@ export const LIGHT_PRESETS: ThemePreset[] = [
 ];
 
 export const ALL_PRESETS = [...DARK_PRESETS, ...LIGHT_PRESETS];
+
+export interface ThemeFamily {
+  id: string;
+  name: string;
+  dark?: ThemePreset;
+  light?: ThemePreset;
+}
+
+const FAMILY_NAMES: Record<string, string> = {
+  default: "Scarp Default",
+  catppuccin: "Catppuccin",
+  dracula: "Dracula",
+  everforest: "Everforest",
+  gruvbox: "Gruvbox Material",
+  monokai: "Monokai",
+  nord: "Nord",
+  one: "One (Dark Pro / Light)",
+  "tokyo-night": "Tokyo Night",
+  solarized: "Solarized",
+  vesper: "Vesper",
+};
+
+/** Themes as the user picks them: one entry per family, with its variants. */
+export const THEME_FAMILIES: ThemeFamily[] = Object.keys(FAMILY_NAMES).map((id) => ({
+  id,
+  name: FAMILY_NAMES[id],
+  dark: DARK_PRESETS.find((p) => p.family === id),
+  light: LIGHT_PRESETS.find((p) => p.family === id),
+}));
 
 export function findPreset(id: string, kind: ThemeKind): ThemePreset {
   const list = kind === "dark" ? DARK_PRESETS : LIGHT_PRESETS;

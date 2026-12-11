@@ -227,7 +227,7 @@
     padding: 1px 5px;
     border-radius: 2px;
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
     flex-shrink: 0;
   }
 
@@ -285,9 +285,9 @@
   }
 
   .act.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
-    color: var(--text-muted);
+    color: var(--on-accent);
     font-weight: 500;
   }
 
@@ -394,9 +394,9 @@
   }
 
   .hbtn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: transparent;
-    color: var(--text-muted);
+    color: var(--on-accent);
     font-weight: 500;
   }
 

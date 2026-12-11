@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
-  import { DARK_PRESETS, LIGHT_PRESETS, findPreset, type ThemeKind } from "../theme/presets";
+  import { DARK_PRESETS, LIGHT_PRESETS, THEME_FAMILIES, findPreset, type ThemeKind } from "../theme/presets";
   import { isHexColor, resolveTheme, theme, type ThemeMode } from "../theme/theme.svelte";
   import type { ThemeColors } from "../../../bindings/scarp/internal/workspace/models";
 
@@ -62,6 +62,29 @@
     }
   }
 
+  const CLEAR: ThemeColors = { background: "", foreground: "", accent: "" };
+
+  /** The family both variants belong to, or "" when they are mixed. */
+  let currentFamily = $derived.by(() => {
+    const l = findPreset(s.lightTheme, "light");
+    const d = findPreset(s.darkTheme, "dark");
+    if (l.family === d.family) return l.family;
+    // A dark-only family keeps the default light variant.
+    const fam = THEME_FAMILIES.find((f) => f.id === d.family);
+    return fam && !fam.light && l.id === "default-light" ? d.family : "";
+  });
+
+  function setFamily(id: string) {
+    const fam = THEME_FAMILIES.find((f) => f.id === id);
+    if (!fam) return;
+    void ide.saveSettings({
+      darkTheme: fam.dark?.id ?? "default-dark",
+      lightTheme: fam.light?.id ?? "default-light",
+      darkThemeColors: { ...CLEAR },
+      lightThemeColors: { ...CLEAR },
+    });
+  }
+
   function isOverridden(kind: ThemeKind): boolean {
     const o = overrides(kind);
     return !!(o.background || o.foreground || o.accent);
@@ -106,6 +129,56 @@
     {/each}
   </div>
 </div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Color Theme</div>
+    <div class="r-desc">Sets both the light and the dark variant. Fine-tune each one below.</div>
+  </div>
+  <select class="family-select" value={currentFamily} onchange={(e) => setFamily((e.currentTarget as HTMLSelectElement).value)}>
+    {#if !currentFamily}<option value="">Custom</option>{/if}
+    {#each THEME_FAMILIES as f (f.id)}
+      <option value={f.id}>{f.name}{f.light ? "" : " (dark only)"}</option>
+    {/each}
+  </select>
+</div>
+
+<div class="sub-title">Interface</div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">UI Scale</div>
+    <div class="r-desc">Adjust interface sizing (shortcuts: ⌘+, ⌘-, ⌘0).</div>
+  </div>
+  <select
+    class="family-select"
+    value={String(s.uiScale || 100)}
+    onchange={(e) => void ide.saveSettings({ uiScale: Number((e.currentTarget as HTMLSelectElement).value) })}
+  >
+    <option value="90">90% (Compact)</option>
+    <option value="95">95%</option>
+    <option value="100">100% (Default)</option>
+    <option value="105">105%</option>
+    <option value="110">110% (Large)</option>
+    <option value="115">115%</option>
+    <option value="120">120%</option>
+    <option value="125">125%</option>
+  </select>
+</div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Show File Tabs in Multiple Rows</div>
+    <div class="r-desc">Wrap open editor tabs onto multiple rows so all open files stay visible at once.</div>
+  </div>
+  <input
+    type="checkbox"
+    checked={s.multiRowTabs}
+    onchange={(e) => void ide.saveSettings({ multiRowTabs: (e.currentTarget as HTMLInputElement).checked })}
+  />
+</div>
+
+<div class="sub-title">Customize</div>
 
 {#each ["light", "dark"] as const as kind (kind)}
   {@const t = resolved(kind)}
@@ -235,12 +308,37 @@
     color: var(--text-primary);
   }
 
+  .sub-title {
+    flex-shrink: 0;
+    margin-top: 10px;
+    padding-bottom: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .family-select {
+    height: 26px;
+    min-width: 185px;
+    padding: 0 22px 0 8px;
+    border-radius: 4px;
+    background-color: var(--bg-bar);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-size: 12px;
+    outline: none;
+    flex-shrink: 0;
+  }
+
   .group-hdr {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 10px;
+    margin-top: 6px;
     font-size: 12.5px;
     font-weight: 600;
     color: var(--text-primary);

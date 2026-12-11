@@ -1367,7 +1367,7 @@
   }
 
   .fn-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.6;
   }
 
   .fn-select {
@@ -1457,7 +1457,7 @@
   }
 
   .tb-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.6;
     cursor: not-allowed;
   }
 
@@ -1571,7 +1571,7 @@
   }
 
   .ph-dot.left {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .ph-dot.center {
@@ -1726,13 +1726,13 @@
   }
 
   .g-arrow.apply {
-    background: var(--blue);
+    background: var(--accent-fill);
     border: 1px solid var(--blue);
     color: var(--on-accent);
   }
 
   .g-arrow.apply:hover {
-    background: var(--blue);
+    background: var(--accent-fill);
   }
 
   .g-arrow.apply.right-side {
@@ -1747,7 +1747,7 @@
   .g-arrow.apply.conflict {
     background: var(--red);
     border: 1px solid var(--red);
-    color: #ffffff;
+    color: var(--on-red);
   }
 
   .g-arrow.apply.conflict:hover {
@@ -1763,7 +1763,7 @@
   }
 
   .g-arrow.apply.append:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: var(--blue);
     color: var(--on-accent);
   }
@@ -1832,7 +1832,7 @@
   }
 
   .lg-dot.blue {
-    background: var(--accent);
+    background: var(--accent-fill);
     margin-left: 0;
   }
 
@@ -1866,19 +1866,19 @@
   }
 
   .ft-btn:disabled {
-    opacity: 0.45;
+    opacity: 0.6;
     cursor: not-allowed;
   }
 
   .ft-btn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     border-color: var(--blue);
     color: var(--on-accent);
     font-weight: 500;
   }
 
   .ft-btn.primary:hover:not(:disabled) {
-    background: var(--blue);
+    background: var(--accent-fill);
   }
 
   .ft-btn.danger {

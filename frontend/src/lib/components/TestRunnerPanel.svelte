@@ -348,7 +348,7 @@
   }
 
   .st-running {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .tc-name {

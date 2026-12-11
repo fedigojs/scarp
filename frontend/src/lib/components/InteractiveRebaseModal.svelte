@@ -891,7 +891,7 @@
   }
 
   .rt-ico:disabled {
-    opacity: 0.3;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -925,7 +925,7 @@
   }
 
   .rt-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -1093,7 +1093,7 @@
   }
 
   .splitter:hover {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   /* Right Pane */
@@ -1138,7 +1138,7 @@
   }
 
   .tb-btn:disabled {
-    opacity: 0.32;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -1274,17 +1274,17 @@
   }
 
   .btn.primary {
-    background: var(--accent);
+    background: var(--accent-fill);
     color: var(--on-accent);
     font-weight: 500;
   }
 
   .btn.primary:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-fill);
   }
 
   .btn:disabled {
-    opacity: 0.45;
+    opacity: 0.6;
     cursor: default;
   }
 </style>

@@ -132,12 +132,12 @@
   }
 
   .ctx-item:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--text-muted);
+    background: var(--accent-fill);
+    color: var(--on-accent);
   }
 
   .ctx-item:hover:not(:disabled) .ctx-key {
-    color: rgba(11, 14, 20, 0.72);
+    color: color-mix(in srgb, var(--on-accent) 78%, transparent);
   }
 
   .ctx-item.danger {
@@ -146,11 +146,11 @@
 
   .ctx-item.danger:hover:not(:disabled) {
     background: var(--red);
-    color: var(--text-muted);
+    color: var(--on-red);
   }
 
   .ctx-item:disabled {
-    opacity: 0.36;
+    opacity: 0.6;
     cursor: default;
   }
 
