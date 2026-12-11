@@ -187,10 +187,29 @@ input[type="checkbox"]:disabled {
   cursor: default;
 }
 
-/* Minimal technical scrollbars */
+/* Scrollbars, PyCharm/macOS style: thin, and the thumb only shows while the
+   pointer is over the scrolling area. WebKit cannot draw a custom scrollbar
+   over the content (overflow: overlay is gone), so the track still takes its
+   width; it is kept to 6px. The thumb is drawn 4px wide inside a transparent
+   border and grows to the full 6px when grabbed.
+
+   The thumb color comes from --sb-thumb, set per element and only while that
+   element is hovered. A plain :hover::-webkit-scrollbar-thumb is not
+   repainted when the pointer leaves; a change of the element's own custom
+   property is. Every element resets it, so a scroller inside a hovered
+   ancestor does not inherit the visible color. */
+* {
+  --sb-thumb: transparent;
+}
+
+*:hover {
+  --sb-thumb: color-mix(in srgb, var(--text-primary) 22%, transparent);
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-track {
@@ -198,12 +217,16 @@ input[type="checkbox"]:disabled {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
-  border-radius: 0;
+  background-color: var(--sb-thumb);
+  background-clip: padding-box;
+  border: 1px solid transparent;
+  border-radius: 3px;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--text-primary) 34%, transparent);
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  border-width: 0;
+  background-color: color-mix(in srgb, var(--text-primary) 42%, transparent);
 }
 
 ::-webkit-scrollbar-corner {
