@@ -12,11 +12,11 @@
         <key>CFBundleIdentifier</key>
             <string>dev.scarp.ide.dev</string>
         <key>CFBundleVersion</key>
-            <string>1.0.2</string>
+            <string>1.0.3</string>
         <key>CFBundleGetInfoString</key>
             <string>Scarp (Dev)</string>
         <key>CFBundleShortVersionString</key>
-            <string>1.0.2</string>
+            <string>1.0.3</string>
         <key>CFBundleIconFile</key>
             <string>icons</string>
         <key>LSMinimumSystemVersion</key>
