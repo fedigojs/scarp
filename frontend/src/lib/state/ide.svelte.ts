@@ -88,6 +88,7 @@ import type {
   WorkspaceSymbolEntry,
 } from "../../../bindings/scarp/internal/lsp/models";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
+import { stripAnsi } from "../terminal/ansi";
 import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
@@ -1162,7 +1163,7 @@ class IDEStore {
   }
 
   private cleanErr(err: unknown): string {
-    const raw = String(err ?? "Unknown error")
+    const raw = stripAnsi(String(err ?? "Unknown error"))
       .replace(/^Error:\s*/i, "")
       .trim();
     const lines = raw

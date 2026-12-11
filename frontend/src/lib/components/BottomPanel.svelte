@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
+  import { parseAnsi } from "../terminal/ansi";
   import GitLogPanel from "./GitLogPanel.svelte";
   import TerminalPanel from "./TerminalPanel.svelte";
   import DockerPanel from "./DockerPanel.svelte";
@@ -271,10 +272,16 @@
                   <code>{entry.command}</code>
                 </div>
                 {#if entry.stdout}
-                  <pre class="c-out">{entry.stdout}</pre>
+                  <pre class="c-out">{#each parseAnsi(entry.stdout) as seg, i (i)}<span
+                        style={seg.style || undefined}>{seg.text}</span
+                      >{/each}</pre>
                 {/if}
                 {#if entry.stderr}
-                  <pre class="c-err" class:is-err={entry.failed}>{entry.stderr}</pre>
+                  <pre
+                    class="c-err"
+                    class:is-err={entry.failed}>{#each parseAnsi(entry.stderr) as seg, i (i)}<span
+                        style={seg.style || undefined}>{seg.text}</span
+                      >{/each}</pre>
                 {/if}
               </div>
             {/each}
