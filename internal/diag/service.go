@@ -39,6 +39,8 @@ type TerminalProcUsage struct {
 	Cwd      string `json:"cwd"`
 	PID      int    `json:"pid"`
 	RSSBytes int64  `json:"rssBytes"`
+	// TopProcesses are the largest processes running in this terminal, biggest first.
+	TopProcesses []HelperProcUsage `json:"topProcesses"`
 }
 
 // ProjectResourceUsage summarizes backend memory and disk cache attributed to one open project.
@@ -190,14 +192,19 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 	var totalTermRam int64
 	if s.term != nil {
 		for _, sess := range s.term.SnapshotRunningSessions() {
+			before := make(map[int]bool, len(accounted))
+			for pid := range accounted {
+				before[pid] = true
+			}
 			rss := subtreeRSS(sess.PID, procs, accounted, measure)
 			totalTermRam += rss
 			termList = append(termList, TerminalProcUsage{
-				ID:       sess.ID,
-				Shell:    sess.Shell,
-				Cwd:      sess.Cwd,
-				PID:      sess.PID,
-				RSSBytes: rss,
+				ID:           sess.ID,
+				Shell:        sess.Shell,
+				Cwd:          sess.Cwd,
+				PID:          sess.PID,
+				RSSBytes:     rss,
+				TopProcesses: topProcesses(accounted, before, procs, measure, 5),
 			})
 		}
 	}
@@ -303,7 +310,7 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 			WebViewProcesses: webViewProcs,
 			LSPServersBytes:  totalLSPRam,
 			TerminalsBytes:   totalTermRam,
-			TotalAppBytes:    mainRSS + webViewRSS + totalLSPRam,
+			TotalAppBytes:    mainRSS + webViewRSS + totalLSPRam + totalTermRam,
 			GoHeapAllocBytes: int64(ms.HeapAlloc),
 			GoHeapInuseBytes: int64(ms.HeapInuse),
 			GoSysBytes:       int64(ms.Sys),
@@ -639,6 +646,26 @@ func unaccountedChildrenRSS(rootPID int, procs map[int]procEntry, accounted map[
 		}
 	}
 	return sum
+}
+
+// topProcesses returns the n largest processes that are in accounted but not in before.
+func topProcesses(accounted, before map[int]bool, procs map[int]procEntry, measure func(int) int64, n int) []HelperProcUsage {
+	var list []HelperProcUsage
+	for pid := range accounted {
+		if before[pid] {
+			continue
+		}
+		p, ok := procs[pid]
+		if !ok {
+			continue
+		}
+		list = append(list, HelperProcUsage{Name: filepath.Base(p.comm), PID: pid, Bytes: measure(pid)})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Bytes > list[j].Bytes })
+	if len(list) > n {
+		list = list[:n]
+	}
+	return list
 }
 
 func maxInt64(a, b int64) int64 {

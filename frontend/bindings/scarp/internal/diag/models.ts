@@ -191,4 +191,9 @@ export interface TerminalProcUsage {
     "cwd": string;
     "pid": number;
     "rssBytes": number;
+
+    /**
+     * TopProcesses are the largest processes running in this terminal, biggest first.
+     */
+    "topProcesses": HelperProcUsage[] | null;
 }

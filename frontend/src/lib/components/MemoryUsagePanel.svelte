@@ -208,7 +208,7 @@
   <div class="kpi-grid">
     <div class="kpi-card">
       <div class="kpi-lbl">
-        Scarp total ({mem.metric === "footprint" ? "footprint" : "RSS"})
+        Total ({mem.metric === "footprint" ? "footprint" : "RSS"})
       </div>
       <div class="kpi-val">{formatBytes(mem.totalAppBytes)}</div>
       <div class="kpi-sub">
@@ -235,7 +235,7 @@
     <div class="chart-hdr">
       <span class="chart-title">Last {historyMinutes} min</span>
       <span class="chart-legend">
-        <span><i class="lg-dot seg-total"></i>Total</span>
+        <span><i class="lg-dot seg-total"></i>Core + WebView</span>
         <span><i class="lg-dot seg-core"></i>Core</span>
         <span><i class="lg-dot seg-web"></i>WebView</span>
         <span><i class="lg-dot seg-heap"></i>Go heap</span>
@@ -265,7 +265,7 @@
   </div>
 
   <div class="ram-bar-box">
-    <div class="ram-bar" title="Scarp memory: core, WebView and language servers">
+    <div class="ram-bar" title="Total memory: core, WebView, language servers and terminals">
       {#if mem.mainProcessBytes > 0}
         <div
           class="seg seg-core"
@@ -279,6 +279,12 @@
         <div
           class="seg seg-lsp"
           style:width={`${pct(mem.lspServersBytes, mem.totalAppBytes)}%`}
+        ></div>
+      {/if}
+      {#if mem.terminalsBytes > 0}
+        <div
+          class="seg seg-term"
+          style:width={`${pct(mem.terminalsBytes, mem.totalAppBytes)}%`}
         ></div>
       {/if}
     </div>
@@ -299,17 +305,11 @@
         <i class="lg-dot seg-lsp"></i>LSP Servers:
         <strong>{formatBytes(mem.lspServersBytes)}</strong>
       </span>
-    </div>
-    {#if mem.terminalsBytes > 0}
-      <div
-        class="term-note"
-        title="Shells, dev servers, workers and other programs you started in Scarp terminals. They are yours, not Scarp's, so they are not counted in the total."
-      >
-        <i class="lg-dot seg-term"></i>Programs running in terminals:
+      <span title="Shells, dev servers, workers and other programs started in Scarp terminals">
+        <i class="lg-dot seg-term"></i>Terminals:
         <strong>{formatBytes(mem.terminalsBytes)}</strong>
-        <span class="pm-dim">not counted in the Scarp total</span>
-      </div>
-    {/if}
+      </span>
+    </div>
   </div>
 
   <div class="split">
@@ -528,6 +528,13 @@
               {t.shell} <span class="pm-dim">PID {t.pid}</span>
             </div>
             <div class="cache-path">{t.cwd}</div>
+            {#if (t.topProcesses ?? []).length > 1}
+              <div class="term-procs">
+                {#each t.topProcesses ?? [] as p (p.pid)}
+                  <span title={`PID ${p.pid}`}>{p.name} <b>{formatBytes(p.bytes)}</b></span>
+                {/each}
+              </div>
+            {/if}
           </div>
           <span class="cache-size">{formatBytes(t.rssBytes)}</span>
         </div>
@@ -860,12 +867,17 @@
     background: var(--green);
   }
 
-  .term-note {
+  .term-procs {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 8px;
-    font-size: 11.5px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .term-procs b {
+    font-weight: 500;
     color: var(--text-secondary);
   }
 

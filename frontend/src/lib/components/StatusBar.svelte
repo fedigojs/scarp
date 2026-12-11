@@ -16,13 +16,27 @@
   let errCount = $derived(ide.totalProblemErrors);
   let warnCount = $derived(ide.totalProblemWarnings);
   let appRamTitle = $derived.by(() => {
-    const m = ide.resourceUsage?.memory;
+    const u = ide.resourceUsage;
+    const m = u?.memory;
     if (!m) return "";
-    const f = (b: number) => `${Math.round(b / (1024 * 1024))} MB`;
-    let t = `Scarp: core ${f(m.mainProcessBytes)}, WebView ${f(m.webViewBytes)}`;
-    if (m.lspServersBytes > 0) t += `, language servers ${f(m.lspServersBytes)}`;
-    if (m.terminalsBytes > 0) t += `\nPrograms in terminals (not counted): ${f(m.terminalsBytes)}`;
-    return `${t}\nClick for details`;
+    const f = (b: number) =>
+      b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2)} GB` : `${Math.round(b / 1024 ** 2)} MB`;
+    const lines = [
+      `Total ${f(m.totalAppBytes)}`,
+      `  Scarp core ${f(m.mainProcessBytes)}`,
+      `  WebView ${f(m.webViewBytes)}`,
+    ];
+    if (m.lspServersBytes > 0) lines.push(`  Language servers ${f(m.lspServersBytes)}`);
+    if (m.terminalsBytes > 0) {
+      lines.push(`  Terminals ${f(m.terminalsBytes)}`);
+      const top = (u.terminals ?? [])
+        .flatMap((t) => t.topProcesses ?? [])
+        .sort((a, b) => b.bytes - a.bytes)
+        .slice(0, 5);
+      for (const p of top) lines.push(`    ${p.name} ${f(p.bytes)}`);
+    }
+    lines.push("Click for details");
+    return lines.join("\n");
   });
 
   let appRamLabel = $derived.by(() => {
