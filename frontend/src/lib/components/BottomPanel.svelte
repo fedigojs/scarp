@@ -4,6 +4,8 @@
   import GitLogPanel from "./GitLogPanel.svelte";
   import TerminalPanel from "./TerminalPanel.svelte";
   import DockerPanel from "./DockerPanel.svelte";
+  import TestRunnerPanel from "./TestRunnerPanel.svelte";
+  import DebugPanel from "./DebugPanel.svelte";
   import FileIcon from "./FileIcon.svelte";
 
   let mountedTerminalKeys = $state<string[]>([]);
@@ -96,6 +98,36 @@
       <button
         type="button"
         class="tab"
+        class:active={ide.bottomTab === "tests"}
+        onclick={() => (ide.bottomTab = "tests")}
+      >
+        Tests
+        {#if ide.testRunning}
+          <span class="pill live-pill">…</span>
+        {:else if ide.testSummary}
+          {#if ide.testSummary.failed > 0}
+            <span class="pill err-pill">✕ {ide.testSummary.failed}</span>
+          {:else if ide.testSummary.passed > 0}
+            <span class="pill live-pill">✓ {ide.testSummary.passed}</span>
+          {/if}
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="tab"
+        class:active={ide.bottomTab === "debug"}
+        onclick={() => (ide.bottomTab = "debug")}
+      >
+        Debug
+        {#if ide.debugState === "paused"}
+          <span class="pill warn-pill">paused</span>
+        {:else if ide.debugState === "running"}
+          <span class="pill live-pill">live</span>
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="tab"
         class:active={ide.bottomTab === "terminal"}
         onclick={() => {
           ide.bottomTab = "terminal";
@@ -170,6 +202,14 @@
     {#if ide.bottomTab === "git"}
       <div class="tab-pane">
         <GitLogPanel />
+      </div>
+    {:else if ide.bottomTab === "tests"}
+      <div class="tab-pane">
+        <TestRunnerPanel />
+      </div>
+    {:else if ide.bottomTab === "debug"}
+      <div class="tab-pane">
+        <DebugPanel />
       </div>
     {:else if ide.bottomTab === "console"}
       <div class="console-view">

@@ -25,6 +25,8 @@
   import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
   import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
+  import type { TestEvent } from "../bindings/scarp/internal/testrunner/models";
+  import type { DebugEvent } from "../bindings/scarp/internal/debug/models";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
@@ -200,6 +202,35 @@
         ide.closeDiff();
         return;
       }
+    }
+
+    // Debugger stepping shortcuts when paused (PyCharm defaults: F8 Step Over, F7 Step Into, Shift+F8 Step Out, F9 Resume)
+    if (ide.debugState === "paused" && !ide.activeConflict) {
+      if (e.key === "F8" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        void ide.debugStepOver();
+        return;
+      }
+      if (e.key === "F8" && e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        void ide.debugStepOut();
+        return;
+      }
+      if (e.key === "F7" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        void ide.debugStepInto();
+        return;
+      }
+      if (e.key === "F9" && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        void ide.debugContinue();
+        return;
+      }
+    }
+    if (ide.debugState !== "idle" && (e.metaKey || e.ctrlKey) && e.key === "F2") {
+      e.preventDefault();
+      void ide.debugStop();
+      return;
     }
 
     // Shift+F12 / Alt+F7 -> Find Usages; Shift+F6 -> Rename Symbol (without Cmd)
@@ -457,6 +488,22 @@
       Events.On("updater:progress", (ev: { data?: UpdateProgressEvent }) => {
         if (ev?.data) {
           ide.handleUpdateProgress(ev.data);
+        }
+      })
+    );
+
+    unsubs.push(
+      Events.On("testrunner:event", (ev: { data?: TestEvent }) => {
+        if (ev?.data) {
+          ide.handleTestEvent(ev.data);
+        }
+      })
+    );
+
+    unsubs.push(
+      Events.On("debug:event", (ev: { data?: DebugEvent }) => {
+        if (ev?.data) {
+          void ide.handleDebugEvent(ev.data);
         }
       })
     );

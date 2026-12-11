@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"scarp/internal/debug"
 	"scarp/internal/diag"
 	"scarp/internal/git"
 	"scarp/internal/history"
 	"scarp/internal/lsp"
 	"scarp/internal/remote"
 	"scarp/internal/terminal"
+	"scarp/internal/testrunner"
 	"scarp/internal/tools"
 	"scarp/internal/updater"
 	"scarp/internal/workspace"
@@ -46,6 +48,8 @@ func init() {
 	application.RegisterEvent[remote.DockerLogEvent](remote.EventDockerLog)
 	application.RegisterEvent[tools.ToolProgressEvent](tools.EventProgress)
 	application.RegisterEvent[updater.UpdateProgressEvent](updater.EventProgress)
+	application.RegisterEvent[testrunner.TestEvent](testrunner.EventTest)
+	application.RegisterEvent[debug.DebugEvent](debug.EventDebug)
 }
 
 func main() {
@@ -60,6 +64,8 @@ func main() {
 	remoteService := remote.NewService()
 	diagService := diag.NewService(wsService, lspService, historyService, termService, toolsService)
 	updaterService := updater.NewService()
+	testRunnerService := testrunner.NewService()
+	debugService := debug.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -100,6 +106,8 @@ func main() {
 			application.NewService(remoteService),
 			application.NewService(diagService),
 			application.NewService(updaterService),
+			application.NewService(testRunnerService),
+			application.NewService(debugService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -110,6 +118,8 @@ func main() {
 	})
 
 	app.OnShutdown(func() {
+		testRunnerService.StopTestRun()
+		debugService.StopDebug()
 		wsService.Close()
 		termService.CloseAll()
 		lspService.CloseAll()

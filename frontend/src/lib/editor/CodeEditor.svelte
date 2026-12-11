@@ -120,7 +120,129 @@
 
   const blameCompartment = new Compartment();
   const vcsGutterCompartment = new Compartment();
+  const runDebugCompartment = new Compartment();
   const settingsCompartment = new Compartment();
+
+  class BreakpointMarker extends GutterMarker {
+    toDOM() {
+      const dot = document.createElement("span");
+      dot.className = "cm-scarp-bp-dot";
+      dot.title = "Breakpoint (click to remove)";
+      return dot;
+    }
+  }
+
+  class TestPlayMarker extends GutterMarker {
+    testName: string;
+    suiteName: string;
+    forTabId: string;
+    lang: string;
+    hasBp: boolean;
+
+    constructor(testName: string, suiteName: string, forTabId: string, lang: string, hasBp: boolean) {
+      super();
+      this.testName = testName;
+      this.suiteName = suiteName;
+      this.forTabId = forTabId;
+      this.lang = lang;
+      this.hasBp = hasBp;
+    }
+
+    eq(other: TestPlayMarker) {
+      return (
+        this.testName === other.testName &&
+        this.suiteName === other.suiteName &&
+        this.hasBp === other.hasBp
+      );
+    }
+
+    toDOM() {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = this.hasBp ? "cm-scarp-run-btn with-bp" : "cm-scarp-run-btn";
+      btn.textContent = "▶";
+      btn.title = `Run ${this.testName} (right-click to Debug)`;
+      btn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void ide.runTests({
+          filePath: this.forTabId,
+          language: this.lang,
+          testName: this.testName,
+          suiteName: this.suiteName,
+        });
+      };
+      btn.oncontextmenu = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void ide.startDebug({
+          filePath: this.forTabId,
+          language: this.lang,
+          mode: "test",
+          testName: this.testName,
+          suiteName: this.suiteName,
+        });
+      };
+      return btn;
+    }
+  }
+
+  const bpMarkerInstance = new BreakpointMarker();
+  const debugPausedLineDeco = Decoration.line({ class: "cm-scarp-debug-paused" });
+
+  function buildRunDebugExtension(
+    forTabId: string,
+    lang: string,
+    bpLines: number[],
+    tests: Array<{ line: number; name: string; suite: string }>,
+    pausedLine: number | null
+  ): Extension {
+    const bpSet = new Set(bpLines);
+    const testByLine = new Map<number, { name: string; suite: string }>();
+    for (const t of tests) {
+      if (!testByLine.has(t.line)) testByLine.set(t.line, { name: t.name, suite: t.suite });
+    }
+
+    const exts: Extension[] = [
+      gutter({
+        class: "cm-scarp-run-gutter",
+        lineMarker(v, line) {
+          const lineNo = v.state.doc.lineAt(line.from).number;
+          const t = testByLine.get(lineNo);
+          const hasBp = bpSet.has(lineNo);
+          if (t) {
+            return new TestPlayMarker(t.name, t.suite, forTabId, lang, hasBp);
+          }
+          if (hasBp) {
+            return bpMarkerInstance;
+          }
+          return null;
+        },
+        domEventHandlers: {
+          mousedown(v, line, event) {
+            const e = event as MouseEvent;
+            if (e.button !== 0) return false;
+            if ((e.target as HTMLElement)?.closest(".cm-scarp-run-btn")) return false;
+            const lineNo = v.state.doc.lineAt(line.from).number;
+            void ide.toggleBreakpoint(forTabId, lineNo);
+            return true;
+          },
+        },
+      }),
+    ];
+
+    if (pausedLine !== null && pausedLine >= 1) {
+      exts.push(
+        EditorView.decorations.compute(["doc"], (state) => {
+          if (pausedLine > state.doc.lines) return Decoration.none;
+          const l = state.doc.line(pausedLine);
+          return Decoration.set([debugPausedLineDeco.range(l.from)]);
+        })
+      );
+    }
+
+    return exts;
+  }
 
   // JetBrains-style Cmd+Hover link underline for Go to Declaration / Usages
   const setCmdLinkEffect = StateEffect.define<{ from: number; to: number } | null>();
@@ -512,11 +634,80 @@
         action: () => void ide.lspFindReferences(forTabId, lang, line0, char0),
       },
       {
+        label: "Quick Fix / Auto-Import...",
+        shortcut: "⌥↵",
+        disabled: isRemote,
+        action: () => void ide.openQuickFix(forTabId, lang, line0, char0),
+      },
+      { divider: true },
+      {
         label: "Rename Symbol...",
         shortcut: "⇧F6",
         disabled: isRemote,
         action: () => ide.openRenameSymbol(forTabId, lang, line0, char0),
       },
+      {
+        label: "Extract Function / Method...",
+        shortcut: "⌥⌘M",
+        disabled: isRemote,
+        action: () => {
+          const sel = v.state.selection.main;
+          const sLn = v.state.doc.lineAt(sel.from).number;
+          const eLn = v.state.doc.lineAt(sel.to).number;
+          ide.openExtractFunction(forTabId, lang, sLn, eLn);
+        },
+      },
+      {
+        label: "Extract Variable...",
+        shortcut: "⌥⌘V",
+        disabled: isRemote || !hasSelection,
+        action: () => {
+          const sel = v.state.selection.main;
+          const sObj = v.state.doc.lineAt(sel.from);
+          const eObj = v.state.doc.lineAt(sel.to);
+          if (sObj.number !== eObj.number) {
+            ide.notify("Select a single-line expression for Extract Variable");
+            return;
+          }
+          ide.openExtractVariable(forTabId, lang, sObj.number, sel.from - sObj.from, sel.to - sObj.from);
+        },
+      },
+      {
+        label: "Move Symbol to File...",
+        shortcut: "F6",
+        disabled: isRemote,
+        action: () => {
+          const idr = identRangeAt(v.state, head);
+          const symName = idr ? v.state.sliceDoc(idr.from, idr.to) : "";
+          ide.openMoveSymbol(forTabId, lang, symName, lineObj.number);
+        },
+      },
+      { divider: true },
+      {
+        label: (ide.breakpointsByFile[forTabId] ?? []).includes(lineObj.number)
+          ? "Remove Breakpoint"
+          : "Add Breakpoint",
+        disabled: isRemote,
+        action: () => void ide.toggleBreakpoint(forTabId, lineObj.number),
+      },
+      ...(lang === "go" || lang === "python" || lang === "typescript" || lang === "javascript"
+        ? [
+            {
+              label: "Run Tests in File",
+              disabled: isRemote,
+              action: () => void ide.runTests({ filePath: forTabId, language: lang }),
+            } as ContextMenuItem,
+          ]
+        : []),
+      ...(lang === "go" || lang === "python"
+        ? [
+            {
+              label: "Debug Current File",
+              disabled: isRemote,
+              action: () => void ide.startDebug({ filePath: forTabId, language: lang }),
+            } as ContextMenuItem,
+          ]
+        : []),
       { divider: true },
       {
         label: "Format File",
@@ -633,6 +824,15 @@
       doc,
       extensions: [
         blameCompartment.of(buildBlameExtension(blameEnabled, blameLines)),
+        runDebugCompartment.of(
+          buildRunDebugExtension(
+            forTabId,
+            lang,
+            ide.breakpointsByFile[forTabId] ?? [],
+            ide.testsByFile[forTabId] ?? [],
+            ide.debugPausedLoc?.file === forTabId ? ide.debugPausedLoc.line : null
+          )
+        ),
         vcsGutterCompartment.of(buildVCSGutterExtension(gutterHunks)),
         settingsCompartment.of(buildSettingsExtension()),
         indentGuidesExtension(),
@@ -748,6 +948,51 @@
           {
             key: "Mod-/",
             run: (v) => smartToggleComment(v, lang),
+          },
+          {
+            key: "Alt-Enter",
+            run: (v) => {
+              const head = v.state.selection.main.head;
+              const lineObj = v.state.doc.lineAt(head);
+              void ide.openQuickFix(forTabId, lang, lineObj.number - 1, head - lineObj.from);
+              return true;
+            },
+          },
+          {
+            key: "Alt-Mod-m",
+            run: (v) => {
+              const sel = v.state.selection.main;
+              const sLn = v.state.doc.lineAt(sel.from).number;
+              const eLn = v.state.doc.lineAt(sel.to).number;
+              ide.openExtractFunction(forTabId, lang, sLn, eLn);
+              return true;
+            },
+          },
+          {
+            key: "Alt-Mod-v",
+            run: (v) => {
+              const sel = v.state.selection.main;
+              if (sel.empty) {
+                ide.notify("Select an expression first for Extract Variable (⌥⌘V)");
+                return true;
+              }
+              const sObj = v.state.doc.lineAt(sel.from);
+              const eObj = v.state.doc.lineAt(sel.to);
+              if (sObj.number !== eObj.number) return true;
+              ide.openExtractVariable(forTabId, lang, sObj.number, sel.from - sObj.from, sel.to - sObj.from);
+              return true;
+            },
+          },
+          {
+            key: "F6",
+            run: (v) => {
+              const head = v.state.selection.main.head;
+              const lineObj = v.state.doc.lineAt(head);
+              const idr = identRangeAt(v.state, head);
+              const symName = idr ? v.state.sliceDoc(idr.from, idr.to) : "";
+              ide.openMoveSymbol(forTabId, lang, symName, lineObj.number);
+              return true;
+            },
           },
           {
             key: "Mod-b",
@@ -947,6 +1192,18 @@
     if (!view) return;
     view.dispatch({
       effects: blameCompartment.reconfigure(buildBlameExtension(enabled, lines)),
+    });
+  });
+
+  $effect(() => {
+    const id = tabId;
+    const lang = language;
+    const bps = ide.breakpointsByFile[id] ?? [];
+    const tests = ide.testsByFile[id] ?? [];
+    const pausedLine = ide.debugPausedLoc?.file === id ? ide.debugPausedLoc.line : null;
+    if (!view) return;
+    view.dispatch({
+      effects: runDebugCompartment.reconfigure(buildRunDebugExtension(id, lang, bps, tests, pausedLine)),
     });
   });
 
@@ -1252,5 +1509,60 @@
     text-decoration: underline;
     text-underline-offset: 2px;
     cursor: pointer !important;
+  }
+
+  :global(.cm-scarp-run-gutter) {
+    width: 18px;
+    min-width: 18px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  :global(.cm-scarp-run-gutter .cm-gutterElement) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 !important;
+  }
+
+  :global(.cm-scarp-bp-dot) {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #e55362;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 0 6px rgba(229, 83, 98, 0.55);
+    display: inline-block;
+  }
+
+  :global(.cm-scarp-run-btn) {
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: #59b371;
+    font-size: 9.5px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  :global(.cm-scarp-run-btn:hover) {
+    background: rgba(89, 179, 113, 0.22);
+    color: #82e09b;
+  }
+
+  :global(.cm-scarp-run-btn.with-bp) {
+    background: rgba(229, 83, 98, 0.28);
+    color: #82e09b;
+    border-radius: 50%;
+  }
+
+  :global(.cm-scarp-debug-paused) {
+    background: rgba(235, 190, 72, 0.22) !important;
+    box-shadow: inset 3px 0 0 #ebbd48;
   }
 </style>

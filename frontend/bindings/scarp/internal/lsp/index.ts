@@ -7,16 +7,19 @@ export {
 };
 
 export type {
+    CodeActionItem,
     CompletionItem,
     DefinitionLocation,
     Diagnostic,
     DiagnosticsEvent,
     DocumentSymbolEntry,
+    FileTextEdit,
     HoverResult,
     IndexMemoryInfo,
     IndexProgressEvent,
     IndexStats,
     NavigateResult,
+    RefactorResult,
     ReferenceLocation,
     RenameResult,
     RunningServerProc,

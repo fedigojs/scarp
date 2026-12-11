@@ -1,0 +1,147 @@
+package debug
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func writeDAP(w io.Writer, msg any) {
+	b, _ := json.Marshal(msg)
+	_, _ = fmt.Fprintf(w, "Content-Length: %d\r\n\r\n%s", len(b), b)
+}
+
+func readDAP(br *bufio.Reader) (dapEnvelope, error) {
+	cl := -1
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			return dapEnvelope{}, err
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			break
+		}
+		if strings.HasPrefix(strings.ToLower(line), "content-length:") {
+			cl, _ = strconv.Atoi(strings.TrimSpace(line[len("content-length:"):]))
+		}
+	}
+	buf := make([]byte, cl)
+	if _, err := io.ReadFull(br, buf); err != nil {
+		return dapEnvelope{}, err
+	}
+	var env dapEnvelope
+	return env, json.Unmarshal(buf, &env)
+}
+
+func TestDAPHandshakeStackVariablesEvaluateAndStep(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	// Mock DAP adapter goroutine implementing initialize -> launch -> initialized -> setBreakpoints -> configurationDone -> stopped -> stackTrace -> scopes -> variables -> evaluate -> next
+	go func() {
+		br := bufio.NewReader(serverConn)
+		var seq int64 = 1
+		send := func(m map[string]any) {
+			m["seq"] = seq
+			seq++
+			writeDAP(serverConn, m)
+		}
+		var pendingLaunchSeq int64
+		for {
+			req, err := readDAP(br)
+			if err != nil {
+				return
+			}
+			switch req.Command {
+			case "initialize":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "initialize", "success": true, "body": map[string]any{}})
+			case "launch":
+				pendingLaunchSeq = req.Seq
+				send(map[string]any{"type": "event", "event": "initialized"})
+			case "setBreakpoints":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "setBreakpoints", "success": true, "body": map[string]any{
+					"breakpoints": []map[string]any{{"line": 12, "verified": true}},
+				}})
+			case "configurationDone":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "configurationDone", "success": true})
+				if pendingLaunchSeq != 0 {
+					send(map[string]any{"type": "response", "request_seq": pendingLaunchSeq, "command": "launch", "success": true})
+				}
+				send(map[string]any{"type": "event", "event": "stopped", "body": map[string]any{"reason": "breakpoint", "threadId": 1}})
+			case "stackTrace":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "stackTrace", "success": true, "body": map[string]any{
+					"stackFrames": []map[string]any{
+						{"id": 10, "name": "main.run", "line": 12, "column": 1, "source": map[string]any{"path": "/app/main.go"}},
+					},
+				}})
+			case "scopes":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "scopes", "success": true, "body": map[string]any{
+					"scopes": []map[string]any{{"name": "Locals", "variablesReference": 100}},
+				}})
+			case "variables":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "variables", "success": true, "body": map[string]any{
+					"variables": []map[string]any{{"name": "count", "value": "42", "type": "int", "variablesReference": 0}},
+				}})
+			case "evaluate":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "evaluate", "success": true, "body": map[string]any{
+					"result": "84", "type": "int", "variablesReference": 0,
+				}})
+			case "next", "disconnect":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": req.Command, "success": true})
+				if req.Command == "disconnect" {
+					return
+				}
+			}
+		}
+	}()
+
+	stoppedCh := make(chan DebugEvent, 2)
+	svc := NewService()
+	svc.emitEvt = func(ev DebugEvent) {
+		if ev.Type == "stopped" {
+			stoppedCh <- ev
+		}
+	}
+
+	sess := newDAPSession("go", "dlv", "/app/main.go", clientConn, clientConn, clientConn, nil, svc.handleSessionEvent)
+	if err := svc.runDAPHandshake(sess, map[string]any{"program": "/app"}, map[string][]int{"/app/main.go": {12}}); err != nil {
+		t.Fatalf("DAP handshake failed: %v", err)
+	}
+	svc.mu.Lock()
+	svc.session = sess
+	svc.mu.Unlock()
+
+	select {
+	case ev := <-stoppedCh:
+		if ev.Reason != "breakpoint" || ev.ThreadID != 1 {
+			t.Fatalf("unexpected stopped event: %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for stopped event")
+	}
+
+	frames, err := svc.GetStackFrames()
+	if err != nil || len(frames) != 1 || frames[0].Line != 12 {
+		t.Fatalf("GetStackFrames = %+v, err=%v", frames, err)
+	}
+	vars, err := svc.GetVariables(frames[0].ID, 0)
+	if err != nil || len(vars) != 1 || vars[0].Name != "count" || vars[0].Value != "42" {
+		t.Fatalf("GetVariables = %+v, err=%v", vars, err)
+	}
+	evalRes, err := svc.Evaluate(frames[0].ID, "count * 2")
+	if err != nil || evalRes.Result != "84" {
+		t.Fatalf("Evaluate = %+v, err=%v", evalRes, err)
+	}
+	if err := svc.StepOver(); err != nil {
+		t.Fatalf("StepOver failed: %v", err)
+	}
+	svc.StopDebug()
+}

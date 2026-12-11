@@ -179,6 +179,32 @@ var catalog = []toolSpec{
 		requires:    "Go toolchain",
 		prereqHint:  "Install Go (brew install go)",
 	},
+	{
+		id:          "go-debug",
+		name:        "Go Debugger (Delve / dlv)",
+		category:    "debugger",
+		languages:   []string{"go"},
+		description: "DAP visual debugger for Go apps & tests (breakpoints, stepping, variables).",
+		binary:      "dlv",
+		kind:        kindGo,
+		packages:    []string{"github.com/go-delve/delve/cmd/dlv@latest"},
+		versionArgs: []string{"version"},
+		requires:    "Go toolchain",
+		prereqHint:  "Install Go (brew install go)",
+	},
+	{
+		id:          "python-debug",
+		name:        "Python Debugger (debugpy)",
+		category:    "debugger",
+		languages:   []string{"python"},
+		description: "DAP visual debugger for Python scripts & pytest (breakpoints, stepping, variables).",
+		binary:      "debugpy",
+		kind:        kindPython,
+		packages:    []string{"debugpy"},
+		versionArgs: []string{"--version"},
+		requires:    "uv or Python 3",
+		prereqHint:  "Install uv (brew install uv) or Python 3",
+	},
 }
 
 // BaseDir returns the Scarp managed tools root directory:
@@ -781,6 +807,16 @@ func (s *Service) installPython(sp toolSpec) error {
 	}
 
 	binTarget := filepath.Join(venvDir, "bin", sp.binary)
+	if !isExecutable(binTarget) {
+		// Python module-only packages (like debugpy) don't emit a console_script; create a thin wrapper.
+		pyExe := filepath.Join(venvDir, "bin", "python")
+		if isExecutable(pyExe) && len(sp.packages) > 0 {
+			wrapper := fmt.Sprintf("#!/bin/sh\nDIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\nexec \"$DIR/python\" -m %s \"$@\"\n", sp.packages[0])
+			if err := os.WriteFile(binTarget, []byte(wrapper), 0o755); err != nil {
+				return err
+			}
+		}
+	}
 	if !isExecutable(binTarget) {
 		return fmt.Errorf("installed package did not produce %s", sp.binary)
 	}

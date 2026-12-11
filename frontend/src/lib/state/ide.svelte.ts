@@ -6,9 +6,24 @@ import * as RemoteService from "../../../bindings/scarp/internal/remote/service"
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
 import * as ToolsService from "../../../bindings/scarp/internal/tools/service";
 import * as UpdaterService from "../../../bindings/scarp/internal/updater/service";
+import * as TestRunnerService from "../../../bindings/scarp/internal/testrunner/service";
+import * as DebugService from "../../../bindings/scarp/internal/debug/service";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type { ToolInfo, ToolProgressEvent } from "../../../bindings/scarp/internal/tools/models";
 import type { UpdateInfo, UpdateProgressEvent } from "../../../bindings/scarp/internal/updater/models";
+import type {
+  TestCaseResult,
+  TestEvent,
+  TestItem,
+  TestRunSummary,
+} from "../../../bindings/scarp/internal/testrunner/models";
+import type {
+  AdapterStatus,
+  DebugEvent,
+  DebugSessionInfo,
+  DebugVariable,
+  StackFrame,
+} from "../../../bindings/scarp/internal/debug/models";
 import type {
   ContainerInspect,
   DockerLogEvent,
@@ -46,6 +61,7 @@ import type {
 } from "../../../bindings/scarp/internal/git/models";
 import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
 import type {
+  CodeActionItem,
   CompletionItem,
   Diagnostic,
   DiagnosticsEvent,
@@ -203,7 +219,11 @@ export type NavOverlayState =
   | { kind: "goto-line" }
   | { kind: "outline"; fileName: string; filePath: string; symbols: DocumentSymbolEntry[] }
   | { kind: "references"; title?: string; refs: ReferenceLocation[] }
-  | { kind: "rename"; filePath: string; language: string; line0: number; char0: number; initialName: string };
+  | { kind: "rename"; filePath: string; language: string; line0: number; char0: number; initialName: string }
+  | { kind: "quickfix"; filePath: string; line1: number; actions: CodeActionItem[] }
+  | { kind: "extract-fn"; filePath: string; language: string; startLine: number; endLine: number; suggestedName: string }
+  | { kind: "extract-var"; filePath: string; language: string; line1: number; startCol0: number; endCol0: number; suggestedName: string }
+  | { kind: "move-symbol"; filePath: string; language: string; symbolName: string; startLine: number; suggestedTarget: string };
 
 export interface NavLocation {
   filePath: string;
@@ -212,7 +232,16 @@ export interface NavLocation {
 }
 
 export type SidebarTool = "files" | "search" | "git" | "remote";
-export type BottomTab = "git" | "console" | "problems" | "history" | "terminal" | "docker" | "activity";
+export type BottomTab =
+  | "git"
+  | "console"
+  | "problems"
+  | "tests"
+  | "debug"
+  | "history"
+  | "terminal"
+  | "docker"
+  | "activity";
 
 export interface DockerLogStreamState {
   streamId: string;
@@ -410,6 +439,28 @@ class IDEStore {
   updateChecking = $state<boolean>(false);
   updateInstalling = $state<boolean>(false);
   updateProgress = $state<UpdateProgressEvent | null>(null);
+
+  // Built-in Test Runner state
+  testsByFile = $state<Record<string, TestItem[]>>({});
+  testRunning = $state<boolean>(false);
+  testRunnerName = $state<string>("");
+  testCommand = $state<string>("");
+  testCases = $state<TestCaseResult[]>([]);
+  testOutputLines = $state<string[]>([]);
+  testSummary = $state<TestRunSummary | null>(null);
+  private lastTestReq: { filePath: string; language: string; testName?: string; suiteName?: string } | null = null;
+
+  // Built-in DAP Visual Debugger state
+  breakpointsByFile = $state<Record<string, number[]>>({});
+  debugState = $state<"idle" | "running" | "paused">("idle");
+  debugSession = $state<DebugSessionInfo | null>(null);
+  debugPausedLoc = $state<{ file: string; line: number } | null>(null);
+  debugFrames = $state<StackFrame[]>([]);
+  debugSelectedFrameId = $state<number>(0);
+  debugVariables = $state<DebugVariable[]>([]);
+  debugChildVars = $state<Record<number, DebugVariable[]>>({});
+  debugConsoleLines = $state<string[]>([]);
+  debugAdapters = $state<Record<string, AdapterStatus>>({});
   settings = $state<AppSettings>({
     editorFontSize: 13,
     editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
@@ -2150,6 +2201,7 @@ class IDEStore {
   // ===================== LSP Integration =====================
 
   private async syncLSPForTab(project: ProjectSession, tab: OpenTab) {
+    void this.discoverTestsForTab(tab);
     const lang = tab.language;
     if (!["go", "typescript", "tsx", "javascript", "jsx", "svelte", "python", "rust"].includes(lang)) {
       return;
@@ -5473,6 +5525,534 @@ class IDEStore {
     } finally {
       this.updateInstalling = false;
     }
+  }
+
+  // ===================== Quick Fix (Alt+Enter) & Smart Refactorings =====================
+
+  async openQuickFix(filePath: string, language: string, line0: number, col0: number) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Quick Fix is available for local projects");
+      return;
+    }
+    const tab = project.tabs.find((t) => t.id === filePath);
+    if (!tab) return;
+    try {
+      const actions = await LSPService.GetCodeActions(
+        project.info.root,
+        language,
+        filePath,
+        tab.content,
+        line0,
+        col0,
+        line0,
+        col0
+      );
+      if (!actions || actions.length === 0) {
+        this.notify("No Quick Fixes or Auto-Imports at cursor");
+        return;
+      }
+      this.navOverlay = {
+        kind: "quickfix",
+        filePath,
+        line1: line0 + 1,
+        actions,
+      };
+    } catch (err) {
+      this.notify(`Quick Fix error: ${this.cleanErr(err)}`);
+    }
+  }
+
+  async applyCodeAction(action: CodeActionItem) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.navOverlay = null;
+    try {
+      // Flush active dirty tab first so disk edits align with buffer
+      await this.saveAllDirtyTabs(true);
+      const modified = await LSPService.ApplyCodeActionEdits(action.edits ?? []);
+      for (const fp of modified ?? []) {
+        const tab = project.tabs.find((t) => t.id === fp);
+        if (tab) await this.reloadTabFor(project, tab.id);
+      }
+      this.notify(`Applied: ${action.title}`);
+    } catch (err) {
+      this.notify(`Failed to apply Quick Fix: ${this.cleanErr(err)}`);
+    }
+  }
+
+  openExtractFunction(filePath: string, language: string, startLine: number, endLine: number) {
+    const suggested = language === "python" ? "extracted_helper" : "extractedHelper";
+    this.navOverlay = {
+      kind: "extract-fn",
+      filePath,
+      language,
+      startLine,
+      endLine,
+      suggestedName: suggested,
+    };
+  }
+
+  async commitExtractFunction(newName: string) {
+    const ov = this.navOverlay;
+    if (!ov || ov.kind !== "extract-fn") return;
+    const project = this.activeProject;
+    const tab = project?.tabs.find((t) => t.id === ov.filePath);
+    if (!tab) return;
+    this.navOverlay = null;
+    try {
+      const res = await LSPService.ExtractFunction(
+        ov.language,
+        tab.content,
+        ov.startLine,
+        ov.endLine,
+        newName
+      );
+      if (res) {
+        this.updateTabContent(tab.id, res.content);
+        tab.docRev++;
+        this.notify(res.summary || `Extracted ${newName}`);
+      }
+    } catch (err) {
+      this.notify(`Extract Function failed: ${this.cleanErr(err)}`);
+    }
+  }
+
+  openExtractVariable(filePath: string, language: string, line1: number, startCol0: number, endCol0: number) {
+    const suggested = language === "python" ? "extracted_value" : "extractedValue";
+    this.navOverlay = {
+      kind: "extract-var",
+      filePath,
+      language,
+      line1,
+      startCol0,
+      endCol0,
+      suggestedName: suggested,
+    };
+  }
+
+  async commitExtractVariable(varName: string) {
+    const ov = this.navOverlay;
+    if (!ov || ov.kind !== "extract-var") return;
+    const project = this.activeProject;
+    const tab = project?.tabs.find((t) => t.id === ov.filePath);
+    if (!tab) return;
+    this.navOverlay = null;
+    try {
+      const res = await LSPService.ExtractVariable(
+        ov.language,
+        tab.content,
+        ov.line1,
+        ov.startCol0,
+        ov.endCol0,
+        varName
+      );
+      if (res) {
+        this.updateTabContent(tab.id, res.content);
+        tab.docRev++;
+        this.notify(res.summary || `Extracted variable ${varName}`);
+      }
+    } catch (err) {
+      this.notify(`Extract Variable failed: ${this.cleanErr(err)}`);
+    }
+  }
+
+  openMoveSymbol(filePath: string, language: string, symbolName: string, startLine: number) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Move Symbol is available for local projects");
+      return;
+    }
+    const ext = filePath.split(".").pop() || (language === "python" ? "py" : language === "go" ? "go" : "ts");
+    const snake = symbolName
+      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "");
+    const dir = filePath.startsWith(project.info.root + "/")
+      ? filePath.slice(project.info.root.length + 1).split("/").slice(0, -1).join("/")
+      : "";
+    const suggestedTarget = (dir ? `${dir}/` : "") + `${snake || "extracted"}.${ext}`;
+    this.navOverlay = {
+      kind: "move-symbol",
+      filePath,
+      language,
+      symbolName,
+      startLine,
+      suggestedTarget,
+    };
+  }
+
+  async commitMoveSymbol(targetRelPath: string) {
+    const ov = this.navOverlay;
+    if (!ov || ov.kind !== "move-symbol") return;
+    const project = this.activeProject;
+    if (!project) return;
+    this.navOverlay = null;
+    try {
+      await this.saveAllDirtyTabs(true);
+      const res = await LSPService.MoveSymbolToFile(
+        project.info.root,
+        ov.language,
+        ov.filePath,
+        targetRelPath,
+        ov.symbolName,
+        ov.startLine
+      );
+      await this.refreshTree();
+      for (const fp of res?.modifiedFiles ?? []) {
+        const tab = project.tabs.find((t) => t.id === fp);
+        if (tab) await this.reloadTabFor(project, tab.id);
+      }
+      this.notify(res?.summary || `Moved ${ov.symbolName} to ${targetRelPath}`);
+    } catch (err) {
+      this.notify(`Move Symbol failed: ${this.cleanErr(err)}`);
+    }
+  }
+
+  // ===================== Built-in Test Runner =====================
+
+  async discoverTestsForTab(tab: OpenTab) {
+    if (!tab || tab.isBinary || tab.id.startsWith("ssh://")) return;
+    if (!["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(tab.language)) {
+      return;
+    }
+    try {
+      const items = await TestRunnerService.DiscoverFileTests(tab.id, tab.language, tab.content);
+      this.testsByFile = { ...this.testsByFile, [tab.id]: items ?? [] };
+    } catch {
+      // ignore discovery errors
+    }
+  }
+
+  handleTestEvent(ev: TestEvent) {
+    if (ev.type === "started") {
+      this.testRunning = true;
+      this.testRunnerName = ev.runner || "";
+      this.testCommand = ev.cmd || "";
+      this.testCases = [];
+      this.testOutputLines = [];
+      this.testSummary = null;
+    } else if (ev.type === "output" && ev.line !== undefined) {
+      this.testOutputLines = [...this.testOutputLines.slice(-1500), ev.line];
+    } else if (ev.type === "case" && ev.case) {
+      const c = ev.case;
+      const idx = this.testCases.findIndex((x) => x.id === c.id);
+      if (idx >= 0) {
+        const next = [...this.testCases];
+        next[idx] = c;
+        this.testCases = next;
+      } else {
+        this.testCases = [...this.testCases, c];
+      }
+    } else if (ev.type === "finished") {
+      this.testRunning = false;
+      if (ev.summary) {
+        this.testSummary = ev.summary;
+        if (ev.summary.cases?.length) {
+          this.testCases = ev.summary.cases;
+        }
+      }
+    }
+  }
+
+  async runTests(opts?: { filePath?: string; language?: string; testName?: string; suiteName?: string }) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Test Runner is available for local projects");
+      return;
+    }
+    const tab = this.activeTab;
+    const filePath = opts?.filePath ?? tab?.id ?? "";
+    const language = opts?.language ?? tab?.language ?? "";
+    if (!filePath || !language) {
+      this.notify("Open a Go, Python, or JS/TS test file first");
+      return;
+    }
+    await this.saveAllDirtyTabs(true);
+    this.lastTestReq = { filePath, language, testName: opts?.testName, suiteName: opts?.suiteName };
+    this.bottomTab = "tests";
+    this.bottomVisible = true;
+    this.testRunning = true;
+    this.testCases = [];
+    this.testOutputLines = [];
+    this.testSummary = null;
+    try {
+      const summary = await TestRunnerService.RunTests({
+        workspaceRoot: project.info.root,
+        filePath,
+        language,
+        testName: opts?.testName ?? "",
+        suiteName: opts?.suiteName ?? "",
+      });
+      if (summary) {
+        this.testSummary = summary;
+        this.testCases = summary.cases ?? [];
+      }
+    } catch (err) {
+      this.testOutputLines = [...this.testOutputLines, `Error: ${this.cleanErr(err)}`];
+      this.pushNotification({
+        type: "error",
+        title: "Test Run Failed",
+        body: this.cleanErr(err),
+        group: "Tests",
+      });
+    } finally {
+      this.testRunning = false;
+    }
+  }
+
+  async rerunLastTests() {
+    if (this.lastTestReq) {
+      await this.runTests(this.lastTestReq);
+    } else {
+      await this.runTests();
+    }
+  }
+
+  async stopTestRun() {
+    await TestRunnerService.StopTestRun();
+    this.testRunning = false;
+  }
+
+  // ===================== Visual Debugger (DAP) =====================
+
+  async refreshDebugAdapters() {
+    const root = this.activeProject?.remoteHost ? "" : (this.activeProject?.info.root ?? "");
+    try {
+      const map = await DebugService.CheckAdapters(root);
+      if (map) {
+        const clean: Record<string, AdapterStatus> = {};
+        for (const [k, v] of Object.entries(map)) {
+          if (v) clean[k] = v;
+        }
+        this.debugAdapters = clean;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async toggleBreakpoint(filePath: string, line1: number) {
+    if (!filePath || line1 < 1) return;
+    const cur = this.breakpointsByFile[filePath] ?? [];
+    const exists = cur.includes(line1);
+    const next = exists ? cur.filter((l) => l !== line1) : [...cur, line1].sort((a, b) => a - b);
+    if (next.length === 0) {
+      const copy = { ...this.breakpointsByFile };
+      delete copy[filePath];
+      this.breakpointsByFile = copy;
+    } else {
+      this.breakpointsByFile = { ...this.breakpointsByFile, [filePath]: next };
+    }
+    if (this.debugState !== "idle") {
+      try {
+        await DebugService.SetBreakpoints(filePath, next);
+      } catch {
+        // ignore live sync error
+      }
+    }
+  }
+
+  async clearAllBreakpoints() {
+    const files = Object.keys(this.breakpointsByFile);
+    this.breakpointsByFile = {};
+    if (this.debugState !== "idle") {
+      for (const f of files) {
+        try {
+          await DebugService.SetBreakpoints(f, []);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  async startDebug(opts?: {
+    filePath?: string;
+    language?: string;
+    mode?: "debug" | "test";
+    testName?: string;
+    suiteName?: string;
+  }) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Visual Debugger is available for local projects");
+      return;
+    }
+    const tab = this.activeTab;
+    const filePath = opts?.filePath ?? tab?.id ?? "";
+    const language = opts?.language ?? tab?.language ?? "";
+    if (!filePath || !["go", "python"].includes(language)) {
+      this.notify("Open a Go or Python file to start the Visual Debugger");
+      return;
+    }
+    await this.saveAllDirtyTabs(true);
+    this.bottomTab = "debug";
+    this.bottomVisible = true;
+    this.debugConsoleLines = [`Starting ${language} debugger for ${filePath.split("/").pop()}...`];
+    this.debugFrames = [];
+    this.debugVariables = [];
+    this.debugChildVars = {};
+    this.debugPausedLoc = null;
+    try {
+      const info = await DebugService.StartDebug({
+        workspaceRoot: project.info.root,
+        filePath,
+        language,
+        mode: opts?.mode ?? (filePath.includes("_test.go") || filePath.includes("test_") ? "test" : "debug"),
+        testName: opts?.testName ?? "",
+        suiteName: opts?.suiteName ?? "",
+        args: [],
+        breakpoints: this.breakpointsByFile,
+      });
+      if (info) {
+        this.debugSession = info;
+        this.debugState = (info.state as "idle" | "running" | "paused") || "running";
+      }
+    } catch (err) {
+      const msg = this.cleanErr(err);
+      this.debugState = "idle";
+      this.debugConsoleLines = [...this.debugConsoleLines, `Error: ${msg}`];
+      this.pushNotification({
+        type: "error",
+        title: "Debugger Failed to Start",
+        body: msg,
+        group: "Debug",
+        actions: msg.includes("Languages & Tools")
+          ? [{ label: "Open Languages & Tools", run: () => this.openSettings("tools") }]
+          : undefined,
+      });
+    }
+  }
+
+  async handleDebugEvent(ev: DebugEvent) {
+    if (ev.type === "started") {
+      this.debugState = "running";
+      if (ev.message) this.debugConsoleLines = [...this.debugConsoleLines, ev.message];
+    } else if (ev.type === "output" && ev.output) {
+      const lines = ev.output.replace(/\r\n/g, "\n").split("\n");
+      this.debugConsoleLines = [...this.debugConsoleLines.slice(-1500), ...lines.filter((l, i) => i < lines.length - 1 || l !== "")];
+    } else if (ev.type === "continued") {
+      this.debugState = "running";
+      this.debugPausedLoc = null;
+      this.debugFrames = [];
+      this.debugVariables = [];
+    } else if (ev.type === "stopped") {
+      this.debugState = "paused";
+      try {
+        const frames = (await DebugService.GetStackFrames()) ?? [];
+        this.debugFrames = frames;
+        if (frames.length > 0) {
+          await this.selectDebugFrame(frames[0]);
+        }
+      } catch (err) {
+        this.debugConsoleLines = [...this.debugConsoleLines, `Stack error: ${this.cleanErr(err)}`];
+      }
+    } else if (ev.type === "terminated") {
+      this.debugState = "idle";
+      this.debugSession = null;
+      this.debugPausedLoc = null;
+      this.debugFrames = [];
+      this.debugVariables = [];
+      this.debugChildVars = {};
+      this.debugConsoleLines = [...this.debugConsoleLines, "Debug session finished."];
+    }
+  }
+
+  async selectDebugFrame(frame: StackFrame) {
+    this.debugSelectedFrameId = frame.id;
+    this.debugChildVars = {};
+    if (frame.file && frame.line > 0) {
+      this.debugPausedLoc = { file: frame.file, line: frame.line };
+      await this.openFileAt(frame.file, frame.line, frame.col || 1);
+    }
+    try {
+      const vars = await DebugService.GetVariables(frame.id, 0);
+      this.debugVariables = vars ?? [];
+    } catch {
+      this.debugVariables = [];
+    }
+  }
+
+  async expandDebugVariable(varRef: number) {
+    if (varRef <= 0) return;
+    if (this.debugChildVars[varRef]) {
+      const next = { ...this.debugChildVars };
+      delete next[varRef];
+      this.debugChildVars = next;
+      return;
+    }
+    try {
+      const children = await DebugService.GetVariables(this.debugSelectedFrameId, varRef);
+      this.debugChildVars = { ...this.debugChildVars, [varRef]: children ?? [] };
+    } catch {
+      // ignore
+    }
+  }
+
+  async evaluateDebugExpression(expr: string): Promise<string> {
+    if (!expr.trim() || this.debugState !== "paused") return "";
+    try {
+      const res = await DebugService.Evaluate(this.debugSelectedFrameId, expr);
+      const out = res ? `${res.result}${res.type ? ` (${res.type})` : ""}` : "";
+      this.debugConsoleLines = [...this.debugConsoleLines, `> ${expr}`, `  = ${out}`];
+      return out;
+    } catch (err) {
+      const msg = this.cleanErr(err);
+      this.debugConsoleLines = [...this.debugConsoleLines, `> ${expr}`, `  ! ${msg}`];
+      return `Error: ${msg}`;
+    }
+  }
+
+  async debugContinue() {
+    try {
+      await DebugService.Continue();
+      this.debugState = "running";
+      this.debugPausedLoc = null;
+    } catch (err) {
+      this.notify(this.cleanErr(err));
+    }
+  }
+
+  async debugStepOver() {
+    try {
+      await DebugService.StepOver();
+    } catch (err) {
+      this.notify(this.cleanErr(err));
+    }
+  }
+
+  async debugStepInto() {
+    try {
+      await DebugService.StepInto();
+    } catch (err) {
+      this.notify(this.cleanErr(err));
+    }
+  }
+
+  async debugStepOut() {
+    try {
+      await DebugService.StepOut();
+    } catch (err) {
+      this.notify(this.cleanErr(err));
+    }
+  }
+
+  async debugPause() {
+    try {
+      await DebugService.Pause();
+    } catch (err) {
+      this.notify(this.cleanErr(err));
+    }
+  }
+
+  async debugStop() {
+    await DebugService.StopDebug();
+    this.debugState = "idle";
+    this.debugSession = null;
+    this.debugPausedLoc = null;
+    this.debugFrames = [];
+    this.debugVariables = [];
   }
 }
 

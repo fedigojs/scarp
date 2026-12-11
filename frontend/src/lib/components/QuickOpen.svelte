@@ -172,6 +172,20 @@
         },
       },
       {
+        id: "act:run-tests",
+        kind: "action",
+        title: "Run Tests in Active File",
+        subtitle: "Execute pytest, go test, or vitest/jest in Test Runner",
+        run: () => void ide.runTests(),
+      },
+      {
+        id: "act:start-debug",
+        kind: "action",
+        title: "Debug Active File (DAP Debugger)",
+        subtitle: "Start Go (dlv) or Python (debugpy) visual debugger with breakpoints",
+        run: () => void ide.startDebug(),
+      },
+      {
         id: "act:git-console",
         kind: "action",
         title: "Open Git Console",

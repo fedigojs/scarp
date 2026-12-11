@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const AppFocusLost = "app:focus-lost";
 
 /**
+ * Name of the custom event "debug:event".
+ */
+export const DebugEvent = "debug:event";
+
+/**
  * Name of the custom event "lsp:diagnostics".
  */
 export const LspDiagnostics = "lsp:diagnostics";
@@ -42,6 +47,11 @@ export const TerminalData = "terminal:data";
  * Name of the custom event "terminal:exit".
  */
 export const TerminalExit = "terminal:exit";
+
+/**
+ * Name of the custom event "testrunner:event".
+ */
+export const TestrunnerEvent = "testrunner:event";
 
 /**
  * Name of the custom event "tools:progress".

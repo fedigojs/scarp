@@ -50,7 +50,10 @@ Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git t
 - **CodeMirror 6 Editor** — Syntax highlighting for Go, Python, TypeScript/JS, JSX/TSX, Svelte, Rust, HTML, CSS, JSON, YAML, SQL, Markdown, plus DevOps & config files (**Shell**, **Dockerfile**, **TOML**, **Nginx**, **`.env`/INI**, **Makefile**, **XML/SVG/plist**, **Diff/Patch**).
 - **PyCharm-Style Editing** — Vertical **Indent Guides**, `Alt+Click` multicursor, `⌘D` duplicate line, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌘R` Find & Replace, `⌃G` select next occurrence, `⇧⌘U` toggle case, smart `⌘/` comments, and a full editor right-click context menu.
 - **Code Formatting (`⌥⌘L`)** — Built-in JSON formatter plus automatic detection of `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt` (project-local, Scarp-managed, or system).
-- **Fast Code Intelligence** — Parallel in-memory workspace symbol indexer for instant **`⌘Click` / `⌘B` Go-to-Declaration** (import- and re-export-aware for Python, TypeScript, and Go), **Find Usages (`⇧F12`)**, **Rename Symbol (`⇧F6`)**, **File Structure (`⌘F12`)**, **Navigate Back/Forward (`⌘[` / `⌘]`)**, and **Search Everywhere (`Double ⇧`)**.
+- **Fast Code Intelligence & Quick Fixes (`⌥↵`)** — Parallel in-memory workspace symbol indexer for instant **`⌘Click` / `⌘B` Go-to-Declaration** (import- and re-export-aware for Python, TypeScript, and Go), **Quick Fix & Auto-Import (`⌥↵`)** (LSP Code Actions + instant index-based auto-imports), **Find Usages (`⇧F12`)**, **File Structure (`⌘F12`)**, **Navigate Back/Forward (`⌘[` / `⌘]`)**, and **Search Everywhere (`Double ⇧`)**.
+- **Smart Refactoring** — **Rename Symbol (`⇧F6`)**, **Extract Function / Method (`⌥⌘M`)** with automatic parameter & return-value inference, **Extract Variable (`⌥⌘V`)**, and **Move Symbol to File (`F6`)** with automatic import insertion.
+- **Built-in Test Runner** — Inline green **`▶`** run/debug gutter buttons next to every `pytest`, `go test`, and `vitest`/`jest` test, plus a dedicated **Tests** bottom panel with live pass/fail tree, durations, filtering, and failure tracebacks.
+- **Visual Debugger (DAP)** — Click the editor gutter to set red breakpoints, step through Go (`dlv`) and Python (`debugpy`) apps & tests (`F8` Step Over, `F7` Step Into, `⇧F8` Step Out, `F9` Continue), inspect Call Stack frames, expand Local Variables, and evaluate expressions live in the **Debug** panel.
 - **Split Editor (`⌘\`) & Multi-Row File Tabs** — Live content sync when the same file is open in both panes; optional multi-row tab bar so open files never disappear off-screen.
 - **Global Search & Replace (`⇧⌘F`)** — Regex, case-sensitive, and glob-filtered search/replace across local and remote projects.
 - **PyCharm-Style Autosave** — Silent background save on native macOS app focus-loss/minimize, tab/project switch, before Git operations, and on typing idle (all configurable in Settings).
@@ -60,6 +63,7 @@ Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git t
 - Manage language servers and formatters directly from **`Settings → Languages & Tools`** (or click `LSP: ...` in the StatusBar):
   - **LSP:** Python (`pyright`), Go (`gopls`), TypeScript/JS (`typescript-language-server`), Svelte (`svelteserver`), Rust (`rust-analyzer`).
   - **Formatters (`⌥⌘L`):** Python (`ruff`), Prettier (`prettier`), Go Imports (`goimports`).
+  - **Visual Debuggers (DAP):** Go (`dlv` / Delve), Python (`debugpy`).
 - Installs into Scarp's isolated directory (`~/Library/Application Support/scarp/tools/`) without modifying global system binaries, automatically activates on open tabs, and falls back to workspace symbol + current-file completion when no LSP is running.
 
 ### Multi-Project Tabs & Remote SSH Development
@@ -96,7 +100,12 @@ Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git t
 | | File Structure (Outline) | `⌘F12` |
 | | Go to Line | `⌘L` |
 | | Navigate Back / Forward | `⌘[` / `⌘]` |
-| **Editing** | Format File | `⌥⌘L` |
+| **Editing & Refactoring** | Quick Fix / Auto-Import | `⌥↵` |
+| | Format File | `⌥⌘L` |
+| | Rename Symbol | `⇧F6` |
+| | Extract Function / Method | `⌥⌘M` |
+| | Extract Variable | `⌥⌘V` |
+| | Move Symbol to File | `F6` |
 | | Duplicate Line / Selection | `⌘D` |
 | | Delete Line | `⌘Backspace` |
 | | Start New Line Below | `⇧Enter` |
@@ -112,6 +121,8 @@ Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git t
 | | Update Project (`Rebase` / `Merge`) | `⌘T` |
 | | Git Log | `⌘9` |
 | | Next / Prev Conflict in 3-Way Merge | `F7` / `⇧F7` |
+| **Debugging** | Step Over / Step Into / Step Out | `F8` / `F7` / `⇧F8` |
+| | Resume / Stop Debugger | `F9` / `⌘F2` |
 | **Panels & App** | Project View | `⌘1` |
 | | Built-in Terminal | `⌘\`` |
 | | Settings | `⌘,` |

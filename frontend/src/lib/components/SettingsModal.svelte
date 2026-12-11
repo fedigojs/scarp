@@ -59,6 +59,7 @@
   let lspMap = $derived(ide.activeProject?.lspStatuses ?? {});
   let lspTools = $derived(ide.toolsList.filter((t) => t.category === "lsp"));
   let formatterTools = $derived(ide.toolsList.filter((t) => t.category === "formatter"));
+  let debuggerTools = $derived(ide.toolsList.filter((t) => t.category === "debugger"));
   let totalManagedToolsBytes = $derived(
     ide.toolsList.reduce((acc, t) => acc + (t.source === "managed" ? (t.sizeBytes || 0) : 0), 0)
   );
@@ -782,6 +783,90 @@
               <div class="sub-hdr">Code Formatters (⌥⌘L)</div>
               <div class="tool-list">
                 {#each formatterTools as t (t.id)}
+                  {@const prog = ide.toolProgressById[t.id]}
+                  <div class="tool-card" class:installing={t.installing}>
+                    <div class="tool-left">
+                      <div class="tool-head">
+                        <span class="tool-name">{t.name}</span>
+                        {#if t.source === "managed"}
+                          <span class="tool-badge managed">Managed</span>
+                        {:else if t.source === "system"}
+                          <span class="tool-badge system">System</span>
+                        {:else}
+                          <span class="tool-badge none">Not installed</span>
+                        {/if}
+                      </div>
+                      <div class="tool-desc">{t.description}</div>
+                      <div class="tool-meta">
+                        {#if t.version}
+                          <span class="tm-chip" title={t.path}>{t.version}</span>
+                        {/if}
+                        {#if t.source === "managed" && t.sizeBytes > 0}
+                          <span class="tm-dim">{formatBytes(t.sizeBytes)} on disk</span>
+                        {:else if t.source === "system" && t.path}
+                          <span class="tm-dim" title={t.path}>{t.path}</span>
+                        {:else if !t.prereqReady}
+                          <span class="tm-warn">Requires {t.requires} — {t.prereqHint}</span>
+                        {:else}
+                          <span class="tm-dim">Requires {t.requires}</span>
+                        {/if}
+                      </div>
+                      {#if prog && (t.installing || prog.stage === "error")}
+                        <div class="tool-prog" class:err={prog.stage === "error"}>
+                          {prog.message}
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="tool-actions">
+                      {#if t.installing}
+                        <span class="tool-busy">Installing…</span>
+                      {:else if t.source === "managed"}
+                        <button
+                          type="button"
+                          class="copy-btn"
+                          disabled={!t.prereqReady}
+                          onclick={() => void ide.installTool(t.id)}
+                        >
+                          Update
+                        </button>
+                        <button
+                          type="button"
+                          class="copy-btn danger-btn"
+                          onclick={() => void ide.uninstallTool(t.id)}
+                        >
+                          Uninstall
+                        </button>
+                      {:else if t.source === "system"}
+                        {#if t.canUpdate}
+                          <button
+                            type="button"
+                            class="copy-btn"
+                            disabled={!t.prereqReady}
+                            title="Install an isolated Scarp-managed copy"
+                            onclick={() => void ide.installTool(t.id)}
+                          >
+                            Install Managed
+                          </button>
+                        {/if}
+                      {:else}
+                        <button
+                          type="button"
+                          class="install-btn"
+                          disabled={!t.prereqReady}
+                          title={!t.prereqReady ? t.prereqHint : `Install ${t.name}`}
+                          onclick={() => void ide.installTool(t.id)}
+                        >
+                          Install
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+
+              <div class="sub-hdr">Visual Debuggers (DAP — Breakpoints &amp; Stepping)</div>
+              <div class="tool-list">
+                {#each debuggerTools as t (t.id)}
                   {@const prog = ide.toolProgressById[t.id]}
                   <div class="tool-card" class:installing={t.installing}>
                     <div class="tool-left">

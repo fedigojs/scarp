@@ -11,6 +11,10 @@
       selectedIdx = 0;
       if (ide.navOverlay.kind === "rename") {
         query = ide.navOverlay.initialName;
+      } else if (ide.navOverlay.kind === "extract-fn" || ide.navOverlay.kind === "extract-var") {
+        query = ide.navOverlay.suggestedName;
+      } else if (ide.navOverlay.kind === "move-symbol") {
+        query = ide.navOverlay.suggestedTarget;
       } else {
         query = "";
       }
@@ -38,6 +42,16 @@
     if (!q) return ov.refs;
     return ov.refs.filter(
       (r) => r.relPath.toLowerCase().includes(q) || r.preview.toLowerCase().includes(q)
+    );
+  });
+
+  let filteredQuickFixes = $derived.by(() => {
+    const ov = ide.navOverlay;
+    if (!ov || ov.kind !== "quickfix") return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return ov.actions;
+    return ov.actions.filter(
+      (a) => a.title.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q)
     );
   });
 
@@ -78,7 +92,36 @@
       return;
     }
 
-    const listLen = ov.kind === "outline" ? filteredSymbols.length : filteredRefs.length;
+    if (ov.kind === "extract-fn") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (query.trim()) void ide.commitExtractFunction(query.trim());
+      }
+      return;
+    }
+
+    if (ov.kind === "extract-var") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (query.trim()) void ide.commitExtractVariable(query.trim());
+      }
+      return;
+    }
+
+    if (ov.kind === "move-symbol") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (query.trim()) void ide.commitMoveSymbol(query.trim());
+      }
+      return;
+    }
+
+    const listLen =
+      ov.kind === "outline"
+        ? filteredSymbols.length
+        : ov.kind === "references"
+          ? filteredRefs.length
+          : filteredQuickFixes.length;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (listLen > 0) selectedIdx = (selectedIdx + 1) % listLen;
@@ -99,6 +142,9 @@
           ide.closeNavOverlay();
           void ide.openFileAt(ref.filePath, ref.line, ref.col);
         }
+      } else if (ov.kind === "quickfix") {
+        const act = filteredQuickFixes[selectedIdx];
+        if (act) void ide.applyCodeAction(act);
       }
     }
   }
@@ -126,7 +172,11 @@
   <div class="backdrop" role="presentation" onclick={() => ide.closeNavOverlay()}>
     <div
       class="modal"
-      class:compact={ov.kind === "goto-line" || ov.kind === "rename"}
+      class:compact={ov.kind === "goto-line" ||
+        ov.kind === "rename" ||
+        ov.kind === "extract-fn" ||
+        ov.kind === "extract-var" ||
+        ov.kind === "move-symbol"}
       role="dialog"
       tabindex="-1"
       onclick={(e) => e.stopPropagation()}
@@ -140,12 +190,20 @@
             File Structure — {ov.fileName}
           {:else if ov.kind === "references"}
             {ov.title || "Usages"} ({ov.refs.length})
+          {:else if ov.kind === "quickfix"}
+            Quick Fix &amp; Auto-Import (line {ov.line1})
+          {:else if ov.kind === "extract-fn"}
+            Extract Function / Method (lines {ov.startLine}–{ov.endLine})
+          {:else if ov.kind === "extract-var"}
+            Extract Variable (line {ov.line1})
+          {:else if ov.kind === "move-symbol"}
+            Move '{ov.symbolName}' to File
           {:else}
             Rename Symbol
           {/if}
         </span>
         <kbd>
-          {#if ov.kind === "goto-line"}⌘L{:else if ov.kind === "outline"}⌘F12{:else if ov.kind === "references"}⇧F12{:else}⇧F6{/if}
+          {#if ov.kind === "goto-line"}⌘L{:else if ov.kind === "outline"}⌘F12{:else if ov.kind === "references"}⇧F12{:else if ov.kind === "quickfix"}⌥↵{:else if ov.kind === "extract-fn"}⌥⌘M{:else if ov.kind === "extract-var"}⌥⌘V{:else if ov.kind === "move-symbol"}F6{:else}⇧F6{/if}
         </kbd>
       </div>
 
@@ -159,7 +217,15 @@
               ? "Filter symbols..."
               : ov.kind === "references"
                 ? "Filter usages by path or code..."
-                : "New symbol name..."}
+                : ov.kind === "quickfix"
+                  ? "Filter quick fixes & imports..."
+                  : ov.kind === "extract-fn"
+                    ? "New function name..."
+                    : ov.kind === "extract-var"
+                      ? "New variable name..."
+                      : ov.kind === "move-symbol"
+                        ? "Target relative path (e.g. models/invoice.py)..."
+                        : "New symbol name..."}
           autocomplete="off"
           spellcheck="false"
         />
@@ -173,6 +239,33 @@
             onclick={() => void ide.executeRenameSymbol(query.trim())}
           >
             Rename
+          </button>
+        {:else if ov.kind === "extract-fn"}
+          <button
+            type="button"
+            class="go-btn"
+            disabled={!query.trim()}
+            onclick={() => void ide.commitExtractFunction(query.trim())}
+          >
+            Extract
+          </button>
+        {:else if ov.kind === "extract-var"}
+          <button
+            type="button"
+            class="go-btn"
+            disabled={!query.trim()}
+            onclick={() => void ide.commitExtractVariable(query.trim())}
+          >
+            Extract
+          </button>
+        {:else if ov.kind === "move-symbol"}
+          <button
+            type="button"
+            class="go-btn"
+            disabled={!query.trim()}
+            onclick={() => void ide.commitMoveSymbol(query.trim())}
+          >
+            Move
           </button>
         {/if}
       </div>
@@ -221,6 +314,26 @@
               >
                 <span class="ref-file">{ref.relPath}:{ref.line}</span>
                 <span class="ref-prev">{ref.preview}</span>
+              </button>
+            {/each}
+          {/if}
+        </div>
+      {:else if ov.kind === "quickfix"}
+        <div class="list">
+          {#if filteredQuickFixes.length === 0}
+            <div class="empty">No matching quick fixes.</div>
+          {:else}
+            {#each filteredQuickFixes as act, idx (act.title + ":" + idx)}
+              <button
+                type="button"
+                class="item"
+                class:selected={idx === selectedIdx}
+                onmouseenter={() => (selectedIdx = idx)}
+                onclick={() => void ide.applyCodeAction(act)}
+              >
+                <span class="kbadge k-fix">{act.kind === "autoimport" ? "+" : "✦"}</span>
+                <span class="name">{act.title}</span>
+                <span class="loc">{act.source === "index" ? "auto-import" : act.kind}</span>
               </button>
             {/each}
           {/if}
@@ -406,5 +519,10 @@
     text-align: center;
     font-size: 12px;
     color: var(--text-muted);
+  }
+
+  .k-fix {
+    background: rgba(235, 190, 72, 0.2);
+    color: #f2cd6d;
   }
 </style>

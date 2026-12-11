@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ApplyCodeActionEdits applies a set of FileTextEdits atomically per file (bottom-to-top)
+ * and returns the list of modified absolute file paths.
+ */
+export function ApplyCodeActionEdits(edits: $models.FileTextEdit[] | null): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2670583217, edits);
+}
+
+/**
  * CloseAll terminates all running LSP servers on shutdown.
  */
 export function CloseAll(): $CancellablePromise<void> {
@@ -79,11 +87,34 @@ export function EnsureServer(workspaceRoot: string, language: string): $Cancella
 }
 
 /**
+ * ExtractFunction extracts 1-based inclusive line range [startLine, endLine] into a new helper
+ * function/method with smart parameter and return value inference.
+ */
+export function ExtractFunction(language: string, content: string, startLine: number, endLine: number, newName: string): $CancellablePromise<$models.RefactorResult | null> {
+    return $Call.ByID(3782657838, language, content, startLine, endLine, newName);
+}
+
+/**
+ * ExtractVariable extracts a selected expression on 1-based line1 [startCol0, endCol0) into a local variable.
+ */
+export function ExtractVariable(language: string, content: string, line1: number, startCol0: number, endCol0: number, varName: string): $CancellablePromise<$models.RefactorResult | null> {
+    return $Call.ByID(1059567902, language, content, line1, startCol0, endCol0, varName);
+}
+
+/**
  * FindReferences queries `textDocument/references` on the running LSP server for the symbol at (line0, char0),
  * falling back to fast workspace-wide word search when LSP is unavailable or returns nothing.
  */
 export function FindReferences(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number): $CancellablePromise<$models.ReferenceLocation[] | null> {
     return $Call.ByID(2749965368, workspaceRoot, language, filePath, line0, char0);
+}
+
+/**
+ * GetCodeActions queries the running LSP server for textDocument/codeAction at the given range,
+ * and enriches the result with fast workspace-index auto-import suggestions when applicable.
+ */
+export function GetCodeActions(workspaceRoot: string, language: string, filePath: string, content: string, startLine0: number, startCol0: number, endLine0: number, endCol0: number): $CancellablePromise<$models.CodeActionItem[] | null> {
+    return $Call.ByID(763674209, workspaceRoot, language, filePath, content, startLine0, startCol0, endLine0, endCol0);
 }
 
 /**
@@ -99,6 +130,14 @@ export function Hover(workspaceRoot: string, language: string, filePath: string,
  */
 export function IndexWorkspace(workspaceRoot: string): $CancellablePromise<$models.IndexStats | null> {
     return $Call.ByID(2444266540, workspaceRoot);
+}
+
+/**
+ * MoveSymbolToFile moves a top-level class/function/struct starting at 1-based startLine from sourceFile
+ * into targetRelPath (creating the file if needed) and inserts an import back into sourceFile.
+ */
+export function MoveSymbolToFile(workspaceRoot: string, language: string, sourceFile: string, targetRelPath: string, symbolName: string, startLine: number): $CancellablePromise<$models.RefactorResult | null> {
+    return $Call.ByID(995542587, workspaceRoot, language, sourceFile, targetRelPath, symbolName, startLine);
 }
 
 /**
