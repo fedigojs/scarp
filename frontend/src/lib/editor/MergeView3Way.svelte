@@ -1,18 +1,24 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { EditorState, RangeSetBuilder, StateField, type Text } from "@codemirror/state";
+  import {
+    EditorState,
+    RangeSetBuilder,
+    StateEffect,
+    StateField,
+    type Text,
+  } from "@codemirror/state";
   import {
     Decoration,
     type DecorationSet,
     EditorView,
-    WidgetType,
     highlightActiveLine,
     keymap,
     lineNumbers,
   } from "@codemirror/view";
-  import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+  import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
   import { scarpTheme } from "./theme";
   import { getLanguageExtension } from "./languages";
+  import { buildThreeWayPlan, type MergeRegion, type ThreeWayPlan } from "./threeWayDiff";
   import { ide, type ActiveConflictTab } from "../state/ide.svelte";
 
   interface Props {
@@ -21,305 +27,625 @@
 
   let { activeConflict }: Props = $props();
 
-  let oursHost: HTMLDivElement | undefined = $state();
-  let resultHost: HTMLDivElement | undefined = $state();
-  let theirsHost: HTMLDivElement | undefined = $state();
-
-  let oursView: EditorView | null = null;
-  let resultView: EditorView | null = null;
-  let theirsView: EditorView | null = null;
-
-  let resultText = $state("");
-  let syncScroll = $state(true);
-  let syncing = false;
-
-  interface ParsedChunk {
-    index: number;
-    from: number; // doc offset of start of <<<<<<< line
-    to: number; // doc offset of end of >>>>>>> line (including trailing newline if any)
-    startLine: number;
-    sepLine: number;
-    endLine: number;
-    oursBody: string;
-    theirsBody: string;
+  interface HunkState {
+    id: number;
+    region: MergeRegion;
+    cStart: number; // live 0-based half-open line range in Center
+    cEnd: number;
+    leftApplied: boolean;
+    leftIgnored: boolean;
+    rightApplied: boolean;
+    rightIgnored: boolean;
+    editedManually: boolean;
   }
 
-  function parseDocChunks(doc: Text): ParsedChunk[] {
-    const chunks: ParsedChunk[] = [];
-    let i = 1;
-    const total = doc.lines;
-    while (i <= total) {
-      const line = doc.line(i);
-      if (line.text.startsWith("<<<<<<< ") || line.text === "<<<<<<<") {
-        let sepLine = -1;
-        let endLine = -1;
-        for (let j = i + 1; j <= total; j++) {
-          const t = doc.line(j).text;
-          if (sepLine === -1 && t === "=======") {
-            sepLine = j;
-          } else if (sepLine !== -1 && (t.startsWith(">>>>>>> ") || t === ">>>>>>>")) {
-            endLine = j;
-            break;
+  interface ConnectorGeom {
+    hunkId: number;
+    pathD: string;
+    fill: string;
+    stroke: string;
+    btnTop: number;
+    visible: boolean;
+    showApply: boolean;
+    isAppend: boolean;
+    showIgnore: boolean;
+    resolved: boolean;
+    kind: MergeRegion["kind"];
+  }
+
+  const setDecosEffect = StateEffect.define<DecorationSet>();
+  function makeDecoField() {
+    return StateField.define<DecorationSet>({
+      create: () => Decoration.none,
+      update(decos, tr) {
+        let next = tr.docChanged ? decos.map(tr.changes) : decos;
+        for (const eff of tr.effects) {
+          if (eff.is(setDecosEffect)) {
+            next = eff.value;
           }
         }
-        if (sepLine !== -1 && endLine !== -1) {
-          const from = line.from;
-          const endLineObj = doc.line(endLine);
-          const to = endLine < total ? endLineObj.to + 1 : endLineObj.to;
-
-          const oursFrom = doc.line(i + 1).from;
-          const oursTo = sepLine > i + 1 ? doc.line(sepLine - 1).to + 1 : oursFrom;
-          const oursBody = sepLine > i + 1 ? doc.sliceString(oursFrom, oursTo) : "";
-
-          const theirsFrom = sepLine < endLine ? doc.line(sepLine + 1).from : endLineObj.from;
-          const theirsTo = endLine > sepLine + 1 ? doc.line(endLine - 1).to + 1 : theirsFrom;
-          const theirsBody = endLine > sepLine + 1 ? doc.sliceString(theirsFrom, theirsTo) : "";
-
-          chunks.push({
-            index: chunks.length,
-            from,
-            to,
-            startLine: i,
-            sepLine,
-            endLine,
-            oursBody,
-            theirsBody,
-          });
-          i = endLine + 1;
-          continue;
-        }
-      }
-      i++;
-    }
-    return chunks;
-  }
-
-  function countMarkerLines(text: string): number {
-    let count = 0;
-    for (const line of text.split("\n")) {
-      if (
-        line.startsWith("<<<<<<< ") ||
-        line === "<<<<<<<" ||
-        line === "=======" ||
-        line.startsWith(">>>>>>> ") ||
-        line === ">>>>>>>"
-      ) {
-        count++;
-      }
-    }
-    return count;
-  }
-
-  let parsedCount = $derived((resultText.match(/^<<<<<<<(?: |$)/gm) ?? []).length);
-  let hasAnyMarkers = $derived(countMarkerLines(resultText) > 0);
-  let isDirty = $derived(resultText !== activeConflict.conflict.workingContent);
-
-  let oursLabel = $derived(activeConflict.conflict.context?.oursLabel || "Local (Ours)");
-  let theirsLabel = $derived(activeConflict.conflict.context?.theirsLabel || "Incoming (Theirs)");
-  let ctx = $derived(activeConflict.conflict.context);
-
-  function resolveChunkByOffset(
-    view: EditorView,
-    chunkIndex: number,
-    choice: "ours" | "theirs" | "both" | "none"
-  ) {
-    const chunks = parseDocChunks(view.state.doc);
-    const ch = chunks[chunkIndex];
-    if (!ch) return;
-    let insert = "";
-    if (choice === "ours") insert = ch.oursBody;
-    else if (choice === "theirs") insert = ch.theirsBody;
-    else if (choice === "both") insert = ch.oursBody + ch.theirsBody;
-    view.dispatch({
-      changes: { from: ch.from, to: ch.to, insert },
-    });
-    view.focus();
-  }
-
-  class ConflictActionWidget extends WidgetType {
-    chunkIndex: number;
-    leftLbl: string;
-    rightLbl: string;
-
-    constructor(chunkIndex: number, leftLbl: string, rightLbl: string) {
-      super();
-      this.chunkIndex = chunkIndex;
-      this.leftLbl = leftLbl;
-      this.rightLbl = rightLbl;
-    }
-
-    eq(other: ConflictActionWidget): boolean {
-      return (
-        this.chunkIndex === other.chunkIndex &&
-        this.leftLbl === other.leftLbl &&
-        this.rightLbl === other.rightLbl
-      );
-    }
-
-    toDOM(view: EditorView): HTMLElement {
-      const bar = document.createElement("div");
-      bar.className = "cm-conflict-bar";
-
-      const tag = document.createElement("span");
-      tag.className = "cm-cb-tag";
-      tag.textContent = `Conflict #${this.chunkIndex + 1}`;
-      bar.appendChild(tag);
-
-      const mkBtn = (label: string, cls: string, choice: "ours" | "theirs" | "both" | "none") => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = `cm-cb-btn ${cls}`;
-        b.textContent = label;
-        b.onmousedown = (e) => e.preventDefault();
-        b.onclick = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          resolveChunkByOffset(view, this.chunkIndex, choice);
-        };
-        return b;
-      };
-
-      bar.appendChild(mkBtn(`« Accept ${this.leftLbl}`, "ours", "ours"));
-      bar.appendChild(mkBtn("Accept Both", "both", "both"));
-      bar.appendChild(mkBtn(`Accept ${this.rightLbl} »`, "theirs", "theirs"));
-      bar.appendChild(mkBtn("× Discard", "discard", "none"));
-
-      return bar;
-    }
-
-    ignoreEvent(): boolean {
-      return false;
-    }
-  }
-
-  const markerLineDeco = Decoration.line({ class: "cm-conflict-marker" });
-  const oursLineDeco = Decoration.line({ class: "cm-conflict-ours" });
-  const theirsLineDeco = Decoration.line({ class: "cm-conflict-theirs" });
-
-  function buildConflictDecorations(doc: Text, leftShort: string, rightShort: string): DecorationSet {
-    const builder = new RangeSetBuilder<Decoration>();
-    const chunks = parseDocChunks(doc);
-    for (const ch of chunks) {
-      const startObj = doc.line(ch.startLine);
-      builder.add(
-        startObj.from,
-        startObj.from,
-        Decoration.widget({
-          widget: new ConflictActionWidget(ch.index, leftShort, rightShort),
-          block: true,
-          side: -1,
-        })
-      );
-      builder.add(startObj.from, startObj.from, markerLineDeco);
-      for (let ln = ch.startLine + 1; ln < ch.sepLine; ln++) {
-        const l = doc.line(ln);
-        builder.add(l.from, l.from, oursLineDeco);
-      }
-      const sepObj = doc.line(ch.sepLine);
-      builder.add(sepObj.from, sepObj.from, markerLineDeco);
-      for (let ln = ch.sepLine + 1; ln < ch.endLine; ln++) {
-        const l = doc.line(ln);
-        builder.add(l.from, l.from, theirsLineDeco);
-      }
-      const endObj = doc.line(ch.endLine);
-      builder.add(endObj.from, endObj.from, markerLineDeco);
-    }
-    return builder.finish();
-  }
-
-  function conflictDecorationsExtension(leftShort: string, rightShort: string) {
-    return StateField.define<DecorationSet>({
-      create(state) {
-        return buildConflictDecorations(state.doc, leftShort, rightShort);
-      },
-      update(decos, tr) {
-        if (tr.docChanged) {
-          return buildConflictDecorations(tr.state.doc, leftShort, rightShort);
-        }
-        return decos;
+        return next;
       },
       provide: (f) => EditorView.decorations.from(f),
     });
   }
 
-  function setResultDoc(next: string) {
-    resultText = next;
-    if (!resultView) return;
-    resultView.dispatch({
-      changes: { from: 0, to: resultView.state.doc.length, insert: next },
-    });
+  const decoLineConflict = Decoration.line({ class: "cm-m3-conflict" });
+  const decoLineLeft = Decoration.line({ class: "cm-m3-left" });
+  const decoLineRight = Decoration.line({ class: "cm-m3-right" });
+  const decoLineResolved = Decoration.line({ class: "cm-m3-resolved" });
+  const decoLineActiveConflict = Decoration.line({ class: "cm-m3-conflict cm-m3-active" });
+  const decoLineActiveLeft = Decoration.line({ class: "cm-m3-left cm-m3-active" });
+  const decoLineActiveRight = Decoration.line({ class: "cm-m3-right cm-m3-active" });
+  const decoLineInsertConflict = Decoration.line({ class: "cm-m3-ins-conflict" });
+  const decoLineInsertLeft = Decoration.line({ class: "cm-m3-ins-left" });
+  const decoLineInsertRight = Decoration.line({ class: "cm-m3-ins-right" });
+
+  const GUTTER_W = 48;
+
+  let maximized = $state(false);
+  let syncScroll = $state(true);
+  let hoveredHunkId = $state<number | null>(null);
+  let activeHunkId = $state<number | null>(null);
+  let confirmApplyWithUnresolved = $state(false);
+
+  let oursHost: HTMLDivElement | undefined = $state();
+  let resultHost: HTMLDivElement | undefined = $state();
+  let theirsHost: HTMLDivElement | undefined = $state();
+  let leftGutterEl: HTMLDivElement | undefined = $state();
+  let rightGutterEl: HTMLDivElement | undefined = $state();
+
+  let oursView: EditorView | null = null;
+  let resultView: EditorView | null = null;
+  let theirsView: EditorView | null = null;
+
+  let plan = $state<ThreeWayPlan | null>(null);
+  let hunks = $state<HunkState[]>([]);
+  let resultText = $state("");
+  let leftConnectors = $state<ConnectorGeom[]>([]);
+  let rightConnectors = $state<ConnectorGeom[]>([]);
+  let gutterHeight = $state(500);
+
+  let syncingScroll = false;
+  let applyingProgrammatically = false;
+  let rafDrawId = 0;
+
+  let ctx = $derived(activeConflict.conflict.context);
+  let oursLabel = $derived(ctx?.oursLabel || "Your Version (Local)");
+  let theirsLabel = $derived(ctx?.theirsLabel || "Incoming Changes (Theirs)");
+  let repoState = $derived(ide.gitStatus?.state ?? "normal");
+  let conflictedFiles = $derived(
+    (ide.gitStatus?.changes ?? []).filter((c) => c.conflicted)
+  );
+  let currentFileIndex = $derived(
+    conflictedFiles.findIndex((f) => f.path === activeConflict.relPath)
+  );
+  let fileName = $derived(activeConflict.relPath.split("/").pop() || activeConflict.relPath);
+
+  function isHunkResolved(h: HunkState): boolean {
+    if (h.editedManually) return true;
+    switch (h.region.kind) {
+      case "leftOnly":
+        return h.leftApplied || h.leftIgnored;
+      case "rightOnly":
+        return h.rightApplied || h.rightIgnored;
+      case "bothSame":
+        return true;
+      case "conflict":
+        return h.leftApplied || h.rightApplied || (h.leftIgnored && h.rightIgnored);
+      default:
+        return true;
+    }
   }
 
-  function jumpToConflict(dir: -1 | 1) {
-    if (!resultView) return;
-    const chunks = parseDocChunks(resultView.state.doc);
-    if (chunks.length === 0) return;
-    const curPos = resultView.state.selection.main.head;
-    let target: ParsedChunk | undefined;
-    if (dir === 1) {
-      target = chunks.find((c) => c.from > curPos + 1) ?? chunks[0];
+  let unresolvedConflicts = $derived(
+    hunks.filter((h) => h.region.kind === "conflict" && !isHunkResolved(h))
+  );
+  let unresolvedNonConflicts = $derived(
+    hunks.filter(
+      (h) => (h.region.kind === "leftOnly" || h.region.kind === "rightOnly") && !isHunkResolved(h)
+    )
+  );
+  let totalUnresolved = $derived(unresolvedConflicts.length + unresolvedNonConflicts.length);
+  let hasLeftMarkers = $derived(/^<<<<<<<(?: |$)/m.test(resultText));
+
+  function hasTrailingNewlineDoc(doc: Text): boolean {
+    return doc.length > 0 && doc.sliceString(doc.length - 1, doc.length) === "\n";
+  }
+
+  function logicalLineCount(doc: Text): number {
+    if (doc.length === 0) return 0;
+    return hasTrailingNewlineDoc(doc) ? doc.lines - 1 : doc.lines;
+  }
+
+  function replaceCenterLineRange(
+    view: EditorView,
+    cStart: number,
+    cEnd: number,
+    newLines: string[]
+  ): void {
+    const doc = view.state.doc;
+    const logCount = logicalLineCount(doc);
+    const s = Math.max(0, Math.min(cStart, logCount));
+    const e = Math.max(s, Math.min(cEnd, logCount));
+    const hasTN = hasTrailingNewlineDoc(doc);
+
+    let from: number;
+    let to: number;
+    let insert: string;
+
+    if (s < e) {
+      from = doc.line(s + 1).from;
+      const endsWithNewline = e < doc.lines;
+      to = endsWithNewline ? doc.line(e).to + 1 : doc.line(e).to;
+
+      if (newLines.length === 0) {
+        if (!endsWithNewline && s > 0) {
+          from = doc.line(s).to;
+        }
+        insert = "";
+      } else {
+        insert = newLines.join("\n") + (endsWithNewline ? "\n" : "");
+      }
     } else {
-      for (let i = chunks.length - 1; i >= 0; i--) {
-        if (chunks[i].from < curPos - 1) {
-          target = chunks[i];
-          break;
-        }
+      // Pure insertion at line index s
+      if (newLines.length === 0) return;
+      if (doc.length === 0) {
+        from = 0;
+        to = 0;
+        insert = newLines.join("\n") + (plan?.hasTrailingNewline ? "\n" : "");
+      } else if (s < doc.lines) {
+        from = doc.line(s + 1).from;
+        to = from;
+        insert = newLines.join("\n") + "\n";
+      } else {
+        from = doc.length;
+        to = doc.length;
+        insert = (hasTN ? "" : "\n") + newLines.join("\n") + (hasTN ? "\n" : "");
       }
-      if (!target) target = chunks[chunks.length - 1];
     }
-    resultView.dispatch({
-      selection: { anchor: target.from },
-      effects: EditorView.scrollIntoView(target.from, { y: "center" }),
-    });
-    resultView.focus();
+
+    applyingProgrammatically = true;
+    try {
+      view.dispatch({ changes: { from, to, insert } });
+      resultText = view.state.doc.toString();
+    } finally {
+      applyingProgrammatically = false;
+    }
   }
 
-  function resolveAll(choice: "ours" | "theirs" | "both") {
-    if (choice === "ours" && activeConflict.conflict.oursContent) {
-      setResultDoc(activeConflict.conflict.oursContent);
-      return;
-    }
-    if (choice === "theirs" && activeConflict.conflict.theirsContent) {
-      setResultDoc(activeConflict.conflict.theirsContent);
-      return;
-    }
-    const re = /^<<<<<<<(?: [^\n]*)?\n([\s\S]*?)^=======\n([\s\S]*?)^>>>>>>>(?: [^\n]*)?(?:\n|$)/gm;
-    const next = resultText.replace(re, (_m, oursBody: string, theirsBody: string) => {
-      if (choice === "ours") return oursBody;
-      if (choice === "theirs") return theirsBody;
-      return oursBody + theirsBody;
-    });
-    setResultDoc(next);
-  }
+  function applyHunkSide(hunkId: number, side: "left" | "right") {
+    if (!resultView) return;
+    const idx = hunks.findIndex((h) => h.id === hunkId);
+    if (idx < 0) return;
+    const h = hunks[idx];
+    const sideLines = side === "left" ? h.region.leftLines : h.region.rightLines;
 
-  function resetDraft() {
-    setResultDoc(activeConflict.conflict.workingContent);
-  }
+    const alreadyAppliedOther =
+      h.region.kind === "conflict" && (side === "left" ? h.rightApplied : h.leftApplied);
 
-  function attachScrollSync(source: EditorView, targets: () => Array<EditorView | null>) {
-    const dom = source.scrollDOM;
-    const handler = () => {
-      if (!syncScroll || syncing) return;
-      syncing = true;
-      const top = dom.scrollTop;
-      for (const t of targets()) {
-        if (t && t !== source) {
-          t.scrollDOM.scrollTop = top;
-        }
+    let oldCount: number;
+    let newCount: number;
+    if (alreadyAppliedOther) {
+      // Append this side right after the already-applied opposite side (PyCharm Left+Right or Right+Left!)
+      replaceCenterLineRange(resultView, h.cEnd, h.cEnd, sideLines);
+      oldCount = h.cEnd - h.cStart;
+      newCount = oldCount + sideLines.length;
+    } else {
+      oldCount = h.cEnd - h.cStart;
+      replaceCenterLineRange(resultView, h.cStart, h.cEnd, sideLines);
+      newCount = sideLines.length;
+    }
+
+    const delta = newCount - oldCount;
+    hunks = hunks.map((item, i) => {
+      if (i === idx) {
+        return {
+          ...item,
+          cEnd: item.cStart + newCount,
+          leftApplied: side === "left" ? true : item.leftApplied,
+          rightApplied: side === "right" ? true : item.rightApplied,
+          leftIgnored: side === "left" ? false : item.leftIgnored,
+          rightIgnored: side === "right" ? false : item.rightIgnored,
+          editedManually: false,
+        };
       }
-      requestAnimationFrame(() => {
-        syncing = false;
+      if (i > idx && delta !== 0) {
+        return { ...item, cStart: item.cStart + delta, cEnd: item.cEnd + delta };
+      }
+      return item;
+    });
+
+    confirmApplyWithUnresolved = false;
+    activeHunkId = hunkId;
+    refreshAllDecorations();
+    scheduleDrawConnectors();
+  }
+
+  function ignoreHunkSide(hunkId: number, side: "left" | "right") {
+    hunks = hunks.map((item) => {
+      if (item.id !== hunkId) return item;
+      if (side === "left") return { ...item, leftIgnored: true };
+      return { ...item, rightIgnored: true };
+    });
+    confirmApplyWithUnresolved = false;
+    refreshAllDecorations();
+    scheduleDrawConnectors();
+  }
+
+  function applyAllNonConflicting() {
+    if (!resultView) return;
+    let appliedCount = 0;
+    // Apply from top to bottom cleanly
+    const ids = hunks
+      .filter((h) => (h.region.kind === "leftOnly" || h.region.kind === "rightOnly") && !isHunkResolved(h))
+      .map((h) => ({ id: h.id, side: h.region.kind === "leftOnly" ? ("left" as const) : ("right" as const) }));
+    for (const item of ids) {
+      applyHunkSide(item.id, item.side);
+      appliedCount++;
+    }
+    if (appliedCount > 0) {
+      ide.notify(`Applied ${appliedCount} non-conflicting change${appliedCount === 1 ? "" : "s"}`);
+      // Jump straight to the first remaining conflict if any
+      if (unresolvedConflicts.length > 0) {
+        scrollToHunk(unresolvedConflicts[0].id);
+      }
+    } else {
+      ide.notify("No remaining non-conflicting changes");
+    }
+  }
+
+  function acceptEntireSide(side: "left" | "right") {
+    if (!resultView) return;
+    const text = side === "left" ? activeConflict.conflict.oursContent : activeConflict.conflict.theirsContent;
+    applyingProgrammatically = true;
+    try {
+      resultView.dispatch({
+        changes: { from: 0, to: resultView.state.doc.length, insert: text },
       });
-    };
-    dom.addEventListener("scroll", handler, { passive: true });
-    return () => dom.removeEventListener("scroll", handler);
+      resultText = resultView.state.doc.toString();
+    } finally {
+      applyingProgrammatically = false;
+    }
+    hunks = hunks.map((h) => ({
+      ...h,
+      cStart: side === "left" ? h.region.leftStart : h.region.rightStart,
+      cEnd: side === "left" ? h.region.leftEnd : h.region.rightEnd,
+      leftApplied: side === "left" && (h.region.kind === "leftOnly" || h.region.kind === "conflict"),
+      rightApplied: side === "right" && (h.region.kind === "rightOnly" || h.region.kind === "conflict"),
+      leftIgnored: side === "right",
+      rightIgnored: side === "left",
+      editedManually: false,
+    }));
+    confirmApplyWithUnresolved = false;
+    refreshAllDecorations();
+    scheduleDrawConnectors();
   }
 
-  let cleanupScrolls: Array<() => void> = [];
+  function resetMerge() {
+    if (!plan || !resultView) return;
+    applyingProgrammatically = true;
+    try {
+      resultView.dispatch({
+        changes: { from: 0, to: resultView.state.doc.length, insert: plan.initialCenterText },
+      });
+      resultText = resultView.state.doc.toString();
+    } finally {
+      applyingProgrammatically = false;
+    }
+    hunks = buildInitialHunks(plan);
+    confirmApplyWithUnresolved = false;
+    refreshAllDecorations();
+    scheduleDrawConnectors();
+  }
+
+  function buildInitialHunks(p: ThreeWayPlan): HunkState[] {
+    const list: HunkState[] = [];
+    for (let i = 0; i < p.regions.length; i++) {
+      const r = p.regions[i];
+      if (r.kind === "equal") continue;
+      const cr = p.initialCenterRanges[i];
+      list.push({
+        id: r.id,
+        region: r,
+        cStart: cr.start,
+        cEnd: cr.end,
+        leftApplied: r.kind === "bothSame",
+        leftIgnored: false,
+        rightApplied: r.kind === "bothSame",
+        rightIgnored: false,
+        editedManually: false,
+      });
+    }
+    return list;
+  }
+
+  function buildPaneDecorations(
+    doc: Text,
+    pane: "left" | "center" | "right"
+  ): DecorationSet {
+    const entries: Array<{ from: number; deco: Decoration }> = [];
+    const total = doc.lines;
+    if (total === 0) return Decoration.none;
+
+    for (const h of hunks) {
+      const resolved = isHunkResolved(h);
+      const isFocused = h.id === activeHunkId || h.id === hoveredHunkId;
+      const kind = h.region.kind;
+
+      if (pane === "left" && kind === "rightOnly") continue;
+      if (pane === "right" && kind === "leftOnly") continue;
+
+      const start =
+        pane === "left" ? h.region.leftStart : pane === "right" ? h.region.rightStart : h.cStart;
+      const end =
+        pane === "left" ? h.region.leftEnd : pane === "right" ? h.region.rightEnd : h.cEnd;
+
+      let lineDeco: Decoration;
+      let insDeco: Decoration;
+      if (resolved) {
+        lineDeco = decoLineResolved;
+        insDeco = decoLineResolved;
+      } else if (kind === "conflict") {
+        lineDeco = isFocused ? decoLineActiveConflict : decoLineConflict;
+        insDeco = decoLineInsertConflict;
+      } else if (kind === "leftOnly") {
+        lineDeco = isFocused ? decoLineActiveLeft : decoLineLeft;
+        insDeco = decoLineInsertLeft;
+      } else {
+        lineDeco = isFocused ? decoLineActiveRight : decoLineRight;
+        insDeco = decoLineInsertRight;
+      }
+
+      if (start < end) {
+        const lStart = Math.max(1, Math.min(start + 1, total));
+        const lEnd = Math.max(lStart, Math.min(end, total));
+        for (let ln = lStart; ln <= lEnd; ln++) {
+          entries.push({ from: doc.line(ln).from, deco: lineDeco });
+        }
+      } else if (!resolved) {
+        // 0-line insertion/deletion point indicator
+        const targetLn = Math.max(1, Math.min(start + 1, total));
+        entries.push({ from: doc.line(targetLn).from, deco: insDeco });
+      }
+    }
+
+    entries.sort((a, b) => a.from - b.from);
+    const builder = new RangeSetBuilder<Decoration>();
+    let lastFrom = -1;
+    for (const e of entries) {
+      if (e.from === lastFrom) continue;
+      lastFrom = e.from;
+      builder.add(e.from, e.from, e.deco);
+    }
+    return builder.finish();
+  }
+
+  function refreshAllDecorations() {
+    if (oursView) {
+      oursView.dispatch({ effects: setDecosEffect.of(buildPaneDecorations(oursView.state.doc, "left")) });
+    }
+    if (resultView) {
+      resultView.dispatch({ effects: setDecosEffect.of(buildPaneDecorations(resultView.state.doc, "center")) });
+    }
+    if (theirsView) {
+      theirsView.dispatch({ effects: setDecosEffect.of(buildPaneDecorations(theirsView.state.doc, "right")) });
+    }
+  }
+
+  function getLineRangePixels(view: EditorView, startLine: number, endLine: number): { top: number; bottom: number } {
+    const doc = view.state.doc;
+    const total = doc.lines;
+    const scrollTop = view.scrollDOM.scrollTop;
+    if (total === 0) return { top: 0, bottom: 3 };
+
+    if (startLine < endLine) {
+      const sLn = Math.max(1, Math.min(startLine + 1, total));
+      const eLn = Math.max(sLn, Math.min(endLine, total));
+      const b1 = view.lineBlockAt(doc.line(sLn).from);
+      const b2 = view.lineBlockAt(doc.line(eLn).from);
+      return {
+        top: b1.top - scrollTop,
+        bottom: Math.max(b1.top - scrollTop + 4, b2.bottom - scrollTop),
+      };
+    }
+
+    // 0-line slot (pure insert/delete point)
+    if (startLine < total) {
+      const b = view.lineBlockAt(doc.line(Math.max(1, startLine + 1)).from);
+      const y = b.top - scrollTop;
+      return { top: y - 1.5, bottom: y + 1.5 };
+    }
+    const b = view.lineBlockAt(doc.line(total).from);
+    const y = b.bottom - scrollTop;
+    return { top: y - 1.5, bottom: y + 1.5 };
+  }
+
+  function connectorColors(kind: MergeRegion["kind"], resolved: boolean, active: boolean) {
+    if (resolved) {
+      return {
+        fill: active ? "rgba(148, 163, 184, 0.16)" : "rgba(148, 163, 184, 0.08)",
+        stroke: active ? "rgba(148, 163, 184, 0.45)" : "rgba(148, 163, 184, 0.22)",
+      };
+    }
+    if (kind === "conflict") {
+      return {
+        fill: active ? "rgba(229, 83, 98, 0.34)" : "rgba(229, 83, 98, 0.22)",
+        stroke: active ? "rgba(240, 118, 130, 0.85)" : "rgba(229, 83, 98, 0.55)",
+      };
+    }
+    if (kind === "leftOnly") {
+      return {
+        fill: active ? "rgba(78, 142, 247, 0.30)" : "rgba(78, 142, 247, 0.19)",
+        stroke: active ? "rgba(122, 173, 255, 0.85)" : "rgba(78, 142, 247, 0.55)",
+      };
+    }
+    return {
+      fill: active ? "rgba(89, 179, 113, 0.30)" : "rgba(89, 179, 113, 0.19)",
+      stroke: active ? "rgba(118, 212, 142, 0.85)" : "rgba(89, 179, 113, 0.55)",
+    };
+  }
+
+  function drawConnectorsNow() {
+    rafDrawId = 0;
+    if (!oursView || !resultView || !theirsView) return;
+    const hPx = leftGutterEl?.clientHeight || resultView.scrollDOM.clientHeight || 500;
+    gutterHeight = hPx;
+
+    const nextLeft: ConnectorGeom[] = [];
+    const nextRight: ConnectorGeom[] = [];
+    const cx = GUTTER_W * 0.5;
+
+    for (const h of hunks) {
+      const resolved = isHunkResolved(h);
+      const active = h.id === activeHunkId || h.id === hoveredHunkId;
+      const cBox = getLineRangePixels(resultView, h.cStart, h.cEnd);
+
+      // Left <-> Center connector
+      if (h.region.kind === "leftOnly" || h.region.kind === "conflict" || h.region.kind === "bothSame") {
+        const lBox = getLineRangePixels(oursView, h.region.leftStart, h.region.leftEnd);
+        const visible = Math.max(lBox.bottom, cBox.bottom) > -20 && Math.min(lBox.top, cBox.top) < hPx + 20;
+        if (visible) {
+          const colors = connectorColors(h.region.kind, resolved, active);
+          const d = `M 0 ${lBox.top} C ${cx} ${lBox.top}, ${cx} ${cBox.top}, ${GUTTER_W} ${cBox.top} L ${GUTTER_W} ${cBox.bottom} C ${cx} ${cBox.bottom}, ${cx} ${lBox.bottom}, 0 ${lBox.bottom} Z`;
+          const isAppend = h.region.kind === "conflict" && h.rightApplied && !h.leftApplied;
+          const showApply =
+            h.region.kind !== "bothSame" &&
+            !h.leftApplied &&
+            (!h.leftIgnored || isAppend);
+          const showIgnore = h.region.kind !== "bothSame" && !resolved && !h.leftIgnored;
+          const btnTop = Math.max(2, Math.min(hPx - 22, lBox.top + 1));
+          nextLeft.push({
+            hunkId: h.id,
+            pathD: d,
+            fill: colors.fill,
+            stroke: colors.stroke,
+            btnTop,
+            visible: true,
+            showApply,
+            isAppend,
+            showIgnore,
+            resolved,
+            kind: h.region.kind,
+          });
+        }
+      }
+
+      // Center <-> Right connector
+      if (h.region.kind === "rightOnly" || h.region.kind === "conflict" || h.region.kind === "bothSame") {
+        const rBox = getLineRangePixels(theirsView, h.region.rightStart, h.region.rightEnd);
+        const visible = Math.max(rBox.bottom, cBox.bottom) > -20 && Math.min(rBox.top, cBox.top) < hPx + 20;
+        if (visible) {
+          const colors = connectorColors(h.region.kind, resolved, active);
+          const d = `M 0 ${cBox.top} C ${cx} ${cBox.top}, ${cx} ${rBox.top}, ${GUTTER_W} ${rBox.top} L ${GUTTER_W} ${rBox.bottom} C ${cx} ${rBox.bottom}, ${cx} ${cBox.bottom}, 0 ${cBox.bottom} Z`;
+          const isAppend = h.region.kind === "conflict" && h.leftApplied && !h.rightApplied;
+          const showApply =
+            h.region.kind !== "bothSame" &&
+            !h.rightApplied &&
+            (!h.rightIgnored || isAppend);
+          const showIgnore = h.region.kind !== "bothSame" && !resolved && !h.rightIgnored;
+          const btnTop = Math.max(2, Math.min(hPx - 22, rBox.top + 1));
+          nextRight.push({
+            hunkId: h.id,
+            pathD: d,
+            fill: colors.fill,
+            stroke: colors.stroke,
+            btnTop,
+            visible: true,
+            showApply,
+            isAppend,
+            showIgnore,
+            resolved,
+            kind: h.region.kind,
+          });
+        }
+      }
+    }
+
+    leftConnectors = nextLeft;
+    rightConnectors = nextRight;
+  }
+
+  function scheduleDrawConnectors() {
+    if (rafDrawId) return;
+    rafDrawId = requestAnimationFrame(drawConnectorsNow);
+  }
+
+  function scrollToHunk(hunkId: number) {
+    const h = hunks.find((item) => item.id === hunkId);
+    if (!h || !oursView || !resultView || !theirsView) return;
+    activeHunkId = hunkId;
+
+    const centerLine = (view: EditorView, line0: number) => {
+      const ln = Math.max(1, Math.min(line0 + 1, view.state.doc.lines));
+      const b = view.lineBlockAt(view.state.doc.line(ln).from);
+      const targetTop = Math.max(0, b.top - view.scrollDOM.clientHeight * 0.32);
+      view.scrollDOM.scrollTop = targetTop;
+    };
+
+    syncingScroll = true;
+    centerLine(oursView, h.region.leftStart);
+    centerLine(resultView, h.cStart);
+    centerLine(theirsView, h.region.rightStart);
+    requestAnimationFrame(() => {
+      syncingScroll = false;
+      refreshAllDecorations();
+      scheduleDrawConnectors();
+    });
+  }
+
+  function jumpNextChange(dir: -1 | 1) {
+    const targets = unresolvedConflicts.length > 0 ? unresolvedConflicts : hunks.filter((h) => !isHunkResolved(h));
+    const list = targets.length > 0 ? targets : hunks;
+    if (list.length === 0) return;
+
+    const curIdx = activeHunkId !== null ? list.findIndex((h) => h.id === activeHunkId) : -1;
+    let nextIdx: number;
+    if (curIdx < 0) {
+      nextIdx = dir === 1 ? 0 : list.length - 1;
+    } else {
+      nextIdx = (curIdx + dir + list.length) % list.length;
+    }
+    scrollToHunk(list[nextIdx].id);
+  }
+
+  function attachScrollHandler(source: EditorView, others: () => Array<EditorView | null>) {
+    const dom = source.scrollDOM;
+    const onScroll = () => {
+      if (syncScroll && !syncingScroll) {
+        syncingScroll = true;
+        const maxSrc = Math.max(1, dom.scrollHeight - dom.clientHeight);
+        const ratio = dom.scrollTop / maxSrc;
+        for (const t of others()) {
+          if (t && t !== source) {
+            const maxT = Math.max(0, t.scrollDOM.scrollHeight - t.scrollDOM.clientHeight);
+            // Blend direct offset (for similar-length files) with ratio (when lengths differ)
+            const direct = Math.min(maxT, dom.scrollTop);
+            const prop = maxT * ratio;
+            t.scrollDOM.scrollTop = Math.abs(maxSrc - maxT) < 120 ? direct : prop;
+          }
+        }
+        requestAnimationFrame(() => {
+          syncingScroll = false;
+          scheduleDrawConnectors();
+        });
+      } else {
+        scheduleDrawConnectors();
+      }
+    };
+    dom.addEventListener("scroll", onScroll, { passive: true });
+    return () => dom.removeEventListener("scroll", onScroll);
+  }
+
+  let cleanupFns: Array<() => void> = [];
 
   function destroyViews() {
-    for (const fn of cleanupScrolls) fn();
-    cleanupScrolls = [];
+    if (rafDrawId) {
+      cancelAnimationFrame(rafDrawId);
+      rafDrawId = 0;
+    }
+    for (const off of cleanupFns) off();
+    cleanupFns = [];
     oursView?.destroy();
     resultView?.destroy();
     theirsView?.destroy();
@@ -328,448 +654,1241 @@
     theirsView = null;
   }
 
-  $effect(() => {
-    const cf = activeConflict.conflict;
-    resultText = cf.workingContent;
-
+  function mountAllViews(ac: ActiveConflictTab) {
     if (!oursHost || !resultHost || !theirsHost) return;
     destroyViews();
 
-    const langExts = getLanguageExtension(cf.language);
-    const roExts = [
-      lineNumbers(),
-      EditorView.editable.of(false),
-      EditorState.readOnly.of(true),
-      scarpTheme,
-      ...langExts,
-    ];
+    const p = buildThreeWayPlan(
+      ac.conflict.baseContent || "",
+      ac.conflict.oursContent || "",
+      ac.conflict.theirsContent || ""
+    );
+    plan = p;
+    const initialHunks = buildInitialHunks(p);
+    hunks = initialHunks;
+    resultText = p.initialCenterText;
+    confirmApplyWithUnresolved = false;
+    hoveredHunkId = null;
 
-    const leftShort = cf.context?.state === "rebasing" ? "Target" : "Left";
-    const rightShort = cf.context?.state === "rebasing" ? "Commit" : "Right";
+    const langExt = getLanguageExtension(ac.conflict.language);
+    const roCommon = [lineNumbers(), scarpTheme, langExt, EditorState.readOnly.of(true)];
 
     oursView = new EditorView({
+      state: EditorState.create({
+        doc: ac.conflict.oursContent || "",
+        extensions: [...roCommon, makeDecoField()],
+      }),
       parent: oursHost,
-      state: EditorState.create({ doc: cf.oursContent, extensions: roExts }),
+    });
+
+    theirsView = new EditorView({
+      state: EditorState.create({
+        doc: ac.conflict.theirsContent || "",
+        extensions: [...roCommon, makeDecoField()],
+      }),
+      parent: theirsHost,
     });
 
     resultView = new EditorView({
-      parent: resultHost,
       state: EditorState.create({
-        doc: cf.workingContent,
+        doc: p.initialCenterText,
         extensions: [
           lineNumbers(),
           highlightActiveLine(),
           history(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           scarpTheme,
-          ...langExts,
-          conflictDecorationsExtension(leftShort, rightShort),
-          EditorView.updateListener.of((u) => {
-            if (u.docChanged) {
-              resultText = u.state.doc.toString();
+          langExt,
+          makeDecoField(),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) {
+              resultText = update.state.doc.toString();
+              if (!applyingProgrammatically) {
+                // Remap hunk center line ranges after manual typing or Cmd+Z
+                const prevDoc = update.startState.doc;
+                const nextDoc = update.state.doc;
+                const prevLog = logicalLineCount(prevDoc);
+                const nextLog = logicalLineCount(nextDoc);
+
+                hunks = hunks.map((h) => {
+                  const sClamped = Math.max(0, Math.min(h.cStart, prevLog));
+                  const eClamped = Math.max(sClamped, Math.min(h.cEnd, prevLog));
+                  const fromPos =
+                    sClamped < prevDoc.lines ? prevDoc.line(sClamped + 1).from : prevDoc.length;
+                  const toPos =
+                    eClamped > sClamped
+                      ? eClamped < prevDoc.lines
+                        ? prevDoc.line(eClamped).to + 1
+                        : prevDoc.line(eClamped).to
+                      : fromPos;
+
+                  const mappedFrom = update.changes.mapPos(fromPos, 1);
+                  const mappedTo = update.changes.mapPos(toPos, -1);
+
+                  const newStart = Math.max(0, Math.min(nextDoc.lineAt(mappedFrom).number - 1, nextLog));
+                  let newEnd = newStart;
+                  if (mappedTo > mappedFrom) {
+                    const endPosAdjusted =
+                      mappedTo > mappedFrom && nextDoc.sliceString(mappedTo - 1, mappedTo) === "\n"
+                        ? mappedTo - 1
+                        : mappedTo;
+                    newEnd = Math.max(newStart, Math.min(nextDoc.lineAt(endPosAdjusted).number, nextLog));
+                  }
+
+                  // Check if user's edit touched inside this hunk
+                  let touched = false;
+                  update.changes.iterChangedRanges((cf, ct) => {
+                    if (ct >= fromPos && cf <= toPos) touched = true;
+                  });
+
+                  return {
+                    ...h,
+                    cStart: newStart,
+                    cEnd: newEnd,
+                    editedManually: touched ? true : h.editedManually,
+                  };
+                });
+                refreshAllDecorations();
+              }
+              scheduleDrawConnectors();
+            } else if (update.geometryChanged) {
+              scheduleDrawConnectors();
             }
           }),
         ],
       }),
+      parent: resultHost,
     });
 
-    theirsView = new EditorView({
-      parent: theirsHost,
-      state: EditorState.create({ doc: cf.theirsContent, extensions: roExts }),
-    });
-
-    const getAll = () => [oursView, resultView, theirsView];
-    cleanupScrolls = [
-      attachScrollSync(oursView, getAll),
-      attachScrollSync(resultView, getAll),
-      attachScrollSync(theirsView, getAll),
+    cleanupFns = [
+      attachScrollHandler(oursView, () => [resultView, theirsView]),
+      attachScrollHandler(resultView, () => [oursView, theirsView]),
+      attachScrollHandler(theirsView, () => [oursView, resultView]),
     ];
 
-    // Auto-scroll to first conflict block immediately on open (like PyCharm).
-    const firstChunks = parseDocChunks(resultView.state.doc);
-    if (firstChunks.length > 0) {
-      resultView.dispatch({
-        effects: EditorView.scrollIntoView(firstChunks[0].from, { y: "center" }),
-      });
-    }
+    const ro = new ResizeObserver(() => scheduleDrawConnectors());
+    if (leftGutterEl) ro.observe(leftGutterEl);
+    if (resultHost) ro.observe(resultHost);
+    cleanupFns.push(() => ro.disconnect());
+
+    refreshAllDecorations();
+    requestAnimationFrame(() => {
+      drawConnectorsNow();
+      // Jump automatically to the first conflict (or first change)
+      const firstConflict = initialHunks.find((h) => h.region.kind === "conflict") ?? initialHunks[0];
+      if (firstConflict) {
+        scrollToHunk(firstConflict.id);
+      }
+    });
+  }
+
+  $effect(() => {
+    const ac = activeConflict;
+    if (!oursHost || !resultHost || !theirsHost) return;
+    mountAllViews(ac);
+  });
+
+  // Redraw connectors smoothly when maximize state toggles
+  $effect(() => {
+    void maximized;
+    const t = setTimeout(() => scheduleDrawConnectors(), 40);
+    return () => clearTimeout(t);
   });
 
   onDestroy(() => {
     destroyViews();
   });
+
+  async function applyResolution(force = false) {
+    if (hasLeftMarkers) {
+      ide.notify("Remove remaining <<<<<<< / >>>>>>> markers before applying");
+      return;
+    }
+    if (unresolvedConflicts.length > 0 && !force) {
+      confirmApplyWithUnresolved = true;
+      scrollToHunk(unresolvedConflicts[0].id);
+      return;
+    }
+    confirmApplyWithUnresolved = false;
+    await ide.resolveConflict(activeConflict.relPath, resultText, true);
+  }
+
+  function handleKeydown(e: KeyboardEvent) {
+    if (e.key === "F7" && e.shiftKey) {
+      e.preventDefault();
+      jumpNextChange(-1);
+    } else if (e.key === "F7") {
+      e.preventDefault();
+      jumpNextChange(1);
+    } else if (e.altKey && e.key === "ArrowDown") {
+      e.preventDefault();
+      jumpNextChange(1);
+    } else if (e.altKey && e.key === "ArrowUp") {
+      e.preventDefault();
+      jumpNextChange(-1);
+    } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      void applyResolution(false);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      if (confirmApplyWithUnresolved) {
+        confirmApplyWithUnresolved = false;
+      } else {
+        ide.closeConflict();
+      }
+    }
+  }
+
+  function switchToFile(path: string) {
+    if (path && path !== activeConflict.relPath) {
+      void ide.openConflictMerge(path);
+    }
+  }
 </script>
 
-<div class="merge-shell">
-  <div class="merge-header">
-    <div class="left">
-      <span class="badge">3-WAY MERGE</span>
-      <span class="path" title={activeConflict.relPath}>{activeConflict.relPath}</span>
-      {#if ctx?.state === "rebasing" && ctx.rebaseTotal > 0}
-        <span class="step-pill" title={ctx.commitSubject}>
-          Rebase {ctx.rebaseStep}/{ctx.rebaseTotal}
-        </span>
-      {/if}
-      {#if hasAnyMarkers}
-        <span class="conflict-cnt">
-          {parsedCount > 0 ? `${parsedCount} conflict${parsedCount === 1 ? "" : "s"} left` : "Unresolved markers left"}
-        </span>
-      {:else}
-        <span class="clean-cnt">✓ All conflicts resolved — click Apply to save</span>
-      {/if}
-    </div>
+<svelte:window onkeydown={handleKeydown} />
 
-    <div class="right">
-      {#if parsedCount > 0}
-        <button type="button" class="mbtn" title="Previous Conflict" onclick={() => jumpToConflict(-1)}>
-          ↑ Prev
-        </button>
-        <button type="button" class="mbtn" title="Next Conflict" onclick={() => jumpToConflict(1)}>
-          ↓ Next
-        </button>
-        <span class="sep"></span>
-      {/if}
+<div class="merge-backdrop" class:maximized role="presentation">
+  <div
+    class="merge-window"
+    class:maximized
+    role="dialog"
+    aria-label={`Merge Revisions for ${fileName}`}
+    tabindex="-1"
+  >
+    <!-- Window Title Bar (double-click to maximize/restore just like macOS/JetBrains) -->
+    <div
+      class="win-hdr"
+      role="presentation"
+      ondblclick={() => (maximized = !maximized)}
+    >
+      <div class="win-left">
+        <span class="win-badge">3-WAY MERGE</span>
+        <span class="win-title">Merge Revisions for <strong>{fileName}</strong></span>
+        <span class="win-path" title={activeConflict.relPath}>{activeConflict.relPath}</span>
+        {#if conflictedFiles.length > 1}
+          <div class="file-nav">
+            <button
+              type="button"
+              class="fn-btn"
+              title="Previous conflicted file"
+              disabled={currentFileIndex <= 0}
+              onclick={() => switchToFile(conflictedFiles[currentFileIndex - 1]?.path)}
+            >
+              ‹
+            </button>
+            <select
+              class="fn-select"
+              value={activeConflict.relPath}
+              onchange={(e) => switchToFile((e.currentTarget as HTMLSelectElement).value)}
+            >
+              {#each conflictedFiles as f, idx (f.path)}
+                <option value={f.path}>{idx + 1}/{conflictedFiles.length} · {f.path}</option>
+              {/each}
+            </select>
+            <button
+              type="button"
+              class="fn-btn"
+              title="Next conflicted file"
+              disabled={currentFileIndex < 0 || currentFileIndex >= conflictedFiles.length - 1}
+              onclick={() => switchToFile(conflictedFiles[currentFileIndex + 1]?.path)}
+            >
+              ›
+            </button>
+          </div>
+        {/if}
+      </div>
 
-      <button type="button" class="mbtn" onclick={() => resolveAll("ours")}>
-        All Left
-      </button>
-      <button type="button" class="mbtn" onclick={() => resolveAll("theirs")}>
-        All Right
-      </button>
-
-      {#if isDirty}
-        <button type="button" class="mbtn" title="Revert in-memory edits" onclick={resetDraft}>
-          Reset
-        </button>
-      {/if}
-
-      <button
-        type="button"
-        class="mbtn"
-        title="Discard edits without writing to disk and return to Conflicts"
-        onclick={() => ide.closeConflict(true)}
-      >
-        Cancel
-      </button>
-
-      {#if ctx?.state && ctx.state !== "normal"}
+      <div class="win-right">
         <button
           type="button"
-          class="mbtn danger"
-          disabled={ide.gitBusy}
-          title="Abort the entire rebase/merge and restore all files to before it started"
-          onclick={() => void ide.abortCurrentOperation()}
+          class="win-icon-btn"
+          title={maximized ? "Restore window size" : "Maximize window"}
+          onclick={() => (maximized = !maximized)}
         >
-          Abort {ctx.state === "rebasing"
-            ? "Rebase"
-            : ctx.state === "merging"
-              ? "Merge"
-              : ctx.state === "cherry-picking"
-                ? "Cherry-Pick"
-                : "Revert"}
+          {#if maximized}
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M6 2v4H2M10 14v-4h4M14 6h-4V2M2 10h4v4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          {:else}
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M2 6V2h4M14 10v4h-4M10 2h4v4M6 14H2v-4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          {/if}
         </button>
-      {/if}
-
-      <button
-        type="button"
-        class="mbtn primary"
-        disabled={hasAnyMarkers || ide.gitBusy}
-        title={hasAnyMarkers
-          ? "Resolve all conflict blocks before applying (nothing is written to disk until Apply)"
-          : "Write clean file to disk and mark conflict as resolved"}
-        onclick={() => void ide.resolveConflict(activeConflict.relPath, resultText, true)}
-      >
-        Apply &amp; Resolve
-      </button>
+        <button
+          type="button"
+          class="win-icon-btn close"
+          title="Close (Esc)"
+          onclick={() => ide.closeConflict()}
+        >
+          ×
+        </button>
+      </div>
     </div>
-  </div>
 
-  <div class="col-headers">
-    <div class="col-hdr local">{oursLabel}</div>
-    <div class="col-hdr result">
-      <span>RESULT</span>
-      <span class="draft-note">in-memory buffer — not written to disk until Apply</span>
-    </div>
-    <div class="col-hdr remote">
-      <span>{theirsLabel}</span>
-      {#if ctx?.commitSubject}
-        <span class="sub-note" title={ctx.commitSubject}>— {ctx.commitSubject}</span>
-      {/if}
-    </div>
-  </div>
+    <!-- JetBrains Merge Action Toolbar -->
+    <div class="toolbar">
+      <div class="tb-group">
+        <button
+          type="button"
+          class="tb-btn"
+          title="Previous conflict / change (Shift+F7)"
+          onclick={() => jumpNextChange(-1)}
+        >
+          ↑ Prev
+        </button>
+        <button
+          type="button"
+          class="tb-btn"
+          title="Next conflict / change (F7)"
+          onclick={() => jumpNextChange(1)}
+        >
+          ↓ Next
+        </button>
 
-  <div class="three-cols">
-    <div class="col" bind:this={oursHost}></div>
-    <div class="col mid" bind:this={resultHost}></div>
-    <div class="col" bind:this={theirsHost}></div>
+        <span class="tb-sep"></span>
+
+        {#if unresolvedConflicts.length > 0}
+          <span class="stat-pill red">
+            {unresolvedConflicts.length} conflict{unresolvedConflicts.length === 1 ? "" : "s"}
+          </span>
+        {/if}
+        {#if unresolvedNonConflicts.length > 0}
+          <span class="stat-pill blue">
+            {unresolvedNonConflicts.length} non-conflicting
+          </span>
+        {/if}
+        {#if totalUnresolved === 0}
+          <span class="stat-pill green">✓ All changes processed</span>
+        {/if}
+      </div>
+
+      <div class="tb-group">
+        <button
+          type="button"
+          class="tb-btn magic"
+          disabled={unresolvedNonConflicts.length === 0}
+          title="Automatically apply all blue & green non-conflicting changes, leaving only red conflicts"
+          onclick={applyAllNonConflicting}
+        >
+          «» Apply Non-Conflicting
+        </button>
+
+        <span class="tb-sep"></span>
+
+        <button
+          type="button"
+          class="tb-btn"
+          title="Undo in Result pane (⌘Z)"
+          onclick={() => resultView && undo(resultView)}
+        >
+          ↶ Undo
+        </button>
+        <button
+          type="button"
+          class="tb-btn"
+          title="Redo in Result pane (⇧⌘Z)"
+          onclick={() => resultView && redo(resultView)}
+        >
+          ↷ Redo
+        </button>
+
+        <span class="tb-sep"></span>
+
+        <button type="button" class="tb-btn" title="Replace entire result with Left" onclick={() => acceptEntireSide("left")}>
+          Accept Left »
+        </button>
+        <button type="button" class="tb-btn" title="Replace entire result with Right" onclick={() => acceptEntireSide("right")}>
+          « Accept Right
+        </button>
+        <button type="button" class="tb-btn" title="Reset all merge decisions back to Base" onclick={resetMerge}>
+          ↺ Reset
+        </button>
+
+        <span class="tb-sep"></span>
+
+        <label class="sync-chk" title="Synchronize vertical scrolling across all 3 panes">
+          <input type="checkbox" bind:checked={syncScroll} />
+          <span>Sync</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Unresolved conflict guard bar (when clicking Apply while red conflicts remain) -->
+    {#if confirmApplyWithUnresolved}
+      <div class="warn-bar">
+        <span class="wb-txt">
+          <strong>{unresolvedConflicts.length} unresolved conflict{unresolvedConflicts.length === 1 ? "" : "s"} remaining.</strong>
+          Click <code>»</code> or <code>«</code> in the gutters to pull changes into Result, or apply current Result as-is.
+        </span>
+        <div class="wb-acts">
+          <button type="button" class="tb-btn" onclick={() => (confirmApplyWithUnresolved = false)}>
+            Keep Merging
+          </button>
+          <button type="button" class="tb-btn danger" onclick={() => void applyResolution(true)}>
+            Apply Anyway
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    <!-- 3-Pane Split Headers -->
+    <div class="pane-headers">
+      <div class="ph left-ph">
+        <span class="ph-dot left"></span>
+        <span class="ph-title" title={oursLabel}>{oursLabel}</span>
+        <span class="ph-sub">Read-only</span>
+      </div>
+      <div class="ph-gutter" aria-hidden="true">→</div>
+      <div class="ph center-ph">
+        <span class="ph-dot center"></span>
+        <span class="ph-title">Result</span>
+        <span class="ph-sub">Editable · final merged file</span>
+      </div>
+      <div class="ph-gutter" aria-hidden="true">←</div>
+      <div class="ph right-ph">
+        <span class="ph-dot right"></span>
+        <span class="ph-title" title={theirsLabel}>{theirsLabel}</span>
+        <span class="ph-sub">Read-only</span>
+      </div>
+    </div>
+
+    <!-- 3 CodeMirror Panes + 2 Interactive SVG Connector Gutters -->
+    <div class="panes-grid">
+      <div class="pane-host" bind:this={oursHost}></div>
+
+      <!-- Left <-> Center Interactive SVG Connector Gutter -->
+      <div class="svg-gutter left-gutter" bind:this={leftGutterEl}>
+        <svg class="conn-svg" width={GUTTER_W} height={gutterHeight}>
+          {#each leftConnectors as c (c.hunkId)}
+            <path
+              d={c.pathD}
+              fill={c.fill}
+              stroke={c.stroke}
+              stroke-width="1"
+              class="conn-path"
+              role="presentation"
+              onmouseenter={() => {
+                hoveredHunkId = c.hunkId;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+              onmouseleave={() => {
+                if (hoveredHunkId === c.hunkId) hoveredHunkId = null;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+              onclick={() => scrollToHunk(c.hunkId)}
+            />
+          {/each}
+        </svg>
+
+        {#each leftConnectors as c (c.hunkId)}
+          {#if c.showApply || c.showIgnore}
+            <div
+              class="gutter-btns left-btns"
+              style:top={`${c.btnTop}px`}
+              role="presentation"
+              onmouseenter={() => {
+                hoveredHunkId = c.hunkId;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+              onmouseleave={() => {
+                if (hoveredHunkId === c.hunkId) hoveredHunkId = null;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+            >
+              {#if c.showApply}
+                <button
+                  type="button"
+                  class="g-arrow apply"
+                  class:conflict={c.kind === "conflict" && !c.isAppend}
+                  class:append={c.isAppend}
+                  title={c.isAppend ? "Append Left after Right" : `Accept Left (${oursLabel}) →`}
+                  onclick={() => applyHunkSide(c.hunkId, "left")}
+                >
+                  {c.isAppend ? "+»" : "»"}
+                </button>
+              {/if}
+              {#if c.showIgnore}
+                <button
+                  type="button"
+                  class="g-arrow ignore"
+                  title="Ignore Left change"
+                  onclick={() => ignoreHunkSide(c.hunkId, "left")}
+                >
+                  ×
+                </button>
+              {/if}
+            </div>
+          {/if}
+        {/each}
+      </div>
+
+      <div class="pane-host center-host" bind:this={resultHost}></div>
+
+      <!-- Center <-> Right Interactive SVG Connector Gutter -->
+      <div class="svg-gutter right-gutter" bind:this={rightGutterEl}>
+        <svg class="conn-svg" width={GUTTER_W} height={gutterHeight}>
+          {#each rightConnectors as c (c.hunkId)}
+            <path
+              d={c.pathD}
+              fill={c.fill}
+              stroke={c.stroke}
+              stroke-width="1"
+              class="conn-path"
+              role="presentation"
+              onmouseenter={() => {
+                hoveredHunkId = c.hunkId;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+              onmouseleave={() => {
+                if (hoveredHunkId === c.hunkId) hoveredHunkId = null;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+              onclick={() => scrollToHunk(c.hunkId)}
+            />
+          {/each}
+        </svg>
+
+        {#each rightConnectors as c (c.hunkId)}
+          {#if c.showApply || c.showIgnore}
+            <div
+              class="gutter-btns right-btns"
+              style:top={`${c.btnTop}px`}
+              role="presentation"
+              onmouseenter={() => {
+                hoveredHunkId = c.hunkId;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+              onmouseleave={() => {
+                if (hoveredHunkId === c.hunkId) hoveredHunkId = null;
+                refreshAllDecorations();
+                scheduleDrawConnectors();
+              }}
+            >
+              {#if c.showIgnore}
+                <button
+                  type="button"
+                  class="g-arrow ignore"
+                  title="Ignore Right change"
+                  onclick={() => ignoreHunkSide(c.hunkId, "right")}
+                >
+                  ×
+                </button>
+              {/if}
+              {#if c.showApply}
+                <button
+                  type="button"
+                  class="g-arrow apply right-side"
+                  class:conflict={c.kind === "conflict" && !c.isAppend}
+                  class:append={c.isAppend}
+                  title={c.isAppend ? "Append Right after Left" : `← Accept Right (${theirsLabel})`}
+                  onclick={() => applyHunkSide(c.hunkId, "right")}
+                >
+                  {c.isAppend ? "«+" : "«"}
+                </button>
+              {/if}
+            </div>
+          {/if}
+        {/each}
+      </div>
+
+      <div class="pane-host" bind:this={theirsHost}></div>
+    </div>
+
+    <!-- Footer Bar -->
+    <div class="win-footer">
+      <div class="ft-left">
+        {#if ctx?.state === "rebasing" && ctx.rebaseTotal > 0}
+          <span class="ft-ctx">
+            Rebase {ctx.rebaseStep}/{ctx.rebaseTotal}
+            {#if ctx.commitHash}
+              · <code>{ctx.commitHash}</code> {ctx.commitSubject}
+            {/if}
+          </span>
+        {:else if ctx?.state && ctx.state !== "normal"}
+          <span class="ft-ctx">{ctx.state.toUpperCase()} in progress</span>
+        {/if}
+        <span class="ft-legend">
+          <span class="lg-dot blue"></span>Left
+          <span class="lg-dot green"></span>Right
+          <span class="lg-dot red"></span>Conflict
+        </span>
+      </div>
+
+      <div class="ft-right">
+        {#if repoState === "rebasing" || repoState === "merging" || repoState === "cherry-picking" || repoState === "reverting"}
+          <button
+            type="button"
+            class="ft-btn danger"
+            disabled={ide.gitBusy}
+            onclick={() => void ide.abortCurrentOperation()}
+          >
+            Abort {repoState === "rebasing" ? "Rebase" : repoState === "merging" ? "Merge" : "Operation"}
+          </button>
+        {/if}
+        <button type="button" class="ft-btn" onclick={() => ide.closeConflict()}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="ft-btn primary"
+          disabled={ide.gitBusy || hasLeftMarkers}
+          title="Save merged Result and mark conflict resolved (⌘Enter)"
+          onclick={() => void applyResolution(false)}
+        >
+          Apply {unresolvedConflicts.length === 0 ? "(⌘↵)" : ""}
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 
 <style>
-  .merge-shell {
-    flex: 1;
-    min-height: 0;
+  .merge-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    background: rgba(8, 10, 14, 0.72);
+    backdrop-filter: blur(2px);
     display: flex;
-    flex-direction: column;
-    background: var(--bg-editor);
-    overflow: hidden;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
   }
 
-  .merge-header {
+  .merge-backdrop.maximized {
+    padding: 0;
+  }
+
+  .merge-window {
+    width: min(96vw, 1620px);
+    height: 88vh;
+    display: flex;
+    flex-direction: column;
+    background: #1a1c21;
+    border: 1px solid #353b48;
+    border-radius: 8px;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85);
+    overflow: hidden;
+    transition: width 120ms ease, height 120ms ease, border-radius 120ms ease;
+  }
+
+  .merge-window.maximized {
+    width: 100vw;
+    height: 100vh;
+    border-radius: 0;
+    border: none;
+  }
+
+  /* Title bar */
+  .win-hdr {
     height: 36px;
-    padding: 0 10px;
+    padding: 0 10px 0 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    background: var(--bg-surface);
-    border-bottom: 1px solid var(--border-subtle);
+    gap: 12px;
+    background: #23262e;
+    border-bottom: 1px solid #2f3440;
     flex-shrink: 0;
+    user-select: none;
   }
 
-  .left,
-  .right {
+  .win-left {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
+    flex: 1;
   }
 
-  .right {
-    flex-shrink: 0;
-  }
-
-  .badge {
+  .win-badge {
+    font-family: var(--font-mono);
     font-size: 9.5px;
     font-weight: 700;
-    letter-spacing: 0.05em;
-    padding: 1px 5px;
+    padding: 1px 6px;
     border-radius: 3px;
-    background: rgba(222, 93, 104, 0.2);
-    color: var(--red);
+    background: rgba(229, 83, 98, 0.2);
+    color: #f48c96;
+    border: 1px solid rgba(229, 83, 98, 0.45);
     flex-shrink: 0;
   }
 
-  .path {
-    font-family: var(--font-mono);
-    font-size: 12px;
+  .win-title {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .win-title strong {
     color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .win-path {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .step-pill {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    padding: 1px 6px;
+  .file-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: 6px;
+    flex-shrink: 0;
+  }
+
+  .fn-btn {
+    width: 20px;
+    height: 22px;
     border-radius: 3px;
-    background: rgba(107, 158, 255, 0.16);
-    color: #82b1ff;
-    flex-shrink: 0;
+    background: #2c313c;
+    border: 1px solid #3c4352;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1;
   }
 
-  .conflict-cnt {
-    font-size: 11px;
-    color: var(--dirty);
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-
-  .clean-cnt {
-    font-size: 11px;
-    color: var(--green);
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-
-  .sep {
-    width: 1px;
-    height: 14px;
-    background: var(--border-subtle);
-  }
-
-  .mbtn {
-    height: 23px;
-    padding: 0 8px;
-    border-radius: 3px;
-    font-size: 11px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-strong);
+  .fn-btn:hover:not(:disabled) {
+    background: #363c4a;
     color: var(--text-primary);
   }
 
-  .mbtn:hover:not(:disabled) {
-    background: var(--bg-hover);
+  .fn-btn:disabled {
+    opacity: 0.35;
   }
 
-  .mbtn.primary {
-    background: #366bd6;
-    border-color: transparent;
-    color: #ffffff;
-    font-weight: 600;
+  .fn-select {
+    height: 22px;
+    max-width: 240px;
+    padding: 0 6px;
+    border-radius: 3px;
+    background: #1b1e25;
+    border: 1px solid #394050;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
   }
 
-  .mbtn.primary:hover:not(:disabled) {
-    background: #4278e6;
-  }
-
-  .mbtn.danger {
-    color: #f08992;
-    border-color: rgba(222, 93, 104, 0.5);
-  }
-
-  .mbtn.danger:hover:not(:disabled) {
-    background: rgba(222, 93, 104, 0.2);
-    color: #ffffff;
-  }
-
-  .mbtn:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  .col-headers {
-    height: 24px;
-    display: grid;
-    grid-template-columns: 1fr 1.25fr 1fr;
-    background: var(--bg-bar);
-    border-bottom: 1px solid var(--border-subtle);
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: 0.03em;
+  .win-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     flex-shrink: 0;
   }
 
-  .col-hdr {
+  .win-icon-btn {
+    width: 26px;
+    height: 24px;
+    border-radius: 4px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+  }
+
+  .win-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+  }
+
+  .win-icon-btn.close:hover {
+    background: rgba(229, 83, 98, 0.25);
+    color: #f48c96;
+  }
+
+  /* Toolbar */
+  .toolbar {
+    min-height: 34px;
+    padding: 4px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: #1e2026;
+    border-bottom: 1px solid #2b2f3a;
+    flex-shrink: 0;
+  }
+
+  .tb-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .tb-sep {
+    width: 1px;
+    height: 16px;
+    background: #303542;
+    margin: 0 2px;
+  }
+
+  .tb-btn {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    background: #272b35;
+    border: 1px solid #394050;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .tb-btn:hover:not(:disabled) {
+    background: #313746;
+    color: var(--text-primary);
+  }
+
+  .tb-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .tb-btn.magic {
+    background: rgba(78, 142, 247, 0.16);
+    border-color: rgba(78, 142, 247, 0.5);
+    color: #93bdff;
+    font-weight: 500;
+  }
+
+  .tb-btn.magic:hover:not(:disabled) {
+    background: rgba(78, 142, 247, 0.28);
+    color: #ffffff;
+  }
+
+  .tb-btn.danger {
+    background: rgba(229, 83, 98, 0.18);
+    border-color: rgba(229, 83, 98, 0.55);
+    color: #f5949d;
+  }
+
+  .tb-btn.danger:hover {
+    background: rgba(229, 83, 98, 0.3);
+    color: #ffffff;
+  }
+
+  .stat-pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 3px;
+  }
+
+  .stat-pill.red {
+    background: rgba(229, 83, 98, 0.18);
+    color: #f48c96;
+  }
+
+  .stat-pill.blue {
+    background: rgba(78, 142, 247, 0.16);
+    color: #8ab4f8;
+  }
+
+  .stat-pill.green {
+    background: rgba(89, 179, 113, 0.18);
+    color: #79d28f;
+  }
+
+  .sync-chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Warning bar */
+  .warn-bar {
+    padding: 7px 12px;
+    background: rgba(229, 83, 98, 0.14);
+    border-bottom: 1px solid rgba(229, 83, 98, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11.5px;
+    color: #f7c0c6;
+    flex-shrink: 0;
+  }
+
+  .wb-txt code {
+    font-family: var(--font-mono);
+    background: rgba(0, 0, 0, 0.35);
+    padding: 0 4px;
+    border-radius: 2px;
+  }
+
+  .wb-acts {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Pane headers */
+  .pane-headers {
+    height: 26px;
+    display: grid;
+    grid-template-columns: 1fr 48px 1.15fr 48px 1fr;
+    background: #1b1d23;
+    border-bottom: 1px solid #2b2f3a;
+    flex-shrink: 0;
+  }
+
+  .ph {
     padding: 0 10px;
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-    overflow: hidden;
-    color: var(--text-muted);
+    font-size: 11px;
   }
 
-  .col-hdr + .col-hdr {
-    border-left: 1px solid var(--border-subtle);
+  .ph-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
   }
 
-  .col-hdr.local {
-    color: #6b9eff;
+  .ph-dot.left {
+    background: #4e8ef7;
   }
 
-  .col-hdr.result {
+  .ph-dot.center {
+    background: #d0d5df;
+  }
+
+  .ph-dot.right {
+    background: #59b371;
+  }
+
+  .ph-title {
+    font-weight: 600;
     color: var(--text-primary);
-  }
-
-  .col-hdr.remote {
-    color: #b994ff;
-  }
-
-  .draft-note,
-  .sub-note {
-    font-weight: 400;
-    font-size: 10px;
-    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .three-cols {
+  .ph-sub {
+    margin-left: auto;
+    font-size: 10px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .ph-gutter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: var(--text-muted);
+    background: #17191e;
+    border-left: 1px solid #282c36;
+    border-right: 1px solid #282c36;
+  }
+
+  /* 3-pane grid + 2 interactive gutters */
+  .panes-grid {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 1.25fr 1fr;
+    grid-template-columns: 1fr 48px 1.15fr 48px 1fr;
     overflow: hidden;
+    background: var(--bg-editor);
   }
 
-  .col {
+  .pane-host {
     min-width: 0;
+    min-height: 0;
     height: 100%;
     overflow: hidden;
-    user-select: text;
   }
 
-  .col + .col {
-    border-left: 1px solid var(--border-subtle);
-  }
-
-  .col.mid {
-    background: #0c0e11;
-  }
-
-  .col :global(.cm-editor) {
+  .pane-host :global(.cm-editor) {
     height: 100%;
-    outline: none;
   }
 
-  /* Inline PyCharm Conflict Chunk Decorations & Action Bar */
-  .col.mid :global(.cm-conflict-bar) {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
-    background: #232732;
-    border-top: 1px solid #3c4356;
-    border-bottom: 1px solid #323848;
-    font-family: var(--font-ui);
-    font-size: 11px;
+  .pane-host :global(.cm-scroller) {
+    overflow: auto;
+  }
+
+  /* Line diff decorations in all 3 panes */
+  .pane-host :global(.cm-m3-conflict) {
+    background: rgba(229, 83, 98, 0.2) !important;
+  }
+
+  .pane-host :global(.cm-m3-left) {
+    background: rgba(78, 142, 247, 0.17) !important;
+  }
+
+  .pane-host :global(.cm-m3-right) {
+    background: rgba(89, 179, 113, 0.17) !important;
+  }
+
+  .pane-host :global(.cm-m3-resolved) {
+    background: rgba(148, 163, 184, 0.08) !important;
+  }
+
+  .pane-host :global(.cm-m3-active) {
+    box-shadow: inset 3px 0 0 #ffffff;
+  }
+
+  .pane-host :global(.cm-m3-ins-conflict) {
+    box-shadow: inset 0 2px 0 #e55362;
+  }
+
+  .pane-host :global(.cm-m3-ins-left) {
+    box-shadow: inset 0 2px 0 #4e8ef7;
+  }
+
+  .pane-host :global(.cm-m3-ins-right) {
+    box-shadow: inset 0 2px 0 #59b371;
+  }
+
+  /* Interactive SVG Connector Gutters */
+  .svg-gutter {
+    position: relative;
+    width: 48px;
+    height: 100%;
+    overflow: hidden;
+    background: #16181d;
+    border-left: 1px solid #282c36;
+    border-right: 1px solid #282c36;
     user-select: none;
   }
 
-  .col.mid :global(.cm-cb-tag) {
-    font-size: 10px;
-    font-weight: 600;
-    color: #f08992;
-    margin-right: 4px;
+  .conn-svg {
+    position: absolute;
+    inset: 0;
+    width: 48px;
+    height: 100%;
+    display: block;
   }
 
-  .col.mid :global(.cm-cb-btn) {
-    height: 19px;
-    padding: 0 7px;
-    border-radius: 3px;
-    border: 1px solid #3c4356;
-    background: #1a1d24;
-    color: #d6dce8;
-    font-size: 10.5px;
+  .conn-path {
     cursor: pointer;
+    transition: fill 80ms ease, stroke 80ms ease;
   }
 
-  .col.mid :global(.cm-cb-btn.ours:hover) {
-    background: rgba(78, 142, 247, 0.25);
-    border-color: #6b9eff;
+  .gutter-btns {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .g-arrow {
+    pointer-events: auto;
+    height: 19px;
+    min-width: 20px;
+    padding: 0 3px;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    transition: transform 80ms ease, background 80ms ease;
+  }
+
+  .g-arrow:hover {
+    transform: scale(1.08);
+  }
+
+  .g-arrow.apply {
+    background: #2d5aa8;
+    border: 1px solid #5c94f5;
     color: #ffffff;
   }
 
-  .col.mid :global(.cm-cb-btn.theirs:hover) {
-    background: rgba(167, 126, 242, 0.25);
-    border-color: #b994ff;
+  .g-arrow.apply:hover {
+    background: #3d72ce;
+  }
+
+  .g-arrow.apply.right-side {
+    background: #286a3d;
+    border: 1px solid #59b371;
+  }
+
+  .g-arrow.apply.right-side:hover {
+    background: #34844d;
+  }
+
+  .g-arrow.apply.conflict {
+    background: #a43541;
+    border: 1px solid #ec6e7a;
     color: #ffffff;
   }
 
-  .col.mid :global(.cm-cb-btn.both:hover) {
-    background: rgba(79, 184, 120, 0.24);
-    border-color: #4fb878;
+  .g-arrow.apply.conflict:hover {
+    background: #c24250;
+  }
+
+  .g-arrow.apply.append {
+    background: #272c38;
+    border: 1px solid #4c566c;
+    color: #b5c0d4;
+    font-size: 9.5px;
+    padding: 0 2px;
+  }
+
+  .g-arrow.apply.append:hover {
+    background: #3574f0;
+    border-color: #5c94f5;
     color: #ffffff;
   }
 
-  .col.mid :global(.cm-cb-btn.discard:hover) {
-    background: rgba(222, 93, 104, 0.24);
-    border-color: #de5d68;
+  .g-arrow.ignore {
+    background: #242832;
+    border: 1px solid #434b5e;
+    color: #aeb7c7;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .g-arrow.ignore:hover {
+    background: #3a404f;
     color: #ffffff;
   }
 
-  .col.mid :global(.cm-conflict-marker) {
-    background: rgba(222, 93, 104, 0.14);
-    color: #d4828b;
+  /* Footer */
+  .win-footer {
+    height: 40px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: #20232a;
+    border-top: 1px solid #2e3340;
+    flex-shrink: 0;
   }
 
-  .col.mid :global(.cm-conflict-ours) {
-    background: rgba(78, 142, 247, 0.13);
+  .ft-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
   }
 
-  .col.mid :global(.cm-conflict-theirs) {
-    background: rgba(167, 126, 242, 0.14);
+  .ft-ctx {
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ft-ctx code {
+    font-family: var(--font-mono);
+    color: #8ab4f8;
+  }
+
+  .ft-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .lg-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    display: inline-block;
+    margin-left: 4px;
+  }
+
+  .lg-dot.blue {
+    background: #4e8ef7;
+    margin-left: 0;
+  }
+
+  .lg-dot.green {
+    background: #59b371;
+  }
+
+  .lg-dot.red {
+    background: #e55362;
+  }
+
+  .ft-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .ft-btn {
+    height: 26px;
+    padding: 0 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    background: #292d38;
+    border: 1px solid #3c4352;
+    color: var(--text-primary);
+  }
+
+  .ft-btn:hover:not(:disabled) {
+    background: #333947;
+  }
+
+  .ft-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .ft-btn.primary {
+    background: #3574f0;
+    border-color: #4a84f5;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .ft-btn.primary:hover:not(:disabled) {
+    background: #4682f7;
+  }
+
+  .ft-btn.danger {
+    background: rgba(229, 83, 98, 0.16);
+    border-color: rgba(229, 83, 98, 0.5);
+    color: #f48c96;
+  }
+
+  .ft-btn.danger:hover:not(:disabled) {
+    background: rgba(229, 83, 98, 0.28);
+    color: #ffffff;
   }
 </style>

@@ -183,15 +183,12 @@
       !ide.rebaseDialog &&
       !ide.pushDialog &&
       !ide.conflictsDialogOpen &&
+      !ide.activeConflict &&
       !ide.settingsOpen &&
       !ide.navOverlay
     ) {
       if (ide.notificationsDrawerOpen) {
         ide.notificationsDrawerOpen = false;
-        return;
-      }
-      if (ide.activeConflict) {
-        ide.closeConflict();
         return;
       }
       if (ide.activeDiff) {
@@ -642,9 +639,7 @@
         <div class="editor-area">
           <TabBar />
 
-          {#if ide.activeConflict}
-            <MergeView3Way activeConflict={ide.activeConflict} />
-          {:else if ide.activeDiff}
+          {#if ide.activeDiff}
             <DiffView activeDiff={ide.activeDiff} />
           {:else if ide.activeTab}
             {#if ide.activeTab.isBinary}
@@ -743,6 +738,9 @@
   <InteractiveRebaseModal />
   <PushModal />
   <ConflictsModal />
+  {#if ide.activeConflict}
+    <MergeView3Way activeConflict={ide.activeConflict} />
+  {/if}
   <SettingsModal />
   <RemoteFolderPickerModal />
   <NavOverlay />
