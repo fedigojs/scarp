@@ -5,7 +5,7 @@ Thank you for your interest in contributing to **Scarp**!
 ## Development Setup
 
 1. Install prerequisites:
-   - Go `1.24+`
+   - Go `1.27.5+`
    - Node.js `20+` & `npm`
    - Wails v3 CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@latest`
    - [Task](https://taskfile.dev/) (`brew install go-task`)

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" />
+  <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27.5-00ADD8?style=flat-square&logo=go&logoColor=white" />
   <img alt="Wails v3" src="https://img.shields.io/badge/Wails-v3.1-DF0000?style=flat-square" />
   <img alt="Svelte 5" src="https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte&logoColor=white" />
   <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707?style=flat-square" />
@@ -195,7 +195,7 @@ scarp/
 
 ### Prerequisites
 
-- **Go** `1.24+` (built with `1.26`)
+- **Go** `1.27.5+`
 - **Node.js** `20+` and `npm`
 - **Git** CLI (and **OpenSSH** / **Docker** CLI if using Remote SSH or Docker Services)
 - **Wails v3 CLI** and **Task**:
