@@ -1,7 +1,6 @@
 <script lang="ts">
   import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
-  import ScarpLogo from "./ScarpLogo.svelte";
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
 
@@ -65,7 +64,7 @@
 {#if ide.settingsOpen}
   <div class="backdrop" role="presentation" onclick={() => ide.closeSettings()}>
     <div
-      use:draggable
+      use:draggable={{ handle: ".dlg-titlebar" }}
       class="modal"
       role="dialog"
       aria-label="Settings"
@@ -75,14 +74,24 @@
         if (e.key === "Escape") ide.closeSettings();
       }}
     >
-      <div class="header">
-        <div class="hdr-brand">
-          <ScarpLogo size={15} />
-          <span>Scarp</span>
-        </div>
-        <h3>Settings</h3>
-        <button type="button" class="close" title="Close (Esc)" onclick={() => ide.closeSettings()}>
-          ×
+      <div class="dlg-titlebar">
+        <span class="dlg-title">Settings</span>
+        <span class="dlg-subtitle"></span>
+        <button
+          type="button"
+          class="dlg-close"
+          aria-label="Close"
+          title="Close (Esc)"
+          onclick={() => ide.closeSettings()}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path
+              d="M1 1l8 8M9 1L1 9"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+            />
+          </svg>
         </button>
       </div>
 
@@ -1141,10 +1150,10 @@
       </div>
 
       <div class="footer">
-        <button type="button" class="btn" onclick={() => void ide.resetSettings()}>
+        <button type="button" class="dlg-btn" onclick={() => void ide.resetSettings()}>
           Reset to Defaults
         </button>
-        <button type="button" class="btn primary" onclick={() => ide.closeSettings()}>
+        <button type="button" class="dlg-btn primary" onclick={() => ide.closeSettings()}>
           Done
         </button>
       </div>
@@ -1168,57 +1177,11 @@
     height: min(580px, 84vh);
     display: flex;
     flex-direction: column;
-    background: var(--bg-elevated);
+    background: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     box-shadow: 0 26px 70px var(--shadow-color);
     overflow: hidden;
-  }
-
-  .header {
-    height: 32px;
-    padding: 0 10px;
-    display: grid;
-    grid-template-columns: 80px 1fr 80px;
-    align-items: center;
-    background: var(--bg-hover);
-    border-bottom: 1px solid var(--border-strong);
-    flex-shrink: 0;
-  }
-
-  .hdr-brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    letter-spacing: 0.01em;
-  }
-
-  .header h3 {
-    margin: 0;
-    text-align: center;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .close {
-    justify-self: end;
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    font-size: 15px;
-    color: var(--text-muted);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .close:hover {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    color: var(--text-primary);
   }
 
   .body {
@@ -1445,34 +1408,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--bg-hover);
-    border-top: 1px solid var(--border-strong);
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border-subtle);
     flex-shrink: 0;
-  }
-
-  .btn {
-    height: 27px;
-    padding: 0 13px;
-    border-radius: 4px;
-    font-size: 12px;
-    background: var(--bg-active);
-    border: 1px solid var(--border-strong);
-    color: var(--text-primary);
-  }
-
-  .btn:hover {
-    background: var(--border-strong);
-  }
-
-  .btn.primary {
-    background: var(--accent-fill);
-    border-color: transparent;
-    color: var(--on-accent);
-    font-weight: 500;
-  }
-
-  .btn.primary:hover {
-    background: var(--accent-fill);
   }
 
   .nav-sep {

@@ -359,7 +359,7 @@
 
   .modal {
     width: min(580px, 90vw);
-    background: var(--bg-hover);
+    background: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     box-shadow: 0 22px 56px var(--shadow-color);
@@ -376,8 +376,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--bg-hover);
-    border-bottom: 1px solid var(--border-strong);
+    background: var(--bg-bar);
+    border-bottom: 1px solid var(--border-subtle);
     font-size: 11.5px;
     font-weight: 600;
     color: var(--text-primary);

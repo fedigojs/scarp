@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { draggable } from "../actions/draggable";
+  import Dialog from "../ui/Dialog.svelte";
   import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
@@ -118,320 +118,216 @@
 </script>
 
 {#if ide.runConfigModalOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={close}>
-    <div
-      use:draggable
-      class="modal-card"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => {
-        if (e.key === "Escape") close();
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
-      }}
-      role="dialog"
-      tabindex="-1"
-      aria-label="Run Configurations"
-    >
-      <div class="modal-hdr">
-        <span class="title">Run Configurations</span>
-        <span class="hint">
-          saved to <code>.scarp/run.json</code> — commit it to share with your team
-        </span>
-        <button type="button" class="hdr-btn" onclick={close}>✕</button>
-      </div>
+  <Dialog
+    title="Run Configurations"
+    width={760}
+    height={460}
+    flush
+    closeOnBackdrop={false}
+    onclose={close}
+    onsubmit={() => void save()}
+  >
+    {#snippet subtitleSnippet()}
+      Stored in <code>.scarp/run.json</code>, commit it to share with the team
+    {/snippet}
 
-      <div class="body">
-        <div class="list">
-          {#each drafts as d, i (i)}
+    <div class="split">
+      <div class="side">
+        <div class="dlg-list">
+          <div class="dlg-list-items">
+            {#each drafts as d, i (i)}
+              <button
+                type="button"
+                class="dlg-list-item"
+                class:selected={i === selected}
+                onclick={() => (selected = i)}
+              >
+                <svg class="run-ico" width="9" height="10" viewBox="0 0 9 10" aria-hidden="true">
+                  <path d="M1 1l7 4-7 4z" fill="currentColor" />
+                </svg>
+                <span class="nm">{d.name || "Unnamed"}</span>
+              </button>
+            {/each}
+          </div>
+          <div class="dlg-list-tools">
             <button
               type="button"
-              class="item"
-              class:active={i === selected}
-              onclick={() => (selected = i)}
+              class="dlg-list-tool"
+              title="Add configuration"
+              onclick={addDraft}
             >
-              <span class="play">▶</span>
-              <span class="nm">{d.name || "Unnamed"}</span>
-            </button>
-          {/each}
-          <div class="list-acts">
-            <button type="button" class="mini" title="Add" onclick={addDraft}>＋</button>
-            <button
-              type="button"
-              class="mini"
-              title="Duplicate"
-              disabled={!cur}
-              onclick={() => duplicateDraft(selected)}
-            >
-              ⧉
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <path
+                  d="M5 1v8M1 5h8"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                />
+              </svg>
             </button>
             <button
               type="button"
-              class="mini"
-              title="Remove"
+              class="dlg-list-tool"
+              title="Remove configuration"
               disabled={!cur}
               onclick={() => removeDraft(selected)}
             >
-              −
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M1 5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="dlg-list-tool"
+              title="Duplicate configuration"
+              disabled={!cur}
+              onclick={() => duplicateDraft(selected)}
+            >
+              <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
+                <rect
+                  x="3.5"
+                  y="3.5"
+                  width="6.5"
+                  height="6.5"
+                  rx="1"
+                  fill="none"
+                  stroke="currentColor"
+                />
+                <path d="M7.5 1.5h-5a1 1 0 0 0-1 1v5" fill="none" stroke="currentColor" />
+              </svg>
             </button>
           </div>
         </div>
+      </div>
 
-        {#if cur}
-          <div class="form">
-            <label>
-              <span>Name</span>
-              <input bind:value={cur.name} placeholder="API server" />
-            </label>
-            <label>
-              <span>Command</span>
+      {#if cur}
+        <div class="main">
+          <div class="dlg-form">
+            <label class="dlg-label" for="rc-name">Name</label>
+            <div class="dlg-field">
+              <input
+                id="rc-name"
+                class="dlg-input"
+                bind:value={cur.name}
+                placeholder="API server"
+              />
+            </div>
+
+            <label class="dlg-label" for="rc-cmd">Command</label>
+            <div class="dlg-field">
               <textarea
+                id="rc-cmd"
+                class="dlg-textarea mono"
                 bind:value={cur.command}
                 rows="3"
                 spellcheck="false"
-                placeholder={"npm run dev\n# or: go run ./cmd/api, python manage.py runserver, docker compose up"}
-              ></textarea>
-              <small>
-                Runs in your login shell, so aliases, nvm/pyenv and <code>&amp;&amp;</code> chains work.
-              </small>
-            </label>
-            <div class="two">
-              <label>
-                <span>Working directory</span>
-                <input bind:value={cur.cwd} placeholder="(project root)" spellcheck="false" />
-              </label>
-              <label>
-                <span>.env file</span>
-                <input bind:value={cur.envFile} placeholder=".env" spellcheck="false" />
-              </label>
+                placeholder="npm run dev"></textarea>
+              <span class="dlg-hint">
+                Runs in your login shell, so aliases, nvm/pyenv and <code>&amp;&amp;</code> chains
+                work. For example <code>go run ./cmd/api</code> or <code>docker compose up</code>.
+              </span>
             </div>
-            <label>
-              <span>Environment variables</span>
+
+            <label class="dlg-label" for="rc-cwd">Working directory</label>
+            <div class="dlg-field">
+              <input
+                id="rc-cwd"
+                class="dlg-input mono"
+                bind:value={cur.cwd}
+                placeholder="Project root"
+                spellcheck="false"
+              />
+            </div>
+
+            <label class="dlg-label" for="rc-envfile">Env file</label>
+            <div class="dlg-field">
+              <input
+                id="rc-envfile"
+                class="dlg-input mono"
+                bind:value={cur.envFile}
+                placeholder=".env"
+                spellcheck="false"
+              />
+            </div>
+
+            <label class="dlg-label" for="rc-env">Environment</label>
+            <div class="dlg-field">
               <textarea
+                id="rc-env"
+                class="dlg-textarea mono"
                 bind:value={cur.envText}
                 rows="4"
                 spellcheck="false"
-                placeholder={"PORT=8080\nDEBUG=1"}></textarea>
-              <small>
-                One <code>KEY=value</code> per line. Overrides values from the .env file.
-              </small>
-            </label>
+                placeholder="KEY=value"></textarea>
+              <span class="dlg-hint">
+                One <code>KEY=value</code> per line. Overrides values from the env file.
+              </span>
+            </div>
           </div>
-        {/if}
-      </div>
-
-      {#if error}
-        <div class="err">{error}</div>
+        </div>
       {/if}
-      <div class="acts">
-        <button type="button" class="btn" onclick={close}>Cancel</button>
-        <button type="button" class="btn" disabled={saving} onclick={() => void save(false)}>
-          Save
-        </button>
-        <button
-          type="button"
-          class="btn primary"
-          disabled={saving || !cur}
-          onclick={() => void save(true)}
-        >
-          Save &amp; Run
-        </button>
-      </div>
     </div>
-  </div>
+
+    {#snippet footerStart()}
+      {#if error}
+        <span class="dlg-error">{error}</span>
+      {:else}
+        <span class="dlg-kbd">⌘↵</span> Save
+      {/if}
+    {/snippet}
+
+    {#snippet footer()}
+      <button type="button" class="dlg-btn" onclick={close}>Cancel</button>
+      <button type="button" class="dlg-btn" disabled={saving} onclick={() => void save(false)}>
+        Save
+      </button>
+      <button
+        type="button"
+        class="dlg-btn primary"
+        disabled={saving || !cur}
+        onclick={() => void save(true)}
+      >
+        Save and Run
+      </button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.58);
+  .split {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 900;
+    height: 100%;
+    min-height: 0;
   }
-  .modal-card {
-    width: min(820px, 94vw);
-    max-height: 86vh;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
-    overflow: hidden;
-  }
-  .modal-hdr {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 14px;
-    background: var(--bg-surface);
-    border-bottom: 1px solid var(--border);
-  }
-  .title {
-    font-weight: 600;
-    font-size: 13px;
-    color: var(--text-primary);
-  }
-  .hint {
-    flex: 1;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  .hdr-btn {
-    width: 24px;
-    height: 24px;
-    border-radius: 4px;
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-  .hdr-btn:hover {
-    background: var(--bg-hover);
-  }
-  .body {
-    display: flex;
-    min-height: 340px;
-    overflow: hidden;
-  }
-  .list {
+
+  .side {
     width: 220px;
     flex-shrink: 0;
-    border-right: 1px solid var(--border);
-    padding: 6px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    overflow-y: auto;
+    padding: 12px;
+    border-right: 1px solid var(--border-subtle);
   }
-  .item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 8px;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 12px;
-    text-align: left;
-    cursor: pointer;
+
+  .side .dlg-list {
+    flex: 1;
   }
-  .item:hover {
-    background: var(--bg-hover);
-  }
-  .item.active {
-    background: var(--bg-selected);
-    color: var(--text-primary);
-  }
-  .play {
+
+  .run-ico {
     color: var(--green);
-    font-size: 10px;
+    flex-shrink: 0;
   }
+
   .nm {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .list-acts {
-    margin-top: auto;
-    display: flex;
-    gap: 4px;
-    padding-top: 6px;
-  }
-  .mini {
-    width: 26px;
-    height: 24px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    cursor: pointer;
-  }
-  .mini:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-  .form {
+
+  .main {
     flex: 1;
-    padding: 12px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    min-width: 0;
+    padding: 14px 20px;
     overflow-y: auto;
-  }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  label > span {
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-  }
-  input,
-  textarea {
-    padding: 6px 8px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg-editor);
-    color: var(--text-primary);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    resize: vertical;
-  }
-  input:focus,
-  textarea:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-  small {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  .two {
-    display: flex;
-    gap: 12px;
-  }
-  .two label {
-    flex: 1;
-  }
-  .err {
-    padding: 6px 16px;
-    font-size: 12px;
-    color: var(--red);
-  }
-  .acts {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 10px 14px;
-    border-top: 1px solid var(--border);
-  }
-  .btn {
-    height: 28px;
-    padding: 0 12px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .btn:hover {
-    background: var(--bg-hover);
-  }
-  .btn:disabled {
-    opacity: 0.5;
-  }
-  .btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
   }
 </style>

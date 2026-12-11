@@ -64,7 +64,7 @@
 {#if ide.conflictsDialogOpen && status?.isRepo}
   <div class="backdrop" role="presentation" onclick={requestClose}>
     <div
-      use:draggable
+      use:draggable={{ handle: ".dlg-titlebar" }}
       class="modal"
       role="dialog"
       aria-label={titleText()}
@@ -81,10 +81,25 @@
         }
       }}
     >
-      <div class="header">
-        <div class="hdr-spacer"></div>
-        <h3>{titleText()}</h3>
-        <button type="button" class="close" title="Close (Esc)" onclick={requestClose}> × </button>
+      <div class="dlg-titlebar">
+        <span class="dlg-title">{titleText()}</span>
+        <span class="dlg-subtitle"></span>
+        <button
+          type="button"
+          class="dlg-close"
+          aria-label="Close"
+          title="Close (Esc)"
+          onclick={requestClose}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path
+              d="M1 1l8 8M9 1L1 9"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
       </div>
 
       <!-- Commit context & safety gate banner -->
@@ -205,7 +220,7 @@
           {#if repoState === "rebasing"}
             <button
               type="button"
-              class="btn danger"
+              class="btn danger-text"
               disabled={ide.gitBusy}
               onclick={() => void ide.abortRebase()}
             >
@@ -213,7 +228,7 @@
             </button>
             <button
               type="button"
-              class="btn"
+              class="dlg-btn"
               disabled={ide.gitBusy}
               onclick={() => void ide.skipRebase()}
             >
@@ -222,7 +237,7 @@
           {:else if repoState === "merging"}
             <button
               type="button"
-              class="btn danger"
+              class="btn danger-text"
               disabled={ide.gitBusy}
               onclick={() => void ide.abortMerge()}
             >
@@ -231,7 +246,7 @@
           {:else if repoState === "cherry-picking"}
             <button
               type="button"
-              class="btn danger"
+              class="btn danger-text"
               disabled={ide.gitBusy}
               onclick={() => void ide.abortCurrentOperation()}
             >
@@ -240,7 +255,7 @@
           {:else if repoState === "reverting"}
             <button
               type="button"
-              class="btn danger"
+              class="btn danger-text"
               disabled={ide.gitBusy}
               onclick={() => void ide.abortCurrentOperation()}
             >
@@ -250,13 +265,13 @@
         </div>
 
         <div class="foot-right">
-          <button type="button" class="btn" onclick={requestClose}>
+          <button type="button" class="dlg-btn" onclick={requestClose}>
             {conflictedFiles.length > 0 ? "Cancel" : "Close"}
           </button>
           {#if repoState === "rebasing"}
             <button
               type="button"
-              class="btn primary"
+              class="dlg-btn primary"
               disabled={conflictedFiles.length > 0 || ide.gitBusy}
               title={conflictedFiles.length > 0
                 ? "Resolve all conflicts first"
@@ -268,7 +283,7 @@
           {:else if repoState === "merging"}
             <button
               type="button"
-              class="btn primary"
+              class="dlg-btn primary"
               disabled={conflictedFiles.length > 0 || ide.gitBusy}
               onclick={() => void ide.completeMerge()}
             >
@@ -297,46 +312,11 @@
     max-height: 74vh;
     display: flex;
     flex-direction: column;
-    background: var(--bg-elevated);
+    background: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     box-shadow: 0 24px 64px var(--shadow-color);
     overflow: hidden;
-  }
-
-  .header {
-    height: 32px;
-    padding: 0 10px;
-    display: grid;
-    grid-template-columns: 24px 1fr 24px;
-    align-items: center;
-    background: var(--bg-hover);
-    border-bottom: 1px solid var(--border-strong);
-    flex-shrink: 0;
-  }
-
-  .header h3 {
-    margin: 0;
-    text-align: center;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .close {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    font-size: 15px;
-    color: var(--text-muted);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .close:hover {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    color: var(--text-primary);
   }
 
   .subbar {
@@ -527,8 +507,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    background: var(--bg-hover);
-    border-top: 1px solid var(--border-strong);
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
 
@@ -537,44 +517,5 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-
-  .btn {
-    height: 27px;
-    padding: 0 12px;
-    border-radius: 4px;
-    font-size: 12px;
-    background: var(--bg-active);
-    border: 1px solid var(--border-strong);
-    color: var(--text-primary);
-  }
-
-  .btn:hover:not(:disabled) {
-    background: var(--border-strong);
-  }
-
-  .btn.primary {
-    background: var(--accent-fill);
-    border-color: transparent;
-    color: var(--on-accent);
-    font-weight: 500;
-  }
-
-  .btn.primary:hover:not(:disabled) {
-    background: var(--accent-fill);
-  }
-
-  .btn.danger {
-    color: var(--red);
-    border-color: color-mix(in srgb, var(--red) 45%, transparent);
-  }
-
-  .btn.danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--red) 18%, transparent);
-  }
-
-  .btn:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
 </style>

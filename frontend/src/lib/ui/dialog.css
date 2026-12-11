@@ -1,0 +1,555 @@
+/* Shared look of every dialog: one window chrome, one form grid, one button set.
+   Classes are global so a dialog's own component only adds layout for its content. */
+
+.dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--backdrop);
+}
+
+.dlg {
+  display: flex;
+  flex-direction: column;
+  max-width: 94vw;
+  max-height: 88vh;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.55),
+    0 18px 48px var(--shadow-color);
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.dlg:focus {
+  outline: none;
+}
+
+.dlg-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0 8px 0 16px;
+  background: var(--bg-bar);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: default;
+}
+
+.dlg-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+}
+
+.dlg-subtitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.dlg-subtitle code,
+.dlg-hint code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.dlg-titlebar-extra {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.dlg-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.dlg-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.dlg-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.dlg-body.padded {
+  padding: 16px 20px;
+}
+
+.dlg-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 10px 16px;
+  background: var(--bg-bar);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dlg-footer-start {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.dlg-error {
+  color: var(--red);
+}
+
+/* Buttons */
+
+.dlg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  min-width: 76px;
+  padding: 0 12px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dlg-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.dlg-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.dlg-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dlg-btn.primary {
+  background: var(--accent-fill, var(--accent));
+  border-color: var(--accent-fill, var(--accent));
+  color: var(--on-accent);
+}
+
+.dlg-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.dlg-btn.danger {
+  background: color-mix(in srgb, var(--red) 85%, black);
+  border-color: color-mix(in srgb, var(--red) 85%, black);
+  color: #fff;
+}
+
+.dlg-btn.danger:hover:not(:disabled) {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.dlg-btn.small {
+  height: 22px;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+/* Forms: labels in a left column, fields in the right one. */
+
+.dlg-form {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 10px;
+  align-items: start;
+}
+
+.dlg-form > .dlg-label {
+  padding-top: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dlg-form > .dlg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dlg-form > .dlg-span {
+  grid-column: 1 / -1;
+}
+
+.dlg-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.dlg-row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.dlg-input,
+.dlg-textarea,
+.dlg-select {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 12px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.dlg-textarea {
+  height: auto;
+  min-height: 52px;
+  padding: 5px 8px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dlg-input.mono,
+.dlg-textarea.mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.dlg-input::placeholder,
+.dlg-textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.dlg-input:focus,
+.dlg-textarea:focus,
+.dlg-select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.dlg-hint {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.dlg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.dlg-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dlg-section::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.dlg-section:first-child {
+  margin-top: 0;
+}
+
+/* Lists with an attached +/− toolbar, as in native settings windows. */
+
+.dlg-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-input);
+  overflow: hidden;
+  min-height: 0;
+}
+
+.dlg-list-items {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+.dlg-list-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 3px;
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+}
+
+.dlg-list-item:hover {
+  background: var(--bg-hover);
+}
+
+.dlg-list-item.selected {
+  background: var(--bg-selected);
+  color: var(--text-bright);
+}
+
+.dlg-list-item .muted {
+  color: var(--text-muted);
+}
+
+.dlg-list-tools {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.dlg-list-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 100%;
+  border-right: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.dlg-list-tool:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.dlg-list-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dlg-empty {
+  padding: 18px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.dlg-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+/* Segmented control for switching a dialog between modes. */
+
+.dlg-segmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+}
+
+.dlg-segmented > button {
+  height: 22px;
+  padding: 0 12px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.dlg-segmented > button:hover {
+  color: var(--text-primary);
+}
+
+.dlg-segmented > button.active {
+  background: var(--bg-active);
+  color: var(--text-bright);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.dlg-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* A filter strip above a list that fills the dialog. */
+
+.dlg-filterbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dlg-filterbar .dlg-input {
+  flex: 1;
+}
+
+.dlg-count {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Inline notice strip, e.g. a prompt for a branch name above a list. */
+.dlg-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-panel));
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.dlg-notice .dlg-input {
+  flex: 1;
+}
+
+/* Dense rows; actions appear on hover like in a native table view. */
+.dlg-rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.dlg-rowline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 60%, transparent);
+}
+
+.dlg-rowline:hover {
+  background: var(--bg-hover);
+}
+
+.dlg-rowline .row-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  visibility: hidden;
+}
+
+.dlg-rowline:hover .row-actions,
+.dlg-rowline:focus-within .row-actions {
+  visibility: visible;
+}
+
+.dlg-tag {
+  display: inline-block;
+  padding: 0 6px;
+  height: 17px;
+  line-height: 17px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.dlg-tag.ok {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 30%, transparent);
+  background: color-mix(in srgb, var(--green) 9%, transparent);
+}
+
+.dlg-tag.warn {
+  color: var(--orange);
+  border-color: color-mix(in srgb, var(--orange) 30%, transparent);
+  background: color-mix(in srgb, var(--orange) 9%, transparent);
+}
+
+.dlg-tag.danger {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 30%, transparent);
+  background: color-mix(in srgb, var(--red) 9%, transparent);
+}
+
+.dlg-tag.info {
+  color: var(--blue);
+  border-color: color-mix(in srgb, var(--blue) 30%, transparent);
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+}
+
+.dlg-btn.danger-text {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 40%, var(--border-strong));
+}
+
+.dlg-btn.danger-text:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+.dlg-btn.warn-text {
+  color: var(--orange);
+}

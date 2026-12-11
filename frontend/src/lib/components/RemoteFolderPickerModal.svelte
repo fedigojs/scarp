@@ -93,7 +93,7 @@
 {#if picker}
   <div class="backdrop" role="presentation" onclick={() => ide.closeRemoteFolderPicker()}>
     <div
-      use:draggable
+      use:draggable={{ handle: ".dlg-titlebar" }}
       class="modal"
       role="dialog"
       aria-label="Open Remote Folder"
@@ -103,13 +103,24 @@
         if (e.key === "Escape") ide.closeRemoteFolderPicker();
       }}
     >
-      <div class="header">
-        <div class="title-wrap">
-          <span class="ssh-badge">SSH</span>
-          <h3>Open Remote Folder — {picker.alias}</h3>
-        </div>
-        <button type="button" class="close-btn" onclick={() => ide.closeRemoteFolderPicker()}>
-          ×
+      <div class="dlg-titlebar">
+        <span class="dlg-title">Open Remote Folder</span>
+        <span class="dlg-subtitle"><span class="ssh-badge">SSH</span> {picker.alias}</span>
+        <button
+          type="button"
+          class="dlg-close"
+          aria-label="Close"
+          title="Close (Esc)"
+          onclick={() => ide.closeRemoteFolderPicker()}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path
+              d="M1 1l8 8M9 1L1 9"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+            />
+          </svg>
         </button>
       </div>
 
@@ -222,12 +233,12 @@
       <div class="footer">
         <span class="cur-path" title={currentPath}>Selected: <code>{currentPath}</code></span>
         <div class="footer-acts">
-          <button type="button" class="btn" onclick={() => ide.closeRemoteFolderPicker()}>
+          <button type="button" class="dlg-btn" onclick={() => ide.closeRemoteFolderPicker()}>
             Cancel
           </button>
           <button
             type="button"
-            class="btn primary"
+            class="dlg-btn primary"
             disabled={loading || !currentPath}
             onclick={() => confirmOpen(currentPath)}
           >
@@ -255,29 +266,11 @@
     height: min(520px, 82vh);
     display: flex;
     flex-direction: column;
-    background: var(--bg-elevated);
+    background: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     box-shadow: 0 24px 64px var(--shadow-color);
     overflow: hidden;
-  }
-
-  .header {
-    height: 36px;
-    padding: 0 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--bg-hover);
-    border-bottom: 1px solid var(--border-strong);
-    flex-shrink: 0;
-  }
-
-  .title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
   }
 
   .ssh-badge {
@@ -291,29 +284,6 @@
     background: color-mix(in srgb, var(--green) 18%, transparent);
     border: 1px solid color-mix(in srgb, var(--green) 45%, transparent);
     color: var(--green);
-  }
-
-  h3 {
-    margin: 0;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .close-btn {
-    width: 22px;
-    height: 22px;
-    border-radius: 3px;
-    font-size: 16px;
-    color: var(--text-muted);
-  }
-
-  .close-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
   }
 
   .recent-sec {
@@ -521,8 +491,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    background: var(--bg-hover);
-    border-top: 1px solid var(--border-strong);
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
 
@@ -544,34 +514,5 @@
     display: flex;
     gap: 6px;
     flex-shrink: 0;
-  }
-
-  .btn {
-    height: 27px;
-    padding: 0 12px;
-    border-radius: 4px;
-    font-size: 12px;
-    background: var(--bg-active);
-    border: 1px solid var(--border-strong);
-    color: var(--text-primary);
-  }
-
-  .btn:hover {
-    background: var(--border-strong);
-  }
-
-  .btn.primary {
-    background: var(--accent-fill);
-    border-color: transparent;
-    color: var(--on-accent);
-    font-weight: 500;
-  }
-
-  .btn.primary:hover:not(:disabled) {
-    background: var(--accent-fill);
-  }
-
-  .btn.primary:disabled {
-    opacity: 0.6;
   }
 </style>

@@ -201,7 +201,7 @@
     }}
   >
     <div
-      use:draggable
+      use:draggable={{ handle: ".dlg-titlebar" }}
       class="modal"
       role="dialog"
       aria-label={`Push Commits to ${projectName}`}
@@ -225,17 +225,24 @@
         }
       }}
     >
-      <!-- Centered dialog titlebar -->
-      <div class="header">
-        <div class="header-spacer"></div>
-        <h3>Push Commits to {projectName}</h3>
+      <div class="dlg-titlebar">
+        <span class="dlg-title">Push Commits</span>
+        <span class="dlg-subtitle">{projectName}</span>
         <button
           type="button"
-          class="close"
-          onclick={() => ide.closePushDialog()}
+          class="dlg-close"
+          aria-label="Close"
           title="Close (Esc)"
+          onclick={() => ide.closePushDialog()}
         >
-          ×
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path
+              d="M1 1l8 8M9 1L1 9"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+            />
+          </svg>
         </button>
       </div>
 
@@ -547,50 +554,17 @@
     height: min(560px, 78vh);
     display: flex;
     flex-direction: column;
-    background: var(--bg-elevated);
+    background: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
-    box-shadow: 0 26px 70px var(--shadow-color);
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.55),
+      0 18px 48px var(--shadow-color);
     overflow: visible;
   }
 
-  .header {
-    height: 32px;
-    padding: 0 10px;
-    display: grid;
-    grid-template-columns: 24px 1fr 24px;
-    align-items: center;
-    background: var(--bg-hover);
-    border-bottom: 1px solid var(--border-strong);
+  .modal > .dlg-titlebar {
     border-radius: 8px 8px 0 0;
-    flex-shrink: 0;
-  }
-
-  .header h3 {
-    margin: 0;
-    text-align: center;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .close {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    font-size: 15px;
-    color: var(--text-muted);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .close:hover {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    color: var(--text-primary);
   }
 
   .body {
@@ -598,7 +572,7 @@
     min-height: 0;
     display: flex;
     overflow: hidden;
-    background: var(--bg-elevated);
+    background: var(--bg-panel);
   }
 
   /* Left Pane: Commits */
@@ -872,8 +846,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    background: var(--bg-hover);
-    border-top: 1px solid var(--border-strong);
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border-subtle);
     border-radius: 0 0 8px 8px;
     flex-shrink: 0;
   }
@@ -924,17 +898,19 @@
   }
 
   .btn.cancel {
-    height: 27px;
-    padding: 0 14px;
-    border-radius: 4px;
+    height: 26px;
+    min-width: 76px;
+    padding: 0 12px;
+    border-radius: 5px;
     font-size: 12px;
-    background: var(--bg-active);
+    font-weight: 500;
+    background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
     color: var(--text-primary);
   }
 
   .btn.cancel:hover {
-    background: var(--border-strong);
+    background: var(--bg-hover);
   }
 
   /* Split Push Button */
@@ -944,10 +920,10 @@
 
   .split-push {
     display: inline-flex;
-    height: 27px;
-    border-radius: 4px;
+    height: 26px;
+    border-radius: 5px;
     overflow: hidden;
-    background: var(--accent-fill);
+    background: var(--accent-fill, var(--accent));
     box-shadow: 0 1px 2px var(--shadow-color);
   }
 

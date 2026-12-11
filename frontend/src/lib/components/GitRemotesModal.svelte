@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { draggable } from "../actions/draggable";
+  import Dialog from "../ui/Dialog.svelte";
   import { ide } from "../state/ide.svelte";
 
   let newName = $state("");
@@ -38,285 +38,194 @@
 </script>
 
 {#if ide.remotesModalOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={close}>
-    <div
-      use:draggable
-      class="modal-card"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => {
-        if (e.key === "Escape") close();
-      }}
-      role="dialog"
-      tabindex="-1"
-      aria-label="Manage Git Remotes"
-    >
-      <div class="modal-hdr">
-        <div class="hdr-title">
-          <span>Manage Git Remotes</span>
-          <span class="hdr-cnt">{ide.gitRemotes.length}</span>
+  <Dialog
+    title="Git Remotes"
+    subtitle={`${ide.gitRemotes.length} configured`}
+    width={680}
+    flush
+    onclose={close}
+  >
+    {#snippet titlebarExtra()}
+      <button
+        type="button"
+        class="dlg-btn small"
+        onclick={() => void ide.fetchPruneRepo()}
+        title="Fetch all remotes and prune deleted branches"
+      >
+        Fetch and Prune
+      </button>
+    {/snippet}
+
+    <div class="table">
+      <div class="thead">
+        <span>Name</span>
+        <span>URL</span>
+        <span></span>
+      </div>
+      {#if ide.gitRemotes.length === 0}
+        <div class="dlg-empty">
+          No remotes yet. Add one below, usually named <code>origin</code>.
         </div>
-        <div class="hdr-acts">
+      {:else}
+        {#each ide.gitRemotes as r (r.name)}
+          <div class="trow" class:editing={editingName === r.name}>
+            {#if editingName === r.name}
+              <input class="dlg-input" bind:value={editNewName} placeholder="origin" />
+              <input
+                class="dlg-input mono"
+                bind:value={editURL}
+                placeholder="git@github.com:owner/repo.git"
+              />
+              <span class="acts">
+                <button
+                  type="button"
+                  class="dlg-btn small primary"
+                  onclick={() => void saveEdit(r.name)}
+                >
+                  Save
+                </button>
+                <button type="button" class="dlg-btn small" onclick={() => (editingName = null)}>
+                  Cancel
+                </button>
+              </span>
+            {:else}
+              <span class="name">{r.name}</span>
+              <span class="url" title={r.fetchUrl}>{r.fetchUrl}</span>
+              <span class="acts">
+                <button
+                  type="button"
+                  class="dlg-btn small"
+                  onclick={() => startEdit(r.name, r.fetchUrl)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  class="dlg-btn small"
+                  onclick={() => void ide.removeRemote(r.name)}
+                >
+                  Remove
+                </button>
+              </span>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+    </div>
+
+    <div class="add">
+      <div class="dlg-section">Add remote</div>
+      <div class="trow add-row">
+        <input
+          class="dlg-input"
+          bind:value={newName}
+          placeholder="Name"
+          onkeydown={(e) => {
+            if (e.key === "Enter") void submitAdd();
+          }}
+        />
+        <input
+          class="dlg-input mono"
+          bind:value={newURL}
+          placeholder="https://github.com/owner/repo.git"
+          onkeydown={(e) => {
+            if (e.key === "Enter") void submitAdd();
+          }}
+        />
+        <span class="acts">
           <button
             type="button"
-            class="btn"
-            onclick={() => void ide.fetchPruneRepo()}
-            title="Fetch all remotes and prune deleted branches"
+            class="dlg-btn small primary"
+            disabled={!newName.trim() || !newURL.trim()}
+            onclick={() => void submitAdd()}
           >
-            Fetch &amp; Prune
+            Add
           </button>
-          <button type="button" class="hdr-btn" onclick={close}>✕</button>
-        </div>
-      </div>
-
-      <div class="body">
-        {#if ide.gitRemotes.length === 0}
-          <div class="empty">
-            No remotes configured yet. Add one below (e.g. <code>origin</code>).
-          </div>
-        {:else}
-          <div class="remote-list">
-            {#each ide.gitRemotes as r (r.name)}
-              <div class="remote-row">
-                {#if editingName === r.name}
-                  <input class="in-name" bind:value={editNewName} placeholder="origin" />
-                  <input
-                    class="in-url"
-                    bind:value={editURL}
-                    placeholder="git@github.com:user/repo.git"
-                  />
-                  <button type="button" class="btn primary" onclick={() => void saveEdit(r.name)}>
-                    Save
-                  </button>
-                  <button type="button" class="btn" onclick={() => (editingName = null)}>
-                    Cancel
-                  </button>
-                {:else}
-                  <span class="r-name">{r.name}</span>
-                  <span class="r-url" title={r.fetchUrl}>{r.fetchUrl}</span>
-                  <div class="r-acts">
-                    <button type="button" class="btn" onclick={() => startEdit(r.name, r.fetchUrl)}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      class="btn danger"
-                      onclick={() => void ide.removeRemote(r.name)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
-
-        <div class="add-box">
-          <div class="add-title">Add Remote</div>
-          <div class="add-row">
-            <input
-              class="in-name"
-              bind:value={newName}
-              placeholder="upstream"
-              onkeydown={(e) => {
-                if (e.key === "Enter") void submitAdd();
-              }}
-            />
-            <input
-              class="in-url"
-              bind:value={newURL}
-              placeholder="https://github.com/owner/repo.git or git@github.com:owner/repo.git"
-              onkeydown={(e) => {
-                if (e.key === "Enter") void submitAdd();
-              }}
-            />
-            <button
-              type="button"
-              class="btn primary"
-              disabled={!newName.trim() || !newURL.trim()}
-              onclick={() => void submitAdd()}
-            >
-              Add
-            </button>
-          </div>
-        </div>
+        </span>
       </div>
     </div>
-  </div>
+
+    {#snippet footer()}
+      <button type="button" class="dlg-btn" onclick={close}>Done</button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.58);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 900;
-  }
-  .modal-card {
-    width: min(680px, 92vw);
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
-    overflow: hidden;
-  }
-  .modal-hdr {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 14px;
-    background: var(--bg-surface);
-    border-bottom: 1px solid var(--border);
-  }
-  .hdr-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    font-size: 13px;
-    color: var(--text-primary);
-  }
-  .hdr-cnt {
-    font-size: 11px;
-    padding: 0 6px;
-    border-radius: 9px;
-    background: var(--bg-elevated);
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-  }
-  .hdr-acts {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .hdr-btn {
-    width: 24px;
-    height: 24px;
-    border-radius: 4px;
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-  .hdr-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-  .body {
-    padding: 12px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .empty {
-    padding: 18px;
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .remote-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .remote-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 10px;
+  .table {
+    margin: 12px 16px 0;
+    border: 1px solid var(--border-strong);
     border-radius: 5px;
-    background: var(--bg-editor);
-    border: 1px solid var(--border);
+    overflow: hidden;
+    background: var(--bg-input);
   }
-  .r-name {
-    font-family: var(--font-mono);
-    font-size: 12px;
+
+  .thead,
+  .trow {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr) 150px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+  }
+
+  .thead {
+    height: 24px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-strong);
+    font-size: 11px;
     font-weight: 600;
-    color: var(--accent-text);
-    min-width: 84px;
+    color: var(--text-secondary);
   }
-  .r-url {
-    flex: 1;
-    min-width: 0;
+
+  .trow {
+    min-height: 32px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .trow:last-child {
+    border-bottom: none;
+  }
+
+  .trow:hover:not(.editing) {
+    background: var(--bg-hover);
+  }
+
+  .name {
+    font-weight: 600;
+  }
+
+  .url {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-secondary);
+    -webkit-user-select: text;
+    user-select: text;
   }
-  .r-acts {
+
+  .acts {
     display: flex;
-    gap: 5px;
+    justify-content: flex-end;
+    gap: 6px;
   }
-  .add-box {
-    border-top: 1px solid var(--border);
-    padding-top: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+
+  .add {
+    padding: 4px 16px 14px;
   }
-  .add-title {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    color: var(--text-muted);
-  }
+
   .add-row {
-    display: flex;
-    gap: 8px;
+    padding: 0;
   }
-  .in-name {
-    width: 110px;
-    height: 28px;
-    padding: 0 8px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg-editor);
-    color: var(--text-primary);
+
+  .add-row:hover {
+    background: none;
+  }
+
+  code {
     font-family: var(--font-mono);
-    font-size: 12px;
-  }
-  .in-url {
-    flex: 1;
-    height: 28px;
-    padding: 0 8px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg-editor);
-    color: var(--text-primary);
-    font-family: var(--font-mono);
-    font-size: 12px;
-  }
-  .btn {
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .btn:hover:not(:disabled) {
-    background: var(--bg-elevated);
-  }
-  .btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-  }
-  .btn.danger {
-    color: #eb5c66;
-    border-color: rgba(235, 92, 102, 0.35);
+    font-size: 11px;
   }
 </style>

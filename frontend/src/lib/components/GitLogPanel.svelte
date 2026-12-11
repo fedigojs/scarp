@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { draggable } from "../actions/draggable";
+  import Dialog from "../ui/Dialog.svelte";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
@@ -1811,67 +1811,53 @@
 {/if}
 
 {#if promptModal}
-  <div class="pm-backdrop" role="presentation" onclick={() => (promptModal = null)}>
-    <div
-      use:draggable={{ handle: ".pm-title" }}
-      class="pm-modal"
-      role="dialog"
-      tabindex="-1"
-      onclick={(e) => e.stopPropagation()}
+  <Dialog
+    title={promptModal.title}
+    width={420}
+    onclose={() => (promptModal = null)}
+    onsubmit={submitPrompt}
+  >
+    <input
+      bind:this={promptInputEl}
+      bind:value={promptValue}
+      class="dlg-input mono"
+      placeholder={promptModal.placeholder}
       onkeydown={(e) => {
-        if (e.key === "Escape") promptModal = null;
+        if (e.key === "Enter") submitPrompt();
       }}
-    >
-      <div class="pm-title">{promptModal.title}</div>
-      <input
-        bind:this={promptInputEl}
-        bind:value={promptValue}
-        placeholder={promptModal.placeholder}
-        onkeydown={(e) => {
-          if (e.key === "Enter") submitPrompt();
-          if (e.key === "Escape") promptModal = null;
-        }}
-      />
-      <div class="pm-btns">
-        <button type="button" class="pm-btn" onclick={() => (promptModal = null)}>Cancel</button>
-        <button type="button" class="pm-btn primary" onclick={submitPrompt}>
-          {promptModal.submitLabel}
-        </button>
-      </div>
-    </div>
-  </div>
+    />
+    {#snippet footer()}
+      <button type="button" class="dlg-btn" onclick={() => (promptModal = null)}>Cancel</button>
+      <button type="button" class="dlg-btn primary" onclick={submitPrompt}>
+        {promptModal?.submitLabel}
+      </button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 {#if confirmModal}
-  <div class="pm-backdrop" role="presentation" onclick={() => (confirmModal = null)}>
-    <div
-      use:draggable={{ handle: ".pm-title" }}
-      class="pm-modal"
-      role="dialog"
-      tabindex="-1"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => {
-        if (e.key === "Escape") confirmModal = null;
-      }}
-    >
-      <div class="pm-title">{confirmModal.title}</div>
-      <div class="pm-msg">{confirmModal.message}</div>
-      <div class="pm-btns">
-        <button type="button" class="pm-btn" onclick={() => (confirmModal = null)}>Cancel</button>
-        <button
-          type="button"
-          class="pm-btn danger"
-          onclick={() => {
-            const fn = confirmModal?.onConfirm;
-            confirmModal = null;
-            fn?.();
-          }}
-        >
-          {confirmModal.confirmLabel}
-        </button>
-      </div>
-    </div>
-  </div>
+  <Dialog
+    title={confirmModal.title}
+    width={420}
+    role="alertdialog"
+    onclose={() => (confirmModal = null)}
+  >
+    <div class="pm-msg">{confirmModal.message}</div>
+    {#snippet footer()}
+      <button type="button" class="dlg-btn" onclick={() => (confirmModal = null)}>Cancel</button>
+      <button
+        type="button"
+        class="dlg-btn danger"
+        onclick={() => {
+          const fn = confirmModal?.onConfirm;
+          confirmModal = null;
+          fn?.();
+        }}
+      >
+        {confirmModal?.confirmLabel}
+      </button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
@@ -2577,74 +2563,6 @@
   }
 
   /* Clean inline prompt modal */
-  .pm-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--backdrop);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 220;
-  }
-
-  .pm-modal {
-    width: min(420px, 90vw);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    border-radius: 5px;
-    box-shadow: 0 18px 46px var(--shadow-color);
-    padding: 12px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .pm-title {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .pm-modal input {
-    height: 28px;
-    padding: 0 8px;
-    background: var(--bg-editor);
-    border: 1px solid var(--border-strong);
-    border-radius: 3px;
-    font-size: 12px;
-    color: var(--text-primary);
-    outline: none;
-    -webkit-user-select: text;
-    user-select: text;
-  }
-
-  .pm-modal input:focus {
-    border-color: var(--accent);
-  }
-
-  .pm-btns {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .pm-btn {
-    height: 25px;
-    padding: 0 11px;
-    border-radius: 3px;
-    font-size: 11.5px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-strong);
-    color: var(--text-primary);
-  }
-
-  .pm-btn.primary {
-    background: var(--accent-fill);
-    border-color: transparent;
-    color: var(--on-accent);
-    font-weight: 600;
-  }
-
   .ci-dot {
     width: 15px;
     height: 15px;
@@ -2759,13 +2677,5 @@
     font-size: 12px;
     line-height: 1.45;
     color: var(--text-secondary);
-  }
-  .pm-btn.danger {
-    background: #c93b45;
-    border-color: #c93b45;
-    color: #fff;
-  }
-  .pm-btn.danger:hover {
-    filter: brightness(1.08);
   }
 </style>

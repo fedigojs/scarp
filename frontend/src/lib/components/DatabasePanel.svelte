@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { draggable } from "../actions/draggable";
+  import Dialog from "../ui/Dialog.svelte";
   import { onDestroy, onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Compartment, EditorState } from "@codemirror/state";
@@ -626,103 +626,151 @@
   </section>
 
   {#if dialog}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="backdrop" onclick={() => (dialog = null)}>
-      <div
-        use:draggable={{ handle: ".d-title" }}
-        class="dialog"
-        role="dialog"
-        tabindex="-1"
-        aria-label="Database connection"
-        onclick={(e) => e.stopPropagation()}
-        onkeydown={(e) => {
-          if (e.key === "Escape") dialog = null;
-        }}
-      >
-        <div class="d-title">{dialog.id ? "Edit connection" : "New connection"}</div>
-        <div class="seg">
-          {#each [["postgres", "PostgreSQL"], ["mysql", "MySQL / MariaDB"], ["sqlite", "SQLite"]] as [d, label] (d)}
+    <Dialog
+      title={dialog.id ? "Edit Connection" : "New Connection"}
+      width={560}
+      closeOnBackdrop={false}
+      onclose={() => (dialog = null)}
+      onsubmit={() => void saveDialog()}
+    >
+      {#snippet titlebarExtra()}
+        <div class="dlg-segmented" role="tablist">
+          {#each [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"]] as [d, label] (d)}
             <button
               type="button"
-              class:active={dialog.driver === d}
+              role="tab"
+              aria-selected={dialog?.driver === d}
+              class:active={dialog?.driver === d}
               onclick={() => setDriver(d as Driver)}
             >
               {label}
             </button>
           {/each}
         </div>
-        <div class="form">
-          <label>Name <input bind:value={dialog.name} placeholder="optional" /></label>
-          {#if dialog.driver === "sqlite"}
-            <label class="wide">
-              Database file <input
-                bind:value={dialog.file}
-                placeholder="/Users/me/project/app.db"
+      {/snippet}
+
+      <div class="dlg-form">
+        <label class="dlg-label" for="db-name">Name</label>
+        <div class="dlg-field">
+          <input id="db-name" class="dlg-input" bind:value={dialog.name} placeholder="Optional" />
+        </div>
+        {#if dialog.driver === "sqlite"}
+          <label class="dlg-label" for="db-file">Database file</label>
+          <div class="dlg-field">
+            <input
+              id="db-file"
+              class="dlg-input mono"
+              bind:value={dialog.file}
+              placeholder="/path/to/app.db"
+              spellcheck="false"
+            />
+          </div>
+        {:else}
+          <label class="dlg-label" for="db-host">Host</label>
+          <div class="dlg-field">
+            <div class="host-row">
+              <input
+                id="db-host"
+                class="dlg-input mono"
+                bind:value={dialog.host}
                 spellcheck="false"
               />
-            </label>
-          {:else}
-            <label>Host <input bind:value={dialog.host} spellcheck="false" /></label>
-            <label class="narrow">Port <input type="number" bind:value={dialog.port} /></label>
-            <label>
-              User <input bind:value={dialog.user} spellcheck="false" autocomplete="off" />
-            </label>
-            <label>
-              Password
+              <span class="port-lbl">Port</span>
               <input
-                type="password"
-                bind:value={dialog.password}
-                placeholder={dialog.hasPassword ? "•••••• (unchanged)" : ""}
-                autocomplete="off"
+                class="dlg-input mono port"
+                type="number"
+                bind:value={dialog.port}
+                aria-label="Port"
               />
-            </label>
-            <label>Database <input bind:value={dialog.database} spellcheck="false" /></label>
-            <label>
-              SSL
-              <select bind:value={dialog.sslMode}>
-                {#if dialog.driver === "postgres"}
-                  {#each ["disable", "prefer", "require", "verify-ca", "verify-full"] as m (m)}<option
-                      value={m}
-                    >
-                      {m}
-                    </option>{/each}
-                {:else}
-                  {#each ["false", "preferred", "true", "skip-verify"] as m (m)}<option value={m}>
-                      {m}
-                    </option>{/each}
-                {/if}
-              </select>
-            </label>
-          {/if}
-          <label class="chk wide">
-            <input type="checkbox" bind:checked={dialog.readOnly} /> Read-only (recommended for production):
-            every statement runs in a read-only transaction
-          </label>
-        </div>
-        {#if dialogMsg}
-          <div class="msg" class:ok={dialogMsg.ok} class:bad={!dialogMsg.ok}>{dialogMsg.text}</div>
+            </div>
+          </div>
+          <label class="dlg-label" for="db-user">User</label>
+          <div class="dlg-field">
+            <input
+              id="db-user"
+              class="dlg-input"
+              bind:value={dialog.user}
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </div>
+          <label class="dlg-label" for="db-pass">Password</label>
+          <div class="dlg-field">
+            <input
+              id="db-pass"
+              class="dlg-input"
+              type="password"
+              bind:value={dialog.password}
+              placeholder={dialog.hasPassword ? "Unchanged" : ""}
+              autocomplete="off"
+            />
+          </div>
+          <label class="dlg-label" for="db-database">Database</label>
+          <div class="dlg-field">
+            <input
+              id="db-database"
+              class="dlg-input mono"
+              bind:value={dialog.database}
+              spellcheck="false"
+            />
+          </div>
+          <label class="dlg-label" for="db-ssl">SSL mode</label>
+          <div class="dlg-field">
+            <select id="db-ssl" class="dlg-select" bind:value={dialog.sslMode}>
+              {#if dialog.driver === "postgres"}
+                {#each ["disable", "prefer", "require", "verify-ca", "verify-full"] as m (m)}
+                  <option value={m}>{m}</option>
+                {/each}
+              {:else}
+                {#each ["false", "preferred", "true", "skip-verify"] as m (m)}
+                  <option value={m}>{m}</option>
+                {/each}
+              {/if}
+            </select>
+          </div>
         {/if}
-        <div class="d-hint">
-          Passwords are stored only on this Mac in Scarp's config folder (readable by you alone) and
-          never sent to the UI.
-        </div>
-        <div class="d-acts">
-          <button type="button" class="btn" disabled={dialogBusy} onclick={() => void testDialog()}>
-            Test connection
-          </button>
-          <span class="spacer"></span>
-          <button type="button" class="btn" onclick={() => (dialog = null)}>Cancel</button>
-          <button
-            type="button"
-            class="btn primary"
-            disabled={dialogBusy}
-            onclick={() => void saveDialog()}
-          >
-            Save
-          </button>
+        <span class="dlg-label"></span>
+        <div class="dlg-field">
+          <label class="dlg-check">
+            <input type="checkbox" bind:checked={dialog.readOnly} /> Read-only
+          </label>
+          <span class="dlg-hint">
+            Every statement runs in a read-only transaction. Recommended for production.
+          </span>
         </div>
       </div>
-    </div>
+      {#if dialogMsg}
+        <div class="msg" class:ok={dialogMsg.ok} class:bad={!dialogMsg.ok}>{dialogMsg.text}</div>
+      {/if}
+
+      {#snippet footerStart()}
+        <button
+          type="button"
+          class="dlg-btn"
+          disabled={dialogBusy}
+          onclick={() => void testDialog()}
+        >
+          Test Connection
+        </button>
+        <span
+          class="secure-note"
+          title="Passwords stay in Scarp's config folder, readable only by you, and are never sent to the UI."
+        >
+          Password is stored locally
+        </span>
+      {/snippet}
+      {#snippet footer()}
+        <button type="button" class="dlg-btn" onclick={() => (dialog = null)}>Cancel</button>
+        <button
+          type="button"
+          class="dlg-btn primary"
+          disabled={dialogBusy}
+          onclick={() => void saveDialog()}
+        >
+          Save
+        </button>
+      {/snippet}
+    </Dialog>
   {/if}
 </div>
 
@@ -819,7 +867,7 @@
     color: var(--text-primary);
   }
   .mini.danger {
-    color: #f2777a;
+    color: var(--red);
   }
   .caret {
     width: 10px;
@@ -886,8 +934,6 @@
     flex-direction: column;
   }
   .toolbar select,
-  .dialog select,
-  .dialog input:not([type="checkbox"]),
   .filter {
     background: var(--bg-editor);
     color: var(--text-primary);
@@ -932,7 +978,7 @@
     flex: 1;
   }
   .ok {
-    color: #61c97c;
+    color: var(--green);
     font-weight: 600;
   }
   .warn {
@@ -994,7 +1040,7 @@
   .error {
     margin: 0;
     padding: 10px 12px;
-    color: #f2777a;
+    color: var(--red);
     font-family: var(--font-mono);
     white-space: pre-wrap;
     user-select: text;
@@ -1008,7 +1054,7 @@
     color: var(--text-muted);
   }
   .err {
-    color: #f2777a;
+    color: var(--red);
   }
   .icon {
     border: none;
@@ -1040,11 +1086,11 @@
     cursor: default;
   }
   .btn.run {
-    color: #61c97c;
+    color: var(--green);
     font-weight: 600;
   }
   .btn.danger {
-    color: #f2777a;
+    color: var(--red);
   }
   .btn.primary {
     background: var(--accent);
@@ -1064,72 +1110,24 @@
       transform: rotate(360deg);
     }
   }
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
+  .host-row {
     display: flex;
     align-items: center;
-    justify-content: center;
-    z-index: 900;
+    gap: 8px;
   }
-  .dialog {
-    width: min(560px, 92vw);
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
-    padding: 14px 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    outline: none;
-  }
-  .d-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-bright);
-  }
-  .seg {
-    display: flex;
-    gap: 2px;
-  }
-  .seg button {
-    border: 1px solid var(--border-subtle);
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    padding: 4px 10px;
-    cursor: pointer;
-    border-radius: 4px;
-  }
-  .seg button.active {
-    background: var(--bg-active);
-    color: var(--text-bright);
-    border-color: var(--accent);
-  }
-  .form {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 12px;
-  }
-  .form label {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
+  .port-lbl {
     color: var(--text-secondary);
   }
-  .form label.wide,
-  .form label.chk {
-    grid-column: 1 / -1;
+  .port {
+    width: 80px;
+    flex-shrink: 0;
   }
-  .form label.chk {
-    flex-direction: row;
-    align-items: flex-start;
-    gap: 6px;
-    line-height: 1.4;
+  .secure-note {
+    font-size: 11px;
+    color: var(--text-muted);
   }
   .msg {
+    margin-top: 12px;
     padding: 6px 8px;
     border-radius: 4px;
     font-family: var(--font-mono);
@@ -1137,19 +1135,11 @@
     word-break: break-word;
   }
   .msg.ok {
-    color: #61c97c;
+    color: var(--green);
     background: rgba(97, 201, 124, 0.1);
   }
   .msg.bad {
-    color: #f2777a;
+    color: var(--red);
     background: rgba(242, 119, 122, 0.1);
-  }
-  .d-hint {
-    color: var(--text-muted);
-    font-size: 11px;
-  }
-  .d-acts {
-    display: flex;
-    gap: 8px;
   }
 </style>

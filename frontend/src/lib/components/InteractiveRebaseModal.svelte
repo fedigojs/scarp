@@ -452,7 +452,7 @@
     }}
   >
     <div
-      use:draggable
+      use:draggable={{ handle: ".dlg-titlebar" }}
       class="modal"
       role="dialog"
       aria-label="Rebasing Commits"
@@ -463,17 +463,24 @@
       }}
       onkeydown={handleModalKeydown}
     >
-      <!-- Centered Modal Header -->
-      <div class="header">
-        <div class="header-spacer"></div>
-        <h3>Rebasing Commits</h3>
+      <div class="dlg-titlebar">
+        <span class="dlg-title">Interactive Rebase</span>
+        <span class="dlg-subtitle"></span>
         <button
           type="button"
-          class="close"
+          class="dlg-close"
+          aria-label="Close"
           title="Close (Esc)"
           onclick={() => ide.closeInteractiveRebase()}
         >
-          ×
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path
+              d="M1 1l8 8M9 1L1 9"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+            />
+          </svg>
         </button>
       </div>
 
@@ -888,12 +895,12 @@
           {/if}
         </div>
         <div class="btns">
-          <button type="button" class="btn cancel" onclick={() => ide.closeInteractiveRebase()}>
+          <button type="button" class="dlg-btn" onclick={() => ide.closeInteractiveRebase()}>
             Cancel
           </button>
           <button
             type="button"
-            class="btn primary"
+            class="dlg-btn primary"
             disabled={!!validationError || ide.gitBusy}
             onclick={() => void runRebase()}
           >
@@ -921,46 +928,13 @@
     height: min(600px, 82vh);
     display: flex;
     flex-direction: column;
-    background: var(--bg-elevated);
+    background: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
-    box-shadow: 0 26px 70px var(--shadow-color);
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.55),
+      0 18px 48px var(--shadow-color);
     overflow: hidden;
-  }
-
-  .header {
-    height: 32px;
-    padding: 0 10px;
-    display: grid;
-    grid-template-columns: 24px 1fr 24px;
-    align-items: center;
-    background: var(--bg-hover);
-    border-bottom: 1px solid var(--border-strong);
-    flex-shrink: 0;
-  }
-
-  .header h3 {
-    margin: 0;
-    text-align: center;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .close {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    font-size: 15px;
-    color: var(--text-muted);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .close:hover {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-    color: var(--text-primary);
   }
 
   .body {
@@ -968,7 +942,7 @@
     min-height: 0;
     display: flex;
     overflow: hidden;
-    background: var(--bg-elevated);
+    background: var(--bg-panel);
   }
 
   /* Left Pane */
@@ -1352,8 +1326,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    background: var(--bg-hover);
-    border-top: 1px solid var(--border-strong);
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
 
@@ -1378,37 +1352,5 @@
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
-  }
-
-  .btn {
-    height: 27px;
-    padding: 0 14px;
-    border-radius: 4px;
-    font-size: 12px;
-  }
-
-  .btn.cancel {
-    background: var(--bg-active);
-    border: 1px solid var(--border-strong);
-    color: var(--text-primary);
-  }
-
-  .btn.cancel:hover {
-    background: var(--border-strong);
-  }
-
-  .btn.primary {
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    font-weight: 500;
-  }
-
-  .btn.primary:hover:not(:disabled) {
-    background: var(--accent-fill);
-  }
-
-  .btn:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
 </style>
