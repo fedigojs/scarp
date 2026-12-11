@@ -23,6 +23,20 @@
     return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
   });
 
+  function cycleIndent() {
+    const s = ide.settings;
+    if (s.insertSpaces && s.tabSize === 2) {
+      void ide.saveSettings({ insertSpaces: true, tabSize: 4 });
+      ide.notify("Indentation: Spaces: 4");
+    } else if (s.insertSpaces && s.tabSize === 4) {
+      void ide.saveSettings({ insertSpaces: false, tabSize: 4 });
+      ide.notify("Indentation: Tabs: 4");
+    } else {
+      void ide.saveSettings({ insertSpaces: true, tabSize: 2 });
+      ide.notify("Indentation: Spaces: 2");
+    }
+  }
+
   onMount(() => {
     void ide.refreshResourceUsage(true);
     const timer = setInterval(() => {
@@ -174,12 +188,36 @@
         </span>
         <span class="sep"></span>
       {/if}
-      <span class="status-item mono">
+      <button
+        type="button"
+        class="status-item git-chip mono"
+        title="Go to Line (Cmd+L)"
+        onclick={() => ide.openGoToLine()}
+      >
         Ln {cursor.line}, Col {cursor.col}
         {#if cursor.selectedChars > 0}
           <span class="muted">({cursor.selectedChars})</span>
         {/if}
-      </span>
+      </button>
+      <span class="sep"></span>
+      <button
+        type="button"
+        class="status-item git-chip mono"
+        title="Click to cycle indentation (Spaces: 2 / Spaces: 4 / Tabs: 4)"
+        onclick={cycleIndent}
+      >
+        {ide.settings.insertSpaces ? `Spaces: ${ide.settings.tabSize}` : `Tabs: ${ide.settings.tabSize}`}
+      </button>
+      <span class="sep"></span>
+      <button
+        type="button"
+        class="status-item git-chip mono"
+        class:lsp-on={ide.settings.wordWrap}
+        title="Toggle Word Wrap"
+        onclick={() => void ide.saveSettings({ wordWrap: !ide.settings.wordWrap })}
+      >
+        {ide.settings.wordWrap ? "Wrap: On" : "Wrap"}
+      </button>
       <span class="sep"></span>
       <span class="status-item">
         <span class="lang-dot" style:background={langMeta?.color}></span>
@@ -187,8 +225,6 @@
       </span>
       <span class="sep"></span>
       <span class="status-item">UTF-8</span>
-      <span class="sep"></span>
-      <span class="status-item">LF</span>
     {:else}
       <span class="status-item muted mono">scarp 1.0</span>
     {/if}

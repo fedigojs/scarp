@@ -228,15 +228,18 @@ export interface PendingTerminalCmd {
 
 function inferLanguageFromName(fileName: string): string {
   const lower = fileName.toLowerCase();
-  if (lower === "dockerfile" || lower.startsWith("dockerfile.")) return "dockerfile";
+  if (lower === "dockerfile" || lower.startsWith("dockerfile.") || lower.endsWith(".dockerfile")) return "dockerfile";
   if (lower === "makefile" || lower === "gnumakefile") return "makefile";
+  if (lower === "nginx.conf" || lower.endsWith(".conf")) return "nginx";
+  if (lower === ".env" || lower.startsWith(".env.") || lower.endsWith(".env") || lower.endsWith(".ini") || lower.endsWith(".cfg") || lower.endsWith(".properties") || lower.endsWith(".service") || lower === ".gitignore" || lower === ".dockerignore") return "properties";
   if (lower.endsWith(".go") || lower === "go.mod") return "go";
   if (lower.endsWith(".tsx")) return "tsx";
   if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) return "typescript";
   if (lower.endsWith(".jsx")) return "jsx";
   if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return "javascript";
   if (lower.endsWith(".svelte")) return "svelte";
-  if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xml")) return "html";
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+  if (lower.endsWith(".xml") || lower.endsWith(".svg") || lower.endsWith(".plist")) return "xml";
   if (lower.endsWith(".css") || lower.endsWith(".scss") || lower.endsWith(".less")) return "css";
   if (lower.endsWith(".json") || lower.endsWith(".jsonc")) return "json";
   if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "markdown";
@@ -245,7 +248,8 @@ function inferLanguageFromName(fileName: string): string {
   if (lower.endsWith(".yml") || lower.endsWith(".yaml")) return "yaml";
   if (lower.endsWith(".sql")) return "sql";
   if (lower.endsWith(".toml")) return "toml";
-  if (lower.endsWith(".sh") || lower.endsWith(".bash") || lower.endsWith(".zsh") || lower.endsWith(".env")) return "shell";
+  if (lower.endsWith(".sh") || lower.endsWith(".bash") || lower.endsWith(".zsh")) return "shell";
+  if (lower.endsWith(".diff") || lower.endsWith(".patch")) return "diff";
   return "plaintext";
 }
 
@@ -1597,6 +1601,37 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || !project.activeTabId) return;
     await this.saveTab(project, project.activeTabId, false);
+  }
+
+  async formatActiveTab() {
+    const project = this.activeProject;
+    const tab = this.activeTab;
+    if (!project || !tab || tab.isBinary) return;
+    try {
+      const res = await WorkspaceService.FormatContent(
+        project.info.root,
+        tab.id,
+        tab.language,
+        tab.content
+      );
+      if (!res) return;
+      if (res.changed) {
+        tab.content = res.content;
+        tab.dirty = tab.content !== tab.savedContent;
+        tab.version += 1;
+        tab.docRev += 1;
+        this.notify(`Formatted ${tab.name} (${res.formatter})`);
+      } else {
+        this.notify(`Already formatted (${res.formatter})`);
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "warning",
+        title: "Format File",
+        body: this.cleanErr(err),
+        group: "Editor",
+      });
+    }
   }
 
   private async saveTab(project: ProjectSession, tabId: string, silent = false) {

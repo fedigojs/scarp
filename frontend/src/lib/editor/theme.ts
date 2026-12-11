@@ -94,6 +94,29 @@ const scarpEditorTheme = EditorView.theme(
       gap: "6px",
       fontFamily: "var(--font-ui)",
       fontSize: "12px",
+      backgroundColor: "#181b21",
+    },
+    ".cm-panel.cm-search label": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "4px",
+      color: "#9aa6c1",
+      fontSize: "11px",
+      cursor: "pointer",
+    },
+    ".cm-panel.cm-search button[name='close']": {
+      color: "#838c9e",
+      fontSize: "15px",
+      lineHeight: "1",
+      padding: "2px 6px",
+      borderRadius: "3px",
+      backgroundColor: "transparent",
+      border: "none",
+      cursor: "pointer",
+    },
+    ".cm-panel.cm-search button[name='close']:hover": {
+      backgroundColor: "rgba(255, 255, 255, 0.08)",
+      color: "#edf1f8",
     },
     ".cm-textfield": {
       backgroundColor: "#0e1013",
@@ -102,21 +125,61 @@ const scarpEditorTheme = EditorView.theme(
       color: "#d8dde8",
       padding: "3px 7px",
       outline: "none",
+      fontFamily: "var(--font-mono)",
+      fontSize: "11.5px",
     },
     ".cm-textfield:focus": {
       borderColor: "#4e8ef7",
     },
     ".cm-button": {
       backgroundImage: "none",
-      backgroundColor: "#1d2129",
-      border: "1px solid #303644",
+      backgroundColor: "#222630",
+      border: "1px solid #353c4c",
       borderRadius: "3px",
       color: "#d8dde8",
-      padding: "3px 8px",
+      padding: "2px 8px",
+      fontSize: "11px",
       cursor: "pointer",
     },
     ".cm-button:hover": {
-      backgroundColor: "#272c38",
+      backgroundColor: "#2d3340",
+    },
+    /* Subtle vertical indent guides for Python / YAML / Go / TS */
+    ".cm-line.cm-scarp-ig": {
+      backgroundImage:
+        "repeating-linear-gradient(to right, rgba(255, 255, 255, 0.065) 0 1px, transparent 1px var(--ig-step, 2ch))",
+      backgroundSize: "var(--ig-width, 0ch) 100%",
+      backgroundPosition: "6px 0",
+      backgroundRepeat: "no-repeat",
+    },
+    /* Dark autocomplete popup in PyCharm style */
+    ".cm-tooltip": {
+      backgroundColor: "#1d2027",
+      border: "1px solid #343b4a",
+      borderRadius: "5px",
+      boxShadow: "0 12px 32px rgba(0, 0, 0, 0.55)",
+      color: "#d8dde8",
+    },
+    ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+      fontFamily: "var(--font-mono)",
+      fontSize: "11.5px",
+      maxHeight: "260px",
+    },
+    ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
+      padding: "3px 8px",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "12px",
+    },
+    ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+      backgroundColor: "#2b4269",
+      color: "#ffffff",
+    },
+    ".cm-completionDetail": {
+      color: "#838c9e",
+      fontStyle: "normal",
+      fontSize: "10.5px",
     },
     /* MergeView / Side-by-side Diff styling */
     ".cm-mergeView": {

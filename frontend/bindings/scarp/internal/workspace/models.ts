@@ -118,6 +118,15 @@ export interface FileEntry {
 }
 
 /**
+ * FormatResult holds formatted text and which formatter produced it.
+ */
+export interface FormatResult {
+    "content": string;
+    "formatter": string;
+    "changed": boolean;
+}
+
+/**
  * ProjectTabsState persists open editor tabs and the active tab per project root.
  */
 export interface ProjectTabsState {

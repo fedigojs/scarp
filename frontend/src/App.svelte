@@ -108,6 +108,9 @@
       case "goto-line":
         ide.openGoToLine();
         break;
+      case "format-file":
+        void ide.formatActiveTab();
+        break;
       case "file-structure":
         void ide.openFileStructure();
         break;
@@ -265,6 +268,9 @@
     } else if (!e.shiftKey && (e.code === "BracketRight" || key === "]")) {
       e.preventDefault();
       void ide.navigateForward();
+    } else if (key === "l" && e.altKey) {
+      e.preventDefault();
+      void ide.formatActiveTab();
     } else if (key === "l") {
       e.preventDefault();
       ide.openGoToLine();
@@ -646,6 +652,7 @@
                     content={ide.activeTab.content}
                     language={ide.activeTab.language}
                     version={ide.activeTab.version}
+                    docRev={ide.activeTab.docRev}
                     blameLines={ide.activeTabBlame}
                     blameEnabled={ide.blameEnabled}
                     gutterHunks={ide.activeTabGutter}
@@ -654,6 +661,7 @@
                     onBlameClick={(hash) => void ide.jumpToCommit(hash)}
                     onRevertGutterHunk={(patch) => void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
                     onOpenFileDiff={() => void ide.openWorkingDiff(ide.activeTab!.relPath, false)}
+                    onFormat={() => void ide.formatActiveTab()}
                     onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
                     onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
                     onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
@@ -683,10 +691,12 @@
                         content={sp.content}
                         language={sp.language}
                         version={sp.version}
+                        docRev={sp.docRev}
                         gutterHunks={ide.activeProject?.gutterByRelPath[sp.relPath] ?? []}
                         diagnostics={ide.activeProject?.diagnosticsByFile[sp.id] ?? []}
                         onRevertGutterHunk={(patch) => void ide.revertGutterHunk(sp.relPath, patch)}
                         onOpenFileDiff={() => void ide.openWorkingDiff(sp.relPath, false)}
+                        onFormat={() => void ide.formatActiveTab()}
                         onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
                         onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
                         onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}

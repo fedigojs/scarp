@@ -1073,8 +1073,18 @@ func DetectLanguage(filePath string) string {
 		return "makefile"
 	case "dockerfile":
 		return "dockerfile"
+	case "nginx.conf":
+		return "nginx"
 	case "taskfile.yml", "taskfile.yaml":
 		return "yaml"
+	case ".gitignore", ".dockerignore", ".editorconfig":
+		return "properties"
+	}
+	if strings.HasPrefix(base, "dockerfile.") || strings.HasSuffix(base, ".dockerfile") {
+		return "dockerfile"
+	}
+	if base == ".env" || strings.HasPrefix(base, ".env.") || strings.HasSuffix(base, ".env") {
+		return "properties"
 	}
 
 	switch strings.ToLower(filepath.Ext(filePath)) {
@@ -1092,6 +1102,8 @@ func DetectLanguage(filePath string) string {
 		return "svelte"
 	case ".html", ".htm":
 		return "html"
+	case ".xml", ".svg", ".plist":
+		return "xml"
 	case ".css", ".scss", ".less":
 		return "css"
 	case ".json", ".jsonc":
@@ -1110,6 +1122,12 @@ func DetectLanguage(filePath string) string {
 		return "shell"
 	case ".toml":
 		return "toml"
+	case ".conf":
+		return "nginx"
+	case ".ini", ".cfg", ".properties", ".service", ".timer":
+		return "properties"
+	case ".diff", ".patch":
+		return "diff"
 	default:
 		return "plaintext"
 	}

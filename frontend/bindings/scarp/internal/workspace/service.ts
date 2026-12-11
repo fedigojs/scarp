@@ -50,6 +50,18 @@ export function DeletePath(workspaceRoot: string, targetPath: string): $Cancella
 }
 
 /**
+ * FormatContent formats source code using the best available formatter for language:
+ * - JSON: built-in Go json.Indent (zero external dependencies)
+ * - Go: goimports -> gofmt
+ * - Python: ruff format -> black
+ * - JS/TS/JSX/TSX/CSS/HTML/YAML/Markdown/Svelte: project-local or global prettier
+ * - Rust: rustfmt
+ */
+export function FormatContent(workspaceRoot: string, filePath: string, language: string, content: string): $CancellablePromise<$models.FormatResult | null> {
+    return $Call.ByID(3161102465, workspaceRoot, filePath, language, content);
+}
+
+/**
  * GetDefaultFolder returns the current working directory if accessible.
  */
 export function GetDefaultFolder(): $CancellablePromise<string> {

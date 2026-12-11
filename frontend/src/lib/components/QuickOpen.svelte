@@ -166,6 +166,21 @@
         },
       },
       {
+        id: "act:format-file",
+        kind: "action",
+        title: "Format File",
+        subtitle: "Format active file (gofmt / ruff / black / prettier / json)",
+        shortcut: "⌥⌘L",
+        run: () => void ide.formatActiveTab(),
+      },
+      {
+        id: "act:toggle-wrap",
+        kind: "action",
+        title: "Toggle Word Wrap",
+        subtitle: "Soft-wrap long lines in editor",
+        run: () => void ide.saveSettings({ wordWrap: !ide.settings.wordWrap }),
+      },
+      {
         id: "act:split-right",
         kind: "action",
         title: "Split Editor Right",

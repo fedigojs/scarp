@@ -203,6 +203,11 @@ func buildMenu(app *application.App) *application.Menu {
 		app.Event.Emit(eventMenuCommand, "nav-forward")
 	})
 
+	codeMenu := menu.AddSubmenu("Code")
+	codeMenu.Add("Format File").SetAccelerator("CmdOrCtrl+Alt+L").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "format-file")
+	})
+
 	viewMenu := menu.AddSubmenu("View")
 	viewMenu.Add("Find in Project...").SetAccelerator("CmdOrCtrl+Shift+F").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "find-in-project")

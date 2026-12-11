@@ -18,10 +18,15 @@
     crosshairCursor,
   } from "@codemirror/view";
   import {
+    copyLineDown,
     defaultKeymap,
+    deleteLine,
     history,
     historyKeymap,
     indentWithTab,
+    moveLineDown,
+    moveLineUp,
+    toggleComment,
   } from "@codemirror/commands";
   import {
     bracketMatching,
@@ -34,14 +39,23 @@
     closeBrackets,
     closeBracketsKeymap,
     autocompletion,
+    completeAnyWord,
     completionKeymap,
     type CompletionContext,
     type CompletionResult,
   } from "@codemirror/autocomplete";
-  import { search, searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+  import {
+    search,
+    searchKeymap,
+    highlightSelectionMatches,
+    openSearchPanel,
+    selectNextOccurrence,
+  } from "@codemirror/search";
   import { lintGutter, setDiagnostics, type Diagnostic as CMDiagnostic } from "@codemirror/lint";
   import { scarpTheme } from "./theme";
-  import { getLanguageExtension } from "./languages";
+  import { getLanguageExtension, getLanguageMeta } from "./languages";
+  import { indentGuidesExtension } from "./indentGuides";
+  import ContextMenu, { type ContextMenuItem } from "../components/ContextMenu.svelte";
   import type { BlameLine, GutterHunk } from "../../../bindings/scarp/internal/git/models";
   import type { CompletionItem, Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
   import { ide, type EditorJump } from "../state/ide.svelte";
@@ -58,6 +72,7 @@
     content: string;
     language: string;
     version: number;
+    docRev?: number;
     blameLines?: BlameLine[];
     blameEnabled?: boolean;
     gutterHunks?: GutterHunk[];
@@ -66,6 +81,7 @@
     onBlameClick?: (hash: string) => void;
     onRevertGutterHunk?: (patch: string) => void;
     onOpenFileDiff?: () => void;
+    onFormat?: () => void;
     onLSPComplete?: (filePath: string, language: string, line0: number, char0: number) => Promise<CompletionItem[]>;
     onLSPHover?: (filePath: string, language: string, line0: number, char0: number) => Promise<string>;
     onLSPDefinition?: (filePath: string, language: string, line0: number, char0: number) => void;
@@ -79,6 +95,7 @@
     content,
     language,
     version,
+    docRev = 0,
     blameLines = [],
     blameEnabled = false,
     gutterHunks = [],
@@ -87,6 +104,7 @@
     onBlameClick,
     onRevertGutterHunk,
     onOpenFileDiff,
+    onFormat,
     onLSPComplete,
     onLSPHover,
     onLSPDefinition,
@@ -94,6 +112,8 @@
     onCursorChange,
     onSave,
   }: Props = $props();
+
+  let editorCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
   let hostEl: HTMLDivElement | undefined = $state();
   let view: EditorView | null = null;
@@ -346,31 +366,247 @@
 
   function createLSPCompletionSource(forTabId: string, lang: string) {
     return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
-      if (!onLSPComplete) return null;
       const word = ctx.matchBefore(/[\w$]+/);
-      if (!word && !ctx.explicit) {
-        // Also trigger on `.` or `::`
-        const prevChar = ctx.state.sliceDoc(Math.max(0, ctx.pos - 1), ctx.pos);
-        if (prevChar !== "." && prevChar !== ":") return null;
+      const prevChar = ctx.state.sliceDoc(Math.max(0, ctx.pos - 1), ctx.pos);
+      if (!word && !ctx.explicit && prevChar !== "." && prevChar !== ":") {
+        return null;
       }
 
-      const lineObj = ctx.state.doc.lineAt(ctx.pos);
-      const line0 = lineObj.number - 1;
-      const char0 = ctx.pos - lineObj.from;
+      // 1. Try live LSP completion first when available.
+      if (onLSPComplete) {
+        const lineObj = ctx.state.doc.lineAt(ctx.pos);
+        const line0 = lineObj.number - 1;
+        const char0 = ctx.pos - lineObj.from;
+        const items = await onLSPComplete(forTabId, lang, line0, char0);
+        if (items && items.length > 0) {
+          return {
+            from: word ? word.from : ctx.pos,
+            options: items.map((it) => ({
+              label: it.label,
+              type: it.kind || "text",
+              detail: it.detail || undefined,
+              apply: it.insertText || it.label,
+            })),
+          };
+        }
+      }
 
-      const items = await onLSPComplete(forTabId, lang, line0, char0);
-      if (!items || items.length === 0) return null;
+      // 2. Fallback: words from current file + fast background workspace symbol index (works even without LSP or on Remote SSH!).
+      if (!word || word.text.length < 2) {
+        return ctx.explicit ? completeAnyWord(ctx) : null;
+      }
+      const seen = new Set<string>();
+      const options: Array<{ label: string; type?: string; detail?: string }> = [];
 
-      return {
-        from: word ? word.from : ctx.pos,
-        options: items.map((it) => ({
-          label: it.label,
-          type: it.kind || "text",
-          detail: it.detail || undefined,
-          apply: it.insertText || it.label,
-        })),
-      };
+      const localWords = await completeAnyWord(ctx);
+      if (localWords) {
+        for (const opt of localWords.options) {
+          if (opt.label === word.text || seen.has(opt.label)) continue;
+          seen.add(opt.label);
+          options.push({ label: opt.label, type: "text" });
+        }
+      }
+
+      if (!ide.activeProject?.remoteHost) {
+        const syms = await ide.searchWorkspaceSymbols(word.text);
+        for (const sym of syms.slice(0, 20)) {
+          if (seen.has(sym.name)) continue;
+          seen.add(sym.name);
+          options.push({
+            label: sym.name,
+            type: sym.kind || "function",
+            detail: sym.relPath.split("/").pop(),
+          });
+        }
+      }
+
+      if (options.length === 0) return null;
+      return { from: word.from, options };
     };
+  }
+
+  function startNewLineBelow(v: EditorView): boolean {
+    const head = v.state.selection.main.head;
+    const line = v.state.doc.lineAt(head);
+    const indentMatch = line.text.match(/^[ \t]*/);
+    const indent = indentMatch ? indentMatch[0] : "";
+    const insertPos = line.to;
+    v.dispatch({
+      changes: { from: insertPos, to: insertPos, insert: "\n" + indent },
+      selection: { anchor: insertPos + 1 + indent.length },
+      scrollIntoView: true,
+    });
+    return true;
+  }
+
+  function toggleSelectionCase(v: EditorView): boolean {
+    const changes: Array<{ from: number; to: number; insert: string }> = [];
+    for (const r of v.state.selection.ranges) {
+      if (r.empty) continue;
+      const txt = v.state.sliceDoc(r.from, r.to);
+      const next = txt === txt.toUpperCase() ? txt.toLowerCase() : txt.toUpperCase();
+      changes.push({ from: r.from, to: r.to, insert: next });
+    }
+    if (changes.length === 0) return false;
+    v.dispatch({ changes });
+    return true;
+  }
+
+  function smartToggleComment(v: EditorView, lang: string): boolean {
+    if (toggleComment(v)) return true;
+    const token = getLanguageMeta(lang).lineComment;
+    if (!token) return false;
+
+    const sel = v.state.selection.main;
+    const firstLine = v.state.doc.lineAt(sel.from).number;
+    const lastLine = v.state.doc.lineAt(sel.to).number;
+    const lines = [];
+    for (let ln = firstLine; ln <= lastLine; ln++) {
+      lines.push(v.state.doc.line(ln));
+    }
+    const allCommented = lines.every((l) => l.text.trim() === "" || l.text.trimStart().startsWith(token));
+    const changes = lines
+      .filter((l) => l.text.trim() !== "")
+      .map((l) => {
+        const leading = l.text.length - l.text.trimStart().length;
+        if (allCommented) {
+          const rest = l.text.slice(leading);
+          const cut = rest.startsWith(token + " ") ? token.length + 1 : token.length;
+          return { from: l.from + leading, to: l.from + leading + cut, insert: "" };
+        }
+        return { from: l.from + leading, to: l.from + leading, insert: token + " " };
+      });
+    if (changes.length === 0) return false;
+    v.dispatch({ changes });
+    return true;
+  }
+
+  function openEditorContextMenu(e: MouseEvent, v: EditorView, forTabId: string, lang: string) {
+    e.preventDefault();
+    const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+    if (pos !== null) {
+      const sel = v.state.selection.main;
+      if (pos < sel.from || pos > sel.to) {
+        v.dispatch({ selection: { anchor: pos } });
+      }
+    }
+    const head = v.state.selection.main.head;
+    const lineObj = v.state.doc.lineAt(head);
+    const line0 = lineObj.number - 1;
+    const char0 = head - lineObj.from;
+    const activeTab = ide.tabs.find((t) => t.id === forTabId);
+    const isRemote = !!activeTab?.remoteHost;
+    const hasSelection = !v.state.selection.main.empty;
+
+    const items: ContextMenuItem[] = [
+      {
+        label: "Go to Declaration / Usages",
+        shortcut: "⌘B",
+        disabled: isRemote || !onLSPDefinition,
+        action: () => onLSPDefinition?.(forTabId, lang, line0, char0),
+      },
+      {
+        label: "Find Usages",
+        shortcut: "⇧F12",
+        disabled: isRemote,
+        action: () => void ide.lspFindReferences(forTabId, lang, line0, char0),
+      },
+      {
+        label: "Rename Symbol...",
+        shortcut: "⇧F6",
+        disabled: isRemote,
+        action: () => ide.openRenameSymbol(forTabId, lang, line0, char0),
+      },
+      { divider: true },
+      {
+        label: "Format File",
+        shortcut: "⌥⌘L",
+        disabled: !onFormat,
+        action: () => onFormat?.(),
+      },
+      {
+        label: "Toggle Line Comment",
+        shortcut: "⌘/",
+        action: () => {
+          smartToggleComment(v, lang);
+          v.focus();
+        },
+      },
+      {
+        label: "Find & Replace...",
+        shortcut: "⌘R",
+        action: () => {
+          openSearchPanel(v);
+        },
+      },
+      { divider: true },
+      {
+        label: "Cut",
+        shortcut: "⌘X",
+        disabled: !hasSelection,
+        action: () => {
+          const s = v.state.selection.main;
+          const text = v.state.sliceDoc(s.from, s.to);
+          void navigator.clipboard?.writeText(text);
+          v.dispatch({ changes: { from: s.from, to: s.to, insert: "" } });
+          v.focus();
+        },
+      },
+      {
+        label: "Copy",
+        shortcut: "⌘C",
+        disabled: !hasSelection,
+        action: () => {
+          const s = v.state.selection.main;
+          void navigator.clipboard?.writeText(v.state.sliceDoc(s.from, s.to));
+          v.focus();
+        },
+      },
+      {
+        label: "Paste",
+        shortcut: "⌘V",
+        action: () => {
+          void navigator.clipboard?.readText().then((txt) => {
+            if (!txt) return;
+            const s = v.state.selection.main;
+            v.dispatch({
+              changes: { from: s.from, to: s.to, insert: txt },
+              selection: { anchor: s.from + txt.length },
+            });
+            v.focus();
+          });
+        },
+      },
+      { divider: true },
+      ...(ide.gitStatus?.isRepo && !isRemote && activeTab
+        ? [
+            {
+              label: ide.blameEnabled ? "Hide Git Blame (Annotate)" : "Show Git Blame (Annotate)",
+              action: () => void ide.toggleBlame(),
+            },
+            {
+              label: "Compare with HEAD (Diff)",
+              action: () => void ide.openWorkingDiff(activeTab.relPath, false),
+            },
+            {
+              label: "Local History (Show & Revert)...",
+              action: () => void ide.openFileHistory(activeTab.relPath, "local"),
+            },
+            { divider: true } as ContextMenuItem,
+          ]
+        : []),
+      {
+        label: "Copy Relative Path",
+        disabled: !activeTab,
+        action: () => {
+          if (activeTab) {
+            void navigator.clipboard?.writeText(activeTab.relPath);
+            ide.notify(`Copied ${activeTab.relPath}`);
+          }
+        },
+      },
+    ];
+    editorCtx = { x: e.clientX, y: e.clientY, items };
   }
 
   function createLSPHoverExtension(forTabId: string, lang: string): Extension {
@@ -399,6 +635,7 @@
         blameCompartment.of(buildBlameExtension(blameEnabled, blameLines)),
         vcsGutterCompartment.of(buildVCSGutterExtension(gutterHunks)),
         settingsCompartment.of(buildSettingsExtension()),
+        indentGuidesExtension(),
         cmdLinkField,
         lintGutter(),
         history(),
@@ -406,6 +643,7 @@
         drawSelection(),
         dropCursor(),
         EditorState.allowMultipleSelections.of(true),
+        EditorView.clickAddsSelectionRange.of((e) => e.altKey),
         indentOnInput(),
         bracketMatching(),
         autocompletion({
@@ -417,6 +655,10 @@
         highlightSelectionMatches(),
         search({ top: true }),
         EditorView.domEventHandlers({
+          contextmenu(e, v) {
+            openEditorContextMenu(e, v, forTabId, lang);
+            return true;
+          },
           mousemove(e, v) {
             if ((e.metaKey || e.ctrlKey) && onLSPDefinition) {
               const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
@@ -462,6 +704,50 @@
               onSave();
               return true;
             },
+          },
+          {
+            key: "Alt-Mod-l",
+            run: () => {
+              if (!onFormat) return false;
+              onFormat();
+              return true;
+            },
+          },
+          {
+            key: "Mod-d",
+            run: copyLineDown,
+          },
+          {
+            key: "Mod-Backspace",
+            run: deleteLine,
+          },
+          {
+            key: "Shift-Enter",
+            run: startNewLineBelow,
+          },
+          {
+            key: "Shift-Alt-ArrowUp",
+            run: moveLineUp,
+          },
+          {
+            key: "Shift-Alt-ArrowDown",
+            run: moveLineDown,
+          },
+          {
+            key: "Mod-r",
+            run: openSearchPanel,
+          },
+          {
+            key: "Ctrl-g",
+            run: selectNextOccurrence,
+          },
+          {
+            key: "Mod-Shift-u",
+            run: toggleSelectionCase,
+          },
+          {
+            key: "Mod-/",
+            run: (v) => smartToggleComment(v, lang),
           },
           {
             key: "Mod-b",
@@ -608,11 +894,24 @@
     const ver = version;
     const lang = language;
     const doc = content;
+    void docRev;
 
     if (!view) return;
     const cached = stateCache.get(id);
     if (mountedTabId !== id || !cached || cached.version !== ver) {
       loadTab(id, doc, lang, ver);
+      return;
+    }
+    // Live-sync when the same file is open in Split Editor and edited from the sibling pane!
+    const currentDoc = view.state.doc.toString();
+    if (currentDoc !== doc) {
+      suppressChange = true;
+      const head = Math.min(view.state.selection.main.head, doc.length);
+      view.dispatch({
+        changes: { from: 0, to: currentDoc.length, insert: doc },
+        selection: { anchor: head },
+      });
+      suppressChange = false;
     }
   });
 
@@ -674,6 +973,15 @@
 </script>
 
 <div class="editor-host" bind:this={hostEl}></div>
+
+{#if editorCtx}
+  <ContextMenu
+    x={editorCtx.x}
+    y={editorCtx.y}
+    items={editorCtx.items}
+    onClose={() => (editorCtx = null)}
+  />
+{/if}
 
 {#if activeHunkPopover}
   {@const pop = activeHunkPopover}
