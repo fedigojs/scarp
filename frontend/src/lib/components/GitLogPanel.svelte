@@ -702,11 +702,21 @@
                 <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
 
                 <span class="b-badges">
-                  {#if b.ahead > 0}
-                    <span class="trk out" title={`${b.ahead} unpushed commit(s) to ${b.upstream}`}>↗{b.ahead}</span>
-                  {/if}
-                  {#if b.behind > 0}
-                    <span class="trk in" title={`${b.behind} incoming commit(s) from ${b.upstream}`}>↙{b.behind}</span>
+                  {#if b.ahead > 0 && b.behind > 0}
+                    <span
+                      class="trk-diverged"
+                      title={`Diverged from ${b.upstream || "origin"}: ${b.ahead} outgoing (↗) & ${b.behind} incoming (↙) — Update/Rebase or Force Push`}
+                    >
+                      <span class="trk out">↗{b.ahead}</span>
+                      <span class="trk in">↙{b.behind}</span>
+                    </span>
+                  {:else}
+                    {#if b.ahead > 0}
+                      <span class="trk out" title={`${b.ahead} outgoing commit(s) to push to ${b.upstream || "origin"}`}>↗{b.ahead}</span>
+                    {/if}
+                    {#if b.behind > 0}
+                      <span class="trk in" title={`${b.behind} incoming commit(s) to pull from ${b.upstream || "origin"}`}>↙{b.behind}</span>
+                    {/if}
                   {/if}
                   {#if !b.isCurrent}
                     {#if b.mergedIntoHead}
@@ -937,6 +947,7 @@
             <div
               class="commit-row"
               class:unpushed={commit.unpushed}
+              class:incoming={commit.incoming && !commit.unpushed}
               class:selected={selectedHash === commit.hash}
               style:height={`${ROW_H}px`}
               role="button"
@@ -1476,13 +1487,24 @@
   }
 
   .trk.out {
-    color: var(--green);
+    color: #4ec97d;
     font-weight: 600;
   }
 
   .trk.in {
-    color: var(--blue);
+    color: #5b9bf8;
     font-weight: 600;
+  }
+
+  .trk-diverged {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px;
+    height: 15px;
+    border-radius: 3px;
+    background: rgba(229, 192, 123, 0.1);
+    border: 1px solid rgba(229, 192, 123, 0.35);
   }
 
   .m-badge.merged {
@@ -1644,9 +1666,16 @@
     border-left: 2px solid transparent;
   }
 
-  /* PyCharm-style dark steel-blue highlight for unpushed commits */
+  /* Outgoing (local commits not pushed to origin) -> subtle green highlight */
   .commit-row.unpushed {
-    background: var(--bg-hover);
+    background: rgba(78, 201, 125, 0.08);
+    border-left-color: #4ec97d;
+  }
+
+  /* Incoming (remote commits on origin not yet pulled locally) -> subtle blue highlight */
+  .commit-row.incoming {
+    background: rgba(91, 155, 248, 0.09);
+    border-left-color: #5b9bf8;
   }
 
   .commit-row:hover {
@@ -1654,7 +1683,11 @@
   }
 
   .commit-row.unpushed:hover {
-    background: var(--bg-active);
+    background: rgba(78, 201, 125, 0.14);
+  }
+
+  .commit-row.incoming:hover {
+    background: rgba(91, 155, 248, 0.15);
   }
 
   .commit-row.selected {

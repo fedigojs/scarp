@@ -161,11 +161,21 @@
           <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
         </svg>
         <span class="branch-name">{ide.gitStatus.branch || "HEAD"}</span>
-        {#if ide.gitStatus.ahead > 0}
-          <span class="ab out" title={`${ide.gitStatus.ahead} unpushed`}>↗{ide.gitStatus.ahead}</span>
-        {/if}
-        {#if ide.gitStatus.behind > 0}
-          <span class="ab in" title={`${ide.gitStatus.behind} incoming`}>↙{ide.gitStatus.behind}</span>
+        {#if ide.gitStatus.ahead > 0 && ide.gitStatus.behind > 0}
+          <span
+            class="ab-diverged"
+            title={`Diverged from remote: ${ide.gitStatus.ahead} outgoing (↗) & ${ide.gitStatus.behind} incoming (↙) — Update/Rebase or Force Push`}
+          >
+            <span class="ab out">↗{ide.gitStatus.ahead}</span>
+            <span class="ab in">↙{ide.gitStatus.behind}</span>
+          </span>
+        {:else}
+          {#if ide.gitStatus.ahead > 0}
+            <span class="ab out" title={`${ide.gitStatus.ahead} outgoing commit(s) to push`}>↗{ide.gitStatus.ahead}</span>
+          {/if}
+          {#if ide.gitStatus.behind > 0}
+            <span class="ab in" title={`${ide.gitStatus.behind} incoming commit(s) to pull`}>↙{ide.gitStatus.behind}</span>
+          {/if}
         {/if}
         <svg class="chev" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round" />
@@ -482,11 +492,24 @@
   }
 
   .ab.out {
-    color: var(--green);
+    color: #4ec97d;
+    font-weight: 600;
   }
 
   .ab.in {
-    color: var(--blue);
+    color: #5b9bf8;
+    font-weight: 600;
+  }
+
+  .ab-diverged {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 5px;
+    height: 17px;
+    border-radius: 3px;
+    background: rgba(229, 192, 123, 0.11);
+    border: 1px solid rgba(229, 192, 123, 0.38);
   }
 
   .git-icons {

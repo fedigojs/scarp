@@ -99,6 +99,7 @@ export interface CommitEntry {
     "hasIncoming": boolean;
     "isHead": boolean;
     "unpushed": boolean;
+    "incoming": boolean;
     "edges": GraphEdge[] | null;
 }
 

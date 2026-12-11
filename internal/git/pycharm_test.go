@@ -192,3 +192,18 @@ func TestUpdateNonCurrentBranchWithoutCheckout(t *testing.T) {
 		t.Fatalf("expected main to be updated to c2, got %+v err=%v", entries, err)
 	}
 }
+
+func TestParseUpstreamTrackDiverged(t *testing.T) {
+	a, b, gone := parseUpstreamTrack("[ahead 2, behind 3]")
+	if a != 2 || b != 3 || gone {
+		t.Fatalf("parseUpstreamTrack([ahead 2, behind 3]) = (%d, %d, %v), want (2, 3, false)", a, b, gone)
+	}
+	a, b, gone = parseUpstreamTrack("[ahead 4]")
+	if a != 4 || b != 0 || gone {
+		t.Fatalf("parseUpstreamTrack([ahead 4]) = (%d, %d, %v), want (4, 0, false)", a, b, gone)
+	}
+	a, b, gone = parseUpstreamTrack("[behind 5]")
+	if a != 0 || b != 5 || gone {
+		t.Fatalf("parseUpstreamTrack([behind 5]) = (%d, %d, %v), want (0, 5, false)", a, b, gone)
+	}
+}

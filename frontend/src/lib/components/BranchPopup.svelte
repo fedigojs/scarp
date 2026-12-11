@@ -240,11 +240,21 @@
             >
               <span class="ico tag-ico" class:gold={b.isCurrent}>{b.isCurrent ? "◆" : "⑂"}</span>
               <span class="lbl mono">{b.name}</span>
-              {#if b.ahead > 0}
-                <span class="ab out">↗{b.ahead}</span>
-              {/if}
-              {#if b.behind > 0}
-                <span class="ab in">↙{b.behind}</span>
+              {#if b.ahead > 0 && b.behind > 0}
+                <span
+                  class="ab-diverged"
+                  title={`Diverged: ${b.ahead} outgoing (↗) & ${b.behind} incoming (↙) — Update/Rebase or Force Push`}
+                >
+                  <span class="ab out">↗{b.ahead}</span>
+                  <span class="ab in">↙{b.behind}</span>
+                </span>
+              {:else}
+                {#if b.ahead > 0}
+                  <span class="ab out" title={`${b.ahead} outgoing commit(s) to push`}>↗{b.ahead}</span>
+                {/if}
+                {#if b.behind > 0}
+                  <span class="ab in" title={`${b.behind} incoming commit(s) to pull`}>↙{b.behind}</span>
+                {/if}
               {/if}
               <span class="sub-arrow">›</span>
             </button>
@@ -566,11 +576,11 @@
   }
 
   .ab.out {
-    color: var(--green);
+    color: #4ec97d;
   }
 
   .ab.in {
-    color: var(--blue);
+    color: #5b9bf8;
   }
 
   .sub-arrow {
@@ -678,5 +688,16 @@
     font-weight: 600;
     background: var(--accent-fill);
     color: var(--on-accent);
+  }
+
+  .ab-diverged {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px;
+    height: 16px;
+    border-radius: 3px;
+    background: rgba(229, 192, 123, 0.11);
+    border: 1px solid rgba(229, 192, 123, 0.38);
   }
 </style>

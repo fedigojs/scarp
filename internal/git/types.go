@@ -105,6 +105,7 @@ type CommitEntry struct {
 	HasIncoming bool        `json:"hasIncoming"`
 	IsHead      bool        `json:"isHead"`
 	Unpushed    bool        `json:"unpushed"`
+	Incoming    bool        `json:"incoming"`
 	Edges       []GraphEdge `json:"edges"`
 }
 

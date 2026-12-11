@@ -692,6 +692,7 @@ func (s *Service) GetLog(
 	}
 
 	unpushedSet := getUnpushedCommitSet(root)
+	incomingSet := getIncomingCommitSet(root)
 	headHash := ""
 	if hOut, _, err := runGit(root, "", "rev-parse", "HEAD"); err == nil {
 		headHash = strings.TrimSpace(hOut)
@@ -725,6 +726,7 @@ func (s *Service) GetLog(
 			Refs:      parseDecorations(parts[8]),
 			IsHead:    headHash != "" && parts[0] == headHash,
 			Unpushed:  unpushedSet[parts[0]],
+			Incoming:  incomingSet[parts[0]],
 			Edges:     []GraphEdge{},
 		})
 	}

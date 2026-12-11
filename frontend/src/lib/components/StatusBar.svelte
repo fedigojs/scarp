@@ -67,11 +67,21 @@
       </svg>
       {#if ide.gitStatus?.isRepo}
         <span class="mono">{ide.gitStatus.branch || "HEAD"}</span>
-        {#if ide.gitStatus.ahead > 0}
-          <span class="ab out" title={`${ide.gitStatus.ahead} unpushed commit(s)`}>↗{ide.gitStatus.ahead}</span>
-        {/if}
-        {#if ide.gitStatus.behind > 0}
-          <span class="ab in" title={`${ide.gitStatus.behind} incoming commit(s)`}>↙{ide.gitStatus.behind}</span>
+        {#if ide.gitStatus.ahead > 0 && ide.gitStatus.behind > 0}
+          <span
+            class="ab-diverged"
+            title={`Diverged from remote: ${ide.gitStatus.ahead} outgoing (↗) & ${ide.gitStatus.behind} incoming (↙) — Update/Rebase or Force Push`}
+          >
+            <span class="ab out">↗{ide.gitStatus.ahead}</span>
+            <span class="ab in">↙{ide.gitStatus.behind}</span>
+          </span>
+        {:else}
+          {#if ide.gitStatus.ahead > 0}
+            <span class="ab out" title={`${ide.gitStatus.ahead} outgoing commit(s) to push`}>↗{ide.gitStatus.ahead}</span>
+          {/if}
+          {#if ide.gitStatus.behind > 0}
+            <span class="ab in" title={`${ide.gitStatus.behind} incoming commit(s) to pull`}>↙{ide.gitStatus.behind}</span>
+          {/if}
         {/if}
         {#if changesCount > 0}
           <span class="chg">· {changesCount} changed</span>
@@ -309,11 +319,22 @@
   }
 
   .ab.out {
-    color: var(--green);
+    color: #4ec97d;
   }
 
   .ab.in {
-    color: var(--blue);
+    color: #5b9bf8;
+  }
+
+  .ab-diverged {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 4px;
+    height: 15px;
+    border-radius: 3px;
+    background: rgba(229, 192, 123, 0.11);
+    border: 1px solid rgba(229, 192, 123, 0.35);
   }
 
   .mem-chip {

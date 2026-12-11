@@ -637,3 +637,24 @@ func getUnpushedCommitSet(root string) map[string]bool {
 	}
 	return res
 }
+
+func getIncomingCommitSet(root string) map[string]bool {
+	res := make(map[string]bool)
+	// Commits on remote-tracking branches (e.g. origin/main) that are NOT yet in local branches.
+	// Prefer current branch upstream (HEAD..@{u}) first, then union with all remote commits not in local branches.
+	if out, _, err := runGit(root, "", "rev-list", "HEAD..@{u}"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			if h := strings.TrimSpace(line); h != "" {
+				res[h] = true
+			}
+		}
+	}
+	if out, _, err := runGit(root, "", "rev-list", "--remotes", "--not", "--branches"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			if h := strings.TrimSpace(line); h != "" {
+				res[h] = true
+			}
+		}
+	}
+	return res
+}
