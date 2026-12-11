@@ -114,8 +114,9 @@ export function ensureContrast(fg: string, bgs: string[], ratio: number, dark: b
 }
 
 /** Strongest self-tint a chip uses behind its own colored text (e.g. a red
- *  badge on a 30% red background). */
-const TINT = 0.5;
+ *  badge on an 18% red background). Stronger mixes are borders, not text
+ *  backgrounds. */
+const TINT = 0.2;
 
 /** WCAG 2.x AA targets used across the UI. */
 export const CONTRAST = {
@@ -168,16 +169,13 @@ export function resolveTheme(preset: ThemePreset, o: ThemeOverrides = {}): Resol
     !bgChanged && !fgChanged && preset.muted ? preset.muted : mix(foreground, background, 0.5);
   const muted = readable(rawMuted, textBgs);
   // Status colors also sit on chips tinted with themselves (badges, pills,
-  // danger buttons), so they are checked against those tints as well.
+  // danger buttons), so they are checked against those tints as well. The
+  // tint is taken from the preset color, not from the adjusted one: chasing
+  // a tint that lightens with the text never converges and ends in white.
   const tinted = (c: string) =>
     [surfaces.editor, surfaces.elevated, surfaces.hover].map((b) => mix(b, c, TINT));
   const hues = Object.fromEntries(
-    Object.entries(preset.hues).map(([k, v]) => {
-      // The tint follows the adjusted color, so settle it in a few passes.
-      let c = v;
-      for (let i = 0; i < 4; i++) c = readable(c, [...textBgs, ...tinted(c)]);
-      return [k, c];
-    }),
+    Object.entries(preset.hues).map(([k, v]) => [k, readable(v, [...textBgs, ...tinted(v)])]),
   ) as unknown as ThemePreset["hues"];
   const baseSyntax = {
     ...preset.syntax,
