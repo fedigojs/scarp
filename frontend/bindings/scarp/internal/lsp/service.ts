@@ -145,6 +145,14 @@ export function SnapshotRunningServers(): $CancellablePromise<$models.RunningSer
 }
 
 /**
+ * StopLanguageServers shuts down any running LSP clients matching any of the given language IDs
+ * so newly installed/uninstalled language packs take effect immediately.
+ */
+export function StopLanguageServers(languages: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(4039320173, languages);
+}
+
+/**
  * UpdateFileIndex incrementally re-indexes a single changed file (called on save / fsnotify).
  */
 export function UpdateFileIndex(workspaceRoot: string, filePath: string): $CancellablePromise<void> {

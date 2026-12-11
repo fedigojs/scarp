@@ -1,13 +1,18 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
 
-  type Section = "editor" | "git" | "interface" | "terminal" | "usage";
+  type Section = "editor" | "git" | "interface" | "terminal" | "tools" | "usage";
 
   let livePoll = $state(true);
   let confirmClearKey = $state<string | null>(null);
 
   $effect(() => {
-    if (!ide.settingsOpen || ide.settingsSection !== "usage") return;
+    if (!ide.settingsOpen) return;
+    if (ide.settingsSection === "tools") {
+      void ide.refreshTools();
+      return;
+    }
+    if (ide.settingsSection !== "usage") return;
     void ide.refreshResourceUsage();
     if (!livePoll) return;
     const timer = setInterval(() => {
@@ -49,19 +54,21 @@
     { label: "Fira Code", value: "Fira Code, JetBrains Mono, monospace" },
   ];
 
-  const LSP_INFO = [
-    { lang: "go", name: "Go (gopls)", install: "go install golang.org/x/tools/gopls@latest" },
-    { lang: "typescript", name: "TypeScript / JS", install: "npm i -g typescript typescript-language-server" },
-    { lang: "python", name: "Python (pyright)", install: "npm i -g pyright" },
-    { lang: "rust", name: "Rust (rust-analyzer)", install: "rustup component add rust-analyzer" },
-    { lang: "svelte", name: "Svelte", install: "npm i -g svelte-language-server" },
-  ];
-
   let s = $derived(ide.settings);
   let lspMap = $derived(ide.activeProject?.lspStatuses ?? {});
+  let lspTools = $derived(ide.toolsList.filter((t) => t.category === "lsp"));
+  let formatterTools = $derived(ide.toolsList.filter((t) => t.category === "formatter"));
+  let totalManagedToolsBytes = $derived(
+    ide.toolsList.reduce((acc, t) => acc + (t.source === "managed" ? (t.sizeBytes || 0) : 0), 0)
+  );
+  let installedToolsCount = $derived(ide.toolsList.filter((t) => t.installed).length);
 
-  function copyCmd(cmd: string) {
-    navigator.clipboard?.writeText(cmd).then(() => ide.notify("Copied install command"));
+  function isToolRunningInActiveProject(languages: string[] | null | undefined): boolean {
+    if (!languages) return false;
+    for (const lang of languages) {
+      if (lspMap[lang]?.running) return true;
+    }
+    return false;
   }
 </script>
 
@@ -121,7 +128,15 @@
             class:active={ide.settingsSection === "terminal"}
             onclick={() => setSection("terminal")}
           >
-            Terminal &amp; LSP
+            Terminal
+          </button>
+          <button
+            type="button"
+            class="nav-item"
+            class:active={ide.settingsSection === "tools"}
+            onclick={() => setSection("tools")}
+          >
+            Languages &amp; Tools
           </button>
           <div class="nav-sep"></div>
           <button
@@ -565,7 +580,7 @@
               <div class="kv"><span>Settings</span><kbd>⌘,</kbd></div>
             </div>
           {:else if ide.settingsSection === "terminal"}
-            <div class="sec-title">Terminal &amp; Language Servers (LSP)</div>
+            <div class="sec-title">Terminal</div>
 
             <div class="row">
               <div class="r-info">
@@ -588,36 +603,214 @@
               </div>
             </div>
 
-            <div class="sub-hdr">Language Servers (Code Intelligence)</div>
-            <div class="lsp-list">
-              {#each LSP_INFO as item}
-                {@const st = lspMap[item.lang]}
-                <div class="lsp-row">
-                  <div class="lsp-main">
-                    <span class="lsp-name">{item.name}</span>
-                    <span
-                      class="lsp-state"
-                      class:ok={st?.running}
-                      class:err={st ? !st.installed || !!st.error : false}
-                    >
-                      {st
-                        ? st.running
-                          ? "running"
-                          : !st.installed
-                            ? "not installed"
-                            : st.error || "stopped"
-                        : "idle (starts when file opens)"}
-                    </span>
-                  </div>
-                  <div class="lsp-cmd-row">
-                    <code>{item.install}</code>
-                    <button type="button" class="copy-btn" onclick={() => copyCmd(item.install)}>
-                      Copy
-                    </button>
-                  </div>
-                </div>
-              {/each}
+            <div class="info-box">
+              <div class="ib-hdr">Language Servers &amp; Formatters</div>
+              <div class="term-tools-row">
+                <span class="r-desc">Install and manage isolated LSP servers &amp; code formatters directly inside Scarp.</span>
+                <button type="button" class="copy-btn" onclick={() => setSection("tools")}>
+                  Open Languages &amp; Tools →
+                </button>
+              </div>
             </div>
+          {:else if ide.settingsSection === "tools"}
+            <div class="usage-hdr">
+              <div class="sec-title" style="margin-bottom:0">Languages &amp; Tools</div>
+              <div class="usage-tools">
+                {#if ide.toolsList.length > 0}
+                  <span class="tools-summary">
+                    {installedToolsCount}/{ide.toolsList.length} ready{#if totalManagedToolsBytes > 0} · {formatBytes(totalManagedToolsBytes)}{/if}
+                  </span>
+                {/if}
+                <button
+                  type="button"
+                  class="copy-btn"
+                  disabled={ide.toolsLoading}
+                  onclick={() => void ide.refreshTools()}
+                >
+                  {ide.toolsLoading ? "..." : "↻ Refresh"}
+                </button>
+              </div>
+            </div>
+
+            <div class="tools-note">
+              Modules install into Scarp's isolated folder (<code>Application Support/scarp/tools</code>) without modifying global system binaries, and activate automatically across open projects.
+            </div>
+
+            {#if ide.toolsLoading && ide.toolsList.length === 0}
+              <div class="usage-loading">Checking installed language servers and formatters...</div>
+            {:else}
+              <div class="sub-hdr" style="margin-top:10px">Language Servers (LSP — Autocomplete, Types &amp; Problems)</div>
+              <div class="tool-list">
+                {#each lspTools as t (t.id)}
+                  {@const prog = ide.toolProgressById[t.id]}
+                  {@const running = isToolRunningInActiveProject(t.languages)}
+                  <div class="tool-card" class:installing={t.installing}>
+                    <div class="tool-left">
+                      <div class="tool-head">
+                        <span class="tool-name">{t.name}</span>
+                        {#if running}
+                          <span class="tool-badge running">● Running</span>
+                        {/if}
+                        {#if t.source === "managed"}
+                          <span class="tool-badge managed">Managed</span>
+                        {:else if t.source === "system"}
+                          <span class="tool-badge system">System</span>
+                        {:else}
+                          <span class="tool-badge none">Not installed</span>
+                        {/if}
+                      </div>
+                      <div class="tool-desc">{t.description}</div>
+                      <div class="tool-meta">
+                        {#if t.version}
+                          <span class="tm-chip" title={t.path}>{t.version}</span>
+                        {/if}
+                        {#if t.source === "managed" && t.sizeBytes > 0}
+                          <span class="tm-dim">{formatBytes(t.sizeBytes)} on disk</span>
+                        {:else if t.source === "system" && t.path}
+                          <span class="tm-dim" title={t.path}>{t.path}</span>
+                        {:else if !t.prereqReady}
+                          <span class="tm-warn">Requires {t.requires} — {t.prereqHint}</span>
+                        {:else}
+                          <span class="tm-dim">Requires {t.requires}</span>
+                        {/if}
+                      </div>
+                      {#if prog && (t.installing || prog.stage === "error")}
+                        <div class="tool-prog" class:err={prog.stage === "error"}>
+                          {prog.message}
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="tool-actions">
+                      {#if t.installing}
+                        <span class="tool-busy">Installing…</span>
+                      {:else if t.source === "managed"}
+                        <button
+                          type="button"
+                          class="copy-btn"
+                          disabled={!t.prereqReady}
+                          onclick={() => void ide.installTool(t.id)}
+                        >
+                          Update
+                        </button>
+                        <button
+                          type="button"
+                          class="copy-btn danger-btn"
+                          onclick={() => void ide.uninstallTool(t.id)}
+                        >
+                          Uninstall
+                        </button>
+                      {:else if t.source === "system"}
+                        {#if t.canUpdate}
+                          <button
+                            type="button"
+                            class="copy-btn"
+                            disabled={!t.prereqReady}
+                            title="Install an isolated Scarp-managed copy"
+                            onclick={() => void ide.installTool(t.id)}
+                          >
+                            Install Managed
+                          </button>
+                        {/if}
+                      {:else}
+                        <button
+                          type="button"
+                          class="install-btn"
+                          disabled={!t.prereqReady}
+                          title={!t.prereqReady ? t.prereqHint : `Install ${t.name}`}
+                          onclick={() => void ide.installTool(t.id)}
+                        >
+                          Install
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+
+              <div class="sub-hdr">Code Formatters (⌥⌘L)</div>
+              <div class="tool-list">
+                {#each formatterTools as t (t.id)}
+                  {@const prog = ide.toolProgressById[t.id]}
+                  <div class="tool-card" class:installing={t.installing}>
+                    <div class="tool-left">
+                      <div class="tool-head">
+                        <span class="tool-name">{t.name}</span>
+                        {#if t.source === "managed"}
+                          <span class="tool-badge managed">Managed</span>
+                        {:else if t.source === "system"}
+                          <span class="tool-badge system">System</span>
+                        {:else}
+                          <span class="tool-badge none">Not installed</span>
+                        {/if}
+                      </div>
+                      <div class="tool-desc">{t.description}</div>
+                      <div class="tool-meta">
+                        {#if t.version}
+                          <span class="tm-chip" title={t.path}>{t.version}</span>
+                        {/if}
+                        {#if t.source === "managed" && t.sizeBytes > 0}
+                          <span class="tm-dim">{formatBytes(t.sizeBytes)} on disk</span>
+                        {:else if t.source === "system" && t.path}
+                          <span class="tm-dim" title={t.path}>{t.path}</span>
+                        {:else if !t.prereqReady}
+                          <span class="tm-warn">Requires {t.requires} — {t.prereqHint}</span>
+                        {:else}
+                          <span class="tm-dim">Requires {t.requires}</span>
+                        {/if}
+                      </div>
+                      {#if prog && (t.installing || prog.stage === "error")}
+                        <div class="tool-prog" class:err={prog.stage === "error"}>
+                          {prog.message}
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="tool-actions">
+                      {#if t.installing}
+                        <span class="tool-busy">Installing…</span>
+                      {:else if t.source === "managed"}
+                        <button
+                          type="button"
+                          class="copy-btn"
+                          disabled={!t.prereqReady}
+                          onclick={() => void ide.installTool(t.id)}
+                        >
+                          Update
+                        </button>
+                        <button
+                          type="button"
+                          class="copy-btn danger-btn"
+                          onclick={() => void ide.uninstallTool(t.id)}
+                        >
+                          Uninstall
+                        </button>
+                      {:else if t.source === "system"}
+                        {#if t.canUpdate}
+                          <button
+                            type="button"
+                            class="copy-btn"
+                            disabled={!t.prereqReady}
+                            title="Install an isolated Scarp-managed copy"
+                            onclick={() => void ide.installTool(t.id)}
+                          >
+                            Install Managed
+                          </button>
+                        {/if}
+                      {:else}
+                        <button
+                          type="button"
+                          class="install-btn"
+                          disabled={!t.prereqReady}
+                          title={!t.prereqReady ? t.prereqHint : `Install ${t.name}`}
+                          onclick={() => void ide.installTool(t.id)}
+                        >
+                          Install
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
           {:else if ide.settingsSection === "usage"}
             {@const u = ide.resourceUsage}
             <div class="usage-hdr">
@@ -837,6 +1030,7 @@
                           onclick={() =>
                             confirmAction(`cache:${c.key}`, () => {
                               if (c.key === "local-history") void ide.clearAllHistoryCache();
+                              if (c.key === "language-tools") void ide.clearManagedToolsDiskCache();
                               if (c.key === "webkit-cache") void ide.clearWebKitDiskCache();
                             })
                           }
@@ -1123,64 +1317,6 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--text-muted);
-  }
-
-  .lsp-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .lsp-row {
-    padding: 7px 10px;
-    border-radius: 4px;
-    background: #16181d;
-    border: 1px solid #292e39;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .lsp-main {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 12px;
-  }
-
-  .lsp-name {
-    color: var(--text-primary);
-    font-weight: 500;
-  }
-
-  .lsp-state {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--text-muted);
-  }
-
-  .lsp-state.ok {
-    color: var(--green);
-  }
-
-  .lsp-state.err {
-    color: var(--dirty);
-  }
-
-  .lsp-cmd-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .lsp-cmd-row code {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: #82aaff;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .copy-btn {
@@ -1553,5 +1689,195 @@
     font-size: 11.5px;
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  .term-tools-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .tools-summary {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .tools-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    background: #16181d;
+    border: 1px solid #282d38;
+    border-radius: 4px;
+    padding: 7px 10px;
+    line-height: 1.45;
+  }
+
+  .tools-note code {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: #9bb8e8;
+  }
+
+  .tool-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .tool-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    background: #16181d;
+    border: 1px solid #292e39;
+    transition: border-color 120ms ease;
+  }
+
+  .tool-card:hover {
+    border-color: #363d4d;
+  }
+
+  .tool-card.installing {
+    border-color: rgba(78, 142, 247, 0.55);
+  }
+
+  .tool-left {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tool-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tool-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .tool-badge {
+    font-size: 10px;
+    font-weight: 500;
+    padding: 0 5px;
+    line-height: 16px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  .tool-badge.running {
+    background: rgba(89, 179, 113, 0.16);
+    color: #6cc984;
+  }
+
+  .tool-badge.managed {
+    background: rgba(78, 142, 247, 0.18);
+    color: #8ab4f8;
+  }
+
+  .tool-badge.system {
+    background: rgba(154, 163, 178, 0.14);
+    color: #b4bdcc;
+  }
+
+  .tool-badge.none {
+    background: #232730;
+    color: var(--text-muted);
+  }
+
+  .tool-desc {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.35;
+  }
+
+  .tool-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .tm-chip {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: #9bb8e8;
+    background: #1f2430;
+    padding: 0 5px;
+    border-radius: 2px;
+    line-height: 15px;
+  }
+
+  .tm-dim {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 300px;
+  }
+
+  .tm-warn {
+    font-size: 10.5px;
+    color: #e5b567;
+  }
+
+  .tool-prog {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: #8ab4f8;
+    margin-top: 3px;
+  }
+
+  .tool-prog.err {
+    color: #f08992;
+  }
+
+  .tool-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .install-btn {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    background: #3574f0;
+    border: 1px solid #4a84f5;
+    color: #ffffff;
+    cursor: pointer;
+  }
+
+  .install-btn:hover:not(:disabled) {
+    background: #4682f7;
+  }
+
+  .install-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .tool-busy {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: #8ab4f8;
+    padding: 0 6px;
   }
 </style>

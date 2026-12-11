@@ -174,18 +174,20 @@
       <span class="status-item mono">DIFF · {ide.activeDiff.diff.path}</span>
     {:else if ide.activeTab && !ide.activeTab.isBinary}
       {#if ide.activeTabLSPStatus}
-        <span
-          class="status-item mono"
+        <button
+          type="button"
+          class="status-item git-chip mono"
           class:lsp-on={ide.activeTabLSPStatus.running}
           class:muted={!ide.activeTabLSPStatus.running}
           title={ide.activeTabLSPStatus.running
-            ? `LSP active: ${ide.activeTabLSPStatus.serverName}`
-            : `Install ${ide.activeTabLSPStatus.serverName}: ${ide.activeTabLSPStatus.installHint}`}
+            ? `LSP active: ${ide.activeTabLSPStatus.serverName} — click to manage Languages & Tools`
+            : `${ide.activeTabLSPStatus.serverName} not installed — click to install in Languages & Tools`}
+          onclick={() => ide.openSettings("tools")}
         >
           LSP: {ide.activeTabLSPStatus.running
             ? ide.activeTabLSPStatus.serverName
             : `${ide.activeTabLSPStatus.serverName} (off)`}
-        </span>
+        </button>
         <span class="sep"></span>
       {/if}
       <button

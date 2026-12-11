@@ -155,6 +155,13 @@
         },
       },
       {
+        id: "act:language-tools",
+        kind: "action",
+        title: "Languages & Tools (Manage LSP & Formatters)",
+        subtitle: "Install or remove Pyright, gopls, TypeScript, Svelte, Ruff, Prettier",
+        run: () => ide.openSettings("tools"),
+      },
+      {
         id: "act:git-console",
         kind: "action",
         title: "Open Git Console",

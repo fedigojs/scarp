@@ -8,6 +8,7 @@ import (
 	"scarp/internal/history"
 	"scarp/internal/lsp"
 	"scarp/internal/terminal"
+	"scarp/internal/tools"
 	"scarp/internal/workspace"
 )
 
@@ -65,7 +66,8 @@ func TestGetResourceUsageEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	diagSvc := NewService(wsSvc, lspSvc, histSvc, termSvc)
+	toolsSvc := tools.NewService()
+	diagSvc := NewService(wsSvc, lspSvc, histSvc, termSvc, toolsSvc)
 	usage, err := diagSvc.GetResourceUsage()
 	if err != nil {
 		t.Fatalf("GetResourceUsage failed: %v", err)

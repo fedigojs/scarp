@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"scarp/internal/tools"
 )
 
 // FormatResult holds formatted text and which formatter produced it.
@@ -159,23 +161,7 @@ func resolveFormatterBin(workspaceRoot string, bin string, env []string) string 
 }
 
 func formatterEnv() []string {
-	env := os.Environ()
-	home, _ := os.UserHomeDir()
-	extra := strings.Join([]string{
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
-		filepath.Join(home, "go", "bin"),
-		filepath.Join(home, ".cargo", "bin"),
-		filepath.Join(home, ".local", "bin"),
-		filepath.Join(home, ".npm-global", "bin"),
-	}, ":")
-	for i, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			env[i] = kv + ":" + extra
-			return env
-		}
-	}
-	return append(env, "PATH="+extra)
+	return tools.AugmentedEnv()
 }
 
 func extForPrettier(lang string) string {

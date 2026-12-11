@@ -17,6 +17,7 @@ import (
 	"scarp/internal/history"
 	"scarp/internal/lsp"
 	"scarp/internal/terminal"
+	"scarp/internal/tools"
 	"scarp/internal/workspace"
 )
 
@@ -92,19 +93,21 @@ type ResourceUsage struct {
 
 // Service exposes real-time memory, per-project footprint, and disk cache inspection & cleanup.
 type Service struct {
-	ws   *workspace.Service
-	lsp  *lsp.Service
-	hist *history.Service
-	term *terminal.Service
+	ws    *workspace.Service
+	lsp   *lsp.Service
+	hist  *history.Service
+	term  *terminal.Service
+	tools *tools.Service
 }
 
 // NewService creates a Diagnostics Service wired to the live IDE subsystems.
-func NewService(ws *workspace.Service, lspSvc *lsp.Service, histSvc *history.Service, termSvc *terminal.Service) *Service {
+func NewService(ws *workspace.Service, lspSvc *lsp.Service, histSvc *history.Service, termSvc *terminal.Service, toolsSvc *tools.Service) *Service {
 	return &Service{
-		ws:   ws,
-		lsp:  lspSvc,
-		hist: histSvc,
-		term: termSvc,
+		ws:    ws,
+		lsp:   lspSvc,
+		hist:  histSvc,
+		term:  termSvc,
+		tools: toolsSvc,
 	}
 }
 
@@ -304,6 +307,16 @@ func (s *Service) ClearWebKitCache() (*ResourceUsage, error) {
 	return s.GetResourceUsage()
 }
 
+// ClearManagedTools removes all Scarp-managed language servers and formatters from disk.
+func (s *Service) ClearManagedTools() (*ResourceUsage, error) {
+	if s.tools != nil {
+		if err := s.tools.ClearAllManagedTools(); err != nil {
+			return nil, err
+		}
+	}
+	return s.GetResourceUsage()
+}
+
 func (s *Service) collectCaches(histBaseDir string, totalHistBytes int64, totalHistSnaps int) []CacheItem {
 	var items []CacheItem
 
@@ -317,12 +330,30 @@ func (s *Service) collectCaches(histBaseDir string, totalHistBytes int64, totalH
 		Clearable: true,
 	})
 
-	// 2. App Config & Workspace State (Application Support/scarp excluding local-history)
+	// 2. Managed Language Tools (LSP servers & formatters in Application Support/scarp/tools)
+	toolsBaseDir := tools.BaseDir()
+	var toolsBytes int64
+	var toolsFiles int
+	if s.tools != nil {
+		toolsBytes, toolsFiles = s.tools.TotalDiskUsage()
+	} else {
+		toolsBytes, toolsFiles = measureDirExcluding(toolsBaseDir)
+	}
+	items = append(items, CacheItem{
+		Key:       "language-tools",
+		Label:     "Language Tools (LSP & Formatters)",
+		Path:      toolsBaseDir,
+		Bytes:     toolsBytes,
+		FileCount: toolsFiles,
+		Clearable: true,
+	})
+
+	// 3. App Config & Workspace State (Application Support/scarp excluding local-history & tools)
 	cfgDir := ""
 	if base, err := os.UserConfigDir(); err == nil && base != "" {
 		cfgDir = filepath.Join(base, "scarp")
 	}
-	cfgBytes, cfgFiles := measureDirExcluding(cfgDir, histBaseDir)
+	cfgBytes, cfgFiles := measureDirExcluding(cfgDir, histBaseDir, toolsBaseDir)
 	items = append(items, CacheItem{
 		Key:       "app-config",
 		Label:     "Settings & Workspace State",
@@ -332,12 +363,12 @@ func (s *Service) collectCaches(histBaseDir string, totalHistBytes int64, totalH
 		Clearable: false,
 	})
 
-	// 3. WebKit / WebView Disk Cache (macOS ~/Library/Caches/dev.scarp.ide & ~/Library/WebKit/dev.scarp.ide)
+	// 4. WebKit / WebView Disk Cache (macOS ~/Library/Caches/dev.scarp.ide & ~/Library/WebKit/dev.scarp.ide)
 	wkDirs := webKitCacheDirs()
 	var wkBytes int64
 	var wkFiles int
 	for _, d := range wkDirs {
-		b, n := measureDirExcluding(d, "")
+		b, n := measureDirExcluding(d)
 		wkBytes += b
 		wkFiles += n
 	}
@@ -354,9 +385,9 @@ func (s *Service) collectCaches(histBaseDir string, totalHistBytes int64, totalH
 		Clearable: true,
 	})
 
-	// 4. SSH ControlMaster temporary sockets
+	// 5. SSH ControlMaster temporary sockets
 	sshDir := filepath.Join(os.TempDir(), "scarp-ssh-ctl")
-	sshBytes, sshFiles := measureDirExcluding(sshDir, "")
+	sshBytes, sshFiles := measureDirExcluding(sshDir)
 	items = append(items, CacheItem{
 		Key:       "ssh-ctl",
 		Label:     "SSH ControlMaster Sockets",
@@ -386,13 +417,15 @@ func webKitCacheDirs() []string {
 	return nil
 }
 
-func measureDirExcluding(root string, excludeDir string) (int64, int) {
+func measureDirExcluding(root string, excludeDirs ...string) (int64, int) {
 	if strings.TrimSpace(root) == "" {
 		return 0, 0
 	}
-	cleanExclude := ""
-	if excludeDir != "" {
-		cleanExclude = filepath.Clean(excludeDir)
+	excludeSet := make(map[string]bool, len(excludeDirs))
+	for _, d := range excludeDirs {
+		if d != "" {
+			excludeSet[filepath.Clean(d)] = true
+		}
 	}
 	var totalBytes int64
 	var files int
@@ -400,7 +433,7 @@ func measureDirExcluding(root string, excludeDir string) (int64, int) {
 		if err != nil {
 			return nil
 		}
-		if cleanExclude != "" && filepath.Clean(p) == cleanExclude {
+		if excludeSet[filepath.Clean(p)] {
 			return filepath.SkipDir
 		}
 		if d.IsDir() {

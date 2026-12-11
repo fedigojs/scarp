@@ -22,6 +22,13 @@ export function ClearAllHistory(): $CancellablePromise<$models.ResourceUsage | n
 }
 
 /**
+ * ClearManagedTools removes all Scarp-managed language servers and formatters from disk.
+ */
+export function ClearManagedTools(): $CancellablePromise<$models.ResourceUsage | null> {
+    return $Call.ByID(3029611020);
+}
+
+/**
  * ClearProjectHistory deletes Local History disk snapshots for a single workspace.
  */
 export function ClearProjectHistory(workspaceRoot: string): $CancellablePromise<$models.ResourceUsage | null> {

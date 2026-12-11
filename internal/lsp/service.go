@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"scarp/internal/tools"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -405,7 +407,7 @@ func (s *Service) EnsureServer(workspaceRoot string, language string) *ServerSta
 		}
 	}
 
-	binPath, binName := findServerBinary(spec)
+	binPath, binName := findServerBinary(workspaceRoot, spec)
 	if binPath == "" {
 		return &ServerStatus{
 			Language:    language,
@@ -580,6 +582,34 @@ func (s *Service) Definition(workspaceRoot string, language string, filePath str
 	return parseDefinitionResponse(raw), nil
 }
 
+// StopLanguageServers shuts down any running LSP clients matching any of the given language IDs
+// so newly installed/uninstalled language packs take effect immediately.
+func (s *Service) StopLanguageServers(languages []string) {
+	groups := make(map[string]bool)
+	for _, lang := range languages {
+		if spec, ok := specForLanguage(lang); ok {
+			groups[spec.group] = true
+		}
+	}
+	if len(groups) == 0 {
+		return
+	}
+	s.mu.Lock()
+	var toClose []*client
+	for k, cl := range s.clients {
+		if idx := strings.LastIndex(k, "::"); idx >= 0 {
+			if groups[k[idx+2:]] {
+				toClose = append(toClose, cl)
+				delete(s.clients, k)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, cl := range toClose {
+		cl.close()
+	}
+}
+
 // CloseAll terminates all running LSP servers on shutdown.
 func (s *Service) CloseAll() {
 	s.mu.Lock()
@@ -623,47 +653,38 @@ func (s *Service) dispatchIndexProgress(ev IndexProgressEvent) {
 	}
 }
 
-func findServerBinary(spec serverSpec) (string, string) {
+func findServerBinary(workspaceRoot string, spec serverSpec) (string, string) {
 	candidates := append([]string{spec.binary}, spec.fallbacks...)
-	home, _ := os.UserHomeDir()
-	extraDirs := []string{
-		filepath.Join(home, "go", "bin"),
-		filepath.Join(home, ".cargo", "bin"),
-		filepath.Join(home, ".local", "bin"),
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
+
+	// 1. Check project-local virtualenvs / node_modules first when opening a local workspace.
+	if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") {
+		localDirs := []string{
+			filepath.Join(workspaceRoot, ".venv", "bin"),
+			filepath.Join(workspaceRoot, "venv", "bin"),
+			filepath.Join(workspaceRoot, "node_modules", ".bin"),
+			filepath.Join(workspaceRoot, "frontend", "node_modules", ".bin"),
+		}
+		for _, name := range candidates {
+			for _, dir := range localDirs {
+				full := filepath.Join(dir, name)
+				if fi, err := os.Stat(full); err == nil && !fi.IsDir() && (fi.Mode()&0o111) != 0 {
+					return full, name
+				}
+			}
+		}
 	}
 
+	// 2. Check Scarp managed tools bin directory + augmented macOS PATH (Homebrew, nvm, Go, Cargo).
 	for _, name := range candidates {
-		if p, err := exec.LookPath(name); err == nil {
+		if p := tools.FindBinary(name); p != "" {
 			return p, name
-		}
-		for _, dir := range extraDirs {
-			full := filepath.Join(dir, name)
-			if fi, err := os.Stat(full); err == nil && !fi.IsDir() {
-				return full, name
-			}
 		}
 	}
 	return "", ""
 }
 
 func augmentedEnv() []string {
-	env := os.Environ()
-	home, _ := os.UserHomeDir()
-	extra := strings.Join([]string{
-		filepath.Join(home, "go", "bin"),
-		filepath.Join(home, ".cargo", "bin"),
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
-	}, ":")
-	for i, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			env[i] = kv + ":" + extra
-			return env
-		}
-	}
-	return append(env, "PATH="+extra)
+	return tools.AugmentedEnv()
 }
 
 func pathToURI(filePath string) string {

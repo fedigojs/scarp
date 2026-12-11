@@ -23,6 +23,7 @@
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
   import type { DiagnosticsEvent, IndexProgressEvent } from "../bindings/scarp/internal/lsp/models";
   import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
+  import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
@@ -438,6 +439,14 @@
       Events.On("remote:docker-log", (ev: { data?: DockerLogEvent }) => {
         if (ev?.data) {
           ide.handleDockerLogEvent(ev.data);
+        }
+      })
+    );
+
+    unsubs.push(
+      Events.On("tools:progress", (ev: { data?: ToolProgressEvent }) => {
+        if (ev?.data) {
+          ide.handleToolProgress(ev.data);
         }
       })
     );

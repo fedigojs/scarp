@@ -13,6 +13,7 @@ import (
 	"scarp/internal/lsp"
 	"scarp/internal/remote"
 	"scarp/internal/terminal"
+	"scarp/internal/tools"
 	"scarp/internal/workspace"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -36,6 +37,7 @@ func init() {
 	application.RegisterEvent[lsp.DiagnosticsEvent](lsp.EventDiagnostics)
 	application.RegisterEvent[lsp.IndexProgressEvent](lsp.EventIndexProgress)
 	application.RegisterEvent[remote.DockerLogEvent](remote.EventDockerLog)
+	application.RegisterEvent[tools.ToolProgressEvent](tools.EventProgress)
 }
 
 func main() {
@@ -44,8 +46,11 @@ func main() {
 	gitService := git.NewService()
 	termService := terminal.NewService()
 	lspService := lsp.NewService()
+	toolsService := tools.NewService(func(_ string, languages []string, _ bool) {
+		lspService.StopLanguageServers(languages)
+	})
 	remoteService := remote.NewService()
-	diagService := diag.NewService(wsService, lspService, historyService, termService)
+	diagService := diag.NewService(wsService, lspService, historyService, termService, toolsService)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -81,6 +86,7 @@ func main() {
 			application.NewService(historyService),
 			application.NewService(termService),
 			application.NewService(lspService),
+			application.NewService(toolsService),
 			application.NewService(remoteService),
 			application.NewService(diagService),
 		},

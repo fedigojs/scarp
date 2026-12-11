@@ -4,7 +4,9 @@ import * as HistoryService from "../../../bindings/scarp/internal/history/servic
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
+import * as ToolsService from "../../../bindings/scarp/internal/tools/service";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
+import type { ToolInfo, ToolProgressEvent } from "../../../bindings/scarp/internal/tools/models";
 import type {
   ContainerInspect,
   DockerLogEvent,
@@ -395,9 +397,12 @@ class IDEStore {
   canNavigateForward = $derived<boolean>(this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1);
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
-  settingsSection = $state<"git" | "editor" | "interface" | "terminal" | "usage">("git");
+  settingsSection = $state<"git" | "editor" | "interface" | "terminal" | "tools" | "usage">("git");
   resourceUsage = $state<ResourceUsage | null>(null);
   usageLoading = $state<boolean>(false);
+  toolsList = $state<ToolInfo[]>([]);
+  toolsLoading = $state<boolean>(false);
+  toolProgressById = $state<Record<string, ToolProgressEvent>>({});
   settings = $state<AppSettings>({
     editorFontSize: 13,
     editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
@@ -930,13 +935,15 @@ class IDEStore {
     }
   }
 
-  openSettings(section?: "git" | "editor" | "interface" | "terminal" | "usage") {
+  openSettings(section?: "git" | "editor" | "interface" | "terminal" | "tools" | "usage") {
     if (section) {
       this.settingsSection = section;
     }
     this.settingsOpen = true;
     if (this.settingsSection === "usage") {
       void this.refreshResourceUsage();
+    } else if (this.settingsSection === "tools") {
+      void this.refreshTools();
     }
   }
 
@@ -5197,6 +5204,166 @@ class IDEStore {
       });
     } finally {
       this.usageLoading = false;
+    }
+  }
+
+  async clearManagedToolsDiskCache() {
+    this.usageLoading = true;
+    try {
+      const res = await DiagService.ClearManagedTools();
+      if (res) this.resourceUsage = res;
+      await this.refreshTools(true);
+      await this.refreshLSPForLanguages(["python", "go", "typescript", "tsx", "javascript", "jsx", "svelte", "rust"], false);
+      this.pushNotification({
+        type: "success",
+        title: "Language Tools Cleared",
+        body: "Removed all Scarp-managed LSP servers and formatters.",
+        group: "Storage",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Failed to Clear Language Tools",
+        body: this.cleanErr(err),
+        group: "Storage",
+      });
+    } finally {
+      this.usageLoading = false;
+    }
+  }
+
+  // ===================== Built-in Languages & Tools Manager =====================
+
+  async refreshTools(silent = false) {
+    if (!silent) this.toolsLoading = true;
+    try {
+      const list = await ToolsService.ListTools();
+      if (list) this.toolsList = list;
+    } catch (err) {
+      if (!silent) this.log("error", `ListTools: ${this.cleanErr(err)}`);
+    } finally {
+      if (!silent) this.toolsLoading = false;
+    }
+  }
+
+  handleToolProgress(ev: ToolProgressEvent) {
+    this.toolProgressById = { ...this.toolProgressById, [ev.id]: ev };
+    const taskKey = `tool:${ev.id}`;
+    const task = this.backgroundTasks.find((t) => t.key === taskKey);
+    if (task) {
+      task.detail = ev.message;
+    }
+    if (ev.done) {
+      setTimeout(() => {
+        const cur = this.toolProgressById[ev.id];
+        if (cur && cur.done && cur.stage === ev.stage) {
+          const next = { ...this.toolProgressById };
+          delete next[ev.id];
+          this.toolProgressById = next;
+        }
+      }, 3500);
+    }
+  }
+
+  async installTool(id: string) {
+    const existing = this.toolsList.find((t) => t.id === id);
+    const label = existing?.name ?? id;
+    const isUpdate = existing?.source === "managed";
+    await this.runBackgroundTask(
+      isUpdate ? `Updating ${label}` : `Installing ${label}`,
+      async () => {
+        // Optimistically mark as installing in local list
+        this.toolsList = this.toolsList.map((t) => (t.id === id ? { ...t, installing: true } : t));
+        try {
+          const updated = await ToolsService.InstallTool(id);
+          await this.refreshTools(true);
+          if (updated && updated.category === "lsp") {
+            await this.refreshLSPForLanguages(updated.languages ?? [], true);
+          }
+          void this.refreshResourceUsage(true);
+          this.pushNotification({
+            type: "success",
+            title: isUpdate ? `${label} Updated` : `${label} Installed`,
+            body: updated?.version ? `Ready (${updated.version}).` : "Ready to use in Scarp.",
+            group: "Tools",
+          });
+        } catch (err) {
+          await this.refreshTools(true);
+          this.pushNotification({
+            type: "error",
+            title: `Failed to Install ${label}`,
+            body: this.cleanErr(err),
+            group: "Tools",
+          });
+        }
+      },
+      "Preparing...",
+      { key: `tool:${id}` }
+    );
+  }
+
+  async uninstallTool(id: string) {
+    const existing = this.toolsList.find((t) => t.id === id);
+    const label = existing?.name ?? id;
+    this.toolsList = this.toolsList.map((t) => (t.id === id ? { ...t, installing: true } : t));
+    try {
+      const updated = await ToolsService.UninstallTool(id);
+      await this.refreshTools(true);
+      if (existing?.category === "lsp") {
+        await this.refreshLSPForLanguages(existing.languages ?? [], false);
+      }
+      void this.refreshResourceUsage(true);
+      this.pushNotification({
+        type: "info",
+        title: `${label} Removed`,
+        body: updated?.source === "system"
+          ? "Removed Scarp-managed copy; system binary remains available."
+          : "Removed from Scarp tools folder.",
+        group: "Tools",
+      });
+    } catch (err) {
+      await this.refreshTools(true);
+      this.pushNotification({
+        type: "error",
+        title: `Failed to Remove ${label}`,
+        body: this.cleanErr(err),
+        group: "Tools",
+      });
+    }
+  }
+
+  private async refreshLSPForLanguages(languages: string[], startMatchingTabs: boolean) {
+    const langSet = new Set(languages);
+    if (langSet.size === 0) return;
+    for (const p of this.projects) {
+      if (p.remoteHost) continue;
+      const nextStatuses = { ...p.lspStatuses };
+      let touched = false;
+      for (const lang of langSet) {
+        if (lang in nextStatuses) {
+          delete nextStatuses[lang];
+          touched = true;
+        }
+      }
+      if (touched) {
+        p.lspStatuses = nextStatuses;
+      }
+      if (!startMatchingTabs) {
+        // Clear stale diagnostics for tabs of uninstalled languages
+        const nextDiags = { ...p.diagnosticsByFile };
+        for (const tab of p.tabs) {
+          if (langSet.has(tab.language) && tab.id in nextDiags) {
+            delete nextDiags[tab.id];
+          }
+        }
+        p.diagnosticsByFile = nextDiags;
+        continue;
+      }
+      for (const tab of p.tabs) {
+        if (!tab.isBinary && langSet.has(tab.language)) {
+          await this.syncLSPForTab(p, tab);
+        }
+      }
     }
   }
 }
