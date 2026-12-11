@@ -16,6 +16,8 @@ import * as $models from "./models.js";
 
 /**
  * CheckForUpdates queries GitHub Releases for the latest stable release and compares semver.
+ * If the GitHub REST API is rate-limited (HTTP 403/429), it transparently falls back to the
+ * rate-limit-free github.com/releases/latest redirect endpoint.
  */
 export function CheckForUpdates(): $CancellablePromise<$models.UpdateInfo | null> {
     return $Call.ByID(417426066);
