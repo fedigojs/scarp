@@ -2,6 +2,46 @@
   import { ide } from "../state/ide.svelte";
   import type { FileChange } from "../../../bindings/scarp/internal/git/models";
   import FileIcon from "./FileIcon.svelte";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+
+  let fileCtxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
+
+  function openFileMenu(e: MouseEvent, ch: FileChange, staged: boolean) {
+    e.preventDefault();
+    e.stopPropagation();
+    const items: ContextMenuItem[] = [
+      {
+        label: "Open Diff",
+        action: () => void ide.openWorkingDiff(ch.path, staged),
+      },
+      {
+        label: staged ? "Unstage File" : "Stage File",
+        action: () => (staged ? void ide.unstageFiles([ch.path]) : void ide.stageFiles([ch.path])),
+      },
+      { divider: true },
+      {
+        label: "Stash Only This File...",
+        action: () => ide.openStashModal([ch.path]),
+      },
+      {
+        label: "Copy File Patch",
+        action: () => void ide.createAndCopyPatch([ch.path], staged),
+      },
+      {
+        label: "Copy File Path",
+        action: () => void navigator.clipboard.writeText(ch.path),
+      },
+    ];
+    if (!staged) {
+      items.push({ divider: true });
+      items.push({
+        label: "Rollback / Discard File",
+        danger: true,
+        action: () => void ide.discardFiles([ch.path]),
+      });
+    }
+    fileCtxMenu = { x: e.clientX, y: e.clientY, items };
+  }
 
   let status = $derived(ide.gitStatus);
   let changes = $derived(status?.changes ?? []);
@@ -148,6 +188,7 @@
     role="button"
     tabindex="0"
     onclick={() => void ide.openWorkingDiff(ch.path, staged)}
+    oncontextmenu={(e) => openFileMenu(e, ch, staged)}
     onkeydown={(e) => {
       if (e.key === "Enter") void ide.openWorkingDiff(ch.path, staged);
     }}
@@ -215,10 +256,18 @@
         <button
           type="button"
           class="tbtn"
-          title="Stash Changes"
-          onclick={() => (stashPromptOpen = !stashPromptOpen)}
+          title="Stash Changes... (message, untracked, keep-index)"
+          onclick={() => ide.openStashModal([])}
         >
           Stash
+        </button>
+        <button
+          type="button"
+          class="tbtn"
+          title="Create or Apply Patch..."
+          onclick={() => ide.openPatchModal()}
+        >
+          Patch
         </button>
         <button
           type="button"
@@ -551,6 +600,15 @@
     {/if}
   {/if}
 </div>
+
+{#if fileCtxMenu}
+  <ContextMenu
+    x={fileCtxMenu.x}
+    y={fileCtxMenu.y}
+    items={fileCtxMenu.items}
+    onClose={() => (fileCtxMenu = null)}
+  />
+{/if}
 
 <style>
   .commit-panel {

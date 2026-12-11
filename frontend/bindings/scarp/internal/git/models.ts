@@ -15,6 +15,29 @@ export interface BlameLine {
 }
 
 /**
+ * BranchCompareResult summarizes differences between two Git refs (baseRef vs targetRef).
+ */
+export interface BranchCompareResult {
+    "baseRef": string;
+    "targetRef": string;
+
+    /**
+     * commits in TargetRef not in BaseRef
+     */
+    "targetOnly": CommitEntry[] | null;
+
+    /**
+     * commits in BaseRef not in TargetRef
+     */
+    "baseOnly": CommitEntry[] | null;
+
+    /**
+     * changed files from BaseRef to TargetRef
+     */
+    "files": CommitFileChange[] | null;
+}
+
+/**
  * BranchInfo describes a local or remote Git branch with tracking & merge status.
  */
 export interface BranchInfo {
@@ -332,6 +355,36 @@ export interface RebaseTodoItem {
 }
 
 /**
+ * ReflogEntry represents a single HEAD movement recorded by `git reflog`.
+ */
+export interface ReflogEntry {
+    "hash": string;
+    "shortHash": string;
+
+    /**
+     * e.g. "HEAD@{0}"
+     */
+    "selector": string;
+
+    /**
+     * e.g. "commit", "rebase", "reset", "checkout"
+     */
+    "action": string;
+    "message": string;
+    "relDate": string;
+    "dateISO": string;
+}
+
+/**
+ * RemoteInfo describes a configured Git remote.
+ */
+export interface RemoteInfo {
+    "name": string;
+    "fetchUrl": string;
+    "pushUrl": string;
+}
+
+/**
  * RepoCIStatus holds CI check badges mapped by commit SHA and by branch name.
  */
 export interface RepoCIStatus {
@@ -395,4 +448,17 @@ export interface TagInfo {
     "hash": string;
     "subject": string;
     "relDate": string;
+}
+
+/**
+ * WebURLs holds derived web hosting links (GitHub, GitLab, Bitbucket) for a repo/commit/branch.
+ */
+export interface WebURLs {
+    /**
+     * "github" | "gitlab" | "bitbucket" | ""
+     */
+    "provider": string;
+    "repoUrl": string;
+    "commitUrl": string;
+    "prUrl": string;
 }

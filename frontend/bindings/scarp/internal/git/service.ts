@@ -52,6 +52,20 @@ export function AcceptConflictSide(repoRoot: string, relPath: string, side: stri
 }
 
 /**
+ * AddRemote adds a new Git remote (`git remote add <name> <url>`).
+ */
+export function AddRemote(repoRoot: string, name: string, rawURL: string): $CancellablePromise<void> {
+    return $Call.ByID(1089147313, repoRoot, name, rawURL);
+}
+
+/**
+ * ApplyPatchContent applies (or dry-run checks when checkOnly=true) a unified diff patch via `git apply`.
+ */
+export function ApplyPatchContent(repoRoot: string, patchContent: string, checkOnly: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2116365523, repoRoot, patchContent, checkOnly);
+}
+
+/**
  * CheckoutAndRebase checks out branch and rebases it onto ontoRef ("Checkout and Rebase onto '<current>'").
  */
 export function CheckoutAndRebase(repoRoot: string, branch: string, ontoRef: string): $CancellablePromise<string> {
@@ -66,6 +80,13 @@ export function CheckoutBranch(repoRoot: string, name: string): $CancellableProm
 }
 
 /**
+ * CheckoutFileFromCommit restores a single file from any commit (or commit^) into the working tree.
+ */
+export function CheckoutFileFromCommit(repoRoot: string, ref: string, relPath: string): $CancellablePromise<void> {
+    return $Call.ByID(201239139, repoRoot, ref, relPath);
+}
+
+/**
  * CheckoutRevision checks out a specific commit hash (detached HEAD).
  */
 export function CheckoutRevision(repoRoot: string, hash: string): $CancellablePromise<void> {
@@ -73,10 +94,25 @@ export function CheckoutRevision(repoRoot: string, hash: string): $CancellablePr
 }
 
 /**
+ * CheckoutTag checks out a tag in detached HEAD state.
+ */
+export function CheckoutTag(repoRoot: string, tagName: string): $CancellablePromise<void> {
+    return $Call.ByID(3676067148, repoRoot, tagName);
+}
+
+/**
  * CherryPick applies a single commit onto the current branch.
  */
 export function CherryPick(repoRoot: string, hash: string): $CancellablePromise<string> {
     return $Call.ByID(3781643496, repoRoot, hash);
+}
+
+/**
+ * CherryPickCommits cherry-picks multiple commits in chronological (oldest-first) order.
+ * Returns "CONFLICT" if any cherry-pick hits merge conflicts so the 3-way merge window opens.
+ */
+export function CherryPickCommits(repoRoot: string, hashes: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(377152258, repoRoot, hashes);
 }
 
 /**
@@ -91,6 +127,14 @@ export function ClearConsoleLog(): $CancellablePromise<void> {
  */
 export function Commit(repoRoot: string, message: string, amend: boolean): $CancellablePromise<string> {
     return $Call.ByID(2420162805, repoRoot, message, amend);
+}
+
+/**
+ * CompareBranches compares baseRef (default HEAD) against targetRef, returning exclusive commits
+ * on each side and the aggregated file diff between baseRef and targetRef.
+ */
+export function CompareBranches(repoRoot: string, baseRef: string, targetRef: string): $CancellablePromise<$models.BranchCompareResult | null> {
+    return $Call.ByID(1489081423, repoRoot, baseRef, targetRef);
 }
 
 /**
@@ -122,6 +166,13 @@ export function CreateBranch(repoRoot: string, name: string, startPoint: string,
 }
 
 /**
+ * CreatePatch returns a unified diff patch for the given paths (or all working/staged changes if paths is empty).
+ */
+export function CreatePatch(repoRoot: string, paths: string[] | null, staged: boolean): $CancellablePromise<string> {
+    return $Call.ByID(407011066, repoRoot, paths, staged);
+}
+
+/**
  * CreateTag creates a lightweight tag on the specified commit hash.
  */
 export function CreateTag(repoRoot: string, tagName: string, hash: string): $CancellablePromise<void> {
@@ -133,6 +184,28 @@ export function CreateTag(repoRoot: string, tagName: string, hash: string): $Can
  */
 export function DeleteBranch(repoRoot: string, name: string, force: boolean): $CancellablePromise<void> {
     return $Call.ByID(48992955, repoRoot, name, force);
+}
+
+/**
+ * DeleteLocalTag deletes a local Git tag (`git tag -d <tag>`).
+ */
+export function DeleteLocalTag(repoRoot: string, tagName: string): $CancellablePromise<void> {
+    return $Call.ByID(1175536042, repoRoot, tagName);
+}
+
+/**
+ * DeleteRemoteBranch deletes a branch on the remote server (`git push <remote> --delete <branch>`).
+ * If remote is empty, remoteBranch may be "origin/feat/foo" and will be split automatically.
+ */
+export function DeleteRemoteBranch(repoRoot: string, remote: string, remoteBranch: string): $CancellablePromise<string> {
+    return $Call.ByID(3561130161, repoRoot, remote, remoteBranch);
+}
+
+/**
+ * DeleteRemoteTag deletes a tag on the remote server (`git push <remote> --delete refs/tags/<tag>`).
+ */
+export function DeleteRemoteTag(repoRoot: string, remote: string, tagName: string): $CancellablePromise<string> {
+    return $Call.ByID(2526106703, repoRoot, remote, tagName);
 }
 
 /**
@@ -157,6 +230,13 @@ export function DropCommit(repoRoot: string, hash: string): $CancellablePromise<
 }
 
 /**
+ * DropCommits removes multiple commits from the current branch via automated interactive rebase.
+ */
+export function DropCommits(repoRoot: string, hashes: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(924560589, repoRoot, hashes);
+}
+
+/**
  * ExecuteInteractiveRebase performs a non-interactive `git rebase -i --autostash` using the caller's exact todo list.
  * Supports pick, reword, squash (single or multi-commit chains), fixup, drop, and commit reordering!
  */
@@ -172,6 +252,13 @@ export function Fetch(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
+ * FetchPrune fetches all remotes, prunes deleted remote-tracking branches, and updates tags.
+ */
+export function FetchPrune(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(3762999840, repoRoot);
+}
+
+/**
  * GetAuthors returns distinct commit authors sorted by commit count descending (for Git Log User filter).
  */
 export function GetAuthors(repoRoot: string): $CancellablePromise<string[] | null> {
@@ -183,6 +270,13 @@ export function GetAuthors(repoRoot: string): $CancellablePromise<string[] | nul
  */
 export function GetBlame(repoRoot: string, relPath: string): $CancellablePromise<$models.BlameLine[] | null> {
     return $Call.ByID(86166387, repoRoot, relPath);
+}
+
+/**
+ * GetBranchCompareFileDiff returns a side-by-side diff for a file between baseRef and targetRef.
+ */
+export function GetBranchCompareFileDiff(repoRoot: string, baseRef: string, targetRef: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
+    return $Call.ByID(115309866, repoRoot, baseRef, targetRef, relPath);
 }
 
 /**
@@ -263,6 +357,22 @@ export function GetLog(repoRoot: string, branchFilter: string, searchQuery: stri
 }
 
 /**
+ * GetMultiCommitFileDiff returns side-by-side diff for relPath across multiple selected commits
+ * (comparing parent of oldest selected commit against newest selected commit).
+ */
+export function GetMultiCommitFileDiff(repoRoot: string, hashes: string[] | null, relPath: string): $CancellablePromise<$models.FileDiff | null> {
+    return $Call.ByID(3368102589, repoRoot, hashes, relPath);
+}
+
+/**
+ * GetMultiCommitFiles aggregates all files touched across a set of selected commits.
+ * Returns combined status and line stats across the selected commits.
+ */
+export function GetMultiCommitFiles(repoRoot: string, hashes: string[] | null): $CancellablePromise<$models.CommitFileChange[] | null> {
+    return $Call.ByID(146215783, repoRoot, hashes);
+}
+
+/**
  * GetPushPreview returns the target remote/upstream and exact outgoing commits for a branch.
  */
 export function GetPushPreview(repoRoot: string, branch: string): $CancellablePromise<$models.PushPreview | null> {
@@ -298,6 +408,20 @@ export function GetRefWorkingFileDiff(repoRoot: string, ref: string, relPath: st
 }
 
 /**
+ * GetReflog returns recent HEAD movements so lost commits after reset/rebase can be recovered.
+ */
+export function GetReflog(repoRoot: string, limit: number): $CancellablePromise<$models.ReflogEntry[] | null> {
+    return $Call.ByID(452462949, repoRoot, limit);
+}
+
+/**
+ * GetRemotes lists all configured remotes with their fetch and push URLs.
+ */
+export function GetRemotes(repoRoot: string): $CancellablePromise<$models.RemoteInfo[] | null> {
+    return $Call.ByID(2793792995, repoRoot);
+}
+
+/**
  * GetStashFileDiff returns a Side-by-Side diff of a single file inside a stash entry.
  */
 export function GetStashFileDiff(repoRoot: string, ref: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
@@ -330,6 +454,13 @@ export function GetStatus(repoRoot: string): $CancellablePromise<$models.RepoSta
  */
 export function GetTags(repoRoot: string): $CancellablePromise<$models.TagInfo[] | null> {
     return $Call.ByID(1291347149, repoRoot);
+}
+
+/**
+ * GetWebURLs derives browser URLs for the repository, a commit, and PR/MR creation from origin URL.
+ */
+export function GetWebURLs(repoRoot: string, commitHash: string, branch: string): $CancellablePromise<$models.WebURLs | null> {
+    return $Call.ByID(3722289848, repoRoot, commitHash, branch);
 }
 
 /**
@@ -376,6 +507,13 @@ export function PushBranch(repoRoot: string, branch: string, remote: string, tar
 }
 
 /**
+ * PushTag pushes a single tag to the given remote (defaults to origin).
+ */
+export function PushTag(repoRoot: string, remote: string, tagName: string): $CancellablePromise<string> {
+    return $Call.ByID(719341476, repoRoot, remote, tagName);
+}
+
+/**
  * PushUpToCommit pushes all commits up to (and including) hash onto the branch on remote.
  */
 export function PushUpToCommit(repoRoot: string, hash: string, branch: string, remote: string): $CancellablePromise<string> {
@@ -391,10 +529,24 @@ export function RebaseOnto(repoRoot: string, upstream: string): $CancellableProm
 }
 
 /**
+ * RemoveRemote deletes a configured Git remote.
+ */
+export function RemoveRemote(repoRoot: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(3969928150, repoRoot, name);
+}
+
+/**
  * RenameBranch renames an existing local branch.
  */
 export function RenameBranch(repoRoot: string, oldName: string, newName: string): $CancellablePromise<void> {
     return $Call.ByID(3473096354, repoRoot, oldName, newName);
+}
+
+/**
+ * RenameRemote renames a configured Git remote.
+ */
+export function RenameRemote(repoRoot: string, oldName: string, newName: string): $CancellablePromise<void> {
+    return $Call.ByID(514319536, repoRoot, oldName, newName);
 }
 
 /**
@@ -434,10 +586,32 @@ export function RewordCommit(repoRoot: string, hash: string, newMessage: string)
 }
 
 /**
+ * SetBranchUpstream sets or unsets the upstream tracking branch for a local branch.
+ * Passing an empty upstream unsets tracking (`--unset-upstream`).
+ */
+export function SetBranchUpstream(repoRoot: string, branch: string, upstream: string): $CancellablePromise<void> {
+    return $Call.ByID(1063113941, repoRoot, branch, upstream);
+}
+
+/**
+ * SetRemoteURL updates the URL of an existing Git remote.
+ */
+export function SetRemoteURL(repoRoot: string, name: string, rawURL: string): $CancellablePromise<void> {
+    return $Call.ByID(2216104511, repoRoot, name, rawURL);
+}
+
+/**
  * SkipRebase skips the current conflicting patch during an in-progress rebase.
  */
 export function SkipRebase(repoRoot: string): $CancellablePromise<string> {
     return $Call.ByID(1183820491, repoRoot);
+}
+
+/**
+ * SquashCommits squashes multiple selected commits on the current branch into one commit with newMessage.
+ */
+export function SquashCommits(repoRoot: string, hashes: string[] | null, newMessage: string): $CancellablePromise<string> {
+    return $Call.ByID(2584301369, repoRoot, hashes, newMessage);
 }
 
 /**
@@ -487,6 +661,13 @@ export function StashPop(repoRoot: string, ref: string): $CancellablePromise<voi
  */
 export function StashSave(repoRoot: string, message: string, includeUntracked: boolean): $CancellablePromise<void> {
     return $Call.ByID(4030638860, repoRoot, message, includeUntracked);
+}
+
+/**
+ * StashSaveOptions creates a stash with full control over message, untracked files, keep-index, and optional path list.
+ */
+export function StashSaveOptions(repoRoot: string, message: string, includeUntracked: boolean, keepIndex: boolean, paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(4165903346, repoRoot, message, includeUntracked, keepIndex, paths);
 }
 
 /**

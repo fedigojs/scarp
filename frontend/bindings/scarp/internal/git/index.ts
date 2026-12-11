@@ -8,6 +8,7 @@ export {
 
 export type {
     BlameLine,
+    BranchCompareResult,
     BranchInfo,
     CICheckInfo,
     CommitDetail,
@@ -26,8 +27,11 @@ export type {
     PushPreview,
     RebasePlan,
     RebaseTodoItem,
+    ReflogEntry,
+    RemoteInfo,
     RepoCIStatus,
     RepoStatus,
     StashEntry,
-    TagInfo
+    TagInfo,
+    WebURLs
 } from "./models.js";

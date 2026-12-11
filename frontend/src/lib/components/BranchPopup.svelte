@@ -102,17 +102,17 @@
       autocomplete="off"
       spellcheck="false"
     />
-    <button
-      type="button"
-      class="hdr-icon"
-      title="Fetch All"
-      onclick={() => {
-        onClose();
-        void ide.fetchRepo();
-      }}
-    >
-      ↻
-    </button>
+        <button
+          type="button"
+          class="hdr-icon"
+          title="Fetch & Prune All Remotes"
+          onclick={() => {
+            onClose();
+            void ide.fetchPruneRepo();
+          }}
+        >
+          ↻
+        </button>
   </div>
 
   {#if inlineMode}
@@ -211,6 +211,62 @@
         >
           <span class="ico"></span>
           <span class="lbl">Checkout Tag or Revision...</span>
+        </button>
+      {/if}
+
+      {#if matchesAction("Git Reflog Recover")}
+        <button
+          type="button"
+          class="bp-item"
+          onclick={() => {
+            onClose();
+            void ide.openReflogModal();
+          }}
+        >
+          <span class="ico">↺</span>
+          <span class="lbl">Git Reflog (Recover Commits)...</span>
+        </button>
+      {/if}
+
+      {#if matchesAction("Manage Remotes")}
+        <button
+          type="button"
+          class="bp-item"
+          onclick={() => {
+            onClose();
+            void ide.openRemotesModal();
+          }}
+        >
+          <span class="ico">⇄</span>
+          <span class="lbl">Manage Remotes...</span>
+        </button>
+      {/if}
+
+      {#if matchesAction("Stash Changes Patch")}
+        <button
+          type="button"
+          class="bp-item"
+          onclick={() => {
+            onClose();
+            ide.openStashModal([]);
+          }}
+        >
+          <span class="ico">◫</span>
+          <span class="lbl">Stash Changes / Patch...</span>
+        </button>
+      {/if}
+
+      {#if matchesAction("Create Pull Request PR")}
+        <button
+          type="button"
+          class="bp-item"
+          onclick={() => {
+            onClose();
+            void ide.createPROnWeb();
+          }}
+        >
+          <span class="ico">↗</span>
+          <span class="lbl">Create Pull Request on Web...</span>
         </button>
       {/if}
 
@@ -335,10 +391,30 @@
                   class="sub-btn"
                   onclick={() => {
                     onClose();
+                    void ide.openBranchCompare(b.name);
+                  }}
+                >
+                  Compare '{b.name}' with '{currentBranch}'
+                </button>
+                <button
+                  type="button"
+                  class="sub-btn"
+                  onclick={() => {
+                    onClose();
                     void ide.compareRefWithLocal(b.name, b.name);
                   }}
                 >
                   Show Diff with Working Tree
+                </button>
+                <button
+                  type="button"
+                  class="sub-btn"
+                  onclick={() => {
+                    onClose();
+                    void ide.createPROnWeb(b.name);
+                  }}
+                >
+                  Create Pull Request on Web...
                 </button>
                 {#if !b.isCurrent}
                   <button
@@ -425,10 +501,40 @@
                     class="sub-btn"
                     onclick={() => {
                       onClose();
+                      void ide.openBranchCompare(b.name);
+                    }}
+                  >
+                    Compare '{b.name}' with '{currentBranch}'
+                  </button>
+                  <button
+                    type="button"
+                    class="sub-btn"
+                    onclick={() => {
+                      onClose();
                       void ide.compareRefWithLocal(b.name, b.name);
                     }}
                   >
                     Show Diff with Working Tree
+                  </button>
+                  <button
+                    type="button"
+                    class="sub-btn danger"
+                    onclick={() => {
+                      onClose();
+                      void ide.resetBranch(b.name, "hard");
+                    }}
+                  >
+                    Reset '{currentBranch}' Hard to '{b.name}'
+                  </button>
+                  <button
+                    type="button"
+                    class="sub-btn danger"
+                    onclick={() => {
+                      onClose();
+                      void ide.deleteRemoteBranch(b.name);
+                    }}
+                  >
+                    Delete Remote Branch '{b.name}'
                   </button>
                 </div>
               {/if}

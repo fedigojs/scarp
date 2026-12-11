@@ -18,6 +18,7 @@
     expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
     onSelectFile: (relPath: string) => void;
     onDoubleClickFile?: (relPath: string) => void;
+    onContextMenuFile?: (e: MouseEvent, relPath: string) => void;
   }
 
   let {
@@ -27,6 +28,7 @@
     expandSignal = null,
     onSelectFile,
     onDoubleClickFile,
+    onContextMenuFile,
   }: Props = $props();
 
   let collapsed = $state(false);
@@ -82,6 +84,7 @@
       {expandSignal}
       {onSelectFile}
       {onDoubleClickFile}
+      {onContextMenuFile}
     />
   {/each}
 
@@ -94,6 +97,7 @@
       title={f.path}
       onclick={() => onSelectFile(f.path)}
       ondblclick={() => onDoubleClickFile?.(f.path)}
+      oncontextmenu={(e) => onContextMenuFile?.(e, f.path)}
     >
       <FileIcon name={baseName(f.path)} size={14} />
       <span class="fname" style:color={statusColor(f.status)}>{baseName(f.path)}</span>

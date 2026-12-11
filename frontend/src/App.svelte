@@ -18,6 +18,10 @@
   import InteractiveRebaseModal from "./lib/components/InteractiveRebaseModal.svelte";
   import PushModal from "./lib/components/PushModal.svelte";
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
+  import GitReflogModal from "./lib/components/GitReflogModal.svelte";
+  import GitRemotesModal from "./lib/components/GitRemotesModal.svelte";
+  import GitBranchCompareModal from "./lib/components/GitBranchCompareModal.svelte";
+  import GitStashPatchModal from "./lib/components/GitStashPatchModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
   import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
   import NavOverlay from "./lib/components/NavOverlay.svelte";
@@ -880,6 +884,10 @@
   <InteractiveRebaseModal />
   <PushModal />
   <ConflictsModal />
+  <GitReflogModal />
+  <GitRemotesModal />
+  <GitBranchCompareModal />
+  <GitStashPatchModal />
   {#if ide.activeConflict}
     <MergeView3Way activeConflict={ide.activeConflict} />
   {/if}

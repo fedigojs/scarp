@@ -45,6 +45,7 @@ import type {
 } from "../../../bindings/scarp/internal/workspace/models";
 import type {
   BlameLine,
+  BranchCompareResult,
   BranchInfo,
   CICheckInfo,
   CommitDetail,
@@ -58,6 +59,8 @@ import type {
   GutterHunk,
   PushPreview,
   RebaseTodoItem,
+  ReflogEntry,
+  RemoteInfo,
   RepoCIStatus,
   RepoStatus,
   StashEntry,
@@ -203,6 +206,8 @@ export interface ProjectSession {
   gitLogPath: string;
   recentFiles: QuickOpenEntry[];
   selectedCommitHash: string | null;
+  selectedCommitHashes: string[];
+  multiCommitFiles: CommitFileChange[];
   selectedCommitDetail: CommitDetail | null;
   compareView: { kind?: "compare" | "stash"; ref: string; label: string; files: CommitFileChange[] } | null;
   commitMessage: string;
@@ -377,6 +382,8 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     gitLogPath: "",
     recentFiles: [],
     selectedCommitHash: null,
+    selectedCommitHashes: [],
+    multiCommitFiles: [],
     selectedCommitDetail: null,
     compareView: null,
     commitMessage: "",
@@ -557,6 +564,19 @@ class IDEStore {
   private gitSyncTimer: ReturnType<typeof setInterval> | null = null;
   private lastFocusGitRefreshAt = 0;
   private ciPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  // Git power modals (Reflog, Remotes, Branch Compare, Stash/Patch)
+  reflogModalOpen = $state<boolean>(false);
+  reflogEntries = $state<ReflogEntry[]>([]);
+  reflogLoading = $state<boolean>(false);
+  remotesModalOpen = $state<boolean>(false);
+  gitRemotes = $state<RemoteInfo[]>([]);
+  branchCompareModalOpen = $state<boolean>(false);
+  branchCompareData = $state<BranchCompareResult | null>(null);
+  branchCompareLoading = $state<boolean>(false);
+  stashPatchModalOpen = $state<boolean>(false);
+  stashPatchMode = $state<"stash" | "patch">("stash");
+  stashPatchPaths = $state<string[]>([]);
 
   // Built-in Test Runner state
   testsByFile = $state<Record<string, TestItem[]>>({});
@@ -2804,7 +2824,62 @@ class IDEStore {
 
   async selectCommit(hash: string) {
     if (!this.activeProject) return;
+    this.activeProject.selectedCommitHashes = [hash];
+    this.activeProject.multiCommitFiles = [];
     await this.selectCommitFor(this.activeProject, hash);
+  }
+
+  async selectCommits(hashes: string[]) {
+    const project = this.activeProject;
+    if (!project) return;
+    const uniq = Array.from(new Set(hashes.filter(Boolean)));
+    if (uniq.length === 0) {
+      project.selectedCommitHashes = [];
+      project.multiCommitFiles = [];
+      return;
+    }
+    if (uniq.length === 1) {
+      await this.selectCommit(uniq[0]);
+      return;
+    }
+    project.selectedCommitHashes = uniq;
+    project.selectedCommitHash = uniq[0];
+    project.compareView = null;
+    if (project.remoteHost) {
+      project.multiCommitFiles = [];
+      return;
+    }
+    try {
+      const files = await GitService.GetMultiCommitFiles(project.info.root, uniq);
+      if (project.selectedCommitHashes.length === uniq.length) {
+        project.multiCommitFiles = files ?? [];
+      }
+    } catch (err) {
+      this.log("error", `GetMultiCommitFiles: ${String(err)}`);
+    }
+  }
+
+  async openMultiCommitDiff(relPath: string) {
+    const project = this.activeProject;
+    if (!project || project.selectedCommitHashes.length < 2) return;
+    try {
+      const diff = await GitService.GetMultiCommitFileDiff(
+        project.info.root,
+        project.selectedCommitHashes,
+        relPath
+      );
+      if (!diff) return;
+      this.openDiffInTab(project, {
+        kind: "commit",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        commitHash: `${project.selectedCommitHashes.length} commits`,
+        diff,
+      });
+    } catch (err) {
+      this.notify(`Multi-commit diff error: ${String(err)}`);
+    }
   }
 
   private async selectCommitFor(project: ProjectSession, hash: string) {
@@ -3912,6 +3987,651 @@ class IDEStore {
       });
     } finally {
       this.gitBusy = false;
+    }
+  }
+
+  async deleteRemoteBranch(remoteBranchName: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await this.runBackgroundTask(
+        `Deleting remote branch '${remoteBranchName}'...`,
+        () => GitService.DeleteRemoteBranch(project.info.root, "", remoteBranchName),
+        project.info.name
+      );
+      if (project.gitLogBranchFilter === remoteBranchName) {
+        project.gitLogBranchFilter = "ALL";
+      }
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Remote Branch Deleted",
+        body: msg || `Deleted '${remoteBranchName}'.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Delete Remote Branch Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async fetchPruneRepo() {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await this.runBackgroundTask(
+        "Fetching & pruning remotes...",
+        () => GitService.FetchPrune(project.info.root),
+        project.info.name
+      );
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Fetch & Prune Completed",
+        body: msg || "All remotes fetched and pruned.",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Fetch & Prune Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async checkoutTag(tagName: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    await this.ensureSavedBeforeGit();
+    this.gitBusy = true;
+    try {
+      await this.runBackgroundTask(
+        `Checking out tag '${tagName}'...`,
+        () => GitService.CheckoutTag(project.info.root, tagName),
+        project.info.name
+      );
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "info",
+        title: "Checked Out Tag",
+        body: `HEAD is now at tag '${tagName}' (detached HEAD).`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Checkout Tag Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async pushTag(tagName: string, remote = "") {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await this.runBackgroundTask(
+        `Pushing tag '${tagName}'...`,
+        () => GitService.PushTag(project.info.root, remote, tagName),
+        project.info.name
+      );
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Tag Pushed",
+        body: msg || `Pushed tag '${tagName}'.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Push Tag Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async deleteLocalTag(tagName: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await GitService.DeleteLocalTag(project.info.root, tagName);
+      if (project.gitLogBranchFilter === tagName) {
+        project.gitLogBranchFilter = "ALL";
+      }
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Local Tag Deleted",
+        body: `Deleted local tag '${tagName}'.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Delete Tag Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async deleteRemoteTag(tagName: string, remote = "") {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      const msg = await this.runBackgroundTask(
+        `Deleting remote tag '${tagName}'...`,
+        () => GitService.DeleteRemoteTag(project.info.root, remote, tagName),
+        project.info.name
+      );
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Remote Tag Deleted",
+        body: msg || `Deleted remote tag '${tagName}'.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Delete Remote Tag Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async deleteTagBoth(tagName: string, remote = "") {
+    const project = this.activeProject;
+    if (!project) return;
+    this.gitBusy = true;
+    try {
+      await this.runBackgroundTask(
+        `Deleting tag '${tagName}' locally & on remote...`,
+        async () => {
+          try {
+            await GitService.DeleteRemoteTag(project.info.root, remote, tagName);
+          } catch {
+            // Remote tag might not exist; still remove local tag.
+          }
+          await GitService.DeleteLocalTag(project.info.root, tagName);
+        },
+        project.info.name
+      );
+      if (project.gitLogBranchFilter === tagName) {
+        project.gitLogBranchFilter = "ALL";
+      }
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Tag Deleted",
+        body: `Deleted tag '${tagName}' locally and on remote.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Delete Tag Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async checkoutFileFromCommit(hash: string, relPath: string, useParent = false) {
+    const project = this.activeProject;
+    if (!project) return;
+    const ref = useParent ? `${hash}^` : hash;
+    this.gitBusy = true;
+    try {
+      await GitService.CheckoutFileFromCommit(project.info.root, ref, relPath);
+      await this.refreshGitFor(project);
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: useParent ? "File Reverted to Parent" : "File Restored from Commit",
+        body: `Restored '${relPath}' from ${ref.slice(0, 8)}.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Restore File Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async cherryPickCommits(hashes: string[]) {
+    const project = this.activeProject;
+    if (!project || hashes.length === 0) return;
+    await this.ensureSavedBeforeGit();
+    this.gitBusy = true;
+    try {
+      const res = await this.runBackgroundTask(
+        `Cherry-picking ${hashes.length} commit(s)...`,
+        () => GitService.CherryPickCommits(project.info.root, hashes),
+        project.info.name
+      );
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "CONFLICT") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.conflictsDialogOpen = true;
+        this.pushNotification({
+          type: "warning",
+          title: "Cherry-Pick Paused on Conflicts",
+          body: "Resolve merge conflicts to finish cherry-picking.",
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Cherry-Pick")],
+        });
+      } else {
+        await this.reloadAllTabsFor(project);
+        this.pushNotification({
+          type: "success",
+          title: "Cherry-Pick Successful",
+          body: res || `Cherry-picked ${hashes.length} commit(s).`,
+        });
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Cherry-Pick Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async dropCommits(hashes: string[]) {
+    const project = this.activeProject;
+    if (!project || hashes.length === 0) return;
+    await this.ensureSavedBeforeGit();
+    this.gitBusy = true;
+    try {
+      const res = await this.runBackgroundTask(
+        `Dropping ${hashes.length} commit(s)...`,
+        () => GitService.DropCommits(project.info.root, hashes),
+        project.info.name
+      );
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "conflicts") {
+        this.conflictsDialogOpen = true;
+        this.pushNotification({
+          type: "warning",
+          title: "Drop Commits Hit Conflicts",
+          body: "Resolve conflicts or abort rebase.",
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
+      } else {
+        await this.reloadAllTabsFor(project);
+        project.selectedCommitHashes = [];
+        project.multiCommitFiles = [];
+        this.pushNotification({
+          type: "success",
+          title: "Commits Dropped",
+          body: `Removed ${hashes.length} commit(s) from current branch.`,
+        });
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Drop Commits Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async squashCommits(hashes: string[], newMessage: string) {
+    const project = this.activeProject;
+    if (!project || hashes.length < 2) return;
+    await this.ensureSavedBeforeGit();
+    this.gitBusy = true;
+    try {
+      const res = await this.runBackgroundTask(
+        `Squashing ${hashes.length} commits...`,
+        () => GitService.SquashCommits(project.info.root, hashes, newMessage),
+        project.info.name
+      );
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      if (res === "conflicts") {
+        this.conflictsDialogOpen = true;
+        this.pushNotification({
+          type: "warning",
+          title: "Squash Paused on Conflicts",
+          body: "Resolve conflicts or abort rebase.",
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
+        });
+      } else {
+        await this.reloadAllTabsFor(project);
+        project.selectedCommitHashes = [];
+        project.multiCommitFiles = [];
+        this.pushNotification({
+          type: "success",
+          title: "Commits Squashed",
+          body: `Combined ${hashes.length} commits into one.`,
+        });
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Squash Commits Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async openBranchCompare(targetRef: string, baseRef = "") {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo) return;
+    this.branchCompareModalOpen = true;
+    this.branchCompareLoading = true;
+    this.branchCompareData = null;
+    try {
+      const data = await GitService.CompareBranches(project.info.root, baseRef, targetRef);
+      this.branchCompareData = data ?? null;
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Compare Branches Failed",
+        body: this.cleanErr(err),
+      });
+      this.branchCompareModalOpen = false;
+    } finally {
+      this.branchCompareLoading = false;
+    }
+  }
+
+  async openBranchCompareDiff(baseRef: string, targetRef: string, relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const diff = await GitService.GetBranchCompareFileDiff(project.info.root, baseRef, targetRef, relPath);
+      if (!diff) return;
+      this.branchCompareModalOpen = false;
+      this.openDiffInTab(project, {
+        kind: "commit",
+        repoRoot: project.info.root,
+        relPath,
+        staged: false,
+        commitHash: `${baseRef}..${targetRef}`,
+        diff,
+      });
+    } catch (err) {
+      this.notify(`Branch diff error: ${String(err)}`);
+    }
+  }
+
+  async openReflogModal() {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo) return;
+    this.reflogModalOpen = true;
+    await this.loadReflog();
+  }
+
+  async loadReflog() {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo) return;
+    this.reflogLoading = true;
+    try {
+      const rows = await GitService.GetReflog(project.info.root, 120);
+      this.reflogEntries = rows ?? [];
+    } catch (err) {
+      this.notify(`Reflog error: ${String(err)}`);
+      this.reflogEntries = [];
+    } finally {
+      this.reflogLoading = false;
+    }
+  }
+
+  async openRemotesModal() {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo) return;
+    this.remotesModalOpen = true;
+    await this.loadRemotes();
+  }
+
+  async loadRemotes() {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo) return;
+    try {
+      const list = await GitService.GetRemotes(project.info.root);
+      this.gitRemotes = list ?? [];
+    } catch (err) {
+      this.notify(`Remotes error: ${String(err)}`);
+      this.gitRemotes = [];
+    }
+  }
+
+  async addRemote(name: string, url: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.AddRemote(project.info.root, name, url);
+      await this.loadRemotes();
+      await this.refreshGitFor(project);
+      this.pushNotification({ type: "success", title: "Remote Added", body: `Added remote '${name}'.` });
+    } catch (err) {
+      this.pushNotification({ type: "error", title: "Add Remote Failed", body: this.cleanErr(err) });
+    }
+  }
+
+  async setRemoteURL(name: string, url: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.SetRemoteURL(project.info.root, name, url);
+      await this.loadRemotes();
+      await this.refreshGitFor(project);
+      this.pushNotification({ type: "success", title: "Remote Updated", body: `Updated URL for '${name}'.` });
+    } catch (err) {
+      this.pushNotification({ type: "error", title: "Update Remote Failed", body: this.cleanErr(err) });
+    }
+  }
+
+  async renameRemote(oldName: string, newName: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.RenameRemote(project.info.root, oldName, newName);
+      await this.loadRemotes();
+      await this.refreshGitFor(project);
+      this.pushNotification({ type: "success", title: "Remote Renamed", body: `'${oldName}' → '${newName}'.` });
+    } catch (err) {
+      this.pushNotification({ type: "error", title: "Rename Remote Failed", body: this.cleanErr(err) });
+    }
+  }
+
+  async removeRemote(name: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.RemoveRemote(project.info.root, name);
+      await this.loadRemotes();
+      await this.refreshGitFor(project);
+      this.pushNotification({ type: "success", title: "Remote Removed", body: `Removed remote '${name}'.` });
+    } catch (err) {
+      this.pushNotification({ type: "error", title: "Remove Remote Failed", body: this.cleanErr(err) });
+    }
+  }
+
+  openStashModal(paths: string[] = []) {
+    this.stashPatchMode = "stash";
+    this.stashPatchPaths = [...paths];
+    this.stashPatchModalOpen = true;
+  }
+
+  openPatchModal() {
+    this.stashPatchMode = "patch";
+    this.stashPatchPaths = [];
+    this.stashPatchModalOpen = true;
+  }
+
+  async stashSaveWithOptions(
+    message: string,
+    includeUntracked: boolean,
+    keepIndex: boolean,
+    paths: string[] = []
+  ) {
+    const project = this.activeProject;
+    if (!project) return;
+    await this.ensureSavedBeforeGit();
+    this.gitBusy = true;
+    try {
+      await GitService.StashSaveOptions(project.info.root, message, includeUntracked, keepIndex, paths);
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      this.stashPatchModalOpen = false;
+      this.pushNotification({
+        type: "success",
+        title: "Changes Stashed",
+        body: paths.length > 0 ? `Stashed ${paths.length} selected file(s).` : "Saved working changes to stash.",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Stash Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async createAndCopyPatch(paths: string[] = [], staged = false): Promise<string> {
+    const project = this.activeProject;
+    if (!project) return "";
+    try {
+      const patch = await GitService.CreatePatch(project.info.root, paths, staged);
+      if (!patch.trim()) {
+        this.pushNotification({ type: "info", title: "Empty Patch", body: "No diff changes to export as patch." });
+        return "";
+      }
+      await navigator.clipboard.writeText(patch);
+      this.pushNotification({
+        type: "success",
+        title: "Patch Copied to Clipboard",
+        body: `Copied unified diff (${patch.split("\n").length} lines).`,
+      });
+      return patch;
+    } catch (err) {
+      this.pushNotification({ type: "error", title: "Create Patch Failed", body: this.cleanErr(err) });
+      return "";
+    }
+  }
+
+  async applyPatch(patchContent: string, checkOnly = false): Promise<boolean> {
+    const project = this.activeProject;
+    if (!project) return false;
+    this.gitBusy = true;
+    try {
+      const msg = await GitService.ApplyPatchContent(project.info.root, patchContent, checkOnly);
+      if (!checkOnly) {
+        await this.refreshGitFor(project);
+        await this.refreshTree();
+        await this.reloadAllTabsFor(project);
+        this.stashPatchModalOpen = false;
+      }
+      this.pushNotification({
+        type: "success",
+        title: checkOnly ? "Patch Check Passed" : "Patch Applied",
+        body: msg,
+      });
+      return true;
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: checkOnly ? "Patch Check Failed" : "Apply Patch Failed",
+        body: this.cleanErr(err),
+      });
+      return false;
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  async setBranchUpstream(branch: string, upstream: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.SetBranchUpstream(project.info.root, branch, upstream);
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: upstream ? "Upstream Updated" : "Upstream Unset",
+        body: upstream
+          ? `Branch '${branch}' now tracks '${upstream}'.`
+          : `Unset upstream tracking for '${branch}'.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Update Upstream Failed",
+        body: this.cleanErr(err),
+      });
+    }
+  }
+
+  async openCommitOnWeb(hash: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const urls = await GitService.GetWebURLs(project.info.root, hash, "");
+      if (urls?.commitUrl) {
+        await this.openExternalURL(urls.commitUrl);
+      } else {
+        this.notify("No web remote URL found for this repository.");
+      }
+    } catch (err) {
+      this.notify(`Open commit failed: ${String(err)}`);
+    }
+  }
+
+  async createPROnWeb(branch = "") {
+    const project = this.activeProject;
+    if (!project) return;
+    const targetBranch = branch || project.gitStatus?.branch || "";
+    try {
+      const urls = await GitService.GetWebURLs(project.info.root, "", targetBranch);
+      if (urls?.prUrl) {
+        await this.openExternalURL(urls.prUrl);
+      } else if (urls?.repoUrl) {
+        await this.openExternalURL(urls.repoUrl);
+      } else {
+        this.notify("No GitHub/GitLab/Bitbucket remote configured.");
+      }
+    } catch (err) {
+      this.notify(`Open PR URL failed: ${String(err)}`);
     }
   }
 

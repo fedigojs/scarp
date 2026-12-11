@@ -4,10 +4,12 @@
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import { theme } from "../theme/theme.svelte";
   import CommitFileTree, { type FileTreeGroup } from "./CommitFileTree.svelte";
+  import BranchTreeList, { type BranchTreeNode } from "./BranchTreeList.svelte";
   import type {
     BranchInfo,
     CommitEntry,
     CommitFileChange,
+    TagInfo,
   } from "../../../bindings/scarp/internal/git/models";
 
   const LANE_COLORS = $derived.by(() => {
@@ -26,12 +28,72 @@
   const PAD_X = 10;
 
   let branchSearch = $state("");
+  let branchTreeMode = $state(true);
   let branchesVisible = $state(true);
   let localOpen = $state(true);
   let remoteOpen = $state(true);
   let tagsOpen = $state(true);
   let stashesOpen = $state(true);
   let selectedBranch = $state<BranchInfo | null>(null);
+  let lastClickIdx = $state<number>(-1);
+
+  let confirmModal = $state<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
+
+  function openConfirm(opts: {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  }) {
+    confirmModal = opts;
+  }
+
+  function buildBranchTree(branches: BranchInfo[]): BranchTreeNode {
+    interface RawBNode {
+      name: string;
+      key: string;
+      dirs: Map<string, RawBNode>;
+      branches: BranchInfo[];
+    }
+    const root: RawBNode = { name: "", key: "", dirs: new Map(), branches: [] };
+    for (const b of branches) {
+      const parts = b.name.split("/");
+      if (parts.length === 1) {
+        root.branches.push(b);
+        continue;
+      }
+      let cur = root;
+      let prefix = "";
+      for (let i = 0; i < parts.length - 1; i++) {
+        const seg = parts[i];
+        prefix = prefix ? `${prefix}/${seg}` : seg;
+        let child = cur.dirs.get(seg);
+        if (!child) {
+          child = { name: seg, key: prefix, dirs: new Map(), branches: [] };
+          cur.dirs.set(seg, child);
+        }
+        cur = child;
+      }
+      cur.branches.push(b);
+    }
+    function finalize(node: RawBNode): BranchTreeNode {
+      const dirs = Array.from(node.dirs.values())
+        .map(finalize)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const sortedBranches = [...node.branches].sort((a, b) => {
+        if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      const total = sortedBranches.length + dirs.reduce((acc, d) => acc + d.total, 0);
+      return { key: node.key, name: node.name, dirs, branches: sortedBranches, total };
+    }
+    return finalize(root);
+  }
 
   let localBranches = $derived(
     ide.gitBranches.filter(
@@ -43,11 +105,38 @@
       (b) => b.isRemote && (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase()))
     )
   );
+  let localBranchTree = $derived(buildBranchTree(localBranches));
+  let remoteBranchTree = $derived(buildBranchTree(remoteBranches));
   let currentBranch = $derived(ide.gitStatus?.branch || "HEAD");
   let headHash = $derived(ide.gitStatus?.headHash || "");
   let activeFilter = $derived(ide.activeProject?.gitLogBranchFilter ?? "ALL");
   let detail = $derived(ide.activeProject?.selectedCommitDetail ?? null);
   let selectedHash = $derived(ide.activeProject?.selectedCommitHash ?? null);
+  let selectedHashes = $derived(ide.activeProject?.selectedCommitHashes ?? []);
+  let selectedHashSet = $derived(new Set(selectedHashes.length > 0 ? selectedHashes : selectedHash ? [selectedHash] : []));
+
+  function handleCommitClick(e: MouseEvent, commit: CommitEntry, idx: number) {
+    if (e.metaKey || e.ctrlKey) {
+      const next = new Set(selectedHashSet);
+      if (next.has(commit.hash) && next.size > 1) {
+        next.delete(commit.hash);
+      } else {
+        next.add(commit.hash);
+      }
+      lastClickIdx = idx;
+      void ide.selectCommits(Array.from(next));
+      return;
+    }
+    if (e.shiftKey && lastClickIdx >= 0 && lastClickIdx < ide.gitLog.length) {
+      const lo = Math.min(lastClickIdx, idx);
+      const hi = Math.max(lastClickIdx, idx);
+      const range = ide.gitLog.slice(lo, hi + 1).map((c) => c.hash);
+      void ide.selectCommits(range);
+      return;
+    }
+    lastClickIdx = idx;
+    void ide.selectCommit(commit.hash);
+  }
 
   function selectBranchRow(b: BranchInfo) {
     selectedBranch = b;
@@ -256,7 +345,11 @@
   }
 
   let rightPaneFiles = $derived<CommitFileChange[]>(
-    ide.compareView ? ide.compareView.files : (detail?.files ?? [])
+    ide.compareView
+      ? ide.compareView.files
+      : selectedHashes.length > 1
+        ? (ide.activeProject?.multiCommitFiles ?? [])
+        : (detail?.files ?? [])
   );
   let rightPaneTree = $derived<FileTreeGroup>(buildFileTree(rightPaneFiles));
 
@@ -267,9 +360,114 @@
       } else {
         void ide.openRefWorkingDiff(ide.compareView.ref, relPath);
       }
+    } else if (selectedHashes.length > 1) {
+      void ide.openMultiCommitDiff(relPath);
     } else if (detail) {
       void ide.openCommitDiff(detail.hash, relPath);
     }
+  }
+
+  function openRightFileMenu(e: MouseEvent, relPath: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    const project = ide.activeProject;
+    const absPath = project ? `${project.remoteRoot || project.info.root}/${relPath}` : relPath;
+    const items: ContextMenuItem[] = [
+      {
+        label: "Open Diff",
+        action: () => openRightFileDiff(relPath),
+      },
+      {
+        label: "Open Current File in Editor",
+        action: () => void ide.openFile(absPath),
+      },
+      {
+        label: "Copy File Path",
+        action: () => {
+          void navigator.clipboard?.writeText(relPath);
+          ide.notify(`Copied ${relPath}`);
+        },
+      },
+    ];
+    if (detail && !ide.compareView && selectedHashes.length <= 1) {
+      items.push({ divider: true });
+      items.push({
+        label: `Checkout File from ${detail.shortHash}`,
+        action: () => void ide.checkoutFileFromCommit(detail.hash, relPath, false),
+      });
+      items.push({
+        label: `Revert File to Parent (${detail.shortHash}^)`,
+        danger: true,
+        action: () => void ide.checkoutFileFromCommit(detail.hash, relPath, true),
+      });
+    }
+    ctxMenu = { x: e.clientX, y: e.clientY, items };
+  }
+
+  function openTagMenu(e: MouseEvent, tag: TagInfo) {
+    e.preventDefault();
+    e.stopPropagation();
+    const items: ContextMenuItem[] = [
+      {
+        label: `Checkout Tag '${tag.name}'`,
+        action: () => void ide.checkoutTag(tag.name),
+      },
+      {
+        label: `New Branch from '${tag.name}'...`,
+        action: () =>
+          openPrompt({
+            title: `New Branch from Tag '${tag.name}'`,
+            placeholder: "fix/from-tag",
+            submitLabel: "Create & Checkout",
+            onSubmit: (name) => void ide.createBranch(name, true, tag.name),
+          }),
+      },
+      {
+        label: "Show Diff with Working Tree",
+        action: () => void ide.compareRefWithLocal(tag.name, tag.name),
+      },
+      { divider: true },
+      {
+        label: `Push Tag '${tag.name}' to Remote`,
+        action: () => void ide.pushTag(tag.name),
+      },
+      {
+        label: "Copy Tag Name",
+        action: () => {
+          void navigator.clipboard?.writeText(tag.name);
+          ide.notify(`Copied ${tag.name}`);
+        },
+      },
+      { divider: true },
+      {
+        label: `Delete Local Tag '${tag.name}'`,
+        danger: true,
+        action: () => void ide.deleteLocalTag(tag.name),
+      },
+      {
+        label: `Delete Remote Tag '${tag.name}'`,
+        danger: true,
+        action: () =>
+          openConfirm({
+            title: `Delete Remote Tag '${tag.name}'`,
+            message: `This will permanently delete tag '${tag.name}' on the remote server.`,
+            confirmLabel: "Delete Remote Tag",
+            onConfirm: () => void ide.deleteRemoteTag(tag.name),
+          }),
+      },
+      {
+        label: `Delete Local & Remote Tag '${tag.name}'`,
+        danger: true,
+        action: () =>
+          openConfirm({
+            title: `Delete Tag '${tag.name}' Locally & on Remote`,
+            message: `This will remove '${tag.name}' from both your local repository and the remote server.`,
+            confirmLabel: "Delete Both",
+            onConfirm: () => void ide.deleteTagBoth(tag.name),
+          }),
+      },
+    ];
+    ctxMenu = { x: e.clientX, y: e.clientY, items };
   }
 
   // ---- Right-Click Context Menus ----
@@ -317,8 +515,20 @@
       });
     }
     items.push({
+      label: `Compare '${b.name}' with '${currentBranch}'`,
+      disabled: b.isCurrent,
+      action: () => void ide.openBranchCompare(b.name),
+    });
+    items.push({
       label: "Show Diff with Working Tree",
       action: () => void ide.compareRefWithLocal(b.name, b.name),
+    });
+    items.push({
+      label: "Copy Branch Name",
+      action: () => {
+        void navigator.clipboard?.writeText(b.name);
+        ide.notify(`Copied ${b.name}`);
+      },
     });
 
     items.push({ divider: true });
@@ -346,6 +556,40 @@
         shortcut: "⇧⌘K",
         action: () => void ide.openPushDialog(b.name),
       });
+      items.push({
+        label: "Create Pull Request on Web...",
+        action: () => void ide.createPROnWeb(b.name),
+      });
+      items.push({
+        label: b.upstream ? `Change Upstream (${b.upstream})...` : "Set Upstream Branch...",
+        action: () =>
+          openPrompt({
+            title: `Set Upstream for '${b.name}'`,
+            placeholder: `origin/${b.name}`,
+            initialValue: b.upstream || `origin/${b.name}`,
+            submitLabel: "Set Upstream",
+            onSubmit: (up) => void ide.setBranchUpstream(b.name, up),
+          }),
+      });
+      if (b.upstream) {
+        items.push({
+          label: "Unset Upstream",
+          action: () => void ide.setBranchUpstream(b.name, ""),
+        });
+        if (b.isCurrent) {
+          items.push({
+            label: `Reset Hard to '${b.upstream}'`,
+            danger: true,
+            action: () =>
+              openConfirm({
+                title: `Reset '${b.name}' Hard to '${b.upstream}'`,
+                message: `All uncommitted and unpushed local changes on '${b.name}' will be discarded to match '${b.upstream}'.`,
+                confirmLabel: "Reset Hard",
+                onConfirm: () => void ide.resetBranch(b.upstream, "hard"),
+              }),
+          });
+        }
+      }
       items.push({ divider: true });
       items.push({
         label: "Rename...",
@@ -371,6 +615,29 @@
           action: () => void ide.deleteBranch(b.name, true),
         });
       }
+    } else {
+      items.push({
+        label: `Reset '${currentBranch}' Hard to '${b.name}'`,
+        danger: true,
+        action: () =>
+          openConfirm({
+            title: `Reset '${currentBranch}' Hard to '${b.name}'`,
+            message: `Local branch '${currentBranch}' and working tree will be reset to match '${b.name}'.`,
+            confirmLabel: "Reset Hard",
+            onConfirm: () => void ide.resetBranch(b.name, "hard"),
+          }),
+      });
+      items.push({
+        label: `Delete Remote Branch '${b.name}'`,
+        danger: true,
+        action: () =>
+          openConfirm({
+            title: `Delete Remote Branch '${b.name}'`,
+            message: `This will permanently delete branch '${b.name}' on the remote server (git push --delete).`,
+            confirmLabel: "Delete Remote Branch",
+            onConfirm: () => void ide.deleteRemoteBranch(b.name),
+          }),
+      });
     }
 
     ctxMenu = { x: e.clientX, y: e.clientY, items };
@@ -379,15 +646,61 @@
   function openCommitMenu(e: MouseEvent, commit: CommitEntry) {
     e.preventDefault();
     e.stopPropagation();
-    void ide.selectCommit(commit.hash);
+    const isInMulti = selectedHashes.length > 1 && selectedHashSet.has(commit.hash);
+    if (!isInMulti) {
+      void ide.selectCommit(commit.hash);
+    }
 
     const isHead = !!headHash && (headHash === commit.hash || headHash.startsWith(commit.shortHash));
+    const items: ContextMenuItem[] = [];
 
-    const items: ContextMenuItem[] = [
+    if (isInMulti) {
+      const n = selectedHashes.length;
+      items.push({
+        label: `Cherry-Pick ${n} Selected Commits`,
+        action: () => void ide.cherryPickCommits([...selectedHashes]),
+      });
+      items.push({
+        label: `Squash ${n} Selected Commits...`,
+        action: () =>
+          openPrompt({
+            title: `Squash ${n} Commits`,
+            placeholder: "Combined commit message",
+            initialValue: commit.subject,
+            submitLabel: "Squash",
+            onSubmit: (msg) => void ide.squashCommits([...selectedHashes], msg),
+          }),
+      });
+      items.push({
+        label: `Drop ${n} Selected Commits`,
+        danger: true,
+        action: () =>
+          openConfirm({
+            title: `Drop ${n} Selected Commits`,
+            message: `This will rewrite history on '${currentBranch}' and remove ${n} commits.`,
+            confirmLabel: `Drop ${n} Commits`,
+            onConfirm: () => void ide.dropCommits([...selectedHashes]),
+          }),
+      });
+      items.push({ divider: true });
+    }
+
+    items.push(
       {
         label: "Copy Revision Number",
         shortcut: "⌥⌘C",
         action: () => copyHash(commit.hash),
+      },
+      {
+        label: "Copy Commit Message",
+        action: () => {
+          void navigator.clipboard?.writeText(commit.subject);
+          ide.notify("Copied commit message");
+        },
+      },
+      {
+        label: "Open Commit on Web",
+        action: () => void ide.openCommitOnWeb(commit.hash),
       },
       {
         label: "Cherry-Pick",
@@ -477,8 +790,26 @@
             submitLabel: "Create Tag",
             onSubmit: (tag) => void ide.createTag(tag, commit.hash),
           }),
-      },
-    ];
+      }
+    );
+
+    const commitTags = (commit.refs ?? []).filter((r) => r.kind === "tag");
+    if (commitTags.length > 0) {
+      items.push({ divider: true });
+      for (const t of commitTags) {
+        items.push({
+          label: `Delete Tag '${t.name}' (Local & Remote)`,
+          danger: true,
+          action: () =>
+            openConfirm({
+              title: `Delete Tag '${t.name}'`,
+              message: `Delete tag '${t.name}' both locally and on the remote server?`,
+              confirmLabel: "Delete Tag",
+              onConfirm: () => void ide.deleteTagBoth(t.name),
+            }),
+        });
+      }
+    }
 
     ctxMenu = { x: e.clientX, y: e.clientY, items };
   }
@@ -543,8 +874,8 @@
         type="button"
         class="glr-btn"
         disabled={ide.gitBusy}
-        title="Fetch All Remotes"
-        onclick={() => void ide.fetchRepo()}
+        title="Fetch & Prune All Remotes"
+        onclick={() => void ide.fetchPruneRepo()}
       >
         <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4">
           <path d="M13 8a5 5 0 1 1-1.4-3.5M13 2.75v2.75h-2.75" stroke-linecap="round" stroke-linejoin="round" />
@@ -554,12 +885,23 @@
       <button
         type="button"
         class="glr-btn"
-        disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent || selectedBranch.isRemote}
-        title={selectedBranch && !selectedBranch.isCurrent && !selectedBranch.isRemote
-          ? `Delete '${selectedBranch.name}'`
-          : "Select a non-current local branch to delete"}
+        disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent}
+        title={selectedBranch && !selectedBranch.isCurrent
+          ? selectedBranch.isRemote
+            ? `Delete Remote Branch '${selectedBranch.name}'`
+            : `Delete '${selectedBranch.name}'`
+          : "Select a non-current local or remote branch to delete"}
         onclick={() => {
-          if (selectedBranch && !selectedBranch.isCurrent && !selectedBranch.isRemote) {
+          if (!selectedBranch || selectedBranch.isCurrent) return;
+          if (selectedBranch.isRemote) {
+            const name = selectedBranch.name;
+            openConfirm({
+              title: `Delete Remote Branch '${name}'`,
+              message: `This will permanently delete branch '${name}' on the remote server (git push --delete).`,
+              confirmLabel: "Delete Remote Branch",
+              onConfirm: () => void ide.deleteRemoteBranch(name),
+            });
+          } else {
             void ide.deleteBranch(selectedBranch.name, false);
           }
         }}
@@ -574,14 +916,51 @@
         class="glr-btn"
         disabled={!selectedBranch}
         title={selectedBranch
-          ? `Compare '${selectedBranch.name}' with Working Tree`
-          : "Compare selected branch with Working Tree"}
+          ? `Compare '${selectedBranch.name}' with '${currentBranch}'`
+          : "Compare selected branch with current branch"}
         onclick={() => {
-          if (selectedBranch) void ide.compareRefWithLocal(selectedBranch.name, selectedBranch.name);
+          if (selectedBranch) void ide.openBranchCompare(selectedBranch.name);
         }}
       >
         <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
           <path d="M5.5 4 3 6.5 5.5 9M3 6.5h6.5M10.5 7 13 9.5 10.5 12M13 9.5H6.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <div class="glr-sep"></div>
+
+      <button
+        type="button"
+        class="glr-btn"
+        title="Git Reflog (Recover Lost Commits)"
+        onclick={() => void ide.openReflogModal()}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+          <path d="M3.5 8a4.5 4.5 0 1 0 1.2-3.1M3 3v2.6h2.6M8 5.4V8l1.9 1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="glr-btn"
+        title="Manage Git Remotes..."
+        onclick={() => void ide.openRemotesModal()}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+          <circle cx="8" cy="8" r="5.5" />
+          <path d="M2.5 8h11M8 2.5c1.7 1.6 1.7 9.4 0 11M8 2.5c-1.7 1.6-1.7 9.4 0 11" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="glr-btn"
+        title="Stash Changes / Create or Apply Patch..."
+        onclick={() => ide.openStashModal([])}
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.35">
+          <rect x="2.5" y="3.5" width="11" height="9" rx="1.4" />
+          <path d="M2.5 6.8h11M6.3 9.4h3.4" stroke-linecap="round" />
         </svg>
       </button>
 
@@ -645,6 +1024,15 @@
           {#if branchSearch}
             <button type="button" class="bs-clear" onclick={() => (branchSearch = "")}>×</button>
           {/if}
+          <button
+            type="button"
+            class="branch-mode-btn"
+            class:on={branchTreeMode}
+            title={branchTreeMode ? "Grouped by '/' prefix (click for Flat list)" : "Flat branch list (click for Folder Tree)"}
+            onclick={() => (branchTreeMode = !branchTreeMode)}
+          >
+            {branchTreeMode ? "Tree" : "Flat"}
+          </button>
         </div>
 
         <div class="pane-scroll">
@@ -678,63 +1066,79 @@
             <span class="sec-cnt">{localBranches.length}</span>
           </button>
           {#if localOpen}
-            {#each localBranches as b (b.fullName)}
-              <div
-                class="b-row"
-                class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
-                role="button"
-                tabindex="0"
-                title={b.isCurrent
-                  ? `${b.name} (current)${b.upstream ? ` -> ${b.upstream}` : ""}`
-                  : b.mergedIntoHead
-                    ? `${b.name} · merged into ${currentBranch} (right-click for Update/Rebase)`
-                    : `${b.name} · ${b.aheadOfHead} unmerged commit(s) not in ${currentBranch} (right-click for Update/Rebase)`}
-                onclick={() => selectBranchRow(b)}
-                ondblclick={() => {
-                  if (!b.isCurrent) void ide.checkoutBranch(b.name);
-                }}
-                oncontextmenu={(e) => {
+            {#if branchTreeMode}
+              <BranchTreeList
+                node={localBranchTree}
+                {activeFilter}
+                selectedFullName={selectedBranch?.fullName ?? null}
+                {currentBranch}
+                isRemoteSection={false}
+                onSelect={selectBranchRow}
+                onCheckout={(b) => void ide.checkoutBranch(b.name)}
+                onContextMenu={(e, b) => {
                   selectedBranch = b;
                   openBranchMenu(e, b);
                 }}
-                onkeydown={(e) => {
-                  if (e.key === "Enter") selectBranchRow(b);
-                }}
-              >
-                <span class="b-icon" class:current={b.isCurrent}>
-                  {b.isCurrent ? "◆" : "⑂"}
-                </span>
-                <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
+              />
+            {:else}
+              {#each localBranches as b (b.fullName)}
+                <div
+                  class="b-row"
+                  class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
+                  role="button"
+                  tabindex="0"
+                  title={b.isCurrent
+                    ? `${b.name} (current)${b.upstream ? ` -> ${b.upstream}` : ""}`
+                    : b.mergedIntoHead
+                      ? `${b.name} · merged into ${currentBranch} (right-click for Update/Rebase)`
+                      : `${b.name} · ${b.aheadOfHead} unmerged commit(s) not in ${currentBranch} (right-click for Update/Rebase)`}
+                  onclick={() => selectBranchRow(b)}
+                  ondblclick={() => {
+                    if (!b.isCurrent) void ide.checkoutBranch(b.name);
+                  }}
+                  oncontextmenu={(e) => {
+                    selectedBranch = b;
+                    openBranchMenu(e, b);
+                  }}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") selectBranchRow(b);
+                  }}
+                >
+                  <span class="b-icon" class:current={b.isCurrent}>
+                    {b.isCurrent ? "◆" : "⑂"}
+                  </span>
+                  <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
 
-                <span class="b-badges">
-                  {#if b.ahead > 0 && b.behind > 0}
-                    <span
-                      class="trk-diverged"
-                      title={`Diverged from ${b.upstream || "origin"}: ${b.ahead} outgoing (↗) & ${b.behind} incoming (↙) — Update/Rebase or Force Push`}
-                    >
-                      <span class="trk out">↗{b.ahead}</span>
-                      <span class="trk in">↙{b.behind}</span>
-                    </span>
-                  {:else}
-                    {#if b.ahead > 0}
-                      <span class="trk out" title={`${b.ahead} outgoing commit(s) to push to ${b.upstream || "origin"}`}>↗{b.ahead}</span>
-                    {/if}
-                    {#if b.behind > 0}
-                      <span class="trk in" title={`${b.behind} incoming commit(s) to pull from ${b.upstream || "origin"}`}>↙{b.behind}</span>
-                    {/if}
-                  {/if}
-                  {#if !b.isCurrent}
-                    {#if b.mergedIntoHead}
-                      <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
-                    {:else if b.aheadOfHead > 0}
-                      <span class="m-badge unmerged" title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}>
-                        +{b.aheadOfHead}
+                  <span class="b-badges">
+                    {#if b.ahead > 0 && b.behind > 0}
+                      <span
+                        class="trk-diverged"
+                        title={`Diverged from ${b.upstream || "origin"}: ${b.ahead} outgoing (↗) & ${b.behind} incoming (↙) — Update/Rebase or Force Push`}
+                      >
+                        <span class="trk out">↗{b.ahead}</span>
+                        <span class="trk in">↙{b.behind}</span>
                       </span>
+                    {:else}
+                      {#if b.ahead > 0}
+                        <span class="trk out" title={`${b.ahead} outgoing commit(s) to push to ${b.upstream || "origin"}`}>↗{b.ahead}</span>
+                      {/if}
+                      {#if b.behind > 0}
+                        <span class="trk in" title={`${b.behind} incoming commit(s) to pull from ${b.upstream || "origin"}`}>↙{b.behind}</span>
+                      {/if}
                     {/if}
-                  {/if}
-                </span>
-              </div>
-            {/each}
+                    {#if !b.isCurrent}
+                      {#if b.mergedIntoHead}
+                        <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
+                      {:else if b.aheadOfHead > 0}
+                        <span class="m-badge unmerged" title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}>
+                          +{b.aheadOfHead}
+                        </span>
+                      {/if}
+                    {/if}
+                  </span>
+                </div>
+              {/each}
+            {/if}
           {/if}
 
           {#if remoteBranches.length > 0}
@@ -744,25 +1148,41 @@
               <span class="sec-cnt">{remoteBranches.length}</span>
             </button>
             {#if remoteOpen}
-              {#each remoteBranches as b (b.fullName)}
-                <div
-                  class="b-row"
-                  class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
-                  role="button"
-                  tabindex="0"
-                  onclick={() => selectBranchRow(b)}
-                  oncontextmenu={(e) => {
+              {#if branchTreeMode}
+                <BranchTreeList
+                  node={remoteBranchTree}
+                  {activeFilter}
+                  selectedFullName={selectedBranch?.fullName ?? null}
+                  {currentBranch}
+                  isRemoteSection={true}
+                  onSelect={selectBranchRow}
+                  onCheckout={(b) => void ide.checkoutBranch(b.name)}
+                  onContextMenu={(e, b) => {
                     selectedBranch = b;
                     openBranchMenu(e, b);
                   }}
-                  onkeydown={(e) => {
-                    if (e.key === "Enter") selectBranchRow(b);
-                  }}
-                >
-                  <span class="b-icon remote">⑂</span>
-                  <span class="b-name remote">{b.name}</span>
-                </div>
-              {/each}
+                />
+              {:else}
+                {#each remoteBranches as b (b.fullName)}
+                  <div
+                    class="b-row"
+                    class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
+                    role="button"
+                    tabindex="0"
+                    onclick={() => selectBranchRow(b)}
+                    oncontextmenu={(e) => {
+                      selectedBranch = b;
+                      openBranchMenu(e, b);
+                    }}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter") selectBranchRow(b);
+                    }}
+                  >
+                    <span class="b-icon remote">⑂</span>
+                    <span class="b-name remote">{b.name}</span>
+                  </div>
+                {/each}
+              {/if}
             {/if}
           {/if}
 
@@ -778,11 +1198,12 @@
                   type="button"
                   class="b-row"
                   class:active={activeFilter === tag.name}
-                  title={`${tag.name} (${tag.hash}) · ${tag.relDate}`}
+                  title={`${tag.name} (${tag.hash}) · ${tag.relDate} — right-click for Checkout / Push / Delete`}
                   onclick={() => {
                     selectedBranch = null;
                     void ide.setGitLogFilter(tag.name);
                   }}
+                  oncontextmenu={(e) => openTagMenu(e, tag)}
                 >
                   <span class="b-icon tag">⛊</span>
                   <span class="b-name">{tag.name}</span>
@@ -943,22 +1364,69 @@
         </button>
       </div>
 
+      {#if selectedHashes.length > 1}
+        <div class="multi-bar">
+          <span class="mb-cnt">{selectedHashes.length} commits selected</span>
+          <div class="mb-acts">
+            <button type="button" class="mb-btn" onclick={() => void ide.cherryPickCommits([...selectedHashes])}>
+              Cherry-Pick
+            </button>
+            <button
+              type="button"
+              class="mb-btn"
+              onclick={() =>
+                openPrompt({
+                  title: `Squash ${selectedHashes.length} Commits`,
+                  placeholder: "Combined commit message",
+                  initialValue: detail?.subject || "",
+                  submitLabel: "Squash",
+                  onSubmit: (msg) => void ide.squashCommits([...selectedHashes], msg),
+                })}
+            >
+              Squash...
+            </button>
+            <button
+              type="button"
+              class="mb-btn danger"
+              onclick={() =>
+                openConfirm({
+                  title: `Drop ${selectedHashes.length} Selected Commits`,
+                  message: `Remove ${selectedHashes.length} commits from '${currentBranch}'?`,
+                  confirmLabel: "Drop Commits",
+                  onConfirm: () => void ide.dropCommits([...selectedHashes]),
+                })}
+            >
+              Drop
+            </button>
+            <button
+              type="button"
+              class="mb-btn"
+              onclick={() => {
+                if (selectedHash) void ide.selectCommit(selectedHash);
+              }}
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      {/if}
+
       <div class="pane-scroll">
         {#if ide.gitLog.length === 0}
           <div class="empty-pane">No commits found.</div>
         {:else}
-          {#each ide.gitLog as commit (commit.hash)}
+          {#each ide.gitLog as commit, idx (commit.hash)}
             {@const graphW = Math.max(28, commit.maxLanes * LANE_W + PAD_X + 6)}
             <div
               class="commit-row"
               class:on-head={commit.onHead}
               class:unpushed={commit.unpushed}
               class:incoming={commit.incoming && !commit.unpushed}
-              class:selected={selectedHash === commit.hash}
+              class:selected={selectedHashSet.has(commit.hash)}
               style:height={`${ROW_H}px`}
               role="button"
               tabindex="0"
-              onclick={() => void ide.selectCommit(commit.hash)}
+              onclick={(e) => handleCommitClick(e, commit, idx)}
               oncontextmenu={(e) => openCommitMenu(e, commit)}
               onkeydown={(e) => {
                 if (e.key === "Enter") void ide.selectCommit(commit.hash);
@@ -1085,6 +1553,8 @@
               ? `Stash: ${ide.compareView.ref} (${rightPaneFiles.length})`
               : `Diff: ${ide.compareView.label} ↔ Local (${rightPaneFiles.length})`}
           </span>
+        {:else if selectedHashes.length > 1}
+          <span>Changed Files ({rightPaneFiles.length} · {selectedHashes.length} commits)</span>
         {:else}
           <span>Changed Files ({rightPaneFiles.length})</span>
         {/if}
@@ -1110,6 +1580,7 @@
             node={rightPaneTree}
             activePath={ide.activeDiff?.relPath ?? null}
             onSelectFile={openRightFileDiff}
+            onContextMenuFile={openRightFileMenu}
           />
         {:else}
           {#each rightPaneFiles as f (f.path)}
@@ -1118,6 +1589,7 @@
               class="df-row"
               class:active={ide.activeDiff?.relPath === f.path}
               onclick={() => openRightFileDiff(f.path)}
+              oncontextmenu={(e) => openRightFileMenu(e, f.path)}
               title={f.path}
             >
               <span class="df-st" style:color={fileStatusColor(f.status)}>{f.status}</span>
@@ -1191,6 +1663,37 @@
       <div class="pm-btns">
         <button type="button" class="pm-btn" onclick={() => (promptModal = null)}>Cancel</button>
         <button type="button" class="pm-btn primary" onclick={submitPrompt}>{promptModal.submitLabel}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if confirmModal}
+  <div class="pm-backdrop" role="presentation" onclick={() => (confirmModal = null)}>
+    <div
+      class="pm-modal"
+      role="dialog"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => {
+        if (e.key === "Escape") confirmModal = null;
+      }}
+    >
+      <div class="pm-title">{confirmModal.title}</div>
+      <div class="pm-msg">{confirmModal.message}</div>
+      <div class="pm-btns">
+        <button type="button" class="pm-btn" onclick={() => (confirmModal = null)}>Cancel</button>
+        <button
+          type="button"
+          class="pm-btn danger"
+          onclick={() => {
+            const fn = confirmModal?.onConfirm;
+            confirmModal = null;
+            fn?.();
+          }}
+        >
+          {confirmModal.confirmLabel}
+        </button>
       </div>
     </div>
   </div>
@@ -2021,5 +2524,73 @@
     50% {
       opacity: 0.45;
     }
+  }
+
+  .branch-mode-btn {
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-size: 10px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .branch-mode-btn.on {
+    color: var(--accent-text);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  .multi-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 10px;
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .mb-cnt {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .mb-acts {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .mb-btn {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .mb-btn:hover {
+    background: var(--bg-elevated);
+  }
+  .mb-btn.danger {
+    color: #eb5c66;
+    border-color: rgba(235, 92, 102, 0.4);
+  }
+
+  .pm-msg {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+  .pm-btn.danger {
+    background: #c93b45;
+    border-color: #c93b45;
+    color: #fff;
+  }
+  .pm-btn.danger:hover {
+    filter: brightness(1.08);
   }
 </style>

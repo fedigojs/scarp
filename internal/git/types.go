@@ -142,3 +142,38 @@ type StashEntry struct {
 	Message string `json:"message"`
 	RelDate string `json:"relDate"`
 }
+
+// RemoteInfo describes a configured Git remote.
+type RemoteInfo struct {
+	Name     string `json:"name"`
+	FetchURL string `json:"fetchUrl"`
+	PushURL  string `json:"pushUrl"`
+}
+
+// ReflogEntry represents a single HEAD movement recorded by `git reflog`.
+type ReflogEntry struct {
+	Hash      string `json:"hash"`
+	ShortHash string `json:"shortHash"`
+	Selector  string `json:"selector"` // e.g. "HEAD@{0}"
+	Action    string `json:"action"`   // e.g. "commit", "rebase", "reset", "checkout"
+	Message   string `json:"message"`
+	RelDate   string `json:"relDate"`
+	DateISO   string `json:"dateISO"`
+}
+
+// BranchCompareResult summarizes differences between two Git refs (baseRef vs targetRef).
+type BranchCompareResult struct {
+	BaseRef    string             `json:"baseRef"`
+	TargetRef  string             `json:"targetRef"`
+	TargetOnly []CommitEntry      `json:"targetOnly"` // commits in TargetRef not in BaseRef
+	BaseOnly   []CommitEntry      `json:"baseOnly"`   // commits in BaseRef not in TargetRef
+	Files      []CommitFileChange `json:"files"`      // changed files from BaseRef to TargetRef
+}
+
+// WebURLs holds derived web hosting links (GitHub, GitLab, Bitbucket) for a repo/commit/branch.
+type WebURLs struct {
+	Provider  string `json:"provider"`  // "github" | "gitlab" | "bitbucket" | ""
+	RepoURL   string `json:"repoUrl"`
+	CommitURL string `json:"commitUrl"`
+	PRURL     string `json:"prUrl"`
+}
