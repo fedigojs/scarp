@@ -351,16 +351,21 @@
     user-select: text;
   }
 
+  /* MergeView scrolls as a whole: .cm-mergeView is the scroll container and
+     both editors grow to their full content height (their own scrollers are
+     overflow: visible). Capping the editors at 100% clipped everything below
+     the first screen, leaving nothing to scroll. They only get a minimum
+     height, so a short diff still fills the pane. */
   .merge-host :global(.cm-mergeView) {
     height: 100%;
   }
 
   .merge-host :global(.cm-mergeViewEditors) {
-    height: 100%;
+    min-height: 100%;
   }
 
   .merge-host :global(.cm-editor) {
-    height: 100%;
+    min-height: 100%;
   }
 
   .hunks-scroll {

@@ -181,17 +181,9 @@ const scarpEditorTheme = EditorView.theme(
       fontStyle: "normal",
       fontSize: "10.5px",
     },
-    /* MergeView / Side-by-side Diff styling */
-    ".cm-mergeView": {
-      height: "100%",
-    },
-    ".cm-mergeViewEditors": {
-      height: "100%",
-    },
-    ".cm-mergeViewEditor": {
-      height: "100%",
-      overflow: "hidden",
-    },
+    /* MergeView / Side-by-side Diff styling. Its layout (.cm-mergeView and
+       the editor wrappers) sits outside the editor, where an editor theme
+       cannot reach; DiffView.svelte styles it. */
     ".cm-merge-a .cm-changedLine": {
       backgroundColor: "color-mix(in srgb, var(--red) 13%, transparent)",
     },
