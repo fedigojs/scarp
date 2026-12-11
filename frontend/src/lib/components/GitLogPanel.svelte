@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
@@ -1812,6 +1813,7 @@
 {#if promptModal}
   <div class="pm-backdrop" role="presentation" onclick={() => (promptModal = null)}>
     <div
+      use:draggable={{ handle: ".pm-title" }}
       class="pm-modal"
       role="dialog"
       tabindex="-1"
@@ -1843,6 +1845,7 @@
 {#if confirmModal}
   <div class="pm-backdrop" role="presentation" onclick={() => (confirmModal = null)}>
     <div
+      use:draggable={{ handle: ".pm-title" }}
       class="pm-modal"
       role="dialog"
       tabindex="-1"

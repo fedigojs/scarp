@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { untrack } from "svelte";
   import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
   import type { RemoteFileEntry } from "../../../bindings/scarp/internal/remote/models";
@@ -92,6 +93,7 @@
 {#if picker}
   <div class="backdrop" role="presentation" onclick={() => ide.closeRemoteFolderPicker()}>
     <div
+      use:draggable
       class="modal"
       role="dialog"
       aria-label="Open Remote Folder"

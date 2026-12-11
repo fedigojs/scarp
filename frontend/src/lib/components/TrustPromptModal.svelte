@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
 
   function answer(ok: boolean) {
@@ -10,6 +11,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onclick={() => answer(false)}>
     <div
+      use:draggable
       class="modal-card"
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => {

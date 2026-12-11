@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
   import type { FileChange } from "../../../bindings/scarp/internal/git/models";
 
@@ -63,6 +64,7 @@
 {#if ide.conflictsDialogOpen && status?.isRepo}
   <div class="backdrop" role="presentation" onclick={requestClose}>
     <div
+      use:draggable
       class="modal"
       role="dialog"
       aria-label={titleText()}

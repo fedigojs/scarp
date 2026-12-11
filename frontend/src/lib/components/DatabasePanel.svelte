@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { onDestroy, onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Compartment, EditorState } from "@codemirror/state";
@@ -628,6 +629,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (dialog = null)}>
       <div
+        use:draggable={{ handle: ".d-title" }}
         class="dialog"
         role="dialog"
         tabindex="-1"

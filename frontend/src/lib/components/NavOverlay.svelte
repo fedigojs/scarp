@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
 
@@ -171,6 +172,7 @@
   {@const ov = ide.navOverlay}
   <div class="backdrop" role="presentation" onclick={() => ide.closeNavOverlay()}>
     <div
+      use:draggable
       class="modal"
       class:compact={ov.kind === "goto-line" ||
         ov.kind === "rename" ||

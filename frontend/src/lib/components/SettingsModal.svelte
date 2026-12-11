@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
   import AppearanceSettings from "./AppearanceSettings.svelte";
@@ -64,6 +65,7 @@
 {#if ide.settingsOpen}
   <div class="backdrop" role="presentation" onclick={() => ide.closeSettings()}>
     <div
+      use:draggable
       class="modal"
       role="dialog"
       aria-label="Settings"

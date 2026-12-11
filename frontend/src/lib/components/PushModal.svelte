@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import * as GitService from "../../../bindings/scarp/internal/git/service";
@@ -200,6 +201,7 @@
     }}
   >
     <div
+      use:draggable
       class="modal"
       role="dialog"
       aria-label={`Push Commits to ${projectName}`}

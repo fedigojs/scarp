@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draggable } from "../actions/draggable";
   import { onDestroy } from "svelte";
   import {
     EditorState,
@@ -880,6 +881,7 @@
 
 <div class="merge-backdrop" class:maximized role="presentation">
   <div
+    use:draggable={{ disabled: maximized, resetOnDoubleClick: false }}
     class="merge-window"
     class:maximized
     role="dialog"
