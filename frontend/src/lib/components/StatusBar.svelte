@@ -3,6 +3,7 @@
   import { ide } from "../state/ide.svelte";
   import { getLanguageMeta } from "../editor/languages";
   import type { CursorInfo } from "../editor/CodeEditor.svelte";
+  import ScarpLogo from "./ScarpLogo.svelte";
 
   interface Props {
     cursor: CursorInfo;
@@ -228,7 +229,10 @@
       <span class="sep"></span>
       <span class="status-item">UTF-8</span>
     {:else}
-      <span class="status-item muted mono">scarp 1.0</span>
+      <span class="status-item muted mono brand-chip">
+        <ScarpLogo size={12} />
+        <span>Scarp 1.0</span>
+      </span>
     {/if}
 
     {#if appRamLabel}
@@ -288,6 +292,10 @@
 
   .mem-chip {
     color: var(--text-muted);
+  }
+
+  .brand-chip {
+    gap: 5px;
   }
 
   .ab {

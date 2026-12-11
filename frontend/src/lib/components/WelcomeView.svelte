@@ -11,10 +11,7 @@
 <div class="welcome">
   <div class="card">
     <div class="logo-row">
-      <svg viewBox="0 0 16 16" width="18" height="18" fill="none" aria-hidden="true">
-        <path d="M2.5 12.5 8 2.5l5.5 10h-2.4L8 6.8l-3.1 5.7H2.5Z" fill="currentColor" />
-      </svg>
-      <h1>scarp</h1>
+      <img src="/scarp-logo.png" alt="Scarp" class="brand-lockup" draggable="false" />
     </div>
 
     {#if !hasWorkspace}
@@ -130,19 +127,17 @@
   .logo-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    color: var(--text-primary);
+    justify-content: center;
+    margin-bottom: 2px;
   }
 
-  .logo-row svg {
-    color: var(--accent);
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+  .brand-lockup {
+    height: 44px;
+    width: auto;
+    display: block;
+    user-select: none;
+    pointer-events: none;
+    opacity: 0.94;
   }
 
   .tagline {

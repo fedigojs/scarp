@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+  import ScarpLogo from "./ScarpLogo.svelte";
 
   type Section = "editor" | "git" | "interface" | "terminal" | "tools" | "usage";
 
@@ -89,7 +90,10 @@
       }}
     >
       <div class="header">
-        <div class="hdr-spacer"></div>
+        <div class="hdr-brand">
+          <ScarpLogo size={15} />
+          <span>Scarp</span>
+        </div>
         <h3>Settings</h3>
         <button type="button" class="close" title="Close (Esc)" onclick={() => ide.closeSettings()}>
           ×
@@ -1101,11 +1105,21 @@
     height: 32px;
     padding: 0 10px;
     display: grid;
-    grid-template-columns: 24px 1fr 24px;
+    grid-template-columns: 80px 1fr 80px;
     align-items: center;
     background: #24272e;
     border-bottom: 1px solid #303540;
     flex-shrink: 0;
+  }
+
+  .hdr-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.01em;
   }
 
   .header h3 {
@@ -1117,6 +1131,7 @@
   }
 
   .close {
+    justify-self: end;
     width: 22px;
     height: 22px;
     border-radius: 4px;

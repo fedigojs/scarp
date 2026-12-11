@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
   import BranchPopup from "./BranchPopup.svelte";
+  import ScarpLogo from "./ScarpLogo.svelte";
 
   const AVATAR_PALETTE = [
     { bg: "#20523c", fg: "#7de0a8" },
@@ -54,7 +55,8 @@
           {/if}
           <span class="proj-name">{ide.workspace.name}</span>
         {:else}
-          <span class="proj-name">scarp</span>
+          <ScarpLogo size={15} />
+          <span class="proj-name">Scarp</span>
         {/if}
         <svg class="chev" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round" />
