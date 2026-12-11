@@ -1,18 +1,67 @@
 package git
 
-// computeGraphLanes assigns vertical lane indices and row-to-row edges for topological commit logs.
+import "strings"
+
+const (
+	colorUnpushed   = 0 // Teal/cyan: local unpushed commits (matches PyCharm HEAD ahead of origin)
+	colorMainPushed = 1 // Indigo/purple: pushed main / base branch (matches PyCharm origin/main)
+	colorIncoming   = 4 // Sky blue: incoming commits on tracked upstream (matches ↙ blue)
+)
+
+// sideBranchPalette cycles distinct high-contrast colors for side branches (green, orange, pink, gold, violet, ...).
+var sideBranchPalette = []int{2, 3, 5, 6, 7, 4, 0, 1}
+
+func hasNonHeadBranchRef(refs []CommitRef) bool {
+	for _, r := range refs {
+		if r.Kind == "local" {
+			return true
+		}
+		if r.Kind == "remote" && !strings.HasSuffix(r.Name, "/HEAD") {
+			return true
+		}
+	}
+	return false
+}
+
+// computeGraphLanes assigns vertical lane indices, row-to-row edges, and PyCharm-style
+// branch color segments for chronological/topological commit logs.
 func computeGraphLanes(commits []CommitEntry) {
 	type laneSlot struct {
 		hash     string
 		colorIdx int
+		unpushed bool
+		incoming bool
 	}
 
 	var lanes []laneSlot
-	nextColor := 0
-	allocColor := func() int {
-		c := nextColor
-		nextColor = (nextColor + 1) % 8
-		return c
+	paletteCursor := 0
+
+	activeColors := func(extra ...int) []int {
+		out := make([]int, 0, len(lanes)+len(extra))
+		for _, slot := range lanes {
+			if slot.hash != "" {
+				out = append(out, slot.colorIdx)
+			}
+		}
+		out = append(out, extra...)
+		return out
+	}
+
+	allocBranchColor := func(avoid ...int) int {
+		avoidSet := make(map[int]bool, len(avoid))
+		for _, a := range avoid {
+			avoidSet[a] = true
+		}
+		for step := 0; step < len(sideBranchPalette); step++ {
+			cand := sideBranchPalette[(paletteCursor+step)%len(sideBranchPalette)]
+			if !avoidSet[cand] {
+				paletteCursor = (paletteCursor + step + 1) % len(sideBranchPalette)
+				return cand
+			}
+		}
+		cand := sideBranchPalette[paletteCursor%len(sideBranchPalette)]
+		paletteCursor = (paletteCursor + 1) % len(sideBranchPalette)
+		return cand
 	}
 
 	findEmptyOrAppend := func(slot laneSlot) int {
@@ -29,7 +78,7 @@ func computeGraphLanes(commits []CommitEntry) {
 	for idx := range commits {
 		c := &commits[idx]
 
-		// Find first lane expecting this commit hash.
+		// Find first (leftmost) lane expecting this commit hash.
 		commitLane := -1
 		for i, slot := range lanes {
 			if slot.hash == c.Hash {
@@ -38,25 +87,63 @@ func computeGraphLanes(commits []CommitEntry) {
 			}
 		}
 
-		commitColor := 0
+		commitColor := colorMainPushed
+		incomingColor := colorMainPushed
 		if commitLane == -1 {
 			c.HasIncoming = false
-			commitColor = allocColor()
-			commitLane = findEmptyOrAppend(laneSlot{hash: c.Hash, colorIdx: commitColor})
+			switch {
+			case c.Unpushed && (c.OnHead || c.IsHead):
+				commitColor = colorUnpushed
+			case c.Incoming:
+				commitColor = colorIncoming
+			case c.OnHead || c.IsHead:
+				commitColor = colorMainPushed
+			default:
+				commitColor = allocBranchColor(activeColors(colorMainPushed, colorUnpushed)...)
+			}
+			incomingColor = commitColor
+			commitLane = findEmptyOrAppend(laneSlot{
+				hash:     c.Hash,
+				colorIdx: commitColor,
+				unpushed: c.Unpushed,
+				incoming: c.Incoming,
+			})
 		} else {
+			prev := lanes[commitLane]
 			c.HasIncoming = true
-			commitColor = lanes[commitLane].colorIdx
+			incomingColor = prev.colorIdx
+			commitColor = prev.colorIdx
+
+			crossedUnpushedToPushed := prev.unpushed && !c.Unpushed
+			crossedIncomingToShared := prev.incoming && !c.Incoming
+			enteredHeadBase := c.OnHead && !c.Unpushed && !c.Incoming && prev.colorIdx != colorMainPushed
+			unpushedSubBranch := prev.unpushed && c.Unpushed && hasNonHeadBranchRef(c.Refs)
+			sideBranchBoundary := !c.OnHead && !c.Unpushed && !c.Incoming && hasNonHeadBranchRef(c.Refs)
+
+			switch {
+			case crossedUnpushedToPushed || crossedIncomingToShared || enteredHeadBase:
+				if c.OnHead {
+					commitColor = colorMainPushed
+				} else {
+					commitColor = allocBranchColor(activeColors(prev.colorIdx, colorUnpushed)...)
+				}
+			case unpushedSubBranch:
+				commitColor = allocBranchColor(activeColors(prev.colorIdx, colorMainPushed)...)
+			case sideBranchBoundary:
+				commitColor = allocBranchColor(activeColors(prev.colorIdx, colorMainPushed)...)
+			}
 		}
 
 		c.Lane = commitLane
 		c.ColorIdx = commitColor
+		c.IncomingColorIdx = incomingColor
 
 		// Build next-row lanes and connecting edges.
 		nextLanes := make([]laneSlot, len(lanes))
 		copy(nextLanes, lanes)
 		var edges []GraphEdge
 
-		// Collapse any duplicate lanes expecting this same commit hash into commitLane.
+		// Collapse any duplicate higher-index lanes expecting this same commit hash into commitLane.
 		for i, slot := range lanes {
 			if i == commitLane || slot.hash == "" {
 				continue
@@ -66,7 +153,7 @@ func computeGraphLanes(commits []CommitEntry) {
 					FromLane: i,
 					ToLane:   commitLane,
 					ColorIdx: slot.colorIdx,
-					Kind:     "merge",
+					Kind:     "merge-in",
 				})
 				nextLanes[i] = laneSlot{}
 			} else {
@@ -83,7 +170,8 @@ func computeGraphLanes(commits []CommitEntry) {
 		if len(c.Parents) == 0 {
 			nextLanes[commitLane] = laneSlot{}
 		} else {
-			// Primary parent continues straight down commitLane (or merges into existing lane if already tracked).
+			// Primary parent continues straight down commitLane, or merges LEFT into an existing lower-index lane
+			// so the main leftmost rail (e.g. lane 0) never swerves right into a side branch.
 			p0 := c.Parents[0]
 			existingP0 := -1
 			for i, slot := range nextLanes {
@@ -92,7 +180,7 @@ func computeGraphLanes(commits []CommitEntry) {
 					break
 				}
 			}
-			if existingP0 != -1 {
+			if existingP0 != -1 && existingP0 < commitLane {
 				edges = append(edges, GraphEdge{
 					FromLane: commitLane,
 					ToLane:   existingP0,
@@ -101,7 +189,12 @@ func computeGraphLanes(commits []CommitEntry) {
 				})
 				nextLanes[commitLane] = laneSlot{}
 			} else {
-				nextLanes[commitLane] = laneSlot{hash: p0, colorIdx: commitColor}
+				nextLanes[commitLane] = laneSlot{
+					hash:     p0,
+					colorIdx: commitColor,
+					unpushed: c.Unpushed,
+					incoming: c.Incoming,
+				}
 				edges = append(edges, GraphEdge{
 					FromLane: commitLane,
 					ToLane:   commitLane,
@@ -122,7 +215,7 @@ func computeGraphLanes(commits []CommitEntry) {
 					}
 				}
 				if targetLane == -1 {
-					targetColor = allocColor()
+					targetColor = allocBranchColor(activeColors(commitColor, colorMainPushed)...)
 					placed := false
 					for i := range nextLanes {
 						if nextLanes[i].hash == "" {

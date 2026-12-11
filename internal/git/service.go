@@ -632,7 +632,7 @@ func (s *Service) GetLog(
 
 	args := []string{
 		"log",
-		"--topo-order",
+		"--date-order",
 		fmt.Sprintf("-n%d", limit),
 		"--format=" + format,
 	}
@@ -729,6 +729,19 @@ func (s *Service) GetLog(
 			Incoming:  incomingSet[parts[0]],
 			Edges:     []GraphEdge{},
 		})
+	}
+
+	// Mark all commits reachable from HEAD so the graph & UI can highlight the current branch like PyCharm.
+	if headHash != "" {
+		onHead := map[string]bool{headHash: true}
+		for i := range commits {
+			if onHead[commits[i].Hash] {
+				commits[i].OnHead = true
+				for _, p := range commits[i].Parents {
+					onHead[p] = true
+				}
+			}
+		}
 	}
 
 	computeGraphLanes(commits)

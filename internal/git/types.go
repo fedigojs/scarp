@@ -85,28 +85,30 @@ type GraphEdge struct {
 	FromLane int    `json:"fromLane"`
 	ToLane   int    `json:"toLane"`
 	ColorIdx int    `json:"colorIdx"`
-	Kind     string `json:"kind"` // "straight" | "merge" | "branch"
+	Kind     string `json:"kind"` // "straight" | "merge" | "merge-in" | "branch"
 }
 
 // CommitEntry represents one row in the Git Log with computed SVG graph geometry.
 type CommitEntry struct {
-	Hash      string      `json:"hash"`
-	ShortHash string      `json:"shortHash"`
-	Parents   []string    `json:"parents"`
-	Author    string      `json:"author"`
-	Email     string      `json:"email"`
-	DateISO   string      `json:"dateISO"`
-	RelDate   string      `json:"relDate"`
-	Subject   string      `json:"subject"`
-	Refs      []CommitRef `json:"refs"`
-	Lane        int         `json:"lane"`
-	ColorIdx    int         `json:"colorIdx"`
-	MaxLanes    int         `json:"maxLanes"`
-	HasIncoming bool        `json:"hasIncoming"`
-	IsHead      bool        `json:"isHead"`
-	Unpushed    bool        `json:"unpushed"`
-	Incoming    bool        `json:"incoming"`
-	Edges       []GraphEdge `json:"edges"`
+	Hash             string      `json:"hash"`
+	ShortHash        string      `json:"shortHash"`
+	Parents          []string    `json:"parents"`
+	Author           string      `json:"author"`
+	Email            string      `json:"email"`
+	DateISO          string      `json:"dateISO"`
+	RelDate          string      `json:"relDate"`
+	Subject          string      `json:"subject"`
+	Refs             []CommitRef `json:"refs"`
+	Lane             int         `json:"lane"`
+	ColorIdx         int         `json:"colorIdx"`
+	IncomingColorIdx int         `json:"incomingColorIdx"`
+	MaxLanes         int         `json:"maxLanes"`
+	HasIncoming      bool        `json:"hasIncoming"`
+	IsHead           bool        `json:"isHead"`
+	OnHead           bool        `json:"onHead"`
+	Unpushed         bool        `json:"unpushed"`
+	Incoming         bool        `json:"incoming"`
+	Edges            []GraphEdge `json:"edges"`
 }
 
 // CommitFileChange summarizes a single file touched by a commit.

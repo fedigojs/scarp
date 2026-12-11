@@ -640,8 +640,7 @@ func getUnpushedCommitSet(root string) map[string]bool {
 
 func getIncomingCommitSet(root string) map[string]bool {
 	res := make(map[string]bool)
-	// Commits on remote-tracking branches (e.g. origin/main) that are NOT yet in local branches.
-	// Prefer current branch upstream (HEAD..@{u}) first, then union with all remote commits not in local branches.
+	// Commits on tracked upstreams (e.g. origin/main) not yet pulled into their local branch.
 	if out, _, err := runGit(root, "", "rev-list", "HEAD..@{u}"); err == nil {
 		for _, line := range strings.Split(out, "\n") {
 			if h := strings.TrimSpace(line); h != "" {
@@ -649,10 +648,18 @@ func getIncomingCommitSet(root string) map[string]bool {
 			}
 		}
 	}
-	if out, _, err := runGit(root, "", "rev-list", "--remotes", "--not", "--branches"); err == nil {
-		for _, line := range strings.Split(out, "\n") {
-			if h := strings.TrimSpace(line); h != "" {
-				res[h] = true
+	if refsOut, _, err := runGit(root, "", "for-each-ref", "--format=%(refname:short)\t%(upstream:short)", "refs/heads"); err == nil {
+		for _, line := range strings.Split(refsOut, "\n") {
+			cols := strings.Split(strings.TrimSpace(line), "\t")
+			if len(cols) < 2 || cols[0] == "" || cols[1] == "" {
+				continue
+			}
+			if out, _, err := runGit(root, "", "rev-list", cols[0]+".."+cols[1]); err == nil {
+				for _, hLine := range strings.Split(out, "\n") {
+					if h := strings.TrimSpace(hLine); h != "" {
+						res[h] = true
+					}
+				}
 			}
 		}
 	}

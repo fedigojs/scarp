@@ -11,9 +11,14 @@
   } from "../../../bindings/scarp/internal/git/models";
 
   const LANE_COLORS = $derived.by(() => {
-    const t = theme.current;
-    const h = t.hues;
-    return [t.accent, h.green, h.orange, h.purple, h.cyan, h.red, h.yellow, t.muted];
+    const isLight = theme.current.kind === "light";
+    // PyCharm-inspired high-contrast graph palette:
+    // 0: Teal (local unpushed HEAD)  1: Indigo (pushed origin/main base)
+    // 2: Lime green (side branch 1)  3: Amber/orange (side branch 2)
+    // 4: Sky blue (incoming remote)  5: Coral pink  6: Gold  7: Violet
+    return isLight
+      ? ["#178f7a", "#5a4fd4", "#4d9a26", "#c96f16", "#2b72d6", "#c74467", "#b58b12", "#8c4ec4"]
+      : ["#3eb8a0", "#7468e8", "#7ec850", "#e59445", "#569cf8", "#e36c8a", "#e0be5a", "#b57ee6"];
   });
 
   const ROW_H = 25;
@@ -943,9 +948,10 @@
           <div class="empty-pane">No commits found.</div>
         {:else}
           {#each ide.gitLog as commit (commit.hash)}
-            {@const graphW = Math.max(28, (commit.maxLanes + 1) * LANE_W + PAD_X)}
+            {@const graphW = Math.max(28, commit.maxLanes * LANE_W + PAD_X + 6)}
             <div
               class="commit-row"
+              class:on-head={commit.onHead}
               class:unpushed={commit.unpushed}
               class:incoming={commit.incoming && !commit.unpushed}
               class:selected={selectedHash === commit.hash}
@@ -970,14 +976,21 @@
                       x2={x2}
                       y2={ROW_H}
                       stroke={laneColor(edge.colorIdx)}
-                      stroke-width="1.7"
+                      stroke-width="1.8"
+                    />
+                  {:else if edge.kind === "merge-in"}
+                    <path
+                      d={`M ${x1} 0 C ${x1} ${yMid * 0.85}, ${x2} ${yMid * 0.15}, ${x2} ${yMid}`}
+                      fill="none"
+                      stroke={laneColor(edge.colorIdx)}
+                      stroke-width="1.8"
                     />
                   {:else}
                     <path
                       d={`M ${x1} ${yMid} C ${x1} ${ROW_H}, ${x2} ${yMid}, ${x2} ${ROW_H}`}
                       fill="none"
                       stroke={laneColor(edge.colorIdx)}
-                      stroke-width="1.7"
+                      stroke-width="1.8"
                     />
                   {/if}
                 {/each}
@@ -987,8 +1000,8 @@
                     y1={0}
                     x2={laneX(commit.lane)}
                     y2={ROW_H / 2}
-                    stroke={laneColor(commit.colorIdx)}
-                    stroke-width="1.7"
+                    stroke={laneColor(commit.incomingColorIdx)}
+                    stroke-width="1.8"
                   />
                 {/if}
                 {#if commit.isHead}
@@ -999,7 +1012,7 @@
                     r="5.2"
                     style="fill: var(--bg-surface)"
                     stroke={laneColor(commit.colorIdx)}
-                    stroke-width="1.6"
+                    stroke-width="1.7"
                   />
                   <circle
                     cx={laneX(commit.lane)}
@@ -1011,7 +1024,7 @@
                   <circle
                     cx={laneX(commit.lane)}
                     cy={ROW_H / 2}
-                    r="3.4"
+                    r="3.5"
                     fill={laneColor(commit.colorIdx)}
                     style="stroke: var(--bg-editor)"
                     stroke-width="1.1"
@@ -1666,15 +1679,20 @@
     border-left: 2px solid transparent;
   }
 
-  /* Outgoing (local commits not pushed to origin) -> subtle green highlight */
+  /* Commits belonging to the current branch (HEAD ancestry) -> subtle PyCharm steel-blue tint */
+  .commit-row.on-head {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+
+  /* Outgoing (local commits not pushed to origin) -> subtle teal/green highlight */
   .commit-row.unpushed {
-    background: rgba(78, 201, 125, 0.08);
+    background: rgba(62, 184, 160, 0.11);
     border-left-color: #4ec97d;
   }
 
-  /* Incoming (remote commits on origin not yet pulled locally) -> subtle blue highlight */
+  /* Incoming (remote commits on tracked upstream not yet pulled) -> subtle blue highlight */
   .commit-row.incoming {
-    background: rgba(91, 155, 248, 0.09);
+    background: rgba(91, 155, 248, 0.12);
     border-left-color: #5b9bf8;
   }
 
@@ -1683,11 +1701,11 @@
   }
 
   .commit-row.unpushed:hover {
-    background: rgba(78, 201, 125, 0.14);
+    background: rgba(62, 184, 160, 0.17);
   }
 
   .commit-row.incoming:hover {
-    background: rgba(91, 155, 248, 0.15);
+    background: rgba(91, 155, 248, 0.18);
   }
 
   .commit-row.selected {

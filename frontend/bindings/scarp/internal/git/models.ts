@@ -95,9 +95,11 @@ export interface CommitEntry {
     "refs": CommitRef[] | null;
     "lane": number;
     "colorIdx": number;
+    "incomingColorIdx": number;
     "maxLanes": number;
     "hasIncoming": boolean;
     "isHead": boolean;
+    "onHead": boolean;
     "unpushed": boolean;
     "incoming": boolean;
     "edges": GraphEdge[] | null;
@@ -253,7 +255,7 @@ export interface GraphEdge {
     "colorIdx": number;
 
     /**
-     * "straight" | "merge" | "branch"
+     * "straight" | "merge" | "merge-in" | "branch"
      */
     "kind": string;
 }
