@@ -5,8 +5,10 @@ import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
 import * as ToolsService from "../../../bindings/scarp/internal/tools/service";
+import * as UpdaterService from "../../../bindings/scarp/internal/updater/service";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type { ToolInfo, ToolProgressEvent } from "../../../bindings/scarp/internal/tools/models";
+import type { UpdateInfo, UpdateProgressEvent } from "../../../bindings/scarp/internal/updater/models";
 import type {
   ContainerInspect,
   DockerLogEvent,
@@ -403,6 +405,11 @@ class IDEStore {
   toolsList = $state<ToolInfo[]>([]);
   toolsLoading = $state<boolean>(false);
   toolProgressById = $state<Record<string, ToolProgressEvent>>({});
+  appVersion = $state<string>("1.0.0");
+  updateInfo = $state<UpdateInfo | null>(null);
+  updateChecking = $state<boolean>(false);
+  updateInstalling = $state<boolean>(false);
+  updateProgress = $state<UpdateProgressEvent | null>(null);
   settings = $state<AppSettings>({
     editorFontSize: 13,
     editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
@@ -840,12 +847,17 @@ class IDEStore {
 
   async init() {
     try {
-      const [snap, defDir, loadedSettings, remState] = await Promise.all([
+      const [snap, defDir, loadedSettings, remState, curVer] = await Promise.all([
         WorkspaceService.GetWorkspaces(),
         WorkspaceService.GetDefaultFolder(),
         WorkspaceService.GetSettings(),
         RemoteService.GetRemoteState().catch(() => null),
+        UpdaterService.GetCurrentVersion().catch(() => "1.0.0"),
       ]);
+      this.appVersion = curVer || "1.0.0";
+      setTimeout(() => {
+        void this.checkForUpdates(true);
+      }, 4500);
       this.defaultFolder = defDir || "";
       if (loadedSettings) {
         this.applySettingsLocally(loadedSettings);
@@ -5364,6 +5376,102 @@ class IDEStore {
           await this.syncLSPForTab(p, tab);
         }
       }
+    }
+  }
+
+  // ===================== Auto-Updater (GitHub Releases) =====================
+
+  handleUpdateProgress(ev: UpdateProgressEvent) {
+    this.updateProgress = ev;
+    const task = this.backgroundTasks.find((t) => t.key === "updater:install");
+    if (task) {
+      task.detail = ev.message;
+      task.progress = ev.percent > 0 ? ev.percent : null;
+    }
+  }
+
+  async checkForUpdates(silent = false) {
+    if (this.updateChecking) return;
+    this.updateChecking = true;
+    try {
+      const info = await UpdaterService.CheckForUpdates();
+      if (!info) return;
+      this.updateInfo = info;
+      this.appVersion = info.currentVersion || this.appVersion;
+      if (info.available) {
+        const actions: NotificationAction[] = [];
+        if (info.canSelfUpdate) {
+          actions.push({
+            label: "Update & Restart",
+            run: () => void this.installAvailableUpdate(),
+          });
+        }
+        actions.push({
+          label: "View in Settings",
+          run: () => this.openSettings("interface"),
+        });
+        this.pushNotification({
+          type: "info",
+          title: `Scarp v${info.latestVersion} Available`,
+          body: `You are running v${info.currentVersion}. Click Update & Restart to install automatically.`,
+          group: "Updates",
+          actions,
+        });
+      } else if (!silent) {
+        this.pushNotification({
+          type: "success",
+          title: "Scarp is Up to Date",
+          body: `You are running the latest version (v${info.currentVersion}).`,
+          group: "Updates",
+        });
+      }
+    } catch (err) {
+      if (!silent) {
+        this.pushNotification({
+          type: "error",
+          title: "Update Check Failed",
+          body: this.cleanErr(err),
+          group: "Updates",
+        });
+      }
+    } finally {
+      this.updateChecking = false;
+    }
+  }
+
+  async installAvailableUpdate() {
+    const info = this.updateInfo;
+    if (!info || !info.available || !info.assetUrl || this.updateInstalling) return;
+    this.updateInstalling = true;
+    this.updateProgress = {
+      stage: "downloading",
+      percent: 1,
+      message: `Preparing Scarp v${info.latestVersion}...`,
+      done: false,
+      error: "",
+    };
+    try {
+      await this.runBackgroundTask(
+        `Updating to Scarp v${info.latestVersion}`,
+        async () => {
+          await UpdaterService.DownloadAndInstallUpdate(
+            info.assetUrl,
+            info.assetName,
+            info.checksumsUrl || ""
+          );
+        },
+        "Downloading release...",
+        { key: "updater:install", initialProgress: 1 }
+      );
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Update Failed",
+        body: this.cleanErr(err),
+        group: "Updates",
+      });
+    } finally {
+      this.updateInstalling = false;
     }
   }
 }

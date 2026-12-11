@@ -200,6 +200,16 @@ go test -race -count=1 ./internal/...
 npm --prefix frontend run check
 ```
 
+### Publishing a Release (Auto-Update)
+
+Installed copies of Scarp automatically check GitHub Releases for newer versions and offer one-click **Update & Restart** (with SHA-256 checksum verification):
+
+```bash
+task release V=1.0.1    # or: task release:patch / task release:minor
+```
+
+This runs all tests, bumps `VERSION` and `Info.plist`, tags `v1.0.1`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS `arm64` & `amd64` bundles and publishes the release.
+
 ---
 
 ## Data & Privacy

@@ -49,6 +49,11 @@ export const TerminalExit = "terminal:exit";
 export const ToolsProgress = "tools:progress";
 
 /**
+ * Name of the custom event "updater:progress".
+ */
+export const UpdaterProgress = "updater:progress";
+
+/**
  * Name of the custom event "workspace:fs-change".
  */
 export const WorkspaceFsChange = "workspace:fs-change";

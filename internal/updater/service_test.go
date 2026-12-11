@@ -1,0 +1,88 @@
+package updater
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestCompareSemver(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"1.0.1", "1.0.0", 1},
+		{"v1.2.0", "1.1.9", 1},
+		{"2.0.0", "1.9.9", 1},
+		{"1.0.0", "1.0.0", 0},
+		{"v1.0.0", "1.0.0", 0},
+		{"1.0.0", "1.0.1", -1},
+		{"1.0.1-beta.1", "1.0.0", 1},
+	}
+	for _, tc := range cases {
+		if got := compareSemver(tc.a, tc.b); got != tc.want {
+			t.Fatalf("compareSemver(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+func TestPickReleaseAssetAndChecksum(t *testing.T) {
+	assets := []githubAsset{
+		{Name: "Scarp-darwin-amd64.zip", Size: 100, BrowserDownloadURL: "https://example.com/amd64.zip"},
+		{Name: "Scarp-darwin-arm64.zip", Size: 200, BrowserDownloadURL: "https://example.com/arm64.zip"},
+		{Name: "checksums.txt", Size: 10, BrowserDownloadURL: "https://example.com/checksums.txt"},
+	}
+	a, chk := pickReleaseAsset(assets, "darwin", "arm64")
+	if a == nil || a.Name != "Scarp-darwin-arm64.zip" {
+		t.Fatalf("expected arm64 asset, got %+v", a)
+	}
+	if chk != "https://example.com/checksums.txt" {
+		t.Fatalf("unexpected checksums URL: %q", chk)
+	}
+
+	body := "abcd1234  Scarp-darwin-amd64.zip\nDEADBEEF  Scarp-darwin-arm64.zip\n"
+	if got := parseChecksumForAsset(body, "Scarp-darwin-arm64.zip"); got != "deadbeef" {
+		t.Fatalf("parseChecksumForAsset = %q, want deadbeef", got)
+	}
+}
+
+func TestCheckForUpdatesAgainstMockGitHub(t *testing.T) {
+	prevVer := Version
+	Version = "1.0.0"
+	defer func() { Version = prevVer }()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases/latest" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(githubRelease{
+			TagName: "v1.2.0",
+			Name:    "Scarp 1.2.0",
+			Body:    "- New 3-Way Merge\n- Auto-updater",
+			HTMLURL: "https://github.com/fedigojs/scarp/releases/tag/v1.2.0",
+			Assets: []githubAsset{
+				{Name: "Scarp-darwin-arm64.zip", Size: 25_000_000, BrowserDownloadURL: "https://example.com/arm64.zip"},
+				{Name: "Scarp-darwin-amd64.zip", Size: 25_000_000, BrowserDownloadURL: "https://example.com/amd64.zip"},
+				{Name: "checksums.txt", Size: 256, BrowserDownloadURL: "https://example.com/checksums.txt"},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	svc := NewService()
+	svc.apiBaseURL = srv.URL
+	svc.httpClient = srv.Client()
+
+	info, err := svc.CheckForUpdates()
+	if err != nil {
+		t.Fatalf("CheckForUpdates failed: %v", err)
+	}
+	if !info.Available || info.LatestVersion != "1.2.0" || info.CurrentVersion != "1.0.0" {
+		t.Fatalf("unexpected UpdateInfo: %+v", *info)
+	}
+	if info.AssetURL == "" || info.ChecksumsURL == "" {
+		t.Fatalf("expected asset & checksums URLs, got %+v", *info)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"scarp/internal/remote"
 	"scarp/internal/terminal"
 	"scarp/internal/tools"
+	"scarp/internal/updater"
 	"scarp/internal/workspace"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -44,6 +45,7 @@ func init() {
 	application.RegisterEvent[lsp.IndexProgressEvent](lsp.EventIndexProgress)
 	application.RegisterEvent[remote.DockerLogEvent](remote.EventDockerLog)
 	application.RegisterEvent[tools.ToolProgressEvent](tools.EventProgress)
+	application.RegisterEvent[updater.UpdateProgressEvent](updater.EventProgress)
 }
 
 func main() {
@@ -57,6 +59,7 @@ func main() {
 	})
 	remoteService := remote.NewService()
 	diagService := diag.NewService(wsService, lspService, historyService, termService, toolsService)
+	updaterService := updater.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -96,6 +99,7 @@ func main() {
 			application.NewService(toolsService),
 			application.NewService(remoteService),
 			application.NewService(diagService),
+			application.NewService(updaterService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -173,7 +177,11 @@ func main() {
 	})
 	trayMenu.Add("Settings...").OnClick(func(_ *application.Context) {
 		focusMainWindow()
-		app.Event.Emit(eventMenuCommand, "open-settings")
+		app.Event.Emit(eventMenuCommand, "settings")
+	})
+	trayMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+		focusMainWindow()
+		app.Event.Emit(eventMenuCommand, "check-updates")
 	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit Scarp").OnClick(func(_ *application.Context) {
@@ -210,6 +218,9 @@ func buildMenu(app *application.App) *application.Menu {
 	})
 	fileMenu.Add("Settings...").SetAccelerator("CmdOrCtrl+,").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "settings")
+	})
+	fileMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "check-updates")
 	})
 	fileMenu.AddSeparator()
 	fileMenu.Add("Close Tab").SetAccelerator("CmdOrCtrl+W").OnClick(func(_ *application.Context) {

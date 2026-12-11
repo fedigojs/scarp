@@ -162,6 +162,16 @@
         run: () => ide.openSettings("tools"),
       },
       {
+        id: "act:check-updates",
+        kind: "action",
+        title: "Check for Scarp Updates",
+        subtitle: "Check GitHub Releases & install updates automatically",
+        run: () => {
+          ide.openSettings("interface");
+          void ide.checkForUpdates(false);
+        },
+      },
+      {
         id: "act:git-console",
         kind: "action",
         title: "Open Git Console",

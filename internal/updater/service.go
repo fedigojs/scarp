@@ -1,0 +1,553 @@
+package updater
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	EventProgress = "updater:progress"
+	defaultOwner  = "fedigojs"
+	defaultRepo   = "scarp"
+)
+
+// Version is stamped at build time via -ldflags "-X scarp/internal/updater.Version=1.0.1".
+var Version = "1.0.0"
+
+// UpdateInfo describes the latest release available on GitHub Releases.
+type UpdateInfo struct {
+	CurrentVersion string `json:"currentVersion"`
+	LatestVersion  string `json:"latestVersion"`
+	Available      bool   `json:"available"`
+	ReleaseName    string `json:"releaseName"`
+	ReleaseNotes   string `json:"releaseNotes"`
+	ReleaseURL     string `json:"releaseUrl"`
+	PublishedAt    string `json:"publishedAt"`
+	AssetName      string `json:"assetName"`
+	AssetURL       string `json:"assetUrl"`
+	AssetSize      int64  `json:"assetSize"`
+	ChecksumsURL   string `json:"checksumsUrl"`
+	CanSelfUpdate  bool   `json:"canSelfUpdate"`
+}
+
+// UpdateProgressEvent streams live download & install status to the frontend.
+type UpdateProgressEvent struct {
+	Stage   string `json:"stage"` // "downloading" | "verifying" | "extracting" | "installing" | "restarting" | "done" | "error"
+	Percent int    `json:"percent"`
+	Message string `json:"message"`
+	Done    bool   `json:"done"`
+	Error   string `json:"error,omitempty"`
+}
+
+type githubRelease struct {
+	TagName     string        `json:"tag_name"`
+	Name        string        `json:"name"`
+	Body        string        `json:"body"`
+	HTMLURL     string        `json:"html_url"`
+	PublishedAt string        `json:"published_at"`
+	Draft       bool          `json:"draft"`
+	Prerelease  bool          `json:"prerelease"`
+	Assets      []githubAsset `json:"assets"`
+}
+
+type githubAsset struct {
+	Name               string `json:"name"`
+	Size               int64  `json:"size"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+}
+
+// Service checks GitHub Releases for newer Scarp versions and performs verified self-updates.
+type Service struct {
+	mu           sync.Mutex
+	inFlight     bool
+	apiBaseURL   string
+	httpClient   *http.Client
+	emitProgress func(UpdateProgressEvent)
+}
+
+// NewService creates an updater Service pointing at fedigojs/scarp GitHub Releases.
+func NewService() *Service {
+	return &Service{
+		apiBaseURL: fmt.Sprintf("https://api.github.com/repos/%s/%s", defaultOwner, defaultRepo),
+		httpClient: &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+// GetCurrentVersion returns the running Scarp version string (without leading "v").
+func (s *Service) GetCurrentVersion() string {
+	return strings.TrimPrefix(strings.TrimSpace(Version), "v")
+}
+
+// CheckForUpdates queries GitHub Releases for the latest stable release and compares semver.
+func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
+	cur := s.GetCurrentVersion()
+	url := strings.TrimRight(s.apiBaseURL, "/") + "/releases/latest"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "Scarp/"+cur)
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to reach GitHub: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// No releases published yet -> gracefully report up-to-date.
+	if resp.StatusCode == http.StatusNotFound {
+		return &UpdateInfo{
+			CurrentVersion: cur,
+			LatestVersion:  cur,
+			Available:      false,
+			ReleaseURL:     fmt.Sprintf("https://github.com/%s/%s/releases", defaultOwner, defaultRepo),
+			CanSelfUpdate:  canSelfUpdateCurrentApp(),
+		}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
+	}
+
+	var rel githubRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&rel); err != nil {
+		return nil, fmt.Errorf("parse release metadata: %w", err)
+	}
+
+	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+	if latest == "" {
+		latest = cur
+	}
+
+	asset, checksumsURL := pickReleaseAsset(rel.Assets, runtime.GOOS, runtime.GOARCH)
+	avail := compareSemver(latest, cur) > 0
+
+	info := &UpdateInfo{
+		CurrentVersion: cur,
+		LatestVersion:  latest,
+		Available:      avail,
+		ReleaseName:    rel.Name,
+		ReleaseNotes:   strings.TrimSpace(rel.Body),
+		ReleaseURL:     rel.HTMLURL,
+		PublishedAt:    rel.PublishedAt,
+		ChecksumsURL:   checksumsURL,
+		CanSelfUpdate:  canSelfUpdateCurrentApp() && asset != nil,
+	}
+	if asset != nil {
+		info.AssetName = asset.Name
+		info.AssetURL = asset.BrowserDownloadURL
+		info.AssetSize = asset.Size
+	}
+	return info, nil
+}
+
+// DownloadAndInstallUpdate downloads the release archive, verifies SHA-256 checksum,
+// atomically replaces the running Scarp.app bundle on macOS, and relaunches Scarp.
+func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, checksumsURL string) error {
+	if runtime.GOOS != "darwin" {
+		return errors.New("automatic in-app replacement is currently supported on macOS; please download from GitHub Releases")
+	}
+	if strings.TrimSpace(assetURL) == "" || strings.TrimSpace(assetName) == "" {
+		return errors.New("missing release asset URL")
+	}
+
+	appBundlePath, err := detectInstalledAppBundle()
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	if s.inFlight {
+		s.mu.Unlock()
+		return errors.New("an update is already in progress")
+	}
+	s.inFlight = true
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.inFlight = false
+		s.mu.Unlock()
+	}()
+
+	tmpDir, err := os.MkdirTemp("", "scarp-update-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	archivePath := filepath.Join(tmpDir, filepath.Base(assetName))
+	s.emit(UpdateProgressEvent{
+		Stage:   "downloading",
+		Percent: 2,
+		Message: fmt.Sprintf("Downloading %s...", assetName),
+	})
+
+	actualSHA, err := s.downloadFileWithProgress(assetURL, archivePath)
+	if err != nil {
+		s.emitError(err)
+		return err
+	}
+
+	// Verify SHA-256 checksum when checksums.txt is provided in the release.
+	if strings.TrimSpace(checksumsURL) != "" {
+		s.emit(UpdateProgressEvent{
+			Stage:   "verifying",
+			Percent: 85,
+			Message: "Verifying SHA-256 checksum...",
+		})
+		expectedSHA, err := s.fetchExpectedChecksum(checksumsURL, assetName)
+		if err != nil {
+			s.emitError(err)
+			return err
+		}
+		if expectedSHA != "" && !strings.EqualFold(expectedSHA, actualSHA) {
+			err := fmt.Errorf("checksum mismatch for %s (expected %s, got %s)", assetName, expectedSHA[:12], actualSHA[:12])
+			s.emitError(err)
+			return err
+		}
+	}
+
+	// Extract with macOS ditto so symlinks, permissions, and resource forks are preserved.
+	extractDir := filepath.Join(tmpDir, "extracted")
+	if err := os.MkdirAll(extractDir, 0o755); err != nil {
+		s.emitError(err)
+		return err
+	}
+	s.emit(UpdateProgressEvent{
+		Stage:   "extracting",
+		Percent: 90,
+		Message: "Extracting Scarp.app...",
+	})
+	if out, err := exec.Command("ditto", "-x", "-k", archivePath, extractDir).CombinedOutput(); err != nil {
+		e := fmt.Errorf("extract failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		s.emitError(e)
+		return e
+	}
+
+	newAppPath, err := findAppBundle(extractDir)
+	if err != nil {
+		s.emitError(err)
+		return err
+	}
+
+	// Clear any macOS quarantine xattr and verify signature before swapping.
+	_ = exec.Command("xattr", "-cr", newAppPath).Run()
+	if out, err := exec.Command("codesign", "--verify", "--deep", "--strict", newAppPath).CombinedOutput(); err != nil {
+		e := fmt.Errorf("downloaded bundle failed signature check: %v (%s)", err, strings.TrimSpace(string(out)))
+		s.emitError(e)
+		return e
+	}
+
+	s.emit(UpdateProgressEvent{
+		Stage:   "installing",
+		Percent: 96,
+		Message: fmt.Sprintf("Installing into %s...", appBundlePath),
+	})
+
+	if err := replaceAppBundle(appBundlePath, newAppPath); err != nil {
+		s.emitError(err)
+		return err
+	}
+
+	s.emit(UpdateProgressEvent{
+		Stage:   "restarting",
+		Percent: 100,
+		Message: "Restarting Scarp...",
+		Done:    true,
+	})
+
+	// Launch fresh Scarp instance after short delay, then quit current app cleanly.
+	relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && open -n %q", appBundlePath))
+	relaunchCmd.Stdin = nil
+	relaunchCmd.Stdout = nil
+	relaunchCmd.Stderr = nil
+	_ = relaunchCmd.Start()
+
+	go func() {
+		time.Sleep(250 * time.Millisecond)
+		if app := application.Get(); app != nil {
+			app.Quit()
+		}
+	}()
+
+	return nil
+}
+
+func (s *Service) downloadFileWithProgress(url string, destPath string) (string, error) {
+	dlClient := &http.Client{Timeout: 5 * time.Minute}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Scarp/"+s.GetCurrentVersion())
+
+	resp, err := dlClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("download failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("download returned HTTP %d", resp.StatusCode)
+	}
+
+	f, err := os.Create(destPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	hasher := sha256.New()
+	total := resp.ContentLength
+	var written int64
+	lastPct := -1
+	buf := make([]byte, 32*1024)
+
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, err := f.Write(buf[:n]); err != nil {
+				return "", err
+			}
+			_, _ = hasher.Write(buf[:n])
+			written += int64(n)
+
+			if total > 0 {
+				pct := 2 + int(float64(written)/float64(total)*80.0)
+				if pct > 82 {
+					pct = 82
+				}
+				if pct != lastPct {
+					lastPct = pct
+					s.emit(UpdateProgressEvent{
+						Stage:   "downloading",
+						Percent: pct,
+						Message: fmt.Sprintf("Downloading update... %.1f / %.1f MB", float64(written)/(1024*1024), float64(total)/(1024*1024)),
+					})
+				}
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return "", fmt.Errorf("download interrupted: %w", readErr)
+		}
+	}
+
+	return hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+func (s *Service) fetchExpectedChecksum(checksumsURL string, assetName string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checksumsURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Scarp/"+s.GetCurrentVersion())
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetch checksums: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("checksums download returned HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	if err != nil {
+		return "", err
+	}
+	return parseChecksumForAsset(string(data), assetName), nil
+}
+
+func parseChecksumForAsset(body string, assetName string) string {
+	target := filepath.Base(assetName)
+	for _, line := range strings.Split(body, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 {
+			continue
+		}
+		name := strings.TrimPrefix(fields[1], "*")
+		if filepath.Base(name) == target {
+			return strings.ToLower(fields[0])
+		}
+	}
+	return ""
+}
+
+func pickReleaseAsset(assets []githubAsset, goos string, goarch string) (*githubAsset, string) {
+	var checksumsURL string
+	var exact *githubAsset
+	var universal *githubAsset
+
+	expectedExact := fmt.Sprintf("scarp-%s-%s.zip", goos, goarch)
+	expectedUniv := fmt.Sprintf("scarp-%s-universal.zip", goos)
+
+	for i := range assets {
+		a := &assets[i]
+		lower := strings.ToLower(a.Name)
+		if lower == "checksums.txt" || lower == "sha256sums.txt" {
+			checksumsURL = a.BrowserDownloadURL
+			continue
+		}
+		if lower == expectedExact {
+			exact = a
+		} else if lower == expectedUniv {
+			universal = a
+		}
+	}
+	if exact != nil {
+		return exact, checksumsURL
+	}
+	return universal, checksumsURL
+}
+
+func detectInstalledAppBundle() (string, error) {
+	exe, err := os.Executable()
+	if err == nil {
+		if resolved, rErr := filepath.EvalSymlinks(exe); rErr == nil {
+			exe = resolved
+		}
+		// Typical macOS bundle path: /Applications/Scarp.app/Contents/MacOS/scarp
+		cur := exe
+		for i := 0; i < 4; i++ {
+			cur = filepath.Dir(cur)
+			if strings.HasSuffix(cur, ".app") {
+				if strings.HasSuffix(cur, ".dev.app") {
+					return "", errors.New("cannot self-update while running in dev mode (use `task install` locally)")
+				}
+				return cur, nil
+			}
+		}
+	}
+	// Fallback: /Applications/Scarp.app if installed there
+	if st, err := os.Stat("/Applications/Scarp.app"); err == nil && st.IsDir() {
+		return "/Applications/Scarp.app", nil
+	}
+	return "", errors.New("Scarp.app bundle not found (install to /Applications/Scarp.app first)")
+}
+
+func canSelfUpdateCurrentApp() bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	_, err := detectInstalledAppBundle()
+	return err == nil
+}
+
+func findAppBundle(extractDir string) (string, error) {
+	entries, err := os.ReadDir(extractDir)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasSuffix(e.Name(), ".app") {
+			return filepath.Join(extractDir, e.Name()), nil
+		}
+	}
+	return "", errors.New("extracted archive did not contain a .app bundle")
+}
+
+func replaceAppBundle(destApp string, srcApp string) error {
+	parent := filepath.Dir(destApp)
+	staged := filepath.Join(parent, ".Scarp.app.new")
+	backup := filepath.Join(parent, ".Scarp.app.prev")
+	_ = os.RemoveAll(staged)
+	_ = os.RemoveAll(backup)
+
+	if out, err := exec.Command("ditto", srcApp, staged).CombinedOutput(); err != nil {
+		return fmt.Errorf("copy new bundle failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+
+	if _, err := os.Stat(destApp); err == nil {
+		if err := os.Rename(destApp, backup); err != nil {
+			_ = os.RemoveAll(staged)
+			return fmt.Errorf("cannot replace %s (check permissions): %w", destApp, err)
+		}
+	}
+
+	if err := os.Rename(staged, destApp); err != nil {
+		// Rollback backup on failure
+		_ = os.Rename(backup, destApp)
+		return fmt.Errorf("activate new bundle failed: %w", err)
+	}
+
+	_ = os.RemoveAll(backup)
+	return nil
+}
+
+// compareSemver compares two semantic version strings (e.g. "1.2.0" vs "1.1.9").
+// Returns 1 if a > b, -1 if a < b, 0 if equal.
+func compareSemver(a string, b string) int {
+	pa := parseSemverParts(a)
+	pb := parseSemverParts(b)
+	for i := 0; i < 3; i++ {
+		if pa[i] > pb[i] {
+			return 1
+		}
+		if pa[i] < pb[i] {
+			return -1
+		}
+	}
+	return 0
+}
+
+func parseSemverParts(v string) [3]int {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if idx := strings.IndexAny(v, "-+"); idx >= 0 {
+		v = v[:idx]
+	}
+	parts := strings.Split(v, ".")
+	var out [3]int
+	for i := 0; i < 3 && i < len(parts); i++ {
+		if n, err := strconv.Atoi(parts[i]); err == nil {
+			out[i] = n
+		}
+	}
+	return out
+}
+
+func (s *Service) emit(ev UpdateProgressEvent) {
+	s.mu.Lock()
+	custom := s.emitProgress
+	s.mu.Unlock()
+	if custom != nil {
+		custom(ev)
+		return
+	}
+	if app := application.Get(); app != nil {
+		app.Event.Emit(EventProgress, ev)
+	}
+}
+
+func (s *Service) emitError(err error) {
+	s.emit(UpdateProgressEvent{
+		Stage:   "error",
+		Percent: 0,
+		Message: err.Error(),
+		Done:    true,
+		Error:   err.Error(),
+	})
+}

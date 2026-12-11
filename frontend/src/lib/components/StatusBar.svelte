@@ -231,8 +231,20 @@
     {:else}
       <span class="status-item muted mono brand-chip">
         <ScarpLogo size={12} />
-        <span>Scarp 1.0</span>
+        <span>Scarp {ide.appVersion}</span>
       </span>
+    {/if}
+
+    {#if ide.updateInfo?.available}
+      <span class="sep"></span>
+      <button
+        type="button"
+        class="status-item git-chip mono update-pill"
+        title={`Scarp v${ide.updateInfo.latestVersion} available — click to update`}
+        onclick={() => ide.openSettings("interface")}
+      >
+        ↑ v{ide.updateInfo.latestVersion}
+      </button>
     {/if}
 
     {#if appRamLabel}
@@ -296,6 +308,17 @@
 
   .brand-chip {
     gap: 5px;
+  }
+
+  .update-pill {
+    color: #8ab4f8;
+    background: rgba(78, 142, 247, 0.14);
+    font-weight: 600;
+  }
+
+  .update-pill:hover {
+    background: rgba(78, 142, 247, 0.28);
+    color: #ffffff;
   }
 
   .ab {

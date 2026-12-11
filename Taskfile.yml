@@ -98,6 +98,81 @@ tasks:
     cmds:
       - go test -v ./internal/...
 
+  release:
+    summary: "Bumps version, verifies tests, tags vX.Y.Z, and pushes to GitHub to trigger auto-update release (usage: task release V=1.0.1)"
+    cmds:
+      - |
+        set -euo pipefail
+        VER="{{.V}}"
+        VER="${VER#v}"
+        if [[ ! "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "Usage: task release V=1.0.1  (or use 'task release:patch' / 'task release:minor')" >&2
+          exit 1
+        fi
+        if [[ -n "$(git status --porcelain)" ]]; then
+          echo "Error: working tree is not clean. Commit or stash changes before releasing." >&2
+          exit 1
+        fi
+        if ! git remote get-url origin >/dev/null 2>&1; then
+          echo "Error: git remote 'origin' is not configured." >&2
+          exit 1
+        fi
+        if git rev-parse "v$VER" >/dev/null 2>&1; then
+          echo "Error: tag v$VER already exists." >&2
+          exit 1
+        fi
+
+        echo "==> Running quality checks before releasing v$VER..."
+        go vet ./...
+        go test -race -count=1 ./internal/...
+        npm --prefix frontend run check
+
+        echo "==> Updating VERSION and macOS Info.plist files to $VER..."
+        printf "%s\n" "$VER" > VERSION
+        python3 - "$VER" <<'PY'
+        import re, sys
+        ver = sys.argv[1]
+        for path in ("build/darwin/Info.plist", "build/darwin/Info.dev.plist"):
+            with open(path, "r", encoding="utf-8") as f:
+                text = f.read()
+            text = re.sub(
+                r"(<key>CFBundle(?:ShortVersionString|Version)</key>\s*<string>)[^<]+(</string>)",
+                rf"\g<1>{ver}\g<2>",
+                text,
+            )
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        PY
+
+        git add VERSION build/darwin/Info.plist build/darwin/Info.dev.plist
+        git commit -m "chore(release): v$VER"
+        git tag -a "v$VER" -m "Scarp v$VER"
+
+        echo "==> Pushing main and tag v$VER to origin..."
+        git push origin main
+        git push origin "v$VER"
+        echo ""
+        echo "Released v$VER! GitHub Actions is building Scarp-darwin-arm64.zip & amd64.zip."
+        echo "Once published, installed Scarp apps will notify users with one-click Update & Restart."
+
+  release:patch:
+    summary: Auto-bumps patch version (e.g. 1.0.0 -> 1.0.1) and publishes a GitHub Release
+    cmds:
+      - |
+        CUR="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || echo '1.0.0')"
+        IFS='.' read -r MAJ MIN PAT <<< "$CUR"
+        NEXT="${MAJ}.${MIN}.$((PAT + 1))"
+        task release V="$NEXT"
+
+  release:minor:
+    summary: Auto-bumps minor version (e.g. 1.0.1 -> 1.1.0) and publishes a GitHub Release
+    cmds:
+      - |
+        CUR="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || echo '1.0.0')"
+        IFS='.' read -r MAJ MIN PAT <<< "$CUR"
+        NEXT="${MAJ}.$((MIN + 1)).0"
+        task release V="$NEXT"
+
   install:msix:tools:
     summary: Installs tools required for Windows MSIX packaging
     cmds:

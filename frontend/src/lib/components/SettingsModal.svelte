@@ -510,6 +510,54 @@
           {:else if ide.settingsSection === "interface"}
             <div class="sec-title">Files &amp; Interface</div>
 
+            <div class="update-box">
+              <div class="upd-top">
+                <div>
+                  <div class="r-lbl">Scarp v{ide.appVersion}</div>
+                  <div class="r-desc">
+                    {#if ide.updateInfo?.available}
+                      <span class="upd-avail">Update available: <strong>v{ide.updateInfo.latestVersion}</strong></span>
+                    {:else if ide.updateInfo}
+                      Up to date (checked GitHub Releases)
+                    {:else}
+                      Automatic updates via GitHub Releases (<code>fedigojs/scarp</code>)
+                    {/if}
+                  </div>
+                </div>
+                <div class="upd-acts">
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    disabled={ide.updateChecking || ide.updateInstalling}
+                    onclick={() => void ide.checkForUpdates(false)}
+                  >
+                    {ide.updateChecking ? "Checking..." : "Check for Updates"}
+                  </button>
+                  {#if ide.updateInfo?.available && ide.updateInfo.canSelfUpdate}
+                    <button
+                      type="button"
+                      class="install-btn"
+                      disabled={ide.updateInstalling}
+                      onclick={() => void ide.installAvailableUpdate()}
+                    >
+                      {ide.updateInstalling ? "Updating..." : `Update & Restart (v${ide.updateInfo.latestVersion})`}
+                    </button>
+                  {/if}
+                </div>
+              </div>
+              {#if ide.updateInstalling && ide.updateProgress}
+                <div class="upd-prog">
+                  <div class="upd-bar-track">
+                    <div class="upd-bar-fill" style:width={`${Math.max(4, ide.updateProgress.percent)}%`}></div>
+                  </div>
+                  <span class="upd-msg">{ide.updateProgress.message}</span>
+                </div>
+              {/if}
+              {#if ide.updateInfo?.available && ide.updateInfo.releaseNotes}
+                <pre class="upd-notes">{ide.updateInfo.releaseNotes}</pre>
+              {/if}
+            </div>
+
             <div class="row">
               <div class="r-info">
                 <div class="r-lbl">Show Hidden Files (dotfiles)</div>
@@ -1894,5 +1942,73 @@
     font-size: 10.5px;
     color: #8ab4f8;
     padding: 0 6px;
+  }
+
+  .update-box {
+    padding: 9px 11px;
+    border-radius: 5px;
+    background: #16181d;
+    border: 1px solid #2b303c;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .upd-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .upd-avail {
+    color: #8ab4f8;
+  }
+
+  .upd-acts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .upd-prog {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .upd-bar-track {
+    height: 4px;
+    border-radius: 2px;
+    background: #252a34;
+    overflow: hidden;
+  }
+
+  .upd-bar-fill {
+    height: 100%;
+    background: #3574f0;
+    transition: width 120ms linear;
+  }
+
+  .upd-msg {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: #8ab4f8;
+  }
+
+  .upd-notes {
+    margin: 0;
+    padding: 7px 9px;
+    max-height: 110px;
+    overflow: auto;
+    border-radius: 4px;
+    background: #111317;
+    border: 1px solid #242832;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    line-height: 1.45;
   }
 </style>

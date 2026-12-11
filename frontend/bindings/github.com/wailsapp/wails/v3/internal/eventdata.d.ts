@@ -19,6 +19,9 @@ import type * as terminal$0 from "../../../../../scarp/internal/terminal/models.
 import type * as tools$0 from "../../../../../scarp/internal/tools/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as updater$0 from "../../../../../scarp/internal/updater/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as workspace$0 from "../../../../../scarp/internal/workspace/models.js";
 
 declare module "@wailsio/runtime" {
@@ -32,6 +35,7 @@ declare module "@wailsio/runtime" {
             "terminal:data": terminal$0.DataEvent;
             "terminal:exit": terminal$0.ExitEvent;
             "tools:progress": tools$0.ToolProgressEvent;
+            "updater:progress": updater$0.UpdateProgressEvent;
             "workspace:fs-change": workspace$0.FileChangeEvent;
         }
     }
