@@ -162,7 +162,7 @@ scarp/
 ### Run in Development Mode
 
 ```bash
-git clone https://github.com/<your-username>/scarp.git
+git clone https://github.com/fedigojs/scarp.git
 cd scarp
 npm --prefix frontend install
 task dev
