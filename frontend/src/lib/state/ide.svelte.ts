@@ -5792,6 +5792,9 @@ class IDEStore {
             label: "View in Settings",
             run: () => this.openSettings("interface"),
           });
+          this.notifications = this.notifications.filter(
+            (n) => !(n.group === "Updates" && n.title === `Scarp v${info.latestVersion} Available`)
+          );
           this.pushNotification({
             type: "info",
             title: `Scarp v${info.latestVersion} Available`,
@@ -5802,6 +5805,9 @@ class IDEStore {
           });
         }
       } else if (!silent) {
+        this.notifications = this.notifications.filter(
+          (n) => !(n.group === "Updates" && n.title === "Scarp is Up to Date")
+        );
         this.pushNotification({
           type: "success",
           title: "Scarp is Up to Date",
@@ -5811,6 +5817,9 @@ class IDEStore {
       }
     } catch (err) {
       if (!silent) {
+        this.notifications = this.notifications.filter(
+          (n) => !(n.group === "Updates" && n.title === "Update Check Failed")
+        );
         this.pushNotification({
           type: "error",
           title: "Update Check Failed",

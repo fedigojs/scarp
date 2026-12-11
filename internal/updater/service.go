@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"scarp/internal/tools"
 )
 
 const (
@@ -77,14 +78,42 @@ type Service struct {
 	mu           sync.Mutex
 	inFlight     bool
 	apiBaseURL   string
+	webBaseURL   string
 	httpClient   *http.Client
 	emitProgress func(UpdateProgressEvent)
+}
+
+var (
+	ghTokenOnce sync.Once
+	ghTokenVal  string
+)
+
+func resolveGitHubToken() string {
+	ghTokenOnce.Do(func() {
+		for _, envKey := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
+			if v := strings.TrimSpace(os.Getenv(envKey)); v != "" {
+				ghTokenVal = v
+				return
+			}
+		}
+		if ghPath := tools.FindBinary("gh"); ghPath != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, ghPath, "auth", "token")
+			cmd.Env = tools.AugmentedEnv()
+			if out, err := cmd.Output(); err == nil {
+				ghTokenVal = strings.TrimSpace(string(out))
+			}
+		}
+	})
+	return ghTokenVal
 }
 
 // NewService creates an updater Service pointing at fedigojs/scarp GitHub Releases.
 func NewService() *Service {
 	return &Service{
 		apiBaseURL: fmt.Sprintf("https://api.github.com/repos/%s/%s", defaultOwner, defaultRepo),
+		webBaseURL: fmt.Sprintf("https://github.com/%s/%s", defaultOwner, defaultRepo),
 		httpClient: &http.Client{Timeout: 15 * time.Second},
 	}
 }
@@ -95,6 +124,8 @@ func (s *Service) GetCurrentVersion() string {
 }
 
 // CheckForUpdates queries GitHub Releases for the latest stable release and compares semver.
+// If the GitHub REST API is rate-limited (HTTP 403/429), it transparently falls back to the
+// rate-limit-free github.com/releases/latest redirect endpoint.
 func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
 	cur := s.GetCurrentVersion()
 	url := strings.TrimRight(s.apiBaseURL, "/") + "/releases/latest"
@@ -108,6 +139,9 @@ func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "Scarp/"+cur)
+	if tok := resolveGitHubToken(); tok != "" && strings.Contains(url, "api.github.com") {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
@@ -124,6 +158,13 @@ func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
 			ReleaseURL:     fmt.Sprintf("https://github.com/%s/%s/releases", defaultOwner, defaultRepo),
 			CanSelfUpdate:  canSelfUpdateCurrentApp(),
 		}, nil
+	}
+	// Rate-limited (403/429) -> seamlessly fall back to github.com/releases/latest redirect (no API rate limit).
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		if info, fbErr := s.checkViaWebRedirect(ctx, cur); fbErr == nil {
+			return info, nil
+		}
+		return nil, fmt.Errorf("GitHub API rate limit reached (HTTP %d); try again shortly", resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
@@ -158,6 +199,125 @@ func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
 		info.AssetURL = asset.BrowserDownloadURL
 		info.AssetSize = asset.Size
 	}
+	return info, nil
+}
+
+func expectedPlatformAssetName(goos, goarch string) string {
+	switch goos {
+	case "darwin":
+		if goarch == "arm64" {
+			return "Scarp-darwin-arm64.zip"
+		}
+		return "Scarp-darwin-amd64.zip"
+	case "linux":
+		if goarch == "arm64" {
+			return "Scarp-linux-arm64.tar.gz"
+		}
+		return "Scarp-linux-amd64.tar.gz"
+	default:
+		return ""
+	}
+}
+
+func (s *Service) checkViaWebRedirect(ctx context.Context, cur string) (*UpdateInfo, error) {
+	base := strings.TrimRight(s.webBaseURL, "/")
+	if base == "" {
+		base = fmt.Sprintf("https://github.com/%s/%s", defaultOwner, defaultRepo)
+	}
+	latestURL := base + "/releases/latest"
+
+	noRedirect := &http.Client{
+		Timeout:   12 * time.Second,
+		Transport: s.httpClient.Transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latestURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Scarp/"+cur)
+
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return &UpdateInfo{
+			CurrentVersion: cur,
+			LatestVersion:  cur,
+			Available:      false,
+			ReleaseURL:     base + "/releases",
+			CanSelfUpdate:  canSelfUpdateCurrentApp(),
+		}, nil
+	}
+
+	loc := strings.TrimSpace(resp.Header.Get("Location"))
+	const marker = "/releases/tag/"
+	idx := strings.LastIndex(loc, marker)
+	if loc == "" || idx == -1 {
+		return &UpdateInfo{
+			CurrentVersion: cur,
+			LatestVersion:  cur,
+			Available:      false,
+			ReleaseURL:     base + "/releases",
+			CanSelfUpdate:  canSelfUpdateCurrentApp(),
+		}, nil
+	}
+
+	tag := strings.TrimSpace(loc[idx+len(marker):])
+	if q := strings.IndexAny(tag, "?#/"); q != -1 {
+		tag = tag[:q]
+	}
+	latest := strings.TrimPrefix(tag, "v")
+	if latest == "" {
+		latest = cur
+	}
+	avail := compareSemver(latest, cur) > 0
+
+	releaseURL := loc
+	if strings.HasPrefix(releaseURL, "/") {
+		releaseURL = base + "/releases/tag/" + tag
+	}
+
+	info := &UpdateInfo{
+		CurrentVersion: cur,
+		LatestVersion:  latest,
+		Available:      avail,
+		ReleaseName:    "Scarp " + tag,
+		ReleaseURL:     releaseURL,
+		ChecksumsURL:   fmt.Sprintf("%s/releases/download/%s/checksums.txt", base, tag),
+		CanSelfUpdate:  false,
+	}
+
+	if assetName := expectedPlatformAssetName(runtime.GOOS, runtime.GOARCH); assetName != "" {
+		assetURL := fmt.Sprintf("%s/releases/download/%s/%s", base, tag, assetName)
+		if avail {
+			headReq, err := http.NewRequestWithContext(ctx, http.MethodHead, assetURL, nil)
+			if err == nil {
+				headReq.Header.Set("User-Agent", "Scarp/"+cur)
+				if headResp, err := s.httpClient.Do(headReq); err == nil {
+					_ = headResp.Body.Close()
+					if headResp.StatusCode == http.StatusOK {
+						info.AssetName = assetName
+						info.AssetURL = assetURL
+						if headResp.ContentLength > 0 {
+							info.AssetSize = headResp.ContentLength
+						}
+						info.CanSelfUpdate = canSelfUpdateCurrentApp()
+					}
+				}
+			}
+		} else {
+			info.AssetName = assetName
+			info.AssetURL = assetURL
+			info.CanSelfUpdate = canSelfUpdateCurrentApp()
+		}
+	}
+
 	return info, nil
 }
 

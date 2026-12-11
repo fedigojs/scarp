@@ -97,3 +97,46 @@ func TestCheckForUpdatesAgainstMockGitHub(t *testing.T) {
 		t.Fatalf("expected asset & checksums URLs, got %+v", *info)
 	}
 }
+
+func TestCheckForUpdatesFallsBackOnRateLimit403(t *testing.T) {
+	prevVer := Version
+	Version = "1.0.3"
+	defer func() { Version = prevVer }()
+
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer apiSrv.Close()
+
+	var webSrv *httptest.Server
+	webSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases/latest":
+			http.Redirect(w, r, webSrv.URL+"/releases/tag/v1.0.4", http.StatusFound)
+		default:
+			if r.Method == http.MethodHead {
+				w.Header().Set("Content-Length", "12345678")
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			http.NotFound(w, r)
+		}
+	}))
+	defer webSrv.Close()
+
+	svc := NewService()
+	svc.apiBaseURL = apiSrv.URL
+	svc.webBaseURL = webSrv.URL
+	svc.httpClient = webSrv.Client()
+
+	info, err := svc.CheckForUpdates()
+	if err != nil {
+		t.Fatalf("expected web redirect fallback on 403, got error: %v", err)
+	}
+	if !info.Available || info.LatestVersion != "1.0.4" || info.CurrentVersion != "1.0.3" {
+		t.Fatalf("unexpected fallback UpdateInfo: %+v", *info)
+	}
+	if info.AssetURL == "" || info.AssetSize != 12345678 {
+		t.Fatalf("expected fallback asset URL & size, got %+v", *info)
+	}
+}

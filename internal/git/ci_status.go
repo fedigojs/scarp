@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,8 +43,9 @@ type ciCacheEntry struct {
 }
 
 var (
-	ciCacheMu sync.Mutex
-	ciCache   = map[string]ciCacheEntry{}
+	ciCacheMu          sync.Mutex
+	ciCache            = map[string]ciCacheEntry{}
+	ciRateLimitedUntil time.Time
 
 	ghTokenOnce sync.Once
 	ghTokenVal  string
@@ -82,15 +84,24 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 	}
 	slug := owner + "/" + repo
 
+	ciCacheMu.Lock()
+	if time.Now().Before(ciRateLimitedUntil) {
+		if entry, ok := ciCache[slug]; ok && entry.data != nil {
+			stale := entry.data
+			ciCacheMu.Unlock()
+			return stale, nil
+		}
+		ciCacheMu.Unlock()
+		return &RepoCIStatus{Provider: "github", RepoSlug: slug, ByCommit: map[string]CICheckInfo{}, ByBranch: map[string]CICheckInfo{}}, nil
+	}
 	if !force {
-		ciCacheMu.Lock()
 		if entry, ok := ciCache[slug]; ok && time.Since(entry.at) < ciCacheTTL && entry.data != nil {
 			res := entry.data
 			ciCacheMu.Unlock()
 			return res, nil
 		}
-		ciCacheMu.Unlock()
 	}
+	ciCacheMu.Unlock()
 
 	res, err := fetchGitHubCIStatus("https://api.github.com", owner, repo, resolveGitHubToken())
 	if err != nil {
@@ -155,6 +166,21 @@ func fetchGitHubCIStatus(apiBase string, owner string, repo string, token string
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		backoffUntil := time.Now().Add(5 * time.Minute)
+		if resetStr := strings.TrimSpace(resp.Header.Get("X-RateLimit-Reset")); resetStr != "" {
+			if unixSec, err := strconv.ParseInt(resetStr, 10, 64); err == nil {
+				resetAt := time.Unix(unixSec, 0)
+				if resetAt.After(time.Now()) && resetAt.Before(time.Now().Add(65*time.Minute)) {
+					backoffUntil = resetAt
+				}
+			}
+		}
+		ciCacheMu.Lock()
+		ciRateLimitedUntil = backoffUntil
+		ciCacheMu.Unlock()
+		return nil, fmt.Errorf("github actions API rate limited (HTTP %d)", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("github actions API returned HTTP %d", resp.StatusCode)
 	}
