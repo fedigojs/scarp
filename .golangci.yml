@@ -1,0 +1,63 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gosec
+    - bodyclose
+    - errorlint
+    - misspell
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        # An editor launches user-chosen processes and reads/writes user-chosen
+        # files with ordinary permissions by design.
+        - G204 # subprocess launched with variable
+        - G301 # directory permissions
+        - G302 # file permissions on chmod/open
+        - G304 # file path from variable
+        - G306 # file permissions on write
+        - G703 # path traversal via taint analysis
+    staticcheck:
+      checks:
+        - all
+        - -ST1000 # package comments
+        - -ST1003 # naming
+        - -ST1016 # receiver names
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        - -QF* # quick-fix style suggestions
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - std-error-handling
+    paths:
+      - frontend
+      - build
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    gofumpt:
+      module-path: scarp
+    goimports:
+      local-prefixes:
+        - scarp
+  exclusions:
+    generated: lax
+    paths:
+      - frontend
+      - build

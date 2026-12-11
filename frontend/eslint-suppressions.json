@@ -1,0 +1,103 @@
+{
+  "src/lib/components/CommitFileTree.svelte": {
+    "svelte/no-unused-props": {
+      "count": 1
+    }
+  },
+  "src/lib/components/ContextMenu.svelte": {
+    "svelte/require-each-key": {
+      "count": 1
+    }
+  },
+  "src/lib/components/DockerPanel.svelte": {
+    "svelte/prefer-svelte-reactivity": {
+      "count": 1
+    }
+  },
+  "src/lib/components/GitCommitPanel.svelte": {
+    "svelte/prefer-svelte-reactivity": {
+      "count": 1
+    }
+  },
+  "src/lib/components/GitLogPanel.svelte": {
+    "svelte/prefer-svelte-reactivity": {
+      "count": 1
+    },
+    "svelte/require-each-key": {
+      "count": 3
+    }
+  },
+  "src/lib/components/RemoteSSHPanel.svelte": {
+    "svelte/prefer-writable-derived": {
+      "count": 1
+    }
+  },
+  "src/lib/components/RunConfigsModal.svelte": {
+    "svelte/no-useless-mustaches": {
+      "count": 2
+    }
+  },
+  "src/lib/components/SettingsModal.svelte": {
+    "svelte/require-each-key": {
+      "count": 1
+    }
+  },
+  "src/lib/components/TabBar.svelte": {
+    "svelte/require-each-key": {
+      "count": 1
+    }
+  },
+  "src/lib/components/TerminalPanel.svelte": {
+    "svelte/prefer-svelte-reactivity": {
+      "count": 1
+    }
+  },
+  "src/lib/components/TodoPanel.svelte": {
+    "no-useless-escape": {
+      "count": 1
+    },
+    "svelte/prefer-svelte-reactivity": {
+      "count": 2
+    }
+  },
+  "src/lib/editor/CodeEditor.svelte": {
+    "svelte/prefer-svelte-reactivity": {
+      "count": 5
+    }
+  },
+  "src/lib/editor/DiagramPreview.svelte": {
+    "svelte/no-at-html-tags": {
+      "count": 1
+    }
+  },
+  "src/lib/editor/DiffView.svelte": {
+    "svelte/require-each-key": {
+      "count": 1
+    }
+  },
+  "src/lib/editor/MarkdownPreview.svelte": {
+    "svelte/no-at-html-tags": {
+      "count": 1
+    }
+  },
+  "src/lib/editor/threeWayDiff.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/lib/state/ide.svelte.ts": {
+    "svelte/prefer-svelte-reactivity": {
+      "count": 1
+    }
+  },
+  "src/lib/terminal/smartHighlight.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "src/lib/theme/theme.svelte.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  }
+}

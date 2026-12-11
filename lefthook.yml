@@ -1,0 +1,34 @@
+# Git hooks: run `lefthook install` once after cloning.
+# Needs golangci-lint v2 (https://golangci-lint.run) and frontend deps (`npm ci` in frontend/).
+
+pre-commit:
+  jobs:
+    - name: go fmt
+      glob: "*.go"
+      run: golangci-lint fmt {staged_files}
+      stage_fixed: true
+
+    - name: go lint
+      glob: "*.go"
+      # Only issues introduced by the uncommitted changes block the commit.
+      run: golangci-lint run --new-from-rev=HEAD ./...
+
+    - name: prettier
+      root: "frontend/"
+      glob: "*.{ts,js,svelte,css,json,html}"
+      run: npx prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true
+
+    - name: eslint
+      root: "frontend/"
+      glob: "*.{ts,js,svelte}"
+      run: npx eslint --pass-on-unpruned-suppressions --no-warn-ignored {staged_files}
+
+pre-push:
+  jobs:
+    - name: svelte-check
+      root: "frontend/"
+      run: npm run check
+
+    - name: go test
+      run: go test -count=1 ./internal/...
