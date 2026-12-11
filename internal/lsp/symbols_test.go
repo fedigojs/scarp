@@ -106,7 +106,7 @@ func TestNavigateSymbolImportAwarePythonTSGoAndSearchSymbols(t *testing.T) {
 func TestNavigateSymbolPythonChainedModuleAndSameNameEndpoint(t *testing.T) {
 	dir := t.TempDir()
 
-	// Exact ksu24.backend pattern from user screenshot:
+	// Chained attribute re-export pattern (e.g. features.document_hub.create_unbound_document):
 	// src/apps/api/n1/document_flow/endpoints/document_hub/create_unbound_document.py
 	// has local `def create_unbound_document(request, payload):` AND calls
 	// `return features.document_hub.create_unbound_document(payload, person=request.person)`!

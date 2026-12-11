@@ -1,59 +1,226 @@
-# Welcome to Your New Wails3 Project!
+<p align="center">
+  <img src="build/appicon.png" alt="Scarp" width="112" height="112" />
+</p>
 
-Congratulations on generating your Wails3 application! This README will guide you through the next steps to get your project up and running.
+<h1 align="center">Scarp</h1>
+
+<p align="center">
+  <strong>A fast, lightweight native code editor &amp; IDE built with Go, Wails v3, and Svelte 5.</strong><br/>
+  JetBrains-grade Git &amp; 3-Way Merge, Remote SSH projects, Docker Services, Split Terminals, and an isolated built-in LSP manager — in ~150 MB of RAM.
+</p>
+
+<p align="center">
+  <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" />
+  <img alt="Wails v3" src="https://img.shields.io/badge/Wails-v3.1-DF0000?style=flat-square" />
+  <img alt="Svelte 5" src="https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte&logoColor=white" />
+  <img alt="CodeMirror 6" src="https://img.shields.io/badge/CodeMirror-6-D30707?style=flat-square" />
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-3574F0?style=flat-square" />
+</p>
+
+---
+
+## Why Scarp?
+
+Modern editors often force a trade-off: **JetBrains IDEs** offer unmatched Git tooling (Interactive Rebase, 3-Way Merge, Commit trees, Local History) at the cost of heavy JVM memory usage and subscriptions, while **Electron-based editors** consume gigabytes of RAM and ship minimal Git UIs.
+
+**Scarp** combines a native Go backend with a thin Svelte 5 + CodeMirror 6 frontend inside the OS WebView (no bundled Chromium, no JVM):
+
+- **~150 MB RAM footprint** across multiple open projects, with a live built-in **Memory & Storage Diagnostics** screen.
+- **JetBrains New UI Dark** ergonomics, keyboard shortcuts, multi-project tabs, and zero-telemetry local-first design.
+- **Built for daily backend, frontend, and DevOps work** — local repos, Remote SSH servers, and Docker Compose stacks side by side.
+
+---
+
+## Features
+
+### JetBrains-Grade Git & Version Control
+- **3-Pane Git Log (`⌘9`)** — Branch rail (Local, Remote, Tags) with ahead/behind/merged badges, commit graph with `HEAD` indicator and unpushed commit tint, changed files tree, and side-by-side commit diffs. Filter by branch, author, date, path, hash, regex, or case sensitivity.
+- **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers):
+  - Smooth interactive **SVG Bezier connector ribbons** between Left↔Result and Result↔Right.
+  - Gutter action arrows (**`»`**, **`«`**, **`×`**, plus **`+»`** / **`«+`** to append both sides in either order).
+  - **`«» Apply Non-Conflicting`** magic button to apply all blue/green changes in one click, leaving only true red conflicts.
+  - Full live editing + `Undo`/`Redo` in the center Result pane, synchronized scrolling, and conflict file switcher.
+- **Interactive Rebase** — 2-pane modal (*Interactively Rebase from Here*) supporting `pick`, `reword`, `squash`, `fixup`, `drop`, multi-squash, and commit reordering.
+- **Conflict Safety Gate & Mid-Resolution Abort** — Nothing is committed or finalized until conflicts are resolved; one-click **Abort & Rollback** safely restores the repo during rebase, merge, cherry-pick, or revert and reloads open editor tabs.
+- **Commit & Push Flow (`⌘K`, `⇧⌘K`)** — Directory-grouped Commit tree with Unversioned Files, partial hunk staging, Stash preview & apply, Git Console log, and a 2-pane Push Commits dialog with tag push and Force Push.
+- **Inline Git Blame (Annotate) & Gutter Hunks** — Click any gutter change bar to preview and revert individual hunks; click blame annotations to jump directly to the commit in Git Log.
+- **Local History** — Automatic local file snapshots on save with diff inspection and one-click rollback, independent of Git.
+
+### Code Editor & Navigation
+- **CodeMirror 6 Editor** — Syntax highlighting for Go, Python, TypeScript/JS, JSX/TSX, Svelte, Rust, HTML, CSS, JSON, YAML, SQL, Markdown, plus DevOps & config files (**Shell**, **Dockerfile**, **TOML**, **Nginx**, **`.env`/INI**, **Makefile**, **XML/SVG/plist**, **Diff/Patch**).
+- **PyCharm-Style Editing** — Vertical **Indent Guides**, `Alt+Click` multicursor, `⌘D` duplicate line, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌘R` Find & Replace, `⌃G` select next occurrence, `⇧⌘U` toggle case, smart `⌘/` comments, and a full editor right-click context menu.
+- **Code Formatting (`⌥⌘L`)** — Built-in JSON formatter plus automatic detection of `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt` (project-local, Scarp-managed, or system).
+- **Fast Code Intelligence** — Parallel in-memory workspace symbol indexer for instant **`⌘Click` / `⌘B` Go-to-Declaration** (import- and re-export-aware for Python, TypeScript, and Go), **Find Usages (`⇧F12`)**, **Rename Symbol (`⇧F6`)**, **File Structure (`⌘F12`)**, **Navigate Back/Forward (`⌘[` / `⌘]`)**, and **Search Everywhere (`Double ⇧`)**.
+- **Split Editor (`⌘\`) & Multi-Row File Tabs** — Live content sync when the same file is open in both panes; optional multi-row tab bar so open files never disappear off-screen.
+- **Global Search & Replace (`⇧⌘F`)** — Regex, case-sensitive, and glob-filtered search/replace across local and remote projects.
+- **PyCharm-Style Autosave** — Silent background save on native macOS app focus-loss/minimize, tab/project switch, before Git operations, and on typing idle (all configurable in Settings).
+- **Interactive StatusBar** — Clickable Git branch, Problems counter, LSP status, `Ln/Col` (`Go to Line`), Indentation cycler (`Spaces: 2/4`, `Tabs: 4`), `Wrap` toggle, background task progress bar, and live RAM meter.
+
+### Built-in Languages & Tools Manager
+- Manage language servers and formatters directly from **`Settings → Languages & Tools`** (or click `LSP: ...` in the StatusBar):
+  - **LSP:** Python (`pyright`), Go (`gopls`), TypeScript/JS (`typescript-language-server`), Svelte (`svelteserver`), Rust (`rust-analyzer`).
+  - **Formatters (`⌥⌘L`):** Python (`ruff`), Prettier (`prettier`), Go Imports (`goimports`).
+- Installs into Scarp's isolated directory (`~/Library/Application Support/scarp/tools/`) without modifying global system binaries, automatically activates on open tabs, and falls back to workspace symbol + current-file completion when no LSP is running.
+
+### Multi-Project Tabs & Remote SSH Development
+- **Multi-Project Tabs** — Open multiple local and remote repositories in equal-width project tabs with isolated open files, Git state, search state, and terminals.
+- **Remote SSH Config & Full Remote Projects** — Manage `~/.ssh/config` visually or edit it raw; connect using detached OpenSSH `ControlMaster` connection multiplexing (zero remote agent installation required!).
+- Open any remote folder as a **full project tab** with remote file tree, folder picker with remembered directories, Quick Open (`⌘P`), remote search (`⇧⌘F`), remote Git status/diff/commit/push/pull, and an SSH terminal pre-opened in the project directory.
+
+### Split Terminal & Docker Services
+- **Per-Project Split Terminal (`⌘\``)** — Integrated `xterm.js` PTY shells isolated per open project (background project shells stay alive when switching projects and terminate cleanly on project close), with recursive **Split Right** & **Split Down**, draggable resizers, SSH shells, and Docker `exec` shells.
+- **2-Column Docker Services Panel** — Automatically synced to your local Docker daemon or active Remote SSH server:
+  - Left column: Compose-grouped container tree (start/restart/stop per stack or container) + Images & Volumes sections.
+  - Right column: live streaming container logs (with filter & pause), Properties & Ports, Mounts, searchable Env inspector, `>_ Exec` terminal, and full Images/Volumes tables.
+
+### Memory & Storage Diagnostics
+- Live clickable RAM indicator in the bottom-right StatusBar opens **`Settings → Memory & Storage`**:
+  - Real-time process-tree RSS breakdown (Main process, WebView, LSP servers, Terminals, Go heap & goroutines).
+  - Per-project breakdown: LSP RAM, Symbol Index RAM (`Drop Index`), Editor Buffers, and Local History disk usage.
+  - On-disk storage inspection & cleanup for Local History, Managed Language Tools, App Settings, and WebKit Cache, plus manual `Run GC`.
+
+---
+
+## Keyboard Shortcuts (macOS)
+
+| Category | Action | Shortcut |
+| --- | --- | --- |
+| **Search & Files** | Search Everywhere (Files, Symbols, Actions, Text) | `Double ⇧` |
+| | Quick Open File | `⌘P` |
+| | Recent Files | `⌘E` |
+| | Find Action | `⇧⌘A` |
+| | Search & Replace in Project | `⇧⌘F` |
+| | Open Project in New Tab | `⌘O` |
+| **Navigation** | Go to Declaration / Definition | `⌘Click` / `⌘B` |
+| | Find Usages | `⇧F12` / `⌥F7` |
+| | File Structure (Outline) | `⌘F12` |
+| | Go to Line | `⌘L` |
+| | Navigate Back / Forward | `⌘[` / `⌘]` |
+| **Editing** | Format File | `⌥⌘L` |
+| | Duplicate Line / Selection | `⌘D` |
+| | Delete Line | `⌘Backspace` |
+| | Start New Line Below | `⇧Enter` |
+| | Move Line Up / Down | `⇧⌥↑` / `⇧⌥↓` |
+| | Toggle Comment | `⌘/` |
+| | Find / Replace in File | `⌘F` / `⌘R` |
+| | Add Cursor with Mouse | `⌥Click` |
+| | Select Next Occurrence | `⌃G` |
+| | Toggle Case (`UPPER` / `lower`) | `⇧⌘U` |
+| | Split Editor Vertically | `⌘\` |
+| **Git & Merge** | Commit Panel | `⌘K` |
+| | Push Commits | `⇧⌘K` |
+| | Update Project (`Rebase` / `Merge`) | `⌘T` |
+| | Git Log | `⌘9` |
+| | Next / Prev Conflict in 3-Way Merge | `F7` / `⇧F7` |
+| **Panels & App** | Project View | `⌘1` |
+| | Built-in Terminal | `⌘\`` |
+| | Settings | `⌘,` |
+| | Zoom In / Out / Reset | `⌘+` / `⌘-` / `⌘0` |
+
+---
+
+## Architecture
+
+```text
+scarp/
+├── main.go                    # Wails v3 entrypoint, native menus, focus hooks & System Tray
+├── internal/
+│   ├── workspace/             # Multi-workspace manager, file I/O, fsnotify watcher, search, settings & formatter
+│   ├── git/                   # Git status, log, branches, rebase, 3-way conflict stages, diff, blame & push
+│   ├── lsp/                   # JSON-RPC LSP client + parallel in-memory workspace symbol indexer
+│   ├── tools/                 # Isolated Languages & Tools manager (LSPs & formatters + macOS PATH discovery)
+│   ├── remote/                # ~/.ssh/config parser, ControlMaster pool, remote FS/Git & Local/Remote Docker
+│   ├── terminal/              # Cross-platform PTY sessions (local shell, SSH, Docker exec)
+│   ├── history/               # Local History snapshot store
+│   └── diag/                  # Real-time process-tree RSS & disk storage diagnostics
+├── frontend/
+│   ├── src/
+│   │   ├── App.svelte         # Main IDE layout, global keybindings & modal orchestration
+│   │   └── lib/
+│   │       ├── state/         # Svelte 5 runes IDE store (per-project isolated sessions)
+│   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, 3-way diff & Merge window
+│   │       └── components/    # Git Log, Commit, Rebase, Push, Terminal splits, Docker, Remote SSH, Settings
+│   └── bindings/              # Auto-generated Wails v3 TypeScript bindings
+└── build/                     # macOS / Linux / Windows packaging, app icon & tray icon
+```
+
+---
 
 ## Getting Started
 
-1. Navigate to your project directory in the terminal.
+### Prerequisites
 
-2. To run your application in development mode, use the following command:
+- **Go** `1.24+` (built with `1.26`)
+- **Node.js** `20+` and `npm`
+- **Git** CLI (and **OpenSSH** / **Docker** CLI if using Remote SSH or Docker Services)
+- **Wails v3 CLI** and **Task**:
+  ```bash
+  go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+  brew install go-task   # or see https://taskfile.dev/installation/
+  ```
 
-   ```
-   wails3 dev
-   ```
+### Run in Development Mode
 
-   This will start your application and enable hot-reloading for both frontend and backend changes.
+```bash
+git clone https://github.com/<your-username>/scarp.git
+cd scarp
+npm --prefix frontend install
+task dev
+```
 
-3. To build your application for production, use:
+`task dev` starts Vite HMR alongside Go live rebuilds and opens Scarp in the current directory (override with `DIR=/path/to/project task dev`).
 
-   ```
-   wails3 build
-   ```
+### Build & Install on macOS
 
-   This will create a production-ready executable in the `build` directory.
+```bash
+task install
+```
 
-## Exploring Wails3 Features
+This builds a production binary, bundles and ad-hoc signs **`/Applications/Scarp.app`**, and installs the **`scarp`** CLI launcher at `~/.local/bin/scarp` so you can open any repository from your terminal:
 
-Now that you have your project set up, it's time to explore the features that Wails3 offers:
+```bash
+scarp .
+scarp /path/to/project
+```
 
-1. **Check out the examples**: The best way to learn is by example. Visit the `examples` directory in the `v3/examples` directory to see various sample applications.
+> **macOS Gatekeeper note:** Pre-built unsigned `.app` bundles may show a Gatekeeper warning on macOS. Run `xattr -cr /Applications/Scarp.app` once, or build locally from source with `task install`.
 
-2. **Run an example**: To run any of the examples, navigate to the example's directory and use:
+### Build for Linux / Windows
 
-   ```
-   go run .
-   ```
+```bash
+task build      # Build native binary for current OS
+task package    # Create platform package
+```
 
-   Note: Some examples may be under development during the alpha phase.
+### Run Tests & Type Checks
 
-3. **Explore the documentation**: Visit the [Wails3 documentation](https://v3.wails.io/) for in-depth guides and API references.
+```bash
+go vet ./...
+go test -race -count=1 ./internal/...
+npm --prefix frontend run check
+```
 
-4. **Join the community**: Have questions or want to share your progress? Join the [Wails Discord](https://discord.gg/JDdSxwjhGf) or visit the [Wails discussions on GitHub](https://github.com/wailsapp/wails/discussions).
+---
 
-## Project Structure
+## Data & Privacy
 
-Take a moment to familiarize yourself with your project structure:
+Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts. On macOS, all application state is stored under:
 
-- `frontend/`: Contains your frontend code (HTML, CSS, JavaScript/TypeScript)
-- `main.go`: The entry point of your Go backend
-- `app.go`: Define your application structure and methods here
-- `wails.json`: Configuration file for your Wails project
+| Data | Location |
+| --- | --- |
+| Settings, open projects & remote folders | `~/Library/Application Support/scarp/` |
+| Local History snapshots | `~/Library/Application Support/scarp/local-history/` |
+| Managed LSP servers & formatters | `~/Library/Application Support/scarp/tools/` |
+| SSH ControlMaster sockets (temporary) | `$TMPDIR/scarp-ssh-ctl/` |
 
-## Next Steps
+Every cache can be inspected and cleared directly inside **`Settings → Memory & Storage`**.
 
-1. Modify the frontend in the `frontend/` directory to create your desired UI.
-2. Add backend functionality in `main.go`.
-3. Use `wails3 dev` to see your changes in real-time.
-4. When ready, build your application with `wails3 build`.
+---
 
-Happy coding with Wails3! If you encounter any issues or have questions, don't hesitate to consult the documentation or reach out to the Wails community.
+## Contributing
+
+Contributions, bug reports, and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and how to regenerate Wails bindings.
+
+## License
+
+Scarp is open-source software licensed under the [MIT License](LICENSE).

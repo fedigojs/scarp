@@ -843,7 +843,7 @@
       </div>
     {/if}
 
-    <!-- Pane 2: Commit Graph & List (with PyCharm Unpushed Tint & ПКМ) -->
+    <!-- Pane 2: Commit Graph & List (with PyCharm Unpushed Tint & Context Menu) -->
     <div class="graph-pane">
       <div class="graph-toolbar">
         <div class="log-search-box">

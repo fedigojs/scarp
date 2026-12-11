@@ -67,7 +67,7 @@ type DockerResources struct {
 	Volumes    []DockerVolume    `json:"volumes"`
 }
 
-// ContainerInspect summarizes key fields from `docker inspect` (inspired by tenon).
+// ContainerInspect summarizes key fields from `docker inspect`.
 type ContainerInspect struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
