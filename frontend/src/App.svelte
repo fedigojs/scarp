@@ -545,17 +545,24 @@
     const onWindowBlur = () => {
       void ide.handleFocusLossAutoSave();
     };
+    const onWindowFocus = () => {
+      void ide.refreshGitOnFocus();
+    };
     const onVisibilityChange = () => {
       if (document.hidden) {
         void ide.handleFocusLossAutoSave();
+      } else {
+        void ide.refreshGitOnFocus();
       }
     };
     window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
     window.addEventListener("pagehide", onWindowBlur);
     window.addEventListener("beforeunload", onWindowBlur);
     document.addEventListener("visibilitychange", onVisibilityChange);
     unsubs.push(
       () => window.removeEventListener("blur", onWindowBlur),
+      () => window.removeEventListener("focus", onWindowFocus),
       () => window.removeEventListener("pagehide", onWindowBlur),
       () => window.removeEventListener("beforeunload", onWindowBlur),
       () => document.removeEventListener("visibilitychange", onVisibilityChange)

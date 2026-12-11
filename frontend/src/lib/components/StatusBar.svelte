@@ -68,10 +68,10 @@
       {#if ide.gitStatus?.isRepo}
         <span class="mono">{ide.gitStatus.branch || "HEAD"}</span>
         {#if ide.gitStatus.ahead > 0}
-          <span class="ab">↑{ide.gitStatus.ahead}</span>
+          <span class="ab out" title={`${ide.gitStatus.ahead} unpushed commit(s)`}>↗{ide.gitStatus.ahead}</span>
         {/if}
         {#if ide.gitStatus.behind > 0}
-          <span class="ab">↓{ide.gitStatus.behind}</span>
+          <span class="ab in" title={`${ide.gitStatus.behind} incoming commit(s)`}>↙{ide.gitStatus.behind}</span>
         {/if}
         {#if changesCount > 0}
           <span class="chg">· {changesCount} changed</span>
@@ -300,6 +300,20 @@
   .git-chip:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .ab {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .ab.out {
+    color: var(--green);
+  }
+
+  .ab.in {
+    color: var(--blue);
   }
 
   .mem-chip {

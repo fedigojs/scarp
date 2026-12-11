@@ -554,6 +554,8 @@ class IDEStore {
   updateProgress = $state<UpdateProgressEvent | null>(null);
   private lastNotifiedUpdateVer = "";
   private updatePollTimer: ReturnType<typeof setInterval> | null = null;
+  private gitSyncTimer: ReturnType<typeof setInterval> | null = null;
+  private lastFocusGitRefreshAt = 0;
   private ciPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   // Built-in Test Runner state
@@ -1045,6 +1047,13 @@ class IDEStore {
       this.updatePollTimer = setInterval(() => {
         void this.checkForUpdates(true);
       }, 15 * 60 * 1000);
+      if (this.gitSyncTimer) clearInterval(this.gitSyncTimer);
+      this.gitSyncTimer = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        const p = this.activeProject;
+        if (!p || p.remoteHost || this.gitBusy || (!p.info.isGitRepo && !p.gitStatus?.isRepo)) return;
+        void this.refreshGitStatusFor(p);
+      }, 8_000);
       this.defaultFolder = defDir || "";
       if (loadedSettings) {
         this.applySettingsLocally(loadedSettings);
@@ -2712,9 +2721,24 @@ class IDEStore {
     }
   }
 
+  async refreshGitOnFocus() {
+    const now = Date.now();
+    if (now - this.lastFocusGitRefreshAt < 2000) return;
+    this.lastFocusGitRefreshAt = now;
+    const p = this.activeProject;
+    if (!p || this.gitBusy || (!p.info.isGitRepo && !p.gitStatus?.isRepo)) return;
+    await this.refreshGitStatusFor(p);
+    if (this.bottomVisible && this.bottomTab === "git") {
+      await this.refreshGitLogFor(p);
+    }
+  }
+
   async refreshGitLog() {
     if (!this.activeProject) return;
-    await this.refreshGitLogFor(this.activeProject);
+    await Promise.all([
+      this.refreshGitStatusFor(this.activeProject),
+      this.refreshGitLogFor(this.activeProject),
+    ]);
   }
 
   private async refreshGitLogFor(project: ProjectSession) {
