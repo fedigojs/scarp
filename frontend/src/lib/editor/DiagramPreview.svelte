@@ -20,6 +20,8 @@
   let durationMs = $state(0);
   let darkMode = $state(true);
   let bgMode = $state<"auto" | "light" | "dark">("auto");
+  let fullscreen = $state(false);
+  let fileName = $derived(filePath.split("/").pop() || filePath);
 
   // Pan & Zoom state
   let zoom = $state(1);
@@ -30,6 +32,9 @@
   let dragStartY = 0;
   let dragOriginX = 0;
   let dragOriginY = 0;
+  let panRaf: number | null = null;
+  let pendingPanX = 0;
+  let pendingPanY = 0;
   let viewportEl: HTMLDivElement | undefined = $state();
   let stageEl: HTMLDivElement | undefined = $state();
 
@@ -91,8 +96,9 @@
         return;
       }
 
-      // PlantUML via Go backend (local plantuml -> server fallback)
-      const res = await PreviewService.RenderPlantUML(root, fp, src, dark);
+      // PlantUML / Graphviz via Go backend (always render true author colors so custom !include styles
+      // stay readable; Dark mode uses hue-preserving CSS dark inversion for instant 0ms switching)
+      const res = await PreviewService.RenderPlantUML(root, fp, src, false);
       if (seq !== renderSeq) return;
       if (res) {
         if (res.svg) {
@@ -120,7 +126,7 @@
   $effect(() => {
     const src = source;
     const lang = language;
-    const dark = darkMode;
+    const dark = lang === "mermaid" ? darkMode : false;
     const root = workspaceRoot;
     const fp = filePath;
 
@@ -189,12 +195,25 @@
 
   function handleMouseMove(e: MouseEvent) {
     if (!dragging) return;
-    panX = dragOriginX + (e.clientX - dragStartX);
-    panY = dragOriginY + (e.clientY - dragStartY);
+    pendingPanX = dragOriginX + (e.clientX - dragStartX);
+    pendingPanY = dragOriginY + (e.clientY - dragStartY);
+    if (panRaf === null) {
+      panRaf = requestAnimationFrame(() => {
+        panRaf = null;
+        panX = pendingPanX;
+        panY = pendingPanY;
+      });
+    }
   }
 
   function handleMouseUp() {
     dragging = false;
+    if (panRaf !== null) {
+      cancelAnimationFrame(panRaf);
+      panRaf = null;
+      panX = pendingPanX;
+      panY = pendingPanY;
+    }
   }
 
   async function copySvg() {
@@ -207,10 +226,25 @@
     }
   }
 
+  function toggleFullscreen() {
+    fullscreen = !fullscreen;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => fitToViewport());
+    });
+  }
+
+  function handleWindowKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape" && fullscreen) {
+      e.preventDefault();
+      fullscreen = false;
+      requestAnimationFrame(() => fitToViewport());
+    }
+  }
+
   async function exportDiagram(fmt: "svg" | "png") {
     if (language !== "plantuml") return;
     try {
-      const saved = await PreviewService.ExportPlantUML(workspaceRoot, filePath, source, fmt, darkMode);
+      const saved = await PreviewService.ExportPlantUML(workspaceRoot, filePath, source, fmt, false);
       ide.notify(`Exported ${saved.split("/").pop()}`);
     } catch (err) {
       ide.notify(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -218,12 +252,15 @@
   }
 </script>
 
-<svelte:window onmousemove={handleMouseMove} onmouseup={handleMouseUp} />
+<svelte:window onmousemove={handleMouseMove} onmouseup={handleMouseUp} onkeydown={handleWindowKeyDown} />
 
-<div class="diag-wrap">
+<div class="diag-wrap" class:fullscreen>
   <div class="diag-bar">
     <div class="bar-grp">
       <span class="badge">{language.toUpperCase()}</span>
+      {#if fullscreen}
+        <span class="fs-title">{fileName}</span>
+      {/if}
       {#if rendering}
         <span class="meta spin">Rendering...</span>
       {:else if engineLabel}
@@ -246,7 +283,7 @@
           type="button"
           class="btn"
           class:active={darkMode}
-          title="Toggle Dark / Light diagram theme"
+          title="Toggle Dark / Light diagram theme (preserves custom style contrast)"
           onclick={() => (darkMode = !darkMode)}
         >
           {darkMode ? "Dark" : "Light"}
@@ -276,6 +313,18 @@
           Save PNG
         </button>
       {/if}
+
+      <span class="sep"></span>
+
+      <button
+        type="button"
+        class="btn"
+        class:active={fullscreen}
+        title={fullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Diagram"}
+        onclick={toggleFullscreen}
+      >
+        {fullscreen ? "✕ Exit" : "⤢ Fullscreen"}
+      </button>
     </div>
   </div>
 
@@ -300,8 +349,9 @@
     {#if svgHtml}
       <div
         class="stage"
+        class:dark-invert={language === "plantuml" && darkMode}
         bind:this={stageEl}
-        style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
+        style:transform={`translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`}
       >
         {@html svgHtml}
       </div>
@@ -318,6 +368,22 @@
     flex-direction: column;
     overflow: hidden;
     background: var(--bg-editor);
+  }
+
+  .diag-wrap.fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 250;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  .fs-title {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0 4px;
   }
 
   .diag-bar {
@@ -438,6 +504,7 @@
     background-size: 18px 18px;
     cursor: grab;
     user-select: none;
+    contain: strict;
   }
 
   .viewport.light {
@@ -451,7 +518,9 @@
 
   .stage {
     transform-origin: center center;
-    transition: transform 0.04s linear;
+    will-change: transform;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
     padding: 16px;
   }
 
@@ -460,7 +529,11 @@
     max-width: none;
     height: auto;
     border-radius: 4px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+    border: 1px solid rgba(128, 128, 128, 0.2);
+  }
+
+  .stage.dark-invert :global(svg) {
+    filter: invert(0.91) hue-rotate(180deg) contrast(1.06);
   }
 
   .empty {

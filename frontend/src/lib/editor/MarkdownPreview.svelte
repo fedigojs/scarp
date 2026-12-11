@@ -107,9 +107,10 @@
           if (seq !== renderSeq) return;
           slot.innerHTML = svg.replace(/<script[\s\S]*?<\/script>/gi, "");
         } else {
-          const res = await PreviewService.RenderPlantUML(root, fp, job.code, true);
+          const res = await PreviewService.RenderPlantUML(root, fp, job.code, false);
           if (seq !== renderSeq) return;
           if (res?.svg) {
+            slot.classList.add("puml-dark");
             slot.innerHTML = res.svg.replace(/<script[\s\S]*?<\/script>/gi, "");
           } else {
             slot.innerHTML = `<div class="md-diag-err">${escapeHtml(res?.error || "PlantUML render failed")}</div>`;
@@ -344,6 +345,11 @@
   .md-body :global(.md-diagram svg) {
     max-width: 100%;
     height: auto;
+  }
+
+  .md-body :global(.md-diagram.puml-dark svg) {
+    filter: invert(0.91) hue-rotate(180deg) contrast(1.06);
+    border-radius: 4px;
   }
 
   .md-body :global(.md-diag-loading) {

@@ -31,6 +31,7 @@
   let panX = $state(0);
   let panY = $state(0);
   let bgMode = $state<"checker" | "dark" | "light">("checker");
+  let fullscreen = $state(false);
   let dragging = $state(false);
   let dragStartX = 0;
   let dragStartY = 0;
@@ -99,6 +100,21 @@
     dragging = false;
   }
 
+  function toggleFullscreen() {
+    fullscreen = !fullscreen;
+    if (isImage) {
+      requestAnimationFrame(() => requestAnimationFrame(() => fitImage()));
+    }
+  }
+
+  function handleWindowKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape" && fullscreen) {
+      e.preventDefault();
+      fullscreen = false;
+      if (isImage) requestAnimationFrame(() => fitImage());
+    }
+  }
+
   async function openExternal() {
     try {
       await PreviewService.OpenExternally(workspaceRoot, filePath);
@@ -108,9 +124,9 @@
   }
 </script>
 
-<svelte:window onmousemove={handleMouseMove} onmouseup={handleMouseUp} />
+<svelte:window onmousemove={handleMouseMove} onmouseup={handleMouseUp} onkeydown={handleWindowKeyDown} />
 
-<div class="mv-shell">
+<div class="mv-shell" class:fullscreen>
   <div class="mv-bar">
     <div class="grp">
       <span class="ext-pill">{ext.toUpperCase()}</span>
@@ -145,6 +161,11 @@
       <button type="button" class="btn" onclick={() => void openExternal()}>
         Open Externally ↗
       </button>
+      {#if !isRemote}
+        <button type="button" class="btn" class:active={fullscreen} onclick={toggleFullscreen}>
+          {fullscreen ? "✕ Exit" : "⤢ Fullscreen"}
+        </button>
+      {/if}
     </div>
   </div>
 
@@ -170,7 +191,7 @@
         alt={relPath}
         draggable="false"
         onload={handleImgLoad}
-        style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
+        style:transform={`translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`}
       />
     </div>
   {:else if isPdf}
@@ -205,6 +226,14 @@
     flex-direction: column;
     overflow: hidden;
     background: var(--bg-editor);
+  }
+
+  .mv-shell.fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 250;
+    height: 100vh;
+    width: 100vw;
   }
 
   .mv-bar {
@@ -269,6 +298,11 @@
     color: var(--text-primary);
   }
 
+  .btn.active {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    color: var(--accent-text);
+  }
+
   .btn.pct {
     min-width: 44px;
     font-family: var(--font-mono);
@@ -313,7 +347,10 @@
     max-width: none;
     max-height: none;
     transform-origin: center center;
-    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
+    will-change: transform;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    border: 1px solid rgba(128, 128, 128, 0.25);
     border-radius: 2px;
   }
 
