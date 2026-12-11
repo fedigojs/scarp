@@ -699,12 +699,22 @@
             } as ContextMenuItem,
           ]
         : []),
-      ...(lang === "go" || lang === "python"
+      ...(lang === "go" || lang === "python" || lang === "typescript" || lang === "tsx" || lang === "javascript" || lang === "jsx"
         ? [
             {
               label: "Debug Current File",
               disabled: isRemote,
               action: () => void ide.startDebug({ filePath: forTabId, language: lang }),
+            } as ContextMenuItem,
+            {
+              label: "Profile CPU (Hotspots)",
+              disabled: isRemote,
+              action: () => void ide.runProfile("cpu"),
+            } as ContextMenuItem,
+            {
+              label: "Profile Memory (Allocations)",
+              disabled: isRemote,
+              action: () => void ide.runProfile("memory"),
             } as ContextMenuItem,
           ]
         : []),

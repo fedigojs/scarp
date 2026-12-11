@@ -331,10 +331,132 @@ func (d *dapSession) close() {
 	}
 }
 
-// Service manages the active DAP Visual Debugger session.
+type debugBackend interface {
+	isClosed() bool
+	info() DebugSessionInfo
+	setBreakpoints(ctx context.Context, filePath string, lines []int) ([]BreakpointStatus, error)
+	step(ctx context.Context, action string) error
+	stackFrames(ctx context.Context) ([]StackFrame, error)
+	variables(ctx context.Context, frameID int, varRef int) ([]DebugVariable, error)
+	evaluate(ctx context.Context, frameID int, expression string) (*EvalResult, error)
+	close()
+}
+
+func (d *dapSession) isClosed() bool { return d.closed.Load() }
+
+func (d *dapSession) info() DebugSessionInfo {
+	d.stateMu.Lock()
+	st := d.state
+	d.stateMu.Unlock()
+	return DebugSessionInfo{
+		Active:   !d.closed.Load(),
+		State:    st,
+		Language: d.language,
+		Adapter:  d.adapter,
+		FilePath: d.filePath,
+		ThreadID: int(d.threadID.Load()),
+	}
+}
+
+func (d *dapSession) setBreakpoints(ctx context.Context, filePath string, lines []int) ([]BreakpointStatus, error) {
+	return setBreakpointsOnSession(ctx, d, filePath, lines)
+}
+
+func (d *dapSession) step(ctx context.Context, cmd string) error {
+	_, err := d.call(ctx, cmd, map[string]any{
+		"threadId": int(d.threadID.Load()),
+	})
+	if err == nil && cmd != "pause" {
+		d.stateMu.Lock()
+		d.state = "running"
+		d.stateMu.Unlock()
+	}
+	return err
+}
+
+func (d *dapSession) stackFrames(ctx context.Context) ([]StackFrame, error) {
+	raw, err := d.call(ctx, "stackTrace", map[string]any{
+		"threadId":   int(d.threadID.Load()),
+		"startFrame": 0,
+		"levels":     40,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var body struct {
+		StackFrames []struct {
+			ID     int    `json:"id"`
+			Name   string `json:"name"`
+			Line   int    `json:"line"`
+			Column int    `json:"column"`
+			Source struct {
+				Path string `json:"path"`
+			} `json:"source"`
+		} `json:"stackFrames"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	frames := make([]StackFrame, 0, len(body.StackFrames))
+	for _, f := range body.StackFrames {
+		frames = append(frames, StackFrame{
+			ID:   f.ID,
+			Name: f.Name,
+			File: f.Source.Path,
+			Line: f.Line,
+			Col:  f.Column,
+		})
+	}
+	return frames, nil
+}
+
+func (d *dapSession) variables(ctx context.Context, frameID int, varRef int) ([]DebugVariable, error) {
+	if varRef == 0 {
+		rawScopes, err := d.call(ctx, "scopes", map[string]any{"frameId": frameID})
+		if err != nil {
+			return nil, err
+		}
+		var scopeBody struct {
+			Scopes []struct {
+				Name               string `json:"name"`
+				VariablesReference int    `json:"variablesReference"`
+			} `json:"scopes"`
+		}
+		_ = json.Unmarshal(rawScopes, &scopeBody)
+		if len(scopeBody.Scopes) == 0 {
+			return nil, nil
+		}
+		varRef = scopeBody.Scopes[0].VariablesReference
+	}
+	rawVars, err := d.call(ctx, "variables", map[string]any{
+		"variablesReference": varRef,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var varBody struct {
+		Variables []DebugVariable `json:"variables"`
+	}
+	_ = json.Unmarshal(rawVars, &varBody)
+	return varBody.Variables, nil
+}
+
+func (d *dapSession) evaluate(ctx context.Context, frameID int, expression string) (*EvalResult, error) {
+	raw, err := d.call(ctx, "evaluate", map[string]any{
+		"expression": expression,
+		"frameId":    frameID,
+		"context":    "repl",
+	})
+	if err != nil {
+		return nil, err
+	}
+	var res EvalResult
+	_ = json.Unmarshal(raw, &res)
+	return &res, nil
+}
+
+// Service manages the active Visual Debugger session (DAP for Go/Python, V8 CDP for TypeScript/JS).
 type Service struct {
 	mu      sync.Mutex
-	session *dapSession
+	session debugBackend
 	emitEvt func(DebugEvent)
 }
 
@@ -343,10 +465,11 @@ func NewService() *Service {
 	return &Service{}
 }
 
-// CheckAdapters reports installed status of Go (dlv) and Python (debugpy) debug adapters.
+// CheckAdapters reports installed status of Go (dlv), Python (debugpy), and TypeScript/JS (Node V8) debuggers.
 func (s *Service) CheckAdapters(workspaceRoot string) map[string]AdapterStatus {
 	dlvPath := tools.FindBinary("dlv")
 	pyAdapter := findDebugpyPython(workspaceRoot)
+	nodePath := tools.FindBinary("node")
 	return map[string]AdapterStatus{
 		"go": {
 			Language:  "go",
@@ -362,6 +485,13 @@ func (s *Service) CheckAdapters(workspaceRoot string) map[string]AdapterStatus {
 			Path:      pyAdapter,
 			ToolID:    "python-debug",
 		},
+		"typescript": {
+			Language:  "typescript",
+			Adapter:   "Node.js V8 Inspector (built-in)",
+			Installed: nodePath != "",
+			Path:      nodePath,
+			ToolID:    "",
+		},
 	}
 }
 
@@ -370,23 +500,13 @@ func (s *Service) GetSessionInfo() DebugSessionInfo {
 	s.mu.Lock()
 	sess := s.session
 	s.mu.Unlock()
-	if sess == nil || sess.closed.Load() {
+	if sess == nil || sess.isClosed() {
 		return DebugSessionInfo{Active: false, State: "idle"}
 	}
-	sess.stateMu.Lock()
-	st := sess.state
-	sess.stateMu.Unlock()
-	return DebugSessionInfo{
-		Active:   true,
-		State:    st,
-		Language: sess.language,
-		Adapter:  sess.adapter,
-		FilePath: sess.filePath,
-		ThreadID: int(sess.threadID.Load()),
-	}
+	return sess.info()
 }
 
-// StartDebug launches a DAP session for Go (dlv) or Python (debugpy), applies breakpoints, and starts execution.
+// StartDebug launches a visual debug session for Go (dlv), Python (debugpy), or TypeScript/JS (Node V8 Inspector).
 func (s *Service) StartDebug(req DebugLaunchRequest) (*DebugSessionInfo, error) {
 	if req.WorkspaceRoot == "" || strings.HasPrefix(req.WorkspaceRoot, "ssh://") {
 		return nil, errors.New("visual debugger requires a local project")
@@ -394,36 +514,47 @@ func (s *Service) StartDebug(req DebugLaunchRequest) (*DebugSessionInfo, error) 
 
 	s.StopDebug()
 
-	var (
-		sess       *dapSession
-		launchArgs map[string]any
-		err        error
-	)
-
 	switch req.Language {
-	case "go":
-		sess, launchArgs, err = s.startGoDelve(req)
-	case "python":
-		sess, launchArgs, err = s.startPythonDebugpy(req)
+	case "typescript", "tsx", "javascript", "jsx":
+		cdp, err := s.startNodeCDP(req)
+		if err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		s.session = cdp
+		s.mu.Unlock()
+		s.emit(DebugEvent{Type: "started", Message: fmt.Sprintf("Debugging %s (%s)", filepath.Base(req.FilePath), cdp.adapter)})
+		info := s.GetSessionInfo()
+		return &info, nil
+
+	case "go", "python":
+		var (
+			sess       *dapSession
+			launchArgs map[string]any
+			err        error
+		)
+		if req.Language == "go" {
+			sess, launchArgs, err = s.startGoDelve(req)
+		} else {
+			sess, launchArgs, err = s.startPythonDebugpy(req)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := s.runDAPHandshake(sess, launchArgs, req.Breakpoints); err != nil {
+			sess.close()
+			return nil, err
+		}
+		s.mu.Lock()
+		s.session = sess
+		s.mu.Unlock()
+		s.emit(DebugEvent{Type: "started", Message: fmt.Sprintf("Debugging %s (%s)", filepath.Base(req.FilePath), sess.adapter)})
+		info := s.GetSessionInfo()
+		return &info, nil
+
 	default:
-		return nil, fmt.Errorf("visual debugger supports Go and Python (got %q)", req.Language)
+		return nil, fmt.Errorf("visual debugger supports Go, Python, and TypeScript/JS (got %q)", req.Language)
 	}
-	if err != nil {
-		return nil, err
-	}
-
-	if err := s.runDAPHandshake(sess, launchArgs, req.Breakpoints); err != nil {
-		sess.close()
-		return nil, err
-	}
-
-	s.mu.Lock()
-	s.session = sess
-	s.mu.Unlock()
-
-	s.emit(DebugEvent{Type: "started", Message: fmt.Sprintf("Debugging %s (%s)", filepath.Base(req.FilePath), sess.adapter)})
-	info := s.GetSessionInfo()
-	return &info, nil
 }
 
 func (s *Service) runDAPHandshake(sess *dapSession, launchArgs map[string]any, breakpoints map[string][]int) error {
@@ -618,7 +749,7 @@ func (s *Service) SetBreakpoints(filePath string, lines []int) ([]BreakpointStat
 	s.mu.Lock()
 	sess := s.session
 	s.mu.Unlock()
-	if sess == nil || sess.closed.Load() {
+	if sess == nil || sess.isClosed() {
 		out := make([]BreakpointStatus, 0, len(lines))
 		for _, ln := range lines {
 			out = append(out, BreakpointStatus{File: filePath, Line: ln, Verified: false})
@@ -627,7 +758,7 @@ func (s *Service) SetBreakpoints(filePath string, lines []int) ([]BreakpointStat
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return setBreakpointsOnSession(ctx, sess, filePath, lines)
+	return sess.setBreakpoints(ctx, filePath, lines)
 }
 
 func setBreakpointsOnSession(ctx context.Context, sess *dapSession, filePath string, lines []int) ([]BreakpointStatus, error) {
@@ -681,20 +812,12 @@ func (s *Service) stepCommand(cmd string) error {
 	s.mu.Lock()
 	sess := s.session
 	s.mu.Unlock()
-	if sess == nil || sess.closed.Load() {
+	if sess == nil || sess.isClosed() {
 		return errors.New("no active debug session")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := sess.call(ctx, cmd, map[string]any{
-		"threadId": int(sess.threadID.Load()),
-	})
-	if err == nil && cmd != "pause" {
-		sess.stateMu.Lock()
-		sess.state = "running"
-		sess.stateMu.Unlock()
-	}
-	return err
+	return sess.step(ctx, cmd)
 }
 
 // StopDebug terminates the active debugging session.
@@ -713,42 +836,12 @@ func (s *Service) GetStackFrames() ([]StackFrame, error) {
 	s.mu.Lock()
 	sess := s.session
 	s.mu.Unlock()
-	if sess == nil || sess.closed.Load() {
+	if sess == nil || sess.isClosed() {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	raw, err := sess.call(ctx, "stackTrace", map[string]any{
-		"threadId":   int(sess.threadID.Load()),
-		"startFrame": 0,
-		"levels":     40,
-	})
-	if err != nil {
-		return nil, err
-	}
-	var body struct {
-		StackFrames []struct {
-			ID     int    `json:"id"`
-			Name   string `json:"name"`
-			Line   int    `json:"line"`
-			Column int    `json:"column"`
-			Source struct {
-				Path string `json:"path"`
-			} `json:"source"`
-		} `json:"stackFrames"`
-	}
-	_ = json.Unmarshal(raw, &body)
-	frames := make([]StackFrame, 0, len(body.StackFrames))
-	for _, f := range body.StackFrames {
-		frames = append(frames, StackFrame{
-			ID:   f.ID,
-			Name: f.Name,
-			File: f.Source.Path,
-			Line: f.Line,
-			Col:  f.Column,
-		})
-	}
-	return frames, nil
+	return sess.stackFrames(ctx)
 }
 
 // GetVariables fetches scope variables for frameID (when varRef == 0) or expands child variables (varRef > 0).
@@ -756,42 +849,12 @@ func (s *Service) GetVariables(frameID int, varRef int) ([]DebugVariable, error)
 	s.mu.Lock()
 	sess := s.session
 	s.mu.Unlock()
-	if sess == nil || sess.closed.Load() {
+	if sess == nil || sess.isClosed() {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
-	if varRef == 0 {
-		rawScopes, err := sess.call(ctx, "scopes", map[string]any{"frameId": frameID})
-		if err != nil {
-			return nil, err
-		}
-		var scopeBody struct {
-			Scopes []struct {
-				Name               string `json:"name"`
-				VariablesReference int    `json:"variablesReference"`
-			} `json:"scopes"`
-		}
-		_ = json.Unmarshal(rawScopes, &scopeBody)
-		if len(scopeBody.Scopes) == 0 {
-			return nil, nil
-		}
-		// Automatically fetch variables of the first (Locals) scope so they appear immediately!
-		varRef = scopeBody.Scopes[0].VariablesReference
-	}
-
-	rawVars, err := sess.call(ctx, "variables", map[string]any{
-		"variablesReference": varRef,
-	})
-	if err != nil {
-		return nil, err
-	}
-	var varBody struct {
-		Variables []DebugVariable `json:"variables"`
-	}
-	_ = json.Unmarshal(rawVars, &varBody)
-	return varBody.Variables, nil
+	return sess.variables(ctx, frameID, varRef)
 }
 
 // Evaluate evaluates an expression in the context of frameID.
@@ -799,22 +862,12 @@ func (s *Service) Evaluate(frameID int, expression string) (*EvalResult, error) 
 	s.mu.Lock()
 	sess := s.session
 	s.mu.Unlock()
-	if sess == nil || sess.closed.Load() {
+	if sess == nil || sess.isClosed() {
 		return nil, errors.New("no active debug session")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	raw, err := sess.call(ctx, "evaluate", map[string]any{
-		"expression": expression,
-		"frameId":    frameID,
-		"context":    "repl",
-	})
-	if err != nil {
-		return nil, err
-	}
-	var res EvalResult
-	_ = json.Unmarshal(raw, &res)
-	return &res, nil
+	return sess.evaluate(ctx, frameID, expression)
 }
 
 func findProjectPython(wsRoot string) string {

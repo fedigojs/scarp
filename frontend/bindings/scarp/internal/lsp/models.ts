@@ -185,6 +185,19 @@ export interface NavigateResult {
 }
 
 /**
+ * ProjectCheckResult holds structured project-wide compiler/linter diagnostics across Go, Python & TypeScript.
+ */
+export interface ProjectCheckResult {
+    "workspaceRoot": string;
+    "checkersRun": string[] | null;
+    "diagnosticsByFile": { [_ in string]?: Diagnostic[] | null } | null;
+    "totalErrors": number;
+    "totalWarnings": number;
+    "durationMs": number;
+    "summary": string;
+}
+
+/**
  * RefactorResult describes the output of a single-file refactoring (Extract Function / Extract Variable).
  */
 export interface RefactorResult {

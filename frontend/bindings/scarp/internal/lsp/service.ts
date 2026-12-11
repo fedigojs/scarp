@@ -162,6 +162,14 @@ export function RenameSymbol(workspaceRoot: string, language: string, filePath: 
 }
 
 /**
+ * RunProjectDiagnostics runs static error checkers for Go, Python, and/or TypeScript across workspaceRoot.
+ * target may be "auto", "go", "python", or "typescript".
+ */
+export function RunProjectDiagnostics(workspaceRoot: string, target: string): $CancellablePromise<$models.ProjectCheckResult | null> {
+    return $Call.ByID(2640243493, workspaceRoot, target);
+}
+
+/**
  * SearchWorkspaceSymbols searches the in-memory workspace symbol index for functions, methods, classes, and types.
  * Powers PyCharm-style Search Everywhere (Double Shift -> All / Symbols) in < 2ms!
  */

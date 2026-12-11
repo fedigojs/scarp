@@ -181,9 +181,30 @@
       {
         id: "act:start-debug",
         kind: "action",
-        title: "Debug Active File (DAP Debugger)",
-        subtitle: "Start Go (dlv) or Python (debugpy) visual debugger with breakpoints",
+        title: "Debug Active File (Go / Python / TypeScript)",
+        subtitle: "Start visual debugger with breakpoints, call stack & variables",
         run: () => void ide.startDebug(),
+      },
+      {
+        id: "act:check-errors",
+        kind: "action",
+        title: "Check Project Errors (Go / Python / TypeScript)",
+        subtitle: "Run go vet, ruff/pyright/ast, and tsc across the workspace",
+        run: () => void ide.runProjectCheck("auto"),
+      },
+      {
+        id: "act:profile-cpu",
+        kind: "action",
+        title: "Profile Active File — CPU Hotspots",
+        subtitle: "Run pprof (Go), cProfile (Python), or V8 --cpu-prof (TS/JS)",
+        run: () => void ide.runProfile("cpu"),
+      },
+      {
+        id: "act:profile-mem",
+        kind: "action",
+        title: "Profile Active File — Memory Allocations",
+        subtitle: "Run pprof heap (Go), tracemalloc (Python), or V8 --heap-prof (TS/JS)",
+        run: () => void ide.runProfile("memory"),
       },
       {
         id: "act:git-console",

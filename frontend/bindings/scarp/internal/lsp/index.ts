@@ -19,6 +19,7 @@ export type {
     IndexProgressEvent,
     IndexStats,
     NavigateResult,
+    ProjectCheckResult,
     RefactorResult,
     ReferenceLocation,
     RenameResult,

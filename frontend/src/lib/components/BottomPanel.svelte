@@ -6,6 +6,7 @@
   import DockerPanel from "./DockerPanel.svelte";
   import TestRunnerPanel from "./TestRunnerPanel.svelte";
   import DebugPanel from "./DebugPanel.svelte";
+  import ProfilerPanel from "./ProfilerPanel.svelte";
   import FileIcon from "./FileIcon.svelte";
 
   let mountedTerminalKeys = $state<string[]>([]);
@@ -128,6 +129,19 @@
       <button
         type="button"
         class="tab"
+        class:active={ide.bottomTab === "profiler"}
+        onclick={() => (ide.bottomTab = "profiler")}
+      >
+        Profiler
+        {#if ide.profileRunning}
+          <span class="pill live-pill">…</span>
+        {:else if ide.profileReport}
+          <span class="pill">{ide.profileReport.totalLabel}</span>
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="tab"
         class:active={ide.bottomTab === "terminal"}
         onclick={() => {
           ide.bottomTab = "terminal";
@@ -211,6 +225,10 @@
       <div class="tab-pane">
         <DebugPanel />
       </div>
+    {:else if ide.bottomTab === "profiler"}
+      <div class="tab-pane">
+        <ProfilerPanel />
+      </div>
     {:else if ide.bottomTab === "console"}
       <div class="console-view">
         <div class="hist-hdr">
@@ -246,8 +264,44 @@
             Project Diagnostics ·
             <span class="p-err">{ide.totalProblemErrors} errors</span>,
             <span class="p-warn">{ide.totalProblemWarnings} warnings</span>
+            {#if ide.projectCheckSummary}
+              <span class="chk-sum">· {ide.projectCheckSummary}</span>
+            {/if}
           </span>
           <div class="lsp-strip">
+            <button
+              type="button"
+              class="chk-btn primary"
+              disabled={ide.projectCheckBusy}
+              title="Run Go (go vet), Python (ruff/pyright/ast), and TypeScript (tsc) error checkers across the project"
+              onclick={() => void ide.runProjectCheck("auto")}
+            >
+              {ide.projectCheckBusy ? "Checking..." : "▶ Check Project Errors"}
+            </button>
+            <button
+              type="button"
+              class="chk-btn"
+              disabled={ide.projectCheckBusy}
+              onclick={() => void ide.runProjectCheck("go")}
+            >
+              Go
+            </button>
+            <button
+              type="button"
+              class="chk-btn"
+              disabled={ide.projectCheckBusy}
+              onclick={() => void ide.runProjectCheck("python")}
+            >
+              Py
+            </button>
+            <button
+              type="button"
+              class="chk-btn"
+              disabled={ide.projectCheckBusy}
+              onclick={() => void ide.runProjectCheck("typescript")}
+            >
+              TS
+            </button>
             {#each ide.projectLSPStatuses as st (st.language)}
               <span
                 class="lsp-chip"
@@ -965,5 +1019,38 @@
   .live-pill {
     color: var(--green);
     background: color-mix(in srgb, var(--green) 16%, transparent);
+  }
+
+  .chk-sum {
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 400;
+  }
+
+  .chk-btn {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .chk-btn.primary {
+    border-color: rgba(74, 136, 255, 0.4);
+    color: #9dc0ff;
+  }
+
+  .chk-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .chk-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 </style>

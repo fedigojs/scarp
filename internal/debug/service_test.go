@@ -6,10 +6,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"scarp/internal/tools"
 )
 
 func writeDAP(w io.Writer, msg any) {
@@ -144,4 +148,69 @@ func TestDAPHandshakeStackVariablesEvaluateAndStep(t *testing.T) {
 		t.Fatalf("StepOver failed: %v", err)
 	}
 	svc.StopDebug()
+}
+
+func TestNodeCDPTypeScriptEndToEnd(t *testing.T) {
+	if tools.FindBinary("node") == "" {
+		t.Skip("node not installed")
+	}
+	tmp := t.TempDir()
+	tsFile := filepath.Join(tmp, "demo.ts")
+	src := "function compute(x: number): number {\n  const doubled: number = x * 2;\n  return doubled + 5;\n}\nconst res = compute(21);\nconsole.log(res);\n"
+	if err := os.WriteFile(tsFile, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stoppedCh := make(chan DebugEvent, 4)
+	svc := NewService()
+	svc.emitEvt = func(ev DebugEvent) {
+		if ev.Type == "stopped" {
+			stoppedCh <- ev
+		}
+	}
+	defer svc.StopDebug()
+
+	// Set breakpoint on line 3 (`return doubled + 5;`)
+	if _, err := svc.StartDebug(DebugLaunchRequest{
+		WorkspaceRoot: tmp,
+		FilePath:      tsFile,
+		Language:      "typescript",
+		Mode:          "debug",
+		Breakpoints:   map[string][]int{tsFile: {3}},
+	}); err != nil {
+		t.Fatalf("StartDebug TypeScript failed: %v", err)
+	}
+
+	select {
+	case <-stoppedCh:
+	case <-time.After(6 * time.Second):
+		t.Fatal("timed out waiting for Node V8 breakpoint pause")
+	}
+
+	frames, err := svc.GetStackFrames()
+	if err != nil || len(frames) == 0 {
+		t.Fatalf("GetStackFrames = %+v, err=%v", frames, err)
+	}
+	if frames[0].Name != "compute" || frames[0].Line != 3 {
+		t.Fatalf("expected pause at compute:3, got %+v", frames[0])
+	}
+
+	vars, err := svc.GetVariables(frames[0].ID, 0)
+	if err != nil {
+		t.Fatalf("GetVariables failed: %v", err)
+	}
+	foundDoubled := false
+	for _, v := range vars {
+		if v.Name == "doubled" && v.Value == "42" {
+			foundDoubled = true
+		}
+	}
+	if !foundDoubled {
+		t.Fatalf("expected local variable doubled=42, got %+v", vars)
+	}
+
+	ev, err := svc.Evaluate(frames[0].ID, "doubled + 5")
+	if err != nil || ev.Result != "47" {
+		t.Fatalf("Evaluate(doubled + 5) = %+v, err=%v", ev, err)
+	}
 }

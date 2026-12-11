@@ -8,6 +8,7 @@ import * as ToolsService from "../../../bindings/scarp/internal/tools/service";
 import * as UpdaterService from "../../../bindings/scarp/internal/updater/service";
 import * as TestRunnerService from "../../../bindings/scarp/internal/testrunner/service";
 import * as DebugService from "../../../bindings/scarp/internal/debug/service";
+import * as ProfilerService from "../../../bindings/scarp/internal/profiler/service";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type { ToolInfo, ToolProgressEvent } from "../../../bindings/scarp/internal/tools/models";
 import type { UpdateInfo, UpdateProgressEvent } from "../../../bindings/scarp/internal/updater/models";
@@ -24,6 +25,7 @@ import type {
   DebugVariable,
   StackFrame,
 } from "../../../bindings/scarp/internal/debug/models";
+import type { ProfileReport } from "../../../bindings/scarp/internal/profiler/models";
 import type {
   ContainerInspect,
   DockerLogEvent,
@@ -255,6 +257,7 @@ export type BottomTab =
   | "problems"
   | "tests"
   | "debug"
+  | "profiler"
   | "history"
   | "terminal"
   | "docker"
@@ -566,6 +569,13 @@ class IDEStore {
   debugChildVars = $state<Record<number, DebugVariable[]>>({});
   debugConsoleLines = $state<string[]>([]);
   debugAdapters = $state<Record<string, AdapterStatus>>({});
+
+  // Project-wide Error Checker & CPU/Memory Profiler state
+  projectCheckBusy = $state<boolean>(false);
+  projectCheckSummary = $state<string>("");
+  profileRunning = $state<boolean>(false);
+  profileMode = $state<"cpu" | "memory">("cpu");
+  profileReport = $state<ProfileReport | null>(null);
   settings = $state<AppSettings>({
     editorFontSize: 13,
     editorFontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
@@ -6026,8 +6036,8 @@ class IDEStore {
     const tab = this.activeTab;
     const filePath = opts?.filePath ?? tab?.id ?? "";
     const language = opts?.language ?? tab?.language ?? "";
-    if (!filePath || !["go", "python"].includes(language)) {
-      this.notify("Open a Go or Python file to start the Visual Debugger");
+    if (!filePath || !["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(language)) {
+      this.notify("Open a Go, Python, or TypeScript/JS file to start the Visual Debugger");
       return;
     }
     await this.saveAllDirtyTabs(true);
@@ -6197,6 +6207,105 @@ class IDEStore {
     this.debugPausedLoc = null;
     this.debugFrames = [];
     this.debugVariables = [];
+  }
+
+  // ===================== Project-Wide Error Checker (Go / Python / TS) =====================
+
+  async runProjectCheck(target: "auto" | "go" | "python" | "typescript" = "auto") {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Project Error Check is available for local projects");
+      return;
+    }
+    await this.saveAllDirtyTabs(true);
+    this.bottomTab = "problems";
+    this.bottomVisible = true;
+    this.projectCheckBusy = true;
+    try {
+      const res = await this.runBackgroundTask(
+        `Checking ${target === "auto" ? "project" : target} errors...`,
+        () => LSPService.RunProjectDiagnostics(project.info.root, target),
+        project.info.name,
+        { key: "diag:check" }
+      );
+      if (res) {
+        this.projectCheckSummary = res.summary || "";
+        const nextDiags: Record<string, Diagnostic[]> = {};
+        for (const [fp, list] of Object.entries(res.diagnosticsByFile ?? {})) {
+          if (Array.isArray(list)) nextDiags[fp] = list;
+        }
+        project.diagnosticsByFile = nextDiags;
+        this.pushNotification({
+          type: res.totalErrors > 0 ? "warning" : "success",
+          title: res.totalErrors > 0 ? `Found ${res.totalErrors} Error(s)` : "No Errors Found",
+          body: res.summary,
+          group: "Diagnostics",
+        });
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Project Check Failed",
+        body: this.cleanErr(err),
+        group: "Diagnostics",
+      });
+    } finally {
+      this.projectCheckBusy = false;
+    }
+  }
+
+  // ===================== Built-in CPU & Memory Profiler (Go / Python / TS) =====================
+
+  async runProfile(modeOverride?: "cpu" | "memory") {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Profiler is available for local projects");
+      return;
+    }
+    const tab = this.activeTab;
+    if (!tab || !["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(tab.language)) {
+      this.notify("Open a Go, Python, or TypeScript/JS file to profile");
+      return;
+    }
+    if (modeOverride) this.profileMode = modeOverride;
+    const mode = this.profileMode;
+    await this.saveAllDirtyTabs(true);
+    this.bottomTab = "profiler";
+    this.bottomVisible = true;
+    this.profileRunning = true;
+    try {
+      const rep = await this.runBackgroundTask(
+        `Profiling ${tab.name} (${mode.toUpperCase()})...`,
+        () =>
+          ProfilerService.RunProfile({
+            workspaceRoot: project.info.root,
+            filePath: tab.id,
+            language: tab.language,
+            mode,
+            testName: "",
+          }),
+        project.info.name,
+        { key: "profiler:run" }
+      );
+      if (rep) {
+        this.profileReport = rep;
+        this.notify(`Profile complete (${rep.tool}): ${rep.totalLabel}`);
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Profile Failed",
+        body: this.cleanErr(err),
+        group: "Profiler",
+      });
+    } finally {
+      this.profileRunning = false;
+    }
+  }
+
+  async stopProfile() {
+    await ProfilerService.StopProfile();
+    this.profileRunning = false;
   }
 }
 

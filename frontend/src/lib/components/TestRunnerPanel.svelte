@@ -48,7 +48,13 @@
   }
 
   function debugCase(c: { name: string; suite: string; filePath: string }) {
-    const lang = c.filePath.endsWith(".py") ? "python" : "go";
+    const lang = c.filePath.endsWith(".py")
+      ? "python"
+      : c.filePath.endsWith(".go")
+        ? "go"
+        : c.filePath.endsWith(".ts") || c.filePath.endsWith(".tsx")
+          ? "typescript"
+          : "javascript";
     void ide.startDebug({
       filePath: c.filePath,
       language: lang,
@@ -152,7 +158,7 @@
               >
                 ▶
               </button>
-              {#if c.filePath.endsWith(".go") || c.filePath.endsWith(".py")}
+              {#if c.filePath.endsWith(".go") || c.filePath.endsWith(".py") || c.filePath.endsWith(".ts") || c.filePath.endsWith(".js")}
                 <button
                   type="button"
                   class="mini-btn dbg"

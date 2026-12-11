@@ -12,6 +12,7 @@ import (
 	"scarp/internal/git"
 	"scarp/internal/history"
 	"scarp/internal/lsp"
+	"scarp/internal/profiler"
 	"scarp/internal/remote"
 	"scarp/internal/terminal"
 	"scarp/internal/testrunner"
@@ -66,6 +67,7 @@ func main() {
 	updaterService := updater.NewService()
 	testRunnerService := testrunner.NewService()
 	debugService := debug.NewService()
+	profilerService := profiler.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -108,6 +110,7 @@ func main() {
 			application.NewService(updaterService),
 			application.NewService(testRunnerService),
 			application.NewService(debugService),
+			application.NewService(profilerService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -120,6 +123,7 @@ func main() {
 	app.OnShutdown(func() {
 		testRunnerService.StopTestRun()
 		debugService.StopDebug()
+		profilerService.StopProfile()
 		wsService.Close()
 		termService.CloseAll()
 		lspService.CloseAll()
