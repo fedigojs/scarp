@@ -7,30 +7,51 @@
 }
 
 :root {
+  /* Default Dark fallback, replaced at startup by lib/theme (see presets.ts) */
+  color-scheme: dark;
   --bg-editor: #0e1013;
+  --bg-panel: #14161a;
   --bg-surface: #14161a;
   --bg-bar: #111317;
   --bg-elevated: #1a1d23;
+  --bg-input: #0c0e11;
   --bg-hover: #20242c;
   --bg-active: #252a35;
   --bg-selection: rgba(78, 142, 247, 0.22);
-
+  --bg-selected: rgba(78, 142, 247, 0.16);
   --border-subtle: #21252d;
   --border-strong: #303644;
-
   --text-primary: #d8dde8;
   --text-secondary: #929bad;
   --text-muted: #5c6578;
-
-  /* Strict steel-blue primary accent; amber strictly for dirty/warnings */
+  --text-bright: #eff1f6;
   --accent: #4e8ef7;
+  --accent-hover: #679cf4;
   --accent-soft: rgba(78, 142, 247, 0.14);
+  --accent-text: #7eaaf2;
+  --on-accent: #ffffff;
   --dirty: #d89a4a;
-  --blue: #5894f6;
-  --green: #4fb878;
   --red: #de5d68;
+  --orange: #d89a4a;
   --yellow: #d8ad5e;
+  --green: #4fb878;
+  --cyan: #5cb9c9;
+  --blue: #5894f6;
   --purple: #a77ef2;
+  --shadow-color: rgba(0, 0, 0, 0.55);
+  --backdrop: rgba(5, 6, 10, 0.58);
+  --syn-keyword: #c48df0;
+  --syn-func: #68a3f8;
+  --syn-property: #7db7f5;
+  --syn-type: #dbba78;
+  --syn-string: #75bd82;
+  --syn-number: #d89a4a;
+  --syn-constant: #dca060;
+  --syn-operator: #5cb9c9;
+  --syn-tag: #df737c;
+  --syn-attribute: #dca060;
+  --syn-comment: #5c6578;
+  --syn-punctuation: #808aa0;
 
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
@@ -81,6 +102,30 @@ button {
   cursor: pointer;
 }
 
+/* Selects are drawn by us, not by the OS: native WebKit popups look different
+   on every macOS version and ignore the theme's colors. */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  font-family: inherit;
+  color: inherit;
+  padding-right: 20px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 10px) 50%,
+    calc(100% - 6.5px) 50%;
+  background-size: 3.5px 3.5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+select option {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
 /* JetBrains New UI Dark custom checkboxes */
 input[type="checkbox"] {
   -webkit-appearance: none;
@@ -91,8 +136,8 @@ input[type="checkbox"] {
   min-height: 15px;
   margin: 0;
   border-radius: 3.5px;
-  border: 1.5px solid #4d5669;
-  background: #191c22;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-elevated);
   display: inline-grid;
   place-content: center;
   cursor: pointer;
@@ -101,13 +146,13 @@ input[type="checkbox"] {
 }
 
 input[type="checkbox"]:hover:not(:disabled) {
-  border-color: #7986a3;
-  background: #21252e;
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
 }
 
 input[type="checkbox"]:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(78, 142, 247, 0.35);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 input[type="checkbox"]:checked {
@@ -120,8 +165,8 @@ input[type="checkbox"]:checked {
 }
 
 input[type="checkbox"]:checked:hover:not(:disabled) {
-  background-color: #629bf9;
-  border-color: #629bf9;
+  background-color: var(--blue);
+  border-color: var(--blue);
 }
 
 input[type="checkbox"]:indeterminate {
@@ -149,12 +194,12 @@ input[type="checkbox"]:disabled {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(130, 143, 172, 0.18);
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
   border-radius: 0;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(130, 143, 172, 0.34);
+  background: color-mix(in srgb, var(--text-primary) 34%, transparent);
 }
 
 ::-webkit-scrollbar-corner {

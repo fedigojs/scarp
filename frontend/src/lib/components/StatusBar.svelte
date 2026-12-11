@@ -311,14 +311,14 @@
   }
 
   .update-pill {
-    color: #8ab4f8;
-    background: rgba(78, 142, 247, 0.14);
+    color: var(--accent-text);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     font-weight: 600;
   }
 
   .update-pill:hover {
-    background: rgba(78, 142, 247, 0.28);
-    color: #ffffff;
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+    color: var(--text-bright);
   }
 
   .ab {
@@ -371,15 +371,15 @@
     padding: 0 5px;
     height: 17px;
     border-radius: 3px;
-    background: rgba(222, 93, 104, 0.16);
-    border: 1px solid rgba(222, 93, 104, 0.4);
+    background: color-mix(in srgb, var(--red) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
   }
 
   .op-lbl {
     font-family: var(--font-mono);
     font-size: 9.5px;
     font-weight: 700;
-    color: #f08992;
+    color: var(--red);
   }
 
   .op-act {
@@ -388,19 +388,19 @@
     padding: 0 4px;
     height: 14px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   }
 
   .op-act:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.16);
+    background: color-mix(in srgb, var(--text-primary) 16%, transparent);
   }
 
   .op-act.danger {
-    color: #ffb0b7;
+    color: var(--red);
   }
 
   .op-act.danger:hover:not(:disabled) {
-    background: #b83a46;
+    background: var(--red);
     color: #ffffff;
   }
 
@@ -430,7 +430,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #cfd6e4;
+    color: var(--text-primary);
   }
 
   .bg-more {
@@ -443,7 +443,7 @@
     width: 88px;
     height: 5px;
     border-radius: 3px;
-    background: rgba(255, 255, 255, 0.09);
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
     overflow: hidden;
     position: relative;
     flex-shrink: 0;
@@ -460,7 +460,7 @@
     bottom: 0;
     width: 38%;
     border-radius: 3px;
-    background: linear-gradient(90deg, #3f7ae0, #6ba4ff);
+    background: linear-gradient(90deg, var(--blue), var(--accent-text));
     animation: scarp-indeterminate 1.15s ease-in-out infinite;
   }
 
@@ -468,7 +468,7 @@
     display: block;
     height: 100%;
     border-radius: 3px;
-    background: linear-gradient(90deg, #3f7ae0, #6ba4ff);
+    background: linear-gradient(90deg, var(--blue), var(--accent-text));
     transition: width 0.12s linear;
   }
 
@@ -487,10 +487,10 @@
     left: 50%;
     transform: translateX(-50%);
     width: 300px;
-    background: #23262e;
+    background: var(--bg-hover);
     border: 1px solid var(--border-strong);
     border-radius: 6px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 10px 28px var(--shadow-color);
     z-index: 96;
     overflow: hidden;
   }
@@ -505,7 +505,7 @@
     font-weight: 600;
     color: var(--text-secondary);
     border-bottom: 1px solid var(--border-subtle);
-    background: #1d2027;
+    background: var(--bg-elevated);
   }
 
   .bg-pop-x {

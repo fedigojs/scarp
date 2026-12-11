@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+  import { theme } from "../theme/theme.svelte";
   import CommitFileTree, { type FileTreeGroup } from "./CommitFileTree.svelte";
   import type {
     BranchInfo,
@@ -9,16 +10,11 @@
     CommitFileChange,
   } from "../../../bindings/scarp/internal/git/models";
 
-  const LANE_COLORS = [
-    "#4e8ef7",
-    "#4fb878",
-    "#d89a4a",
-    "#a77ef2",
-    "#5cb9c9",
-    "#de5d68",
-    "#c9b065",
-    "#8da0c4",
-  ];
+  const LANE_COLORS = $derived.by(() => {
+    const t = theme.current;
+    const h = t.hues;
+    return [t.accent, h.green, h.orange, h.purple, h.cyan, h.red, h.yellow, t.muted];
+  });
 
   const ROW_H = 25;
   const LANE_W = 14;
@@ -990,7 +986,7 @@
                     cx={laneX(commit.lane)}
                     cy={ROW_H / 2}
                     r="5.2"
-                    fill="#14161a"
+                    style="fill: var(--bg-surface)"
                     stroke={laneColor(commit.colorIdx)}
                     stroke-width="1.6"
                   />
@@ -1006,7 +1002,7 @@
                     cy={ROW_H / 2}
                     r="3.4"
                     fill={laneColor(commit.colorIdx)}
-                    stroke="#0e1013"
+                    style="stroke: var(--bg-editor)"
                     stroke-width="1.1"
                   />
                 {/if}
@@ -1199,7 +1195,7 @@
   }
 
   .glr-btn:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-primary);
   }
 
@@ -1466,7 +1462,7 @@
 
   .m-badge.unmerged {
     color: var(--dirty);
-    background: rgba(216, 154, 74, 0.14);
+    background: color-mix(in srgb, var(--orange) 14%, transparent);
     padding: 0 4px;
     border-radius: 2px;
     line-height: 1.4;
@@ -1491,7 +1487,7 @@
   }
 
   .bact:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
   }
 
@@ -1552,9 +1548,9 @@
   .flt-select {
     height: 21px;
     max-width: 110px;
-    padding: 0 5px;
+    padding: 0 20px 0 5px;
     border-radius: 4px;
-    background: transparent;
+    background-color: transparent;
     border: 1px solid transparent;
     color: var(--text-muted);
     font-size: 11px;
@@ -1564,14 +1560,14 @@
   }
 
   .flt-select:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background-color: color-mix(in srgb, var(--text-primary) 5%, transparent);
     color: var(--text-primary);
   }
 
   .flt-select.active {
-    background: rgba(54, 107, 214, 0.22);
-    border-color: rgba(107, 158, 255, 0.45);
-    color: #9dc0ff;
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent-text);
   }
 
   .flt-path {
@@ -1612,13 +1608,13 @@
     gap: 8px;
     padding-right: 10px;
     cursor: pointer;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 2%, transparent);
     border-left: 2px solid transparent;
   }
 
   /* PyCharm-style dark steel-blue highlight for unpushed commits */
   .commit-row.unpushed {
-    background: #1c2433;
+    background: var(--bg-hover);
   }
 
   .commit-row:hover {
@@ -1626,11 +1622,11 @@
   }
 
   .commit-row.unpushed:hover {
-    background: #232d40;
+    background: var(--bg-active);
   }
 
   .commit-row.selected {
-    background: #293954;
+    background: color-mix(in srgb, var(--accent) 30%, var(--bg-editor));
   }
 
   .graph-svg {
@@ -1662,28 +1658,28 @@
     height: 16px;
     line-height: 16px;
     border-radius: 2px;
-    background: rgba(78, 142, 247, 0.16);
-    color: #8ab4f8;
-    border: 1px solid rgba(78, 142, 247, 0.34);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent-text);
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
   }
 
   .ref-tag.head {
-    background: rgba(216, 173, 94, 0.2);
+    background: color-mix(in srgb, var(--yellow) 20%, transparent);
     color: var(--yellow);
-    border-color: rgba(216, 173, 94, 0.45);
+    border-color: color-mix(in srgb, var(--yellow) 45%, transparent);
     font-weight: 600;
   }
 
   .ref-tag.remote {
-    background: rgba(167, 126, 242, 0.14);
-    color: #be9cf2;
-    border-color: rgba(167, 126, 242, 0.32);
+    background: color-mix(in srgb, var(--purple) 14%, transparent);
+    color: var(--purple);
+    border-color: color-mix(in srgb, var(--purple) 32%, transparent);
   }
 
   .ref-tag.tag {
-    background: rgba(92, 185, 201, 0.14);
-    color: #76c4d1;
-    border-color: rgba(92, 185, 201, 0.32);
+    background: color-mix(in srgb, var(--cyan) 14%, transparent);
+    color: var(--cyan);
+    border-color: color-mix(in srgb, var(--cyan) 32%, transparent);
   }
 
   .c-author {
@@ -1821,7 +1817,7 @@
   .pm-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(5, 6, 10, 0.58);
+    background: var(--backdrop);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1833,7 +1829,7 @@
     background: var(--bg-surface);
     border: 1px solid var(--border-strong);
     border-radius: 5px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 18px 46px var(--shadow-color);
     padding: 12px 14px;
     display: flex;
     flex-direction: column;
@@ -1881,7 +1877,7 @@
   .pm-btn.primary {
     background: var(--accent);
     border-color: transparent;
-    color: #0b0e14;
+    color: var(--text-muted);
     font-weight: 600;
   }
 </style>

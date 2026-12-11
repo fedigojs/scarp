@@ -102,10 +102,10 @@
     min-width: 215px;
     max-width: 300px;
     padding: 4px;
-    background: #1b1e25;
+    background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
     border-radius: 5px;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 14px 36px var(--shadow-color);
     display: flex;
     flex-direction: column;
     z-index: 210;
@@ -133,7 +133,7 @@
 
   .ctx-item:hover:not(:disabled) {
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 
   .ctx-item:hover:not(:disabled) .ctx-key {
@@ -146,7 +146,7 @@
 
   .ctx-item.danger:hover:not(:disabled) {
     background: var(--red);
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 
   .ctx-item:disabled {

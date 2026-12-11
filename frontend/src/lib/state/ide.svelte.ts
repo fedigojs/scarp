@@ -71,6 +71,7 @@ import type {
   ServerStatus,
   WorkspaceSymbolEntry,
 } from "../../../bindings/scarp/internal/lsp/models";
+import { theme, type ThemeMode } from "../theme/theme.svelte";
 
 export interface OpenTab {
   id: string; // absolute file path (or ssh://<host><path> / ssh-config://local)
@@ -428,7 +429,7 @@ class IDEStore {
   canNavigateForward = $derived<boolean>(this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1);
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
-  settingsSection = $state<"git" | "editor" | "interface" | "terminal" | "tools" | "usage">("git");
+  settingsSection = $state<"appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "usage">("git");
   resourceUsage = $state<ResourceUsage | null>(null);
   usageLoading = $state<boolean>(false);
   toolsList = $state<ToolInfo[]>([]);
@@ -486,6 +487,11 @@ class IDEStore {
     multiRowTabs: true,
     terminalFontSize: 12,
     uiScale: 100,
+    themeMode: "dark",
+    lightTheme: "default-light",
+    darkTheme: "default-dark",
+    lightThemeColors: { background: "", foreground: "", accent: "" },
+    darkThemeColors: { background: "", foreground: "", accent: "" },
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -962,6 +968,13 @@ class IDEStore {
       root.setProperty("--titlebar-h", `${Math.round(36 * scale)}px`);
       root.setProperty("--statusbar-h", `${Math.round(25 * scale)}px`);
       root.setProperty("--rail-w", `${Math.round(38 * scale)}px`);
+      theme.setConfig({
+        mode: (cfg.themeMode as ThemeMode) || "dark",
+        lightTheme: cfg.lightTheme || "default-light",
+        darkTheme: cfg.darkTheme || "default-dark",
+        lightColors: cfg.lightThemeColors ?? undefined,
+        darkColors: cfg.darkThemeColors ?? undefined,
+      });
     }
     this.configureAutoFetch(cfg.gitAutoFetchMinutes);
   }
@@ -998,7 +1011,7 @@ class IDEStore {
     }
   }
 
-  openSettings(section?: "git" | "editor" | "interface" | "terminal" | "tools" | "usage") {
+  openSettings(section?: "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "usage") {
     if (section) {
       this.settingsSection = section;
     }

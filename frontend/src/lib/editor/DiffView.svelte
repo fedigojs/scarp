@@ -287,7 +287,7 @@
   .act.primary {
     background: var(--accent);
     border-color: transparent;
-    color: #0b0e14;
+    color: var(--text-muted);
     font-weight: 500;
   }
 
@@ -308,7 +308,7 @@
     height: 22px;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    background: #111318;
+    background: var(--bg-bar);
     border-bottom: 1px solid var(--border-subtle);
     font-size: 10.5px;
     font-family: var(--font-mono);
@@ -396,13 +396,13 @@
   .hbtn.primary {
     background: var(--accent);
     border-color: transparent;
-    color: #0b0e14;
+    color: var(--text-muted);
     font-weight: 500;
   }
 
   .hbtn.danger {
     color: var(--red);
-    border-color: rgba(222, 93, 104, 0.35);
+    border-color: color-mix(in srgb, var(--red) 35%, transparent);
   }
 
   .hunk-code {
@@ -421,13 +421,13 @@
   }
 
   .hline.add {
-    background: rgba(79, 184, 120, 0.14);
-    color: #a6e3b9;
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+    color: var(--green);
   }
 
   .hline.del {
-    background: rgba(222, 93, 104, 0.14);
-    color: #f0a4ab;
+    background: color-mix(in srgb, var(--red) 14%, transparent);
+    color: var(--red);
   }
 
   .empty {

@@ -501,7 +501,7 @@
     font-family: var(--font-mono);
     padding: 0 4px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.06);
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
     color: var(--text-muted);
   }
 
@@ -603,7 +603,7 @@
     align-items: center;
     gap: 10px;
     text-align: left;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 2%, transparent);
     cursor: pointer;
   }
 
@@ -654,7 +654,7 @@
 
   .restore-btn:hover {
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
     border-color: transparent;
   }
 
@@ -696,7 +696,7 @@
   }
 
   .kind.lsp {
-    color: #5cb9c9;
+    color: var(--cyan);
   }
 
   .kind.error {
@@ -767,7 +767,7 @@
     flex: 1;
     overflow-y: auto;
     padding: 6px 10px;
-    background: #101216;
+    background: var(--bg-bar);
     font-family: var(--font-mono);
     font-size: 11px;
     user-select: text;
@@ -775,18 +775,18 @@
 
   .c-block {
     padding: 5px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 4%, transparent);
   }
 
   .c-cmd {
     display: flex;
     align-items: center;
     gap: 6px;
-    color: #9dc0ff;
+    color: var(--accent-text);
   }
 
   .c-block.failed .c-cmd {
-    color: #f08992;
+    color: var(--red);
   }
 
   .c-cmd .prompt {
@@ -804,17 +804,17 @@
   }
 
   .c-err.is-err {
-    color: #f08992;
+    color: var(--red);
   }
 
   .err-pill {
-    color: #f08992;
-    background: rgba(222, 93, 104, 0.16);
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 16%, transparent);
   }
 
   .warn-pill {
     color: var(--yellow);
-    background: rgba(229, 192, 123, 0.16);
+    background: color-mix(in srgb, var(--yellow) 16%, transparent);
   }
 
   .problems-view {
@@ -849,7 +849,7 @@
     padding: 0 6px;
     height: 18px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
     font-family: var(--font-mono);
     font-size: 10px;
     color: var(--text-muted);
@@ -887,8 +887,8 @@
     align-items: center;
     gap: 8px;
     font-size: 11.5px;
-    background: rgba(255, 255, 255, 0.02);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 3%, transparent);
   }
 
   .p-fname {
@@ -961,7 +961,7 @@
   }
 
   .live-pill {
-    color: #6cd192;
-    background: rgba(79, 184, 120, 0.16);
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
   }
 </style>

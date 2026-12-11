@@ -347,7 +347,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(5, 6, 10, 0.5);
+    background: var(--backdrop);
     display: flex;
     justify-content: center;
     align-items: flex-start;
@@ -357,10 +357,10 @@
 
   .modal {
     width: min(580px, 90vw);
-    background: #1f2229;
-    border: 1px solid #383e4c;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
     border-radius: 8px;
-    box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72);
+    box-shadow: 0 22px 56px var(--shadow-color);
     overflow: hidden;
   }
 
@@ -374,8 +374,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #252831;
-    border-bottom: 1px solid #303542;
+    background: var(--bg-hover);
+    border-bottom: 1px solid var(--border-strong);
     font-size: 11.5px;
     font-weight: 600;
     color: var(--text-primary);
@@ -392,7 +392,7 @@
     align-items: center;
     gap: 8px;
     padding: 9px 12px;
-    border-bottom: 1px solid #2c313e;
+    border-bottom: 1px solid var(--border-strong);
   }
 
   input {
@@ -410,8 +410,8 @@
     height: 24px;
     padding: 0 11px;
     border-radius: 4px;
-    background: #366bd6;
-    color: #ffffff;
+    background: var(--accent);
+    color: var(--on-accent);
     font-size: 11.5px;
     font-weight: 500;
   }
@@ -439,7 +439,7 @@
   }
 
   .item.selected {
-    background: #2e436e;
+    background: color-mix(in srgb, var(--accent) 41%, var(--bg-editor));
   }
 
   .kbadge {
@@ -452,21 +452,21 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-secondary);
     flex-shrink: 0;
   }
 
   .kbadge.k-function,
   .kbadge.k-method {
-    background: rgba(107, 158, 255, 0.18);
-    color: #82b1ff;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-text);
   }
 
   .kbadge.k-class,
   .kbadge.k-type {
-    background: rgba(216, 173, 94, 0.18);
-    color: #e6bf70;
+    background: color-mix(in srgb, var(--yellow) 18%, transparent);
+    color: var(--yellow);
   }
 
   .name {
@@ -500,7 +500,7 @@
   .ref-file {
     font-family: var(--font-mono);
     font-size: 11px;
-    color: #82b1ff;
+    color: var(--accent-text);
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -522,7 +522,7 @@
   }
 
   .k-fix {
-    background: rgba(235, 190, 72, 0.2);
-    color: #f2cd6d;
+    background: color-mix(in srgb, var(--yellow) 20%, transparent);
+    color: var(--yellow);
   }
 </style>

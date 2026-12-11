@@ -158,16 +158,16 @@
   }
 
   .err-line {
-    color: #f08992;
+    color: var(--red);
   }
 
   .err-detail {
     margin: 0;
     font-family: var(--font-mono);
     font-size: 11px;
-    color: #f08992;
-    background: rgba(222, 93, 104, 0.1);
-    border: 1px solid rgba(222, 93, 104, 0.35);
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
     border-radius: 4px;
     padding: 8px 10px;
     width: 100%;
@@ -195,16 +195,16 @@
 
   .btn.primary {
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 
   .btn.primary:hover {
-    background: #619bf9;
+    background: var(--accent);
   }
 
   .btn.primary kbd {
     background: rgba(0, 0, 0, 0.16);
-    color: #0b0e14;
+    color: var(--text-muted);
     border: none;
   }
 

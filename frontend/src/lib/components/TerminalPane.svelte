@@ -7,6 +7,7 @@
   import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
   import type { DataEvent, ExitEvent } from "../../../bindings/scarp/internal/terminal/models";
   import { ide } from "../state/ide.svelte";
+  import { terminalTheme, theme } from "../theme/theme.svelte";
 
   interface Props {
     cwd: string;
@@ -68,6 +69,11 @@
   }
 
   $effect(() => {
+    const t = terminalTheme(theme.current);
+    if (term) term.options.theme = t;
+  });
+
+  $effect(() => {
     const fs = ide.settings.terminalFontSize || 12;
     if (term && term.options.fontSize !== fs) {
       term.options.fontSize = fs;
@@ -98,28 +104,7 @@
       fontFamily: "JetBrains Mono, SF Mono, Menlo, monospace",
       fontSize: ide.settings.terminalFontSize || 12,
       lineHeight: 1.35,
-      theme: {
-        background: "#0e1013",
-        foreground: "#d8dde8",
-        cursor: "#4e8ef7",
-        selectionBackground: "rgba(78, 142, 247, 0.3)",
-        black: "#1b1f27",
-        red: "#de5d68",
-        green: "#4fb878",
-        yellow: "#d8ad5e",
-        blue: "#4e8ef7",
-        magenta: "#a77ef2",
-        cyan: "#5cb9c9",
-        white: "#d8dde8",
-        brightBlack: "#5c6578",
-        brightRed: "#eb7882",
-        brightGreen: "#6cd192",
-        brightYellow: "#e6c077",
-        brightBlue: "#72a8fa",
-        brightMagenta: "#be9cf7",
-        brightCyan: "#7ad1df",
-        brightWhite: "#ffffff",
-      },
+      theme: terminalTheme(theme.current),
     });
 
     fitAddon = new FitAddon();

@@ -604,7 +604,7 @@
   .tbtn.on {
     color: var(--accent);
     background: var(--accent-soft);
-    border-color: rgba(74, 136, 240, 0.35);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
   .stash-bar {
@@ -635,7 +635,7 @@
     padding: 0 8px;
     border-radius: 2px;
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
     font-size: 11px;
     font-weight: 500;
   }
@@ -660,7 +660,7 @@
   }
 
   .group-hdr:hover {
-    background: rgba(255, 255, 255, 0.025);
+    background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
   }
 
   .group-toggle {
@@ -693,7 +693,7 @@
 
   .chev-btn:hover {
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.06);
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   .chev-svg {
@@ -714,7 +714,7 @@
   }
 
   .unversioned-title {
-    color: #d47d6a;
+    color: var(--red);
   }
 
   .cnt {
@@ -746,7 +746,7 @@
 
   .gact.danger {
     color: var(--red);
-    background: rgba(222, 93, 104, 0.16);
+    background: color-mix(in srgb, var(--red) 16%, transparent);
   }
 
   .dir-row {
@@ -848,12 +848,12 @@
   }
 
   .ract:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-primary);
   }
 
   .ract.danger {
-    background: rgba(222, 93, 104, 0.22);
+    background: color-mix(in srgb, var(--red) 22%, transparent);
     color: var(--red);
   }
 
@@ -882,8 +882,8 @@
 
   .state-banner {
     padding: 5px 8px;
-    background: rgba(222, 93, 104, 0.14);
-    border-bottom: 1px solid rgba(222, 93, 104, 0.32);
+    background: color-mix(in srgb, var(--red) 14%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--red) 32%, transparent);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -913,12 +913,12 @@
   .sb-btn.primary {
     background: var(--accent);
     border-color: transparent;
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 
   .sb-btn.danger {
     color: var(--red);
-    border-color: rgba(222, 93, 104, 0.45);
+    border-color: color-mix(in srgb, var(--red) 45%, transparent);
   }
 
   .conflict-title {
@@ -931,7 +931,7 @@
     font-family: var(--font-mono);
     padding: 0 5px;
     border-radius: 2px;
-    background: rgba(222, 93, 104, 0.2);
+    background: color-mix(in srgb, var(--red) 20%, transparent);
     color: var(--red);
   }
 
@@ -1002,11 +1002,11 @@
   .cbtn.primary {
     background: var(--accent);
     border-color: transparent;
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 
   .cbtn.primary:hover:not(:disabled) {
-    background: #619bf9;
+    background: var(--accent);
   }
 
   .cbtn:disabled {

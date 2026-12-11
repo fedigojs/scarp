@@ -870,7 +870,7 @@
     padding: 0 3px;
     border-radius: 2px;
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
     font-family: var(--font-mono);
     font-size: 8.5px;
     font-weight: 700;

@@ -78,6 +78,32 @@ export interface AppSettings {
      * 90..125 (default 100)
      */
     "uiScale": number;
+
+    /**
+     * Appearance
+     * "system" | "light" | "dark"
+     */
+    "themeMode": string;
+
+    /**
+     * preset id used in light mode
+     */
+    "lightTheme": string;
+
+    /**
+     * preset id used in dark mode
+     */
+    "darkTheme": string;
+
+    /**
+     * per-color overrides on top of LightTheme
+     */
+    "lightThemeColors": ThemeColors;
+
+    /**
+     * per-color overrides on top of DarkTheme
+     */
+    "darkThemeColors": ThemeColors;
 }
 
 /**
@@ -179,6 +205,16 @@ export interface SearchResponse {
     "files": SearchFileResult[] | null;
     "totalMatches": number;
     "truncated": boolean;
+}
+
+/**
+ * ThemeColors overrides a theme preset's base colors. An empty field keeps the
+ * preset's own value.
+ */
+export interface ThemeColors {
+    "background": string;
+    "foreground": string;
+    "accent": string;
 }
 
 /**

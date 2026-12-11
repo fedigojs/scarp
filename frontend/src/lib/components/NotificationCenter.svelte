@@ -248,33 +248,33 @@
     gap: 10px;
     padding: 10px 12px;
     border-radius: 6px;
-    background: #24272f;
-    border: 1px solid #3a3f4c;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 10px 28px var(--shadow-color), 0 1px 0 color-mix(in srgb, var(--text-primary) 4%, transparent) inset;
     animation: balloon-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .balloon.error {
-    background: #2a2024;
-    border-color: rgba(224, 108, 117, 0.45);
+    background: var(--bg-hover);
+    border-color: color-mix(in srgb, var(--red) 45%, transparent);
   }
 
   .balloon.warning {
-    background: #28251e;
-    border-color: rgba(229, 192, 123, 0.38);
+    background: var(--bg-elevated);
+    border-color: color-mix(in srgb, var(--yellow) 38%, transparent);
   }
 
   .balloon.success {
-    border-color: rgba(87, 178, 122, 0.36);
+    border-color: color-mix(in srgb, var(--green) 36%, transparent);
   }
 
   .balloon.progress-balloon {
-    background: #20242d;
-    border-color: rgba(78, 142, 247, 0.38);
+    background: var(--bg-hover);
+    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
   }
 
   .balloon.progress-balloon.done {
-    border-color: rgba(87, 178, 122, 0.42);
+    border-color: color-mix(in srgb, var(--green) 42%, transparent);
   }
 
   .spin {
@@ -294,18 +294,18 @@
     font-family: var(--font-mono);
     font-size: 11px;
     font-weight: 600;
-    color: #82b4ff;
+    color: var(--accent-text);
     flex-shrink: 0;
   }
 
   .balloon.progress-balloon.done .p-pct {
-    color: #57b27a;
+    color: var(--green);
   }
 
   .p-det {
     font-family: var(--font-mono);
     font-size: 10.5px;
-    color: #9ba5b8;
+    color: var(--text-secondary);
   }
 
   .p-track {
@@ -313,7 +313,7 @@
     width: 100%;
     height: 4px;
     border-radius: 3px;
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     overflow: hidden;
     position: relative;
   }
@@ -321,12 +321,12 @@
   .p-fill {
     height: 100%;
     border-radius: 3px;
-    background: linear-gradient(90deg, #4281ee, #6da8ff);
+    background: linear-gradient(90deg, var(--blue), var(--accent-text));
     transition: width 0.12s linear, background 0.15s ease;
   }
 
   .p-fill.done {
-    background: #57b27a;
+    background: var(--green);
   }
 
   .p-indet {
@@ -335,7 +335,7 @@
     bottom: 0;
     width: 36%;
     border-radius: 3px;
-    background: linear-gradient(90deg, #4281ee, #6da8ff);
+    background: linear-gradient(90deg, var(--blue), var(--accent-text));
     animation: balloon-indet 1.1s ease-in-out infinite;
   }
 
@@ -385,7 +385,7 @@
     font-size: 12.5px;
     font-weight: 600;
     line-height: 1.3;
-    color: #eef1f6;
+    color: var(--blue);
   }
 
   .b-close {
@@ -403,14 +403,14 @@
   }
 
   .b-close:hover {
-    background: rgba(255, 255, 255, 0.09);
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
     color: var(--text-primary);
   }
 
   .b-body {
     font-size: 11.5px;
     line-height: 1.45;
-    color: #b4bccb;
+    color: var(--text-secondary);
     word-break: break-word;
     display: -webkit-box;
     -webkit-line-clamp: 3;
@@ -431,12 +431,12 @@
     padding: 0;
     font-size: 11.5px;
     font-weight: 500;
-    color: #6ca4ff;
+    color: var(--accent-text);
     background: transparent;
   }
 
   .b-link:hover {
-    color: #8cb9ff;
+    color: var(--accent-text);
     text-decoration: underline;
   }
 
@@ -457,9 +457,9 @@
     z-index: 90;
     display: flex;
     flex-direction: column;
-    background: #1b1e24;
+    background: var(--bg-elevated);
     border-left: 1px solid var(--border-strong);
-    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+    box-shadow: -12px 0 32px var(--shadow-color);
   }
 
   .d-hdr {
@@ -469,7 +469,7 @@
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid var(--border-subtle);
-    background: #1e2128;
+    background: var(--bg-elevated);
     flex-shrink: 0;
   }
 
@@ -553,17 +553,17 @@
     gap: 9px;
     padding: 9px 10px;
     border-radius: 5px;
-    background: #23262e;
-    border: 1px solid #2e323d;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
   }
 
   .d-card.error {
-    border-color: rgba(224, 108, 117, 0.36);
-    background: #282024;
+    border-color: color-mix(in srgb, var(--red) 36%, transparent);
+    background: var(--bg-hover);
   }
 
   .d-card.warning {
-    border-color: rgba(229, 192, 123, 0.3);
+    border-color: color-mix(in srgb, var(--yellow) 30%, transparent);
   }
 
   .d-time {

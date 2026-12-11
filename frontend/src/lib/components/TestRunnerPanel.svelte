@@ -196,7 +196,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    background: #1d1f25;
+    background: var(--bg-elevated);
     border-bottom: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
@@ -211,7 +211,7 @@
   .sep {
     width: 1px;
     height: 14px;
-    background: #303542;
+    background: var(--bg-active);
     margin: 0 2px;
   }
 
@@ -221,39 +221,39 @@
     padding: 0 8px;
     border-radius: 3px;
     font-size: 11px;
-    background: #272b35;
-    border: 1px solid #394050;
+    background: var(--bg-active);
+    border: 1px solid var(--border-strong);
     color: var(--text-secondary);
   }
 
   .tb-btn:hover,
   .flt-btn:hover {
-    background: #323846;
+    background: var(--border-strong);
     color: var(--text-primary);
   }
 
   .tb-btn.primary {
-    background: rgba(89, 179, 113, 0.2);
-    border-color: rgba(89, 179, 113, 0.55);
-    color: #82e09b;
+    background: color-mix(in srgb, var(--green) 20%, transparent);
+    border-color: color-mix(in srgb, var(--green) 55%, transparent);
+    color: var(--green);
     font-weight: 500;
   }
 
   .tb-btn.primary:hover {
-    background: rgba(89, 179, 113, 0.32);
-    color: #ffffff;
+    background: color-mix(in srgb, var(--green) 32%, transparent);
+    color: var(--text-bright);
   }
 
   .tb-btn.danger {
-    background: rgba(229, 83, 98, 0.2);
-    border-color: rgba(229, 83, 98, 0.55);
-    color: #f48c96;
+    background: color-mix(in srgb, var(--red) 20%, transparent);
+    border-color: color-mix(in srgb, var(--red) 55%, transparent);
+    color: var(--red);
   }
 
   .flt-btn.active {
-    background: rgba(78, 142, 247, 0.2);
-    border-color: rgba(78, 142, 247, 0.55);
-    color: #93bdff;
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    color: var(--accent-text);
   }
 
   .pill {
@@ -265,23 +265,23 @@
   }
 
   .pill.ok {
-    background: rgba(89, 179, 113, 0.16);
-    color: #79d28f;
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+    color: var(--green);
   }
 
   .pill.err {
-    background: rgba(229, 83, 98, 0.18);
-    color: #f48c96;
+    background: color-mix(in srgb, var(--red) 18%, transparent);
+    color: var(--red);
   }
 
   .pill.dim {
-    background: #252932;
+    background: var(--bg-active);
     color: var(--text-muted);
   }
 
   .pill.running {
-    background: rgba(78, 142, 247, 0.18);
-    color: #8ab4f8;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-text);
   }
 
   .dur {
@@ -336,11 +336,11 @@
   }
 
   .st-passed {
-    color: #59b371;
+    color: var(--green);
   }
 
   .st-failed {
-    color: #e55362;
+    color: var(--red);
   }
 
   .st-skipped {
@@ -348,7 +348,7 @@
   }
 
   .st-running {
-    color: #4e8ef7;
+    color: var(--accent);
   }
 
   .tc-name {
@@ -387,12 +387,12 @@
     height: 18px;
     border-radius: 3px;
     font-size: 9.5px;
-    color: #79d28f;
-    background: #262b35;
+    color: var(--green);
+    background: var(--bg-active);
   }
 
   .mini-btn:hover {
-    background: #343b4a;
+    background: var(--border-strong);
   }
 
   .mini-btn.dbg {
@@ -411,9 +411,9 @@
     padding: 4px 10px;
     font-family: var(--font-mono);
     font-size: 10.5px;
-    color: #8ab4f8;
-    background: #17191f;
-    border-bottom: 1px solid #242832;
+    color: var(--accent-text);
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-strong);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -443,6 +443,6 @@
 
   .empty code {
     font-family: var(--font-mono);
-    color: #93bdff;
+    color: var(--accent-text);
   }
 </style>

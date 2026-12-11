@@ -253,7 +253,7 @@
   }
 
   .rep-btn.danger {
-    background: rgba(222, 93, 104, 0.2);
+    background: color-mix(in srgb, var(--red) 20%, transparent);
     border-color: var(--red);
     color: var(--red);
   }
@@ -352,8 +352,8 @@
   }
 
   mark {
-    background: rgba(78, 142, 247, 0.28);
-    color: #ffffff;
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+    color: var(--text-bright);
     border-radius: 1px;
     padding: 0 1px;
   }

@@ -191,7 +191,7 @@
     align-items: stretch;
     overflow-x: auto;
     scrollbar-width: none;
-    background: #13151a;
+    background: var(--bg-bar);
   }
 
   .tabs.multi-row {
@@ -222,7 +222,7 @@
     min-width: 96px;
     max-width: 220px;
     border-right: 1px solid var(--border-subtle);
-    color: #848da1;
+    color: var(--text-secondary);
     font-size: 12.5px;
     font-weight: 500;
     cursor: pointer;
@@ -236,13 +236,13 @@
   }
 
   .tab:hover {
-    background: #181b21;
-    color: #c2c9d9;
+    background: var(--bg-surface);
+    color: var(--text-primary);
   }
 
   .tab.active {
-    background: #1a1e26;
-    color: #eff3fa;
+    background: var(--bg-elevated);
+    color: var(--accent-text);
   }
 
   .tab.active::after {
@@ -289,7 +289,7 @@
 
   .close:hover {
     opacity: 1;
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
   }
 
@@ -339,7 +339,7 @@
   .crumb-btn.active {
     background: var(--accent-soft);
     color: var(--accent);
-    border-color: rgba(78, 142, 247, 0.35);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
   .save-chip {
@@ -354,8 +354,8 @@
 
   .external-banner {
     padding: 5px 12px;
-    background: rgba(216, 154, 74, 0.12);
-    border-top: 1px solid rgba(216, 154, 74, 0.35);
+    background: color-mix(in srgb, var(--orange) 12%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--orange) 35%, transparent);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -378,7 +378,7 @@
 
   .banner-actions button.primary {
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
     border-color: transparent;
     font-weight: 500;
   }
@@ -390,8 +390,8 @@
     height: 15px;
     line-height: 15px;
     border-radius: 2px;
-    background: rgba(78, 142, 247, 0.18);
-    color: #8ab4f8;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-text);
     flex-shrink: 0;
   }
 </style>

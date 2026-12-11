@@ -359,7 +359,7 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: #0e1013;
+    background: var(--bg-editor);
     overflow: hidden;
   }
 
@@ -411,8 +411,8 @@
     font-size: 9.5px;
     padding: 0 4px;
     border-radius: 2px;
-    background: rgba(78, 142, 247, 0.2);
-    color: #8ab4f8;
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    color: var(--accent-text);
   }
 
   .tclose {
@@ -427,7 +427,7 @@
   }
 
   .tclose:hover {
-    background: rgba(255, 255, 255, 0.12);
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
     color: var(--text-primary);
   }
 

@@ -18,6 +18,7 @@ export type {
     SearchFileResult,
     SearchMatch,
     SearchResponse,
+    ThemeColors,
     WorkspaceInfo,
     WorkspacesSnapshot
 } from "./models.js";

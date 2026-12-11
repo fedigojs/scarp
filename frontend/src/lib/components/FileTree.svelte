@@ -217,9 +217,9 @@
     height: 14px;
     line-height: 14px;
     border-radius: 2px;
-    background: rgba(79, 184, 120, 0.18);
-    border: 1px solid rgba(79, 184, 120, 0.45);
-    color: #7de0a8;
+    background: color-mix(in srgb, var(--green) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--green) 45%, transparent);
+    color: var(--green);
     flex-shrink: 0;
   }
 
@@ -296,12 +296,12 @@
   }
 
   .remote-state-title.ok-txt {
-    color: #7de0a8;
+    color: var(--green);
     font-weight: 600;
   }
 
   .remote-state-title.err-txt {
-    color: #f08992;
+    color: var(--red);
     font-weight: 600;
   }
 
@@ -316,7 +316,7 @@
     margin: 0;
     font-size: 11px;
     font-family: var(--font-mono);
-    color: #f08992;
+    color: var(--red);
     word-break: break-word;
   }
 

@@ -354,8 +354,8 @@
     grid-template-columns: 1fr minmax(180px, 340px) 1fr;
     align-items: center;
     padding: 0 10px 0 76px;
-    background: #1a1c21;
-    border-bottom: 1px solid #22252d;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-subtle);
     --wails-draggable: drag;
     flex-shrink: 0;
   }
@@ -402,7 +402,7 @@
 
   .widget-btn:hover,
   .widget-btn.open {
-    background: rgba(255, 255, 255, 0.07);
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 
   .avatar {
@@ -432,9 +432,9 @@
     height: 16px;
     line-height: 16px;
     border-radius: 3px;
-    background: rgba(79, 184, 120, 0.18);
-    border: 1px solid rgba(79, 184, 120, 0.42);
-    color: #7de0a8;
+    background: color-mix(in srgb, var(--green) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--green) 42%, transparent);
+    color: var(--green);
     flex-shrink: 0;
   }
 
@@ -499,7 +499,7 @@
     padding: 0 8px;
     border-radius: 5px;
     background: rgba(14, 16, 19, 0.65);
-    border: 1px solid #262a33;
+    border: 1px solid var(--border-strong);
     color: var(--text-muted);
     font-size: 11.5px;
   }
@@ -541,7 +541,7 @@
   }
 
   .icon-btn:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.07);
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
     color: var(--text-primary);
   }
 
@@ -552,7 +552,7 @@
 
   .icon-btn.active {
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.09);
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 
   .menu-backdrop {
@@ -568,10 +568,10 @@
     left: 76px;
     min-width: 260px;
     max-width: 360px;
-    background: #1b1e25;
+    background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
     border-radius: 6px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 16px 40px var(--shadow-color);
     padding: 4px;
     display: flex;
     flex-direction: column;
@@ -607,7 +607,7 @@
 
   .pm-item:hover {
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 
   .pm-item:hover .pm-branch,
@@ -622,7 +622,7 @@
   }
 
   .pm-item.current {
-    background: rgba(255, 255, 255, 0.06);
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   .pm-col {
@@ -656,7 +656,7 @@
     height: 6px;
     border-radius: 50%;
     background: var(--accent);
-    box-shadow: 0 0 0 1.5px #1a1c21;
+    box-shadow: 0 0 0 1.5px var(--bg-elevated);
   }
 
   .notif-dot.err {
@@ -666,7 +666,7 @@
   .tb-sep {
     width: 1px;
     height: 14px;
-    background: #2b303c;
+    background: var(--bg-active);
     margin: 0 2px;
   }
 

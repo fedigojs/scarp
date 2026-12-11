@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
 // AppSettings holds persistent user preferences for Scarp (stored in settings.json).
@@ -39,6 +40,21 @@ type AppSettings struct {
 	MultiRowTabs     bool `json:"multiRowTabs"`
 	TerminalFontSize int  `json:"terminalFontSize"`
 	UIScale          int  `json:"uiScale"` // 90..125 (default 100)
+
+	// Appearance
+	ThemeMode        string      `json:"themeMode"`        // "system" | "light" | "dark"
+	LightTheme       string      `json:"lightTheme"`       // preset id used in light mode
+	DarkTheme        string      `json:"darkTheme"`        // preset id used in dark mode
+	LightThemeColors ThemeColors `json:"lightThemeColors"` // per-color overrides on top of LightTheme
+	DarkThemeColors  ThemeColors `json:"darkThemeColors"`  // per-color overrides on top of DarkTheme
+}
+
+// ThemeColors overrides a theme preset's base colors. An empty field keeps the
+// preset's own value.
+type ThemeColors struct {
+	Background string `json:"background"`
+	Foreground string `json:"foreground"`
+	Accent     string `json:"accent"`
 }
 
 // DefaultSettings returns sensible, PyCharm-inspired defaults.
@@ -70,6 +86,10 @@ func DefaultSettings() AppSettings {
 		MultiRowTabs:     true,
 		TerminalFontSize: 12,
 		UIScale:          100,
+
+		ThemeMode:  "dark",
+		LightTheme: "default-light",
+		DarkTheme:  "default-dark",
 	}
 }
 
@@ -104,6 +124,28 @@ func (cfg *AppSettings) normalize() {
 	}
 	if cfg.UIScale < 90 || cfg.UIScale > 125 {
 		cfg.UIScale = def.UIScale
+	}
+	if cfg.ThemeMode != "system" && cfg.ThemeMode != "light" && cfg.ThemeMode != "dark" {
+		cfg.ThemeMode = def.ThemeMode
+	}
+	if cfg.LightTheme == "" {
+		cfg.LightTheme = def.LightTheme
+	}
+	if cfg.DarkTheme == "" {
+		cfg.DarkTheme = def.DarkTheme
+	}
+	cfg.LightThemeColors.normalize()
+	cfg.DarkThemeColors.normalize()
+}
+
+var hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// normalize drops any override that is not a #RRGGBB color.
+func (c *ThemeColors) normalize() {
+	for _, f := range []*string{&c.Background, &c.Foreground, &c.Accent} {
+		if !hexColorRe.MatchString(*f) {
+			*f = ""
+		}
 	}
 }
 

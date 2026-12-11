@@ -247,7 +247,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    background: #14171d;
+    background: var(--bg-surface);
     border-bottom: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
@@ -289,8 +289,8 @@
   }
 
   .pbtn.close:hover {
-    background: rgba(222, 93, 104, 0.2);
-    color: #f08992;
+    background: color-mix(in srgb, var(--red) 20%, transparent);
+    color: var(--red);
   }
 
   .pane-body {

@@ -723,7 +723,7 @@
 
   .btn-primary {
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
     font-weight: 600;
   }
 
@@ -780,13 +780,13 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #4e5668;
+    background: var(--border-strong);
     flex-shrink: 0;
   }
 
   .dot.online {
-    background: #4fb878;
-    box-shadow: 0 0 5px rgba(79, 184, 120, 0.55);
+    background: var(--green);
+    box-shadow: 0 0 5px color-mix(in srgb, var(--green) 55%, transparent);
   }
 
   .host-text {
@@ -816,7 +816,7 @@
   .latency {
     font-size: 9.5px;
     font-family: var(--font-mono);
-    color: #6cd192;
+    color: var(--green);
     flex-shrink: 0;
   }
 
@@ -852,7 +852,7 @@
   }
 
   .hact:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
   }
 
@@ -871,7 +871,7 @@
   }
 
   .saved-dir-row:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   }
 
   .saved-dir-btn {
@@ -912,8 +912,8 @@
   }
 
   .saved-dir-del:hover {
-    color: #f08992;
-    background: rgba(222, 93, 104, 0.18);
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 18%, transparent);
   }
 
   .explorer-section {
@@ -936,12 +936,12 @@
     border-radius: 4px;
     font-size: 11px;
     font-weight: 600;
-    background: #366bd6;
-    color: #ffffff;
+    background: var(--accent);
+    color: var(--on-accent);
   }
 
   .open-proj-btn:hover:not(:disabled) {
-    background: #4278e6;
+    background: var(--accent);
   }
 
   .path-bar {
@@ -973,9 +973,9 @@
   }
 
   .mini-btn.accent {
-    background: rgba(78, 142, 247, 0.16);
-    border-color: rgba(78, 142, 247, 0.4);
-    color: #8ab4f8;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    color: var(--accent-text);
   }
 
   .path-input {
@@ -1086,12 +1086,12 @@
   }
 
   .row-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
   }
 
   .row-btn.danger:hover {
-    color: #f08992;
+    color: var(--red);
   }
 
   .empty {

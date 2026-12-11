@@ -479,7 +479,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(5, 6, 10, 0.58);
+    background: var(--backdrop);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -491,10 +491,10 @@
     height: min(560px, 78vh);
     display: flex;
     flex-direction: column;
-    background: #1e2025;
-    border: 1px solid #353b48;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
     border-radius: 8px;
-    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.75);
+    box-shadow: 0 26px 70px var(--shadow-color);
     overflow: visible;
   }
 
@@ -504,8 +504,8 @@
     display: grid;
     grid-template-columns: 24px 1fr 24px;
     align-items: center;
-    background: #24272e;
-    border-bottom: 1px solid #303540;
+    background: var(--bg-hover);
+    border-bottom: 1px solid var(--border-strong);
     border-radius: 8px 8px 0 0;
     flex-shrink: 0;
   }
@@ -533,7 +533,7 @@
   }
 
   .close:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-primary);
   }
 
@@ -542,7 +542,7 @@
     min-height: 0;
     display: flex;
     overflow: hidden;
-    background: #1b1d22;
+    background: var(--bg-elevated);
   }
 
   /* Left Pane: Commits */
@@ -564,16 +564,16 @@
     color: var(--text-primary);
     cursor: pointer;
     flex-shrink: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 4%, transparent);
     user-select: none;
   }
 
   .branch-hdr:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
   }
 
   .branch-hdr.selected {
-    background: #2c3e5e;
+    background: color-mix(in srgb, var(--accent) 34%, var(--bg-editor));
   }
 
   .b-local {
@@ -587,7 +587,7 @@
   }
 
   .b-remote {
-    color: #6b9eff;
+    color: var(--accent-text);
     font-weight: 500;
   }
 
@@ -596,7 +596,7 @@
   }
 
   .b-target-link {
-    color: #6b9eff;
+    color: var(--accent-text);
     font-size: 12px;
     font-weight: 500;
     padding: 0 2px;
@@ -605,14 +605,14 @@
 
   .b-target-link:hover {
     text-decoration: underline;
-    background: rgba(107, 158, 255, 0.14);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
 
   .b-target-input {
     height: 20px;
     width: 130px;
     padding: 0 5px;
-    background: #14161b;
+    background: var(--bg-bar);
     border: 1px solid var(--accent);
     border-radius: 3px;
     color: var(--text-primary);
@@ -627,7 +627,7 @@
     font-size: 9.5px;
     padding: 0 4px;
     border-radius: 2px;
-    background: rgba(79, 184, 120, 0.18);
+    background: color-mix(in srgb, var(--green) 18%, transparent);
     color: var(--green);
   }
 
@@ -647,11 +647,11 @@
   }
 
   .crow:hover {
-    background: rgba(255, 255, 255, 0.045);
+    background: color-mix(in srgb, var(--text-primary) 4.5%, transparent);
   }
 
   .crow.selected {
-    background: #2c3e5e;
+    background: color-mix(in srgb, var(--accent) 34%, var(--bg-editor));
   }
 
   .csub {
@@ -661,7 +661,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
-    color: #d6dbe6;
+    color: var(--text-primary);
   }
 
   .empty-left {
@@ -679,9 +679,9 @@
   .splitter {
     width: 4px;
     flex-shrink: 0;
-    background: #2b2f3a;
-    border-left: 1px solid #1b1d22;
-    border-right: 1px solid #1b1d22;
+    background: var(--bg-active);
+    border-left: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
     cursor: col-resize;
   }
 
@@ -696,7 +696,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: #1b1d22;
+    background: var(--bg-elevated);
   }
 
   .files-toolbar {
@@ -705,8 +705,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid #2a2e38;
-    background: #1f2228;
+    border-bottom: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
     flex-shrink: 0;
   }
 
@@ -727,12 +727,12 @@
   }
 
   .tb-btn:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-primary);
   }
 
   .tb-btn.active {
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
   }
 
@@ -814,8 +814,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    background: #23262d;
-    border-top: 1px solid #303540;
+    background: var(--bg-hover);
+    border-top: 1px solid var(--border-strong);
     border-radius: 0 0 8px 8px;
     flex-shrink: 0;
   }
@@ -838,16 +838,16 @@
 
   .tags-check input {
     margin: 0;
-    accent-color: #366bd6;
+    accent-color: var(--accent);
   }
 
   .tags-select {
     height: 25px;
     min-width: 120px;
-    padding: 0 8px;
+    padding: 0 20px 0 8px;
     border-radius: 4px;
-    background: #1b1d22;
-    border: 1px solid #383e4c;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
     color: var(--text-primary);
     font-size: 12px;
     outline: none;
@@ -869,13 +869,13 @@
     padding: 0 14px;
     border-radius: 4px;
     font-size: 12px;
-    background: #2b2f38;
-    border: 1px solid #3e4554;
+    background: var(--bg-active);
+    border: 1px solid var(--border-strong);
     color: var(--text-primary);
   }
 
   .btn.cancel:hover {
-    background: #343945;
+    background: var(--border-strong);
   }
 
   /* PyCharm Split Push Button */
@@ -888,8 +888,8 @@
     height: 27px;
     border-radius: 4px;
     overflow: hidden;
-    background: #366bd6;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    background: var(--accent);
+    box-shadow: 0 1px 2px var(--shadow-color);
   }
 
   .split-push.disabled {
@@ -901,11 +901,11 @@
     padding: 0 16px;
     font-size: 12px;
     font-weight: 500;
-    color: #ffffff;
+    color: var(--text-bright);
   }
 
   .sp-main:hover:not(:disabled) {
-    background: #4278e6;
+    background: var(--accent);
   }
 
   .sp-caret {
@@ -914,12 +914,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-left: 1px solid rgba(255, 255, 255, 0.22);
-    color: #ffffff;
+    border-left: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent);
+    color: var(--text-bright);
   }
 
   .sp-caret:hover:not(:disabled) {
-    background: #4278e6;
+    background: var(--accent);
   }
 
   .force-menu {
@@ -928,10 +928,10 @@
     top: calc(100% + 5px);
     min-width: 118px;
     padding: 4px;
-    background: #23262e;
-    border: 1px solid #3c4352;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
     border-radius: 6px;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 12px 28px var(--shadow-color);
     z-index: 165;
   }
 
@@ -947,7 +947,7 @@
   }
 
   .fm-item:hover {
-    background: #2e436e;
-    color: #ffffff;
+    background: color-mix(in srgb, var(--accent) 41%, var(--bg-editor));
+    color: var(--text-bright);
   }
 </style>

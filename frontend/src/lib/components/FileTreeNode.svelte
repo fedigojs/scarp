@@ -287,7 +287,7 @@
   }
 
   .row.selected {
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
     color: var(--text-primary);
   }
 
@@ -359,12 +359,12 @@
   }
 
   .act-btn:hover {
-    background: rgba(255, 255, 255, 0.09);
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
     color: var(--text-primary);
   }
 
   .act-btn.danger {
-    background: rgba(222, 93, 104, 0.22);
+    background: color-mix(in srgb, var(--red) 22%, transparent);
     color: var(--red);
   }
 

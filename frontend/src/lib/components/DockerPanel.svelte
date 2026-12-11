@@ -628,9 +628,9 @@
     height: 16px;
     line-height: 16px;
     border-radius: 2px;
-    background: rgba(79, 184, 120, 0.18);
-    border: 1px solid rgba(79, 184, 120, 0.45);
-    color: #7de0a8;
+    background: color-mix(in srgb, var(--green) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--green) 45%, transparent);
+    color: var(--green);
     flex-shrink: 0;
   }
 
@@ -638,10 +638,10 @@
     flex: 1;
     min-width: 0;
     height: 22px;
-    padding: 0 5px;
+    padding: 0 20px 0 5px;
     border-radius: 3px;
     border: 1px solid var(--border-strong);
-    background: var(--bg-editor);
+    background-color: var(--bg-editor);
     color: var(--text-primary);
     font-size: 11px;
     outline: none;
@@ -712,7 +712,7 @@
   }
 
   .stack-row:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
   }
 
   .stack-toggle {
@@ -803,16 +803,16 @@
   }
 
   .dot.running {
-    background: #4fb878;
-    box-shadow: 0 0 4px rgba(79, 184, 120, 0.5);
+    background: var(--green);
+    box-shadow: 0 0 4px color-mix(in srgb, var(--green) 50%, transparent);
   }
 
   .dot.paused {
-    background: #d8ad5e;
+    background: var(--yellow);
   }
 
   .dot.stopped {
-    background: #5b6374;
+    background: var(--border-strong);
   }
 
   .cname {
@@ -835,7 +835,7 @@
     font-size: 9.5px;
     padding: 0 4px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.06);
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
     color: var(--text-muted);
     flex-shrink: 0;
   }
@@ -888,7 +888,7 @@
   .detail-img {
     font-family: var(--font-mono);
     font-size: 10.5px;
-    color: #8ab4f8;
+    color: var(--accent-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -960,7 +960,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #4fb878;
+    background: var(--green);
   }
 
   .dtools {
@@ -1002,21 +1002,21 @@
   }
 
   .mini-btn.accent {
-    background: rgba(78, 142, 247, 0.16);
-    border-color: rgba(78, 142, 247, 0.45);
-    color: #8ab4f8;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent-text);
   }
 
   .mini-btn.ok {
-    background: rgba(79, 184, 120, 0.16);
-    border-color: rgba(79, 184, 120, 0.45);
-    color: #6cd192;
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+    border-color: color-mix(in srgb, var(--green) 45%, transparent);
+    color: var(--green);
   }
 
   .mini-btn.danger:hover {
-    background: rgba(222, 93, 104, 0.2);
-    border-color: rgba(222, 93, 104, 0.5);
-    color: #f08992;
+    background: color-mix(in srgb, var(--red) 20%, transparent);
+    border-color: color-mix(in srgb, var(--red) 50%, transparent);
+    color: var(--red);
   }
 
   .detail-body {
@@ -1031,7 +1031,7 @@
     flex: 1;
     overflow-y: auto;
     padding: 6px 10px;
-    background: #0e1013;
+    background: var(--bg-editor);
     font-family: var(--font-mono);
     font-size: 11px;
     user-select: text;
@@ -1080,9 +1080,9 @@
     font-size: 10.5px;
     padding: 1px 6px;
     border-radius: 3px;
-    background: rgba(78, 142, 247, 0.12);
-    border: 1px solid rgba(78, 142, 247, 0.25);
-    color: #9dc0ff;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+    color: var(--accent-text);
   }
 
   .mono-row {
@@ -1090,7 +1090,7 @@
     font-size: 11px;
     color: var(--text-secondary);
     padding: 3px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 3%, transparent);
     word-break: break-all;
   }
 
@@ -1115,12 +1115,12 @@
 
   .res-table td {
     padding: 5px 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 3%, transparent);
     color: var(--text-primary);
   }
 
   .res-table tr:hover td {
-    background: rgba(255, 255, 255, 0.03);
+    background: color-mix(in srgb, var(--text-primary) 3%, transparent);
   }
 
   .mono {
@@ -1129,7 +1129,7 @@
   }
 
   .tag {
-    color: #8ab4f8;
+    color: var(--accent-text);
   }
 
   .muted {
@@ -1152,8 +1152,8 @@
     margin: 6px;
     padding: 8px;
     border-radius: 4px;
-    border: 1px solid rgba(222, 93, 104, 0.35);
-    background: rgba(222, 93, 104, 0.08);
+    border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+    background: color-mix(in srgb, var(--red) 8%, transparent);
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -1162,7 +1162,7 @@
   .err-title {
     font-size: 11px;
     font-weight: 600;
-    color: #f08992;
+    color: var(--red);
   }
 
   .err-msg {

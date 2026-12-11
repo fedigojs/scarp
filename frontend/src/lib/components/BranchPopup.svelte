@@ -446,10 +446,10 @@
     max-height: 480px;
     display: flex;
     flex-direction: column;
-    background: #21242b;
-    border: 1px solid #353b48;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
     border-radius: 7px;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
+    box-shadow: 0 18px 48px var(--shadow-color);
     overflow: hidden;
     z-index: 170;
   }
@@ -460,7 +460,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    border-bottom: 1px solid #2e333f;
+    border-bottom: 1px solid var(--border-strong);
     color: var(--text-muted);
     flex-shrink: 0;
   }
@@ -484,7 +484,7 @@
   }
 
   .hdr-icon:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-primary);
   }
 
@@ -497,7 +497,7 @@
   .bp-sep {
     height: 1px;
     margin: 5px 4px;
-    background: #2e333f;
+    background: var(--bg-active);
   }
 
   .bp-item {
@@ -514,12 +514,12 @@
   }
 
   .bp-item:hover {
-    background: #2e436e;
-    color: #ffffff;
+    background: color-mix(in srgb, var(--accent) 41%, var(--bg-editor));
+    color: var(--text-bright);
   }
 
   .bp-item.expanded {
-    background: #2b3c5e;
+    background: color-mix(in srgb, var(--accent) 34%, var(--bg-editor));
   }
 
   .ico {
@@ -531,7 +531,7 @@
   }
 
   .tag-ico.gold {
-    color: #e5b755;
+    color: var(--yellow);
   }
 
   .lbl {
@@ -608,7 +608,7 @@
   .branch-sub {
     margin: 2px 0 4px 20px;
     padding-left: 8px;
-    border-left: 1px solid #353b48;
+    border-left: 1px solid var(--border-strong);
     display: flex;
     flex-direction: column;
     gap: 1px;
@@ -624,8 +624,8 @@
   }
 
   .sub-btn:hover {
-    background: #2e436e;
-    color: #ffffff;
+    background: color-mix(in srgb, var(--accent) 41%, var(--bg-editor));
+    color: var(--text-bright);
   }
 
   .sub-btn.danger {
@@ -634,7 +634,7 @@
 
   .sub-btn.danger:hover {
     background: var(--red);
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 
   .inline-form {
@@ -675,6 +675,6 @@
     font-size: 11.5px;
     font-weight: 600;
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--text-muted);
   }
 </style>

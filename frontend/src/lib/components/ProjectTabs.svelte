@@ -86,8 +86,8 @@
   /* Native macOS / PyCharm window-tab strip */
   .project-bar {
     height: 33px;
-    background: #1a1c21;
-    border-bottom: 1px solid #232730;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-strong);
     display: flex;
     align-items: center;
     padding: 0 7px;
@@ -113,7 +113,7 @@
   .tab-sep {
     width: 1px;
     height: 14px;
-    background: #2b2f3a;
+    background: var(--bg-active);
     flex-shrink: 0;
   }
 
@@ -127,22 +127,22 @@
     padding: 0 8px;
     border-radius: 6px;
     border: 1px solid transparent;
-    color: #838c9e;
+    color: var(--text-secondary);
     font-size: 12.5px;
     cursor: pointer;
     transition: background 0.1s, color 0.1s, border-color 0.1s;
   }
 
   .project-tab:hover:not(.active) {
-    background: rgba(255, 255, 255, 0.05);
-    color: #bcc4d6;
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    color: var(--text-primary);
   }
 
   .project-tab.active {
-    background: #232732;
-    border-color: #363d4f;
-    color: #edf1f8;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+    color: var(--blue);
+    box-shadow: 0 1px 2px var(--shadow-color);
   }
 
   .tab-center {
@@ -195,7 +195,7 @@
 
   .close-btn:hover {
     opacity: 1 !important;
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
   }
 
@@ -213,7 +213,7 @@
   }
 
   .add-btn:hover {
-    background: rgba(255, 255, 255, 0.07);
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
     color: var(--text-primary);
   }
 
@@ -225,9 +225,9 @@
     height: 15px;
     line-height: 15px;
     border-radius: 3px;
-    background: rgba(79, 184, 120, 0.18);
-    border: 1px solid rgba(79, 184, 120, 0.42);
-    color: #7de0a8;
+    background: color-mix(in srgb, var(--green) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--green) 42%, transparent);
+    color: var(--green);
     flex-shrink: 0;
   }
 </style>

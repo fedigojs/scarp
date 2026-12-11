@@ -701,7 +701,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(5, 6, 10, 0.55);
+    background: var(--backdrop);
     display: flex;
     justify-content: center;
     align-items: flex-start;
@@ -711,10 +711,10 @@
 
   .modal {
     width: min(640px, 92vw);
-    background: #1f2229;
-    border: 1px solid #383e4c;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
     border-radius: 8px;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+    box-shadow: 0 24px 64px var(--shadow-color);
     overflow: hidden;
   }
 
@@ -724,8 +724,8 @@
     display: flex;
     align-items: stretch;
     gap: 2px;
-    background: #252831;
-    border-bottom: 1px solid #303542;
+    background: var(--bg-hover);
+    border-bottom: 1px solid var(--border-strong);
   }
 
   .se-tab {
@@ -754,7 +754,7 @@
     right: 6px;
     bottom: 0;
     height: 2px;
-    background: #4e8ef7;
+    background: var(--accent);
   }
 
   .se-tab kbd {
@@ -768,7 +768,7 @@
     align-items: center;
     gap: 10px;
     padding: 10px 14px;
-    border-bottom: 1px solid #2e3340;
+    border-bottom: 1px solid var(--border-strong);
     color: var(--text-muted);
   }
 
@@ -806,7 +806,7 @@
   }
 
   .item.selected {
-    background: #2e436e;
+    background: color-mix(in srgb, var(--accent) 41%, var(--bg-editor));
   }
 
   .kind-badge {
@@ -819,13 +819,13 @@
   }
 
   .kind-badge.act {
-    background: rgba(107, 158, 255, 0.18);
-    color: #82b1ff;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-text);
   }
 
   .kind-badge.proj {
-    background: rgba(79, 184, 120, 0.18);
-    color: #6fd396;
+    background: color-mix(in srgb, var(--green) 18%, transparent);
+    color: var(--green);
   }
 
   .sym-badge {
@@ -838,19 +838,19 @@
     font-family: var(--font-mono);
     font-size: 9.5px;
     font-weight: 700;
-    background: rgba(94, 158, 250, 0.2);
-    color: #7eb5ff;
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    color: var(--accent-text);
     flex-shrink: 0;
   }
 
   .sym-badge.cls {
-    background: rgba(229, 192, 123, 0.2);
-    color: #edd08c;
+    background: color-mix(in srgb, var(--yellow) 20%, transparent);
+    color: var(--yellow);
   }
 
   .sym-badge.typ {
-    background: rgba(167, 126, 242, 0.2);
-    color: #c2a0ff;
+    background: color-mix(in srgb, var(--purple) 20%, transparent);
+    color: var(--purple);
   }
 
   .name.code-hit {
@@ -871,7 +871,7 @@
   }
 
   .item.selected .name {
-    color: #ffffff;
+    color: var(--text-bright);
   }
 
   .path {
@@ -885,7 +885,7 @@
   }
 
   .item.selected .path {
-    color: rgba(255, 255, 255, 0.75);
+    color: color-mix(in srgb, var(--text-primary) 75%, transparent);
   }
 
   .sc {
@@ -893,7 +893,7 @@
     font-size: 10px;
     padding: 1px 5px;
     border-radius: 3px;
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-secondary);
     flex-shrink: 0;
   }
