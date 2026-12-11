@@ -88,6 +88,8 @@
     | "kotlin"
     | "xml"
     | "svg"
+    | "diagram"
+    | "pdf"
     | "image"
     | "lock"
     | "env"
@@ -195,6 +197,16 @@
         return "xml";
       case "svg":
         return "svg";
+      case "puml":
+      case "plantuml":
+      case "pu":
+      case "iuml":
+      case "wsd":
+      case "mmd":
+      case "mermaid":
+        return "diagram";
+      case "pdf":
+        return "pdf";
       case "png":
       case "jpg":
       case "jpeg":
@@ -203,6 +215,9 @@
       case "ico":
       case "icns":
       case "bmp":
+      case "avif":
+      case "tif":
+      case "tiff":
         return "image";
       default:
         return "text";
@@ -364,6 +379,17 @@
     <svg viewBox="0 0 16 16" width={size} height={size} fill="none">
       <path d="M5.4 4.6 2 8l3.4 3.4M10.6 4.6 14 8l-3.4 3.4" stroke={fileKind === "svg" ? "#e5b856" : "#d98b4f"} stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
       <circle cx="8" cy="8" r="1.2" fill={fileKind === "svg" ? "#e5b856" : "#d98b4f"} />
+    </svg>
+  {:else if fileKind === "diagram"}
+    <svg viewBox="0 0 16 16" width={size} height={size} fill="none">
+      <rect x="2" y="2.2" width="5" height="3.6" rx="1" fill="rgba(180, 142, 173, 0.2)" stroke="#c792ea" stroke-width="1.15" />
+      <rect x="9" y="10.2" width="5" height="3.6" rx="1" fill="rgba(130, 170, 255, 0.2)" stroke="#82aaff" stroke-width="1.15" />
+      <path d="M7 4h3.5v4.5M10.5 8.5 9 7m1.5 1.5L12 7" stroke="#c792ea" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {:else if fileKind === "pdf"}
+    <svg viewBox="0 0 16 16" width={size} height={size} fill="none">
+      <rect x="1.8" y="2.2" width="12.4" height="11.6" rx="2" fill="rgba(224, 108, 117, 0.18)" stroke="#e06c75" stroke-width="1.15" />
+      <text x="8" y="10.3" text-anchor="middle" fill="#f08a93" font-size="5.6" font-weight="700" font-family="system-ui, sans-serif">PDF</text>
     </svg>
   {:else if fileKind === "image"}
     <svg viewBox="0 0 16 16" width={size} height={size} fill="none">

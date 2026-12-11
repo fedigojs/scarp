@@ -70,6 +70,65 @@ const REGISTRY: Record<string, LanguageMeta> = {
     color: "#d18b62",
     extension: () => [html({ autoCloseTags: true })],
   },
+  svg: {
+    label: "SVG",
+    color: "#e6a23c",
+    extension: () => [html({ autoCloseTags: true })],
+  },
+  plantuml: {
+    label: "PlantUML",
+    color: "#b48ead",
+    lineComment: "'",
+    extension: () => [
+      StreamLanguage.define({
+        token(stream) {
+          if (stream.eatSpace()) return null;
+          if (stream.match(/^'.*/)) return "comment";
+          if (stream.match(/^\/'[\s\S]*?'\//)) return "comment";
+          if (stream.match(/^@(?:start|end)[a-zA-Z]+/)) return "keyword";
+          if (stream.match(/^![a-zA-Z_]+/)) return "meta";
+          if (stream.match(/^"([^"\\]|\\.)*"/)) return "string";
+          if (stream.match(/^(?:<-->|<->|<--|<--|-->|->|\.\.>|\.\.>|<\.\.|<-|--|\.\.)/)) return "operator";
+          if (
+            stream.match(
+              /^(?:title|header|footer|caption|legend|endlegend|skinparam|actor|participant|boundary|control|entity|database|collections|queue|node|cloud|package|folder|frame|component|rectangle|artifact|storage|card|agent|file|stack|usecase|class|interface|abstract|enum|struct|state|object|note|end\s+note|as|if|then|elseif|else|endif|while|endwhile|repeat|fork|again|end\s+fork|start|stop|detach|return|activate|deactivate|autonumber|group|alt|opt|loop|par|break|critical|end|box|left|right|top|bottom|of|over|across|hide|show|scale|newpage)\b/i
+            )
+          ) {
+            return "keyword";
+          }
+          if (stream.match(/^#[0-9a-fA-F]{3,8}\b/)) return "atom";
+          if (stream.match(/^\[[^\]]+\]/)) return "variableName";
+          if (stream.match(/^[A-Za-z_][A-Za-z0-9_]*/)) return "variableName";
+          stream.next();
+          return null;
+        },
+      }),
+    ],
+  },
+  mermaid: {
+    label: "Mermaid",
+    color: "#ff6b9d",
+    lineComment: "%%",
+    extension: () => [
+      StreamLanguage.define({
+        token(stream) {
+          if (stream.eatSpace()) return null;
+          if (stream.match(/^%%.*/)) return "comment";
+          if (stream.match(/^"([^"\\]|\\.)*"/)) return "string";
+          if (stream.match(/^(?:-->|==>|-.->|---|===|<-->)/)) return "operator";
+          if (
+            stream.match(
+              /^(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram|stateDiagram-v2|erDiagram|gantt|pie|mindmap|timeline|gitGraph|subgraph|end|participant|actor|Note|loop|alt|else|opt|par|and|rect|activate|deactivate|classDef|class|style|click|TB|TD|BT|RL|LR)\b/
+            )
+          ) {
+            return "keyword";
+          }
+          stream.next();
+          return null;
+        },
+      }),
+    ],
+  },
   css: {
     label: "CSS",
     color: "#6fb6ff",

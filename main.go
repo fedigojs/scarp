@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"scarp/internal/git"
 	"scarp/internal/history"
 	"scarp/internal/lsp"
+	"scarp/internal/preview"
 	"scarp/internal/profiler"
 	"scarp/internal/remote"
 	"scarp/internal/terminal"
@@ -68,6 +70,7 @@ func main() {
 	testRunnerService := testrunner.NewService()
 	debugService := debug.NewService()
 	profilerService := profiler.NewService()
+	previewService := preview.NewService(wsService)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -111,9 +114,20 @@ func main() {
 			application.NewService(testRunnerService),
 			application.NewService(debugService),
 			application.NewService(profilerService),
+			application.NewService(previewService),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: func() http.Handler {
+				staticHandler := application.AssetFileServerFS(assets)
+				mediaHandler := preview.MediaHandler(previewService)
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/__scarp_media__" {
+						mediaHandler.ServeHTTP(w, r)
+						return
+					}
+					staticHandler.ServeHTTP(w, r)
+				})
+			}(),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,

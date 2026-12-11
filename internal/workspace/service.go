@@ -21,7 +21,8 @@ const (
 	// EventFSChange is emitted whenever a watched file or directory changes on disk.
 	EventFSChange = "workspace:fs-change"
 
-	maxReadableFileSize = 10 * 1024 * 1024 // 10 MiB
+	maxReadableFileSize = 10 * 1024 * 1024  // 10 MiB for text files
+	maxMediaFileSize    = 100 * 1024 * 1024 // 100 MiB for images, PDFs, audio & video
 	defaultQuickLimit   = 5000
 	selfWriteGrace      = 350 * time.Millisecond
 )
@@ -387,6 +388,32 @@ func (s *Service) ListDir(workspaceRoot string, dirPath string, showHidden bool)
 	return result, nil
 }
 
+// HasOpenWorkspace reports whether the given absolute root is currently registered as an open workspace.
+func (s *Service) HasOpenWorkspace(root string) bool {
+	if root == "" {
+		return false
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	realAbs := abs
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		realAbs = r
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.openSet[abs] || s.openSet[realAbs] {
+		return true
+	}
+	for k := range s.openSet {
+		if rk, err := filepath.EvalSymlinks(k); err == nil && (rk == abs || rk == realAbs) {
+			return true
+		}
+	}
+	return false
+}
+
 // ReadFile reads a file within workspaceRoot (or active workspace if empty).
 func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent, error) {
 	root, err := s.resolveWorkspaceRoot(workspaceRoot)
@@ -405,6 +432,26 @@ func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent,
 	if fi.IsDir() {
 		return nil, errors.New("cannot read directory as file")
 	}
+
+	// Media files (images, PDFs, audio, video) are streamed directly via /__scarp_media__
+	// without loading large binaries into JSON/memory.
+	if isBinaryMediaExt(resolved) {
+		if fi.Size() > maxMediaFileSize {
+			return nil, fmt.Errorf("media file exceeds %.0f MiB limit", float64(maxMediaFileSize)/(1024*1024))
+		}
+		s.watchDir(filepath.Dir(resolved), root)
+		return &FileContent{
+			Path:     resolved,
+			RelPath:  relPathFrom(root, resolved),
+			Name:     filepath.Base(resolved),
+			Content:  "",
+			Size:     fi.Size(),
+			ModTime:  fi.ModTime().UnixMilli(),
+			IsBinary: true,
+			Language: DetectLanguage(resolved),
+		}, nil
+	}
+
 	if fi.Size() > maxReadableFileSize {
 		return nil, fmt.Errorf("file exceeds %.0f MiB limit", float64(maxReadableFileSize)/(1024*1024))
 	}
@@ -432,6 +479,18 @@ func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent,
 		IsBinary: isBin,
 		Language: DetectLanguage(resolved),
 	}, nil
+}
+
+func isBinaryMediaExt(filePath string) bool {
+	switch strings.ToLower(filepath.Ext(filePath)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".avif", ".tif", ".tiff",
+		".pdf",
+		".mp4", ".mov", ".webm", ".m4v", ".ogv",
+		".mp3", ".wav", ".ogg", ".m4a", ".flac":
+		return true
+	default:
+		return false
+	}
 }
 
 // WriteFile saves content to a file inside workspaceRoot (or active workspace if empty).
@@ -1102,8 +1161,14 @@ func DetectLanguage(filePath string) string {
 		return "svelte"
 	case ".html", ".htm":
 		return "html"
-	case ".xml", ".svg", ".plist":
+	case ".xml", ".plist":
 		return "xml"
+	case ".svg":
+		return "svg"
+	case ".puml", ".plantuml", ".pu", ".iuml", ".wsd":
+		return "plantuml"
+	case ".mmd", ".mermaid":
+		return "mermaid"
 	case ".css", ".scss", ".less":
 		return "css"
 	case ".json", ".jsonc":

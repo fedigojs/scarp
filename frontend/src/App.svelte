@@ -25,6 +25,9 @@
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
+  import DiagramPreview from "./lib/editor/DiagramPreview.svelte";
+  import MarkdownPreview from "./lib/editor/MarkdownPreview.svelte";
+  import MediaViewer from "./lib/editor/MediaViewer.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
   import type { DiagnosticsEvent, IndexProgressEvent } from "../bindings/scarp/internal/lsp/models";
   import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
@@ -36,6 +39,51 @@
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
   let gitChangesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
+
+  type PreviewMode = "code" | "split" | "preview";
+  let previewModeByTab = $state<Record<string, PreviewMode>>({});
+  let previewSplitRatio = $state(46); // % width for code pane in Split preview mode
+
+  function previewKindForLang(lang: string): "plantuml" | "mermaid" | "svg" | "markdown" | null {
+    if (lang === "plantuml" || lang === "mermaid" || lang === "svg" || lang === "markdown") {
+      return lang;
+    }
+    return null;
+  }
+
+  let activePreviewKind = $derived(
+    ide.activeTab && !ide.activeTab.isBinary ? previewKindForLang(ide.activeTab.language) : null
+  );
+
+  let activePreviewMode = $derived.by<PreviewMode>(() => {
+    if (!ide.activeTab || !activePreviewKind) return "code";
+    const saved = previewModeByTab[ide.activeTab.id];
+    if (saved) return saved;
+    if (activePreviewKind === "svg") return "preview";
+    return "split";
+  });
+
+  function setActivePreviewMode(mode: PreviewMode) {
+    if (!ide.activeTab) return;
+    previewModeByTab = { ...previewModeByTab, [ide.activeTab.id]: mode };
+  }
+
+  function startPreviewSplitResize(e: MouseEvent) {
+    e.preventDefault();
+    const wrap = (e.currentTarget as HTMLElement)?.parentElement;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const pct = ((ev.clientX - rect.left) / Math.max(rect.width, 1)) * 100;
+      previewSplitRatio = Math.max(20, Math.min(80, Math.round(pct)));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
 
   let unsubs: Array<() => void> = [];
 
@@ -631,37 +679,114 @@
             <DiffView activeDiff={ide.activeDiff} />
           {:else if ide.activeTab}
             {#if ide.activeTab.isBinary}
-              <div class="binary-notice">
-                <h3>Binary file</h3>
-                <p><code>{ide.activeTab.relPath}</code> ({(ide.activeTab.size / 1024).toFixed(1)} KB) cannot be displayed as text.</p>
-              </div>
+              <MediaViewer
+                workspaceRoot={ide.workspace?.root ?? ""}
+                filePath={ide.activeTab.id}
+                relPath={ide.activeTab.relPath}
+                size={ide.activeTab.size}
+                version={ide.activeTab.version}
+              />
             {:else}
-              <div class="editor-split-wrap">
-                <div class="editor-container">
-                  <CodeEditor
-                    bind:this={editorRef}
-                    tabId={ide.activeTab.id}
-                    content={ide.activeTab.content}
-                    language={ide.activeTab.language}
-                    version={ide.activeTab.version}
-                    docRev={ide.activeTab.docRev}
-                    blameLines={ide.activeTabBlame}
-                    blameEnabled={ide.blameEnabled}
-                    gutterHunks={ide.activeTabGutter}
-                    diagnostics={ide.activeTabDiagnostics}
-                    pendingJump={ide.pendingJump}
-                    onBlameClick={(hash) => void ide.jumpToCommit(hash)}
-                    onRevertGutterHunk={(patch) => void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
-                    onOpenFileDiff={() => void ide.openWorkingDiff(ide.activeTab!.relPath, false)}
-                    onFormat={() => void ide.formatActiveTab()}
-                    onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
-                    onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
-                    onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
-                    onChange={(id, next) => ide.updateTabContent(id, next)}
-                    onCursorChange={(info) => (cursor = info)}
-                    onSave={() => void ide.saveActiveTab()}
-                  />
+              {#if activePreviewKind}
+                <div class="preview-mode-bar">
+                  <span class="pm-label">
+                    {activePreviewKind === "plantuml"
+                      ? "PlantUML Diagram"
+                      : activePreviewKind === "mermaid"
+                        ? "Mermaid Diagram"
+                        : activePreviewKind === "svg"
+                          ? "SVG Vector"
+                          : "Markdown Document"}
+                  </span>
+                  <div class="pm-seg" role="tablist" aria-label="Editor and preview layout">
+                    <button
+                      type="button"
+                      class="pm-btn"
+                      class:active={activePreviewMode === "code"}
+                      onclick={() => setActivePreviewMode("code")}
+                    >
+                      Code
+                    </button>
+                    <button
+                      type="button"
+                      class="pm-btn"
+                      class:active={activePreviewMode === "split"}
+                      onclick={() => setActivePreviewMode("split")}
+                    >
+                      Split
+                    </button>
+                    <button
+                      type="button"
+                      class="pm-btn"
+                      class:active={activePreviewMode === "preview"}
+                      onclick={() => setActivePreviewMode("preview")}
+                    >
+                      Preview
+                    </button>
+                  </div>
                 </div>
+              {/if}
+
+              <div class="editor-split-wrap">
+                {#if !activePreviewKind || activePreviewMode !== "preview"}
+                  <div
+                    class="editor-container"
+                    style:flex={activePreviewKind && activePreviewMode === "split" ? `0 0 ${previewSplitRatio}%` : "1"}
+                  >
+                    <CodeEditor
+                      bind:this={editorRef}
+                      tabId={ide.activeTab.id}
+                      content={ide.activeTab.content}
+                      language={ide.activeTab.language}
+                      version={ide.activeTab.version}
+                      docRev={ide.activeTab.docRev}
+                      blameLines={ide.activeTabBlame}
+                      blameEnabled={ide.blameEnabled}
+                      gutterHunks={ide.activeTabGutter}
+                      diagnostics={ide.activeTabDiagnostics}
+                      pendingJump={ide.pendingJump}
+                      onBlameClick={(hash) => void ide.jumpToCommit(hash)}
+                      onRevertGutterHunk={(patch) => void ide.revertGutterHunk(ide.activeTab!.relPath, patch)}
+                      onOpenFileDiff={() => void ide.openWorkingDiff(ide.activeTab!.relPath, false)}
+                      onFormat={() => void ide.formatActiveTab()}
+                      onLSPComplete={(fp, lang, l, c) => ide.lspComplete(fp, lang, l, c)}
+                      onLSPHover={(fp, lang, l, c) => ide.lspHover(fp, lang, l, c)}
+                      onLSPDefinition={(fp, lang, l, c) => void ide.lspGotoDefinition(fp, lang, l, c)}
+                      onChange={(id, next) => ide.updateTabContent(id, next)}
+                      onCursorChange={(info) => (cursor = info)}
+                      onSave={() => void ide.saveActiveTab()}
+                    />
+                  </div>
+                {/if}
+
+                {#if activePreviewKind && activePreviewMode === "split"}
+                  <button
+                    type="button"
+                    class="v-resizer"
+                    aria-label="Resize code and preview split"
+                    onmousedown={startPreviewSplitResize}
+                  ></button>
+                {/if}
+
+                {#if activePreviewKind && activePreviewMode !== "code"}
+                  <div class="preview-pane">
+                    {#if activePreviewKind === "markdown"}
+                      <MarkdownPreview
+                        workspaceRoot={ide.workspace?.root ?? ""}
+                        filePath={ide.activeTab.id}
+                        relPath={ide.activeTab.relPath}
+                        source={ide.activeTab.content}
+                      />
+                    {:else}
+                      <DiagramPreview
+                        workspaceRoot={ide.workspace?.root ?? ""}
+                        filePath={ide.activeTab.id}
+                        language={activePreviewKind}
+                        source={ide.activeTab.content}
+                      />
+                    {/if}
+                  </div>
+                {/if}
 
                 {#if ide.splitTab && !ide.splitTab.isBinary}
                   {@const sp = ide.splitTab}
@@ -912,29 +1037,56 @@
     overflow: hidden;
   }
 
-  .binary-notice {
-    flex: 1;
+  .preview-mode-bar {
+    height: 26px;
+    padding: 0 10px;
     display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
+    justify-content: space-between;
+    background: var(--bg-bar);
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .pm-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .pm-seg {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-editor);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 1px;
+    gap: 1px;
+  }
+
+  .pm-btn {
+    height: 18px;
+    padding: 0 9px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    font-weight: 500;
     color: var(--text-secondary);
+    cursor: pointer;
   }
 
-  .binary-notice h3 {
-    margin: 0;
+  .pm-btn:hover {
     color: var(--text-primary);
-    font-size: 14px;
   }
 
-  .binary-notice p {
-    margin: 0;
-    font-size: 12px;
-  }
-
-  .binary-notice code {
-    font-family: var(--font-mono);
+  .pm-btn.active {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
     color: var(--accent-text);
+  }
+
+  .preview-pane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
   }
 </style>

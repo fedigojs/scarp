@@ -97,6 +97,13 @@ export function GetWorkspaces(): $CancellablePromise<$models.WorkspacesSnapshot 
 }
 
 /**
+ * HasOpenWorkspace reports whether the given absolute root is currently registered as an open workspace.
+ */
+export function HasOpenWorkspace(root: string): $CancellablePromise<boolean> {
+    return $Call.ByID(1340344110, root);
+}
+
+/**
  * ListAllFiles walks workspaceRoot recursively for Quick Open (Cmd+P).
  */
 export function ListAllFiles(workspaceRoot: string, limit: number): $CancellablePromise<$models.QuickOpenEntry[] | null> {
