@@ -34,6 +34,26 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:package"
 
+  dmg:
+    summary: Builds a styled macOS drag-to-Applications installer (bin/Scarp.dmg)
+    platforms: [darwin]
+    deps:
+      - task: package
+    cmds:
+      - rm -rf "{{.BIN_DIR}}/dmg-stage" "{{.BIN_DIR}}/Scarp.dmg"
+      - mkdir -p "{{.BIN_DIR}}/dmg-stage"
+      - ditto "{{.BIN_DIR}}/{{.APP_NAME}}.app" "{{.BIN_DIR}}/dmg-stage/Scarp.app"
+      - >-
+        wails3 tool package --format dmg --name Scarp --out "{{.BIN_DIR}}/dmg-stage"
+        --background build/darwin/dmg-background.png
+        --volume-icon build/darwin/icons.icns
+        --file-icon build/darwin/dmg-file-icon.icns
+        --window-width 540
+        --window-height 380
+      - mv "{{.BIN_DIR}}/dmg-stage/Scarp.dmg" "{{.BIN_DIR}}/Scarp.dmg"
+      - rm -rf "{{.BIN_DIR}}/dmg-stage"
+      - echo "Created macOS installer at {{.BIN_DIR}}/Scarp.dmg"
+
   install:
     summary: Builds Scarp.app, installs it to /Applications/Scarp.app, and installs the `scarp` CLI (~/.local/bin/scarp)
     platforms: [darwin]

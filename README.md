@@ -146,7 +146,41 @@ scarp/
 
 ---
 
-## Getting Started
+## Installation
+
+### Option 1: Install on macOS via `.dmg` Installer (Recommended)
+
+1. Download the latest macOS installer from **[GitHub Releases](https://github.com/fedigojs/scarp/releases/latest)**:
+   - **Apple Silicon (M1 / M2 / M3 / M4):** `Scarp-darwin-arm64.dmg`
+   - **Intel Mac:** `Scarp-darwin-amd64.dmg`
+2. Double-click the downloaded `.dmg` file to open the installer window.
+3. **Drag `Scarp` onto the `Applications` folder** inside the window.
+4. **First-time launch (unsigned open-source build):** because Scarp is not yet notarized with a paid Apple Developer certificate, macOS Gatekeeper may warn on the very first launch. Clear the quarantine flag once in Terminal:
+   ```bash
+   xattr -cr /Applications/Scarp.app
+   ```
+5. Open **Scarp** from `/Applications` or Spotlight (`⌘Space → Scarp`).
+   - All **future updates** arrive automatically inside Scarp via one-click **`Update & Restart`** (with SHA-256 verification and automatic quarantine cleanup).
+6. *(Optional)* Add the `scarp` CLI command to open any project from your terminal (`scarp .`):
+   ```bash
+   mkdir -p ~/.local/bin
+   cat > ~/.local/bin/scarp <<'EOF'
+   #!/usr/bin/env bash
+   set -euo pipefail
+   if [[ $# -eq 0 ]]; then
+     open -a /Applications/Scarp.app
+   else
+     TARGET="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+     [[ -d "$1" ]] && TARGET="$(cd "$1" && pwd)"
+     open -na /Applications/Scarp.app --args "$TARGET"
+   fi
+   EOF
+   chmod +x ~/.local/bin/scarp
+   ```
+
+---
+
+## Building from Source
 
 ### Prerequisites
 
@@ -170,20 +204,19 @@ task dev
 
 `task dev` starts Vite HMR alongside Go live rebuilds and opens Scarp in the current directory (override with `DIR=/path/to/project task dev`).
 
-### Build & Install on macOS
+### Build & Install on macOS (App, CLI & `.dmg` Installer)
 
 ```bash
-task install
+task install    # Builds & installs /Applications/Scarp.app + ~/.local/bin/scarp CLI
+task dmg        # Builds a distributable drag-to-Applications installer at bin/Scarp.dmg
 ```
 
-This builds a production binary, bundles and ad-hoc signs **`/Applications/Scarp.app`**, and installs the **`scarp`** CLI launcher at `~/.local/bin/scarp` so you can open any repository from your terminal:
+Once installed, open any repository from your terminal:
 
 ```bash
 scarp .
 scarp /path/to/project
 ```
-
-> **macOS Gatekeeper note:** Pre-built unsigned `.app` bundles may show a Gatekeeper warning on macOS. Run `xattr -cr /Applications/Scarp.app` once, or build locally from source with `task install`.
 
 ### Build for Linux / Windows
 
@@ -200,7 +233,7 @@ go test -race -count=1 ./internal/...
 npm --prefix frontend run check
 ```
 
-### Publishing a Release (Auto-Update)
+### Publishing a Release (Auto-Update & `.dmg` Installers)
 
 Installed copies of Scarp automatically check GitHub Releases for newer versions and offer one-click **Update & Restart** (with SHA-256 checksum verification):
 
@@ -208,7 +241,10 @@ Installed copies of Scarp automatically check GitHub Releases for newer versions
 task release V=1.0.1    # or: task release:patch / task release:minor
 ```
 
-This runs all tests, bumps `VERSION` and `Info.plist`, tags `v1.0.1`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS `arm64` & `amd64` bundles and publishes the release.
+This runs all tests, bumps `VERSION` and `Info.plist`, tags `v1.0.1`, and pushes to GitHub where `.github/workflows/release.yml` automatically builds:
+- `Scarp-darwin-arm64.dmg` & `Scarp-darwin-amd64.dmg` (styled drag-to-Applications macOS installers)
+- `Scarp-darwin-arm64.zip` & `Scarp-darwin-amd64.zip` (in-app auto-updater archives)
+- `checksums.txt` (SHA-256 checksums for every artifact)
 
 ---
 

@@ -69,13 +69,27 @@ jobs:
           codesign --verify --deep --strict bin/Scarp.app
 
           mkdir -p dist
+          # 1. Zip archive used by Scarp's built-in one-click Update & Restart auto-updater
           ditto -c -k --sequesterRsrc --keepParent bin/Scarp.app "dist/Scarp-darwin-${{ matrix.arch }}.zip"
+          # 2. Styled macOS drag-to-Applications .dmg installer for first-time installation
+          wails3 tool package \
+            --format dmg \
+            --name Scarp \
+            --out bin \
+            --background build/darwin/dmg-background.png \
+            --volume-icon build/darwin/icons.icns \
+            --file-icon build/darwin/dmg-file-icon.icns \
+            --window-width 540 \
+            --window-height 380
+          mv bin/Scarp.dmg "dist/Scarp-darwin-${{ matrix.arch }}.dmg"
 
-      - name: Upload artifact
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: scarp-darwin-${{ matrix.arch }}
-          path: dist/Scarp-darwin-${{ matrix.arch }}.zip
+          path: |
+            dist/Scarp-darwin-${{ matrix.arch }}.dmg
+            dist/Scarp-darwin-${{ matrix.arch }}.zip
 
   publish:
     name: Publish GitHub Release
@@ -90,7 +104,7 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: artifacts
         run: |
-          sha256sum Scarp-darwin-*.zip > checksums.txt
+          sha256sum Scarp-darwin-*.dmg Scarp-darwin-*.zip > checksums.txt
           cat checksums.txt
 
       - name: Create GitHub Release
@@ -99,6 +113,8 @@ jobs:
           name: Scarp ${{ github.ref_name }}
           generate_release_notes: true
           files: |
+            artifacts/Scarp-darwin-arm64.dmg
+            artifacts/Scarp-darwin-amd64.dmg
             artifacts/Scarp-darwin-arm64.zip
             artifacts/Scarp-darwin-amd64.zip
             artifacts/checksums.txt
