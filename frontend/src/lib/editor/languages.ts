@@ -16,6 +16,7 @@ import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { nginx } from "@codemirror/legacy-modes/mode/nginx";
 import { properties } from "@codemirror/legacy-modes/mode/properties";
 import { diff } from "@codemirror/legacy-modes/mode/diff";
+import { httpLanguage } from "./httpLanguage";
 
 export interface LanguageMeta {
   label: string;
@@ -209,6 +210,12 @@ const REGISTRY: Record<string, LanguageMeta> = {
     color: "#8ab4f8",
     extension: () => [StreamLanguage.define(diff)],
   },
+  http: {
+    label: "HTTP Request",
+    color: "#e8a33d",
+    lineComment: "#",
+    extension: () => [httpLanguage],
+  },
   plaintext: {
     label: "Plain Text",
     color: "#768199",
@@ -238,6 +245,7 @@ export function getFileBadgeColor(fileName: string): string {
   if (lower.endsWith(".md")) return "#9aa6c1";
   if (lower.endsWith(".yml") || lower.endsWith(".yaml")) return "#c888d9";
   if (lower.endsWith(".sql")) return "#5ec4d4";
+  if (lower.endsWith(".http") || lower.endsWith(".rest")) return "#e8a33d";
   if (lower.endsWith(".sh") || lower.endsWith(".bash") || lower.endsWith(".zsh")) return "#7cc88a";
   if (lower === "dockerfile" || lower.startsWith("dockerfile.")) return "#4da6ff";
   if (lower.endsWith(".toml")) return "#b38be0";

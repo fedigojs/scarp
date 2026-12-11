@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { ide, type BottomTab } from "./lib/state/ide.svelte";
   import { SIDE_PANE_TOOL, type ToolWindowId } from "./lib/state/toolWindows";
@@ -33,6 +33,7 @@
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
   import DiagramPreview from "./lib/editor/DiagramPreview.svelte";
   import MarkdownPreview from "./lib/editor/MarkdownPreview.svelte";
+  import HttpClientPanel from "./lib/editor/HttpClientPanel.svelte";
   import MediaViewer from "./lib/editor/MediaViewer.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
   import type { DiagnosticsEvent, IndexProgressEvent } from "../bindings/scarp/internal/lsp/models";
@@ -50,8 +51,8 @@
   let previewModeByTab = $state<Record<string, PreviewMode>>({});
   let previewSplitRatio = $state(46); // % width for code pane in Split preview mode
 
-  function previewKindForLang(lang: string): "plantuml" | "mermaid" | "svg" | "markdown" | null {
-    if (lang === "plantuml" || lang === "mermaid" || lang === "svg" || lang === "markdown") {
+  function previewKindForLang(lang: string): "plantuml" | "mermaid" | "svg" | "markdown" | "http" | null {
+    if (lang === "plantuml" || lang === "mermaid" || lang === "svg" || lang === "markdown" || lang === "http") {
       return lang;
     }
     return null;
@@ -67,6 +68,17 @@
     if (saved) return saved;
     if (activePreviewKind === "svg") return "preview";
     return "split";
+  });
+
+  // Sending from an .http file (gutter ▶ / ⌘↵) needs the HTTP Client pane to be visible.
+  let handledHttpSend = 0;
+  $effect(() => {
+    const req = ide.httpSendRequest;
+    if (!req || req.nonce === handledHttpSend) return;
+    handledHttpSend = req.nonce;
+    untrack(() => {
+      if (ide.activeTab?.id === req.tabId && activePreviewMode === "code") setActivePreviewMode("split");
+    });
   });
 
   function setActivePreviewMode(mode: PreviewMode) {
@@ -727,7 +739,9 @@
                         ? "Mermaid Diagram"
                         : activePreviewKind === "svg"
                           ? "SVG Vector"
-                          : "Markdown Document"}
+                          : activePreviewKind === "http"
+                            ? "HTTP Requests"
+                            : "Markdown Document"}
                   </span>
                   <div class="pm-seg" role="tablist" aria-label="Editor and preview layout">
                     <button
@@ -801,7 +815,14 @@
 
                 {#if activePreviewKind && activePreviewMode !== "code"}
                   <div class="preview-pane">
-                    {#if activePreviewKind === "markdown"}
+                    {#if activePreviewKind === "http"}
+                      <HttpClientPanel
+                        workspaceRoot={ide.activeProject?.info.root ?? ide.workspace?.root ?? ""}
+                        filePath={ide.activeTab.id}
+                        tabId={ide.activeTab.id}
+                        source={ide.activeTab.content}
+                      />
+                    {:else if activePreviewKind === "markdown"}
                       <MarkdownPreview
                         workspaceRoot={ide.workspace?.root ?? ""}
                         filePath={ide.activeTab.id}

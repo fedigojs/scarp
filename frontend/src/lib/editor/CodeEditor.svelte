@@ -875,6 +875,59 @@
     }, { hoverTime: 100 });
   }
 
+  // .http files: ▶ in the gutter next to each request line, ⌘↵ sends the request at the cursor.
+  const HTTP_REQUEST_LINE = /^\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s+\S/;
+
+  class HttpSendMarker extends GutterMarker {
+    forTabId: string;
+    line: number;
+    constructor(forTabId: string, line: number) {
+      super();
+      this.forTabId = forTabId;
+      this.line = line;
+    }
+    eq(other: HttpSendMarker) {
+      return other.line === this.line && other.forTabId === this.forTabId;
+    }
+    toDOM() {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cm-scarp-run-btn";
+      btn.textContent = "▶";
+      btn.title = "Send request (⌘↵)";
+      btn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ide.requestHttpSend(this.forTabId, this.line);
+      };
+      return btn;
+    }
+  }
+
+  function buildHttpExtension(forTabId: string): Extension {
+    return [
+      gutter({
+        class: "cm-scarp-run-gutter",
+        lineMarker(v, line) {
+          const ln = v.state.doc.lineAt(line.from);
+          return HTTP_REQUEST_LINE.test(ln.text) ? new HttpSendMarker(forTabId, ln.number) : null;
+        },
+        lineMarkerChange: (update) => update.docChanged,
+      }),
+      Prec.high(
+        keymap.of([
+          {
+            key: "Mod-Enter",
+            run(v) {
+              ide.requestHttpSend(forTabId, v.state.doc.lineAt(v.state.selection.main.head).number);
+              return true;
+            },
+          },
+        ])
+      ),
+    ];
+  }
+
   function createEditorState(doc: string, lang: string, forTabId: string): EditorState {
     return EditorState.create({
       doc,
@@ -890,6 +943,7 @@
             ide.debugPausedLoc?.file === forTabId ? ide.debugPausedLoc.line : null
           )
         ),
+        lang === "http" ? buildHttpExtension(forTabId) : [],
         foldGutter(),
         vcsGutterCompartment.of(buildVCSGutterExtension(gutterHunks)),
         indentGuidesExtension(),

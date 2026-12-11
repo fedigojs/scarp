@@ -320,6 +320,7 @@ function inferLanguageFromName(fileName: string): string {
   if (lower.endsWith(".toml")) return "toml";
   if (lower.endsWith(".sh") || lower.endsWith(".bash") || lower.endsWith(".zsh")) return "shell";
   if (lower.endsWith(".diff") || lower.endsWith(".patch")) return "diff";
+  if (lower.endsWith(".http") || lower.endsWith(".rest")) return "http";
   return "plaintext";
 }
 
@@ -674,6 +675,8 @@ class IDEStore {
 
   // Navigation jump trigger for CodeEditor
   pendingJump = $state<EditorJump | null>(null);
+  /** Set by the .http editor (gutter ▶ / ⌘↵); the HTTP Client panel sends the request at that line. */
+  httpSendRequest = $state<{ tabId: string; line: number; nonce: number } | null>(null);
   private jumpSeq = 1;
 
   gitBusy = $state<boolean>(false);
@@ -3128,6 +3131,10 @@ class IDEStore {
     const byCommit = this.ciStatus?.byCommit;
     if (!byCommit || !hash) return null;
     return byCommit[hash] ?? null;
+  }
+
+  requestHttpSend(tabId: string, line: number) {
+    this.httpSendRequest = { tabId, line, nonce: Date.now() + Math.random() };
   }
 
   async openExternalURL(url: string) {

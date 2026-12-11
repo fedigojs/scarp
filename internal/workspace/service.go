@@ -1199,6 +1199,8 @@ func DetectLanguage(filePath string) string {
 		return "properties"
 	case ".diff", ".patch":
 		return "diff"
+	case ".http", ".rest":
+		return "http"
 	default:
 		return "plaintext"
 	}

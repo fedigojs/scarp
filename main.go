@@ -12,6 +12,7 @@ import (
 	"scarp/internal/diag"
 	"scarp/internal/git"
 	"scarp/internal/history"
+	"scarp/internal/httpclient"
 	"scarp/internal/lsp"
 	"scarp/internal/preview"
 	"scarp/internal/profiler"
@@ -77,6 +78,7 @@ func main() {
 	previewService := preview.NewService(wsService)
 	trustService := trust.Shared()
 	runConfigService := runconfig.NewService()
+	httpClientService := httpclient.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -123,6 +125,7 @@ func main() {
 			application.NewService(previewService),
 			application.NewService(trustService),
 			application.NewService(runConfigService),
+			application.NewService(httpClientService),
 		},
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {
