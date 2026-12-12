@@ -65,8 +65,6 @@
   let openUnversioned = $state(true);
   let collapsedDirs = $state<Record<string, boolean>>({});
 
-  let confirmDiscardPath = $state<string | null>(null);
-  let confirmRollbackAll = $state(false);
   let stashPromptOpen = $state(false);
   let stashMsg = $state("");
 
@@ -159,11 +157,6 @@
   }
 
   async function rollbackAllTracked() {
-    if (!confirmRollbackAll) {
-      confirmRollbackAll = true;
-      return;
-    }
-    confirmRollbackAll = false;
     const paths = trackedChanges.map((c) => c.path);
     if (paths.length > 0) {
       await ide.discardFiles(paths);
@@ -204,9 +197,6 @@
     onkeydown={(e) => {
       if (e.key === "Enter") void ide.openWorkingDiff(ch.path, staged);
     }}
-    onmouseleave={() => {
-      if (confirmDiscardPath === ch.path) confirmDiscardPath = null;
-    }}
   >
     <input
       type="checkbox"
@@ -231,21 +221,13 @@
         <button
           type="button"
           class="ract"
-          class:danger={confirmDiscardPath === ch.path}
-          title={confirmDiscardPath === ch.path
-            ? "Click again to rollback/discard file"
-            : "Rollback / Discard file"}
+          title="Rollback / Discard file"
           onclick={(e) => {
             e.stopPropagation();
-            if (confirmDiscardPath !== ch.path) {
-              confirmDiscardPath = ch.path;
-              return;
-            }
-            confirmDiscardPath = null;
             void ide.discardFiles([ch.path]);
           }}
         >
-          {confirmDiscardPath === ch.path ? "✓" : "↺"}
+          ↺
         </button>
       </div>
     {/if}
@@ -516,14 +498,10 @@
               <button
                 type="button"
                 class="gact"
-                class:danger={confirmRollbackAll}
                 onclick={() => void rollbackAllTracked()}
-                onmouseleave={() => (confirmRollbackAll = false)}
-                title={confirmRollbackAll
-                  ? "Click again to rollback all tracked changes"
-                  : "Rollback all tracked changes"}
+                title="Rollback all tracked changes"
               >
-                {confirmRollbackAll ? "Confirm Rollback" : "Rollback"}
+                Rollback
               </button>
               <button
                 type="button"
@@ -904,11 +882,6 @@
     background: var(--accent-soft);
   }
 
-  .gact.danger {
-    color: var(--red);
-    background: color-mix(in srgb, var(--red) 16%, transparent);
-  }
-
   .dir-row {
     height: 25px;
     padding: 0 8px 0 22px;
@@ -1010,11 +983,6 @@
   .ract:hover {
     background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-primary);
-  }
-
-  .ract.danger {
-    background: color-mix(in srgb, var(--red) 22%, transparent);
-    color: var(--red);
   }
 
   .fcode {

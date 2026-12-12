@@ -40,7 +40,7 @@
       { divider: true },
       {
         label: "Reset Tool Window Layout & Button Order",
-        action: () => ide.resetToolWindowLayout(),
+        action: () => void ide.resetToolWindowLayout(),
       },
     ];
   });

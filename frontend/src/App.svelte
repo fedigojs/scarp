@@ -26,6 +26,7 @@
   import TrustPromptModal from "./lib/components/TrustPromptModal.svelte";
   import GitAccountPromptModal from "./lib/components/GitAccountPromptModal.svelte";
   import StopProcessesModal from "./lib/components/StopProcessesModal.svelte";
+  import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import RunConfigsModal from "./lib/components/RunConfigsModal.svelte";
   import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
   import NavOverlay from "./lib/components/NavOverlay.svelte";
@@ -983,6 +984,7 @@
   <NavOverlay />
   <NotificationCenter />
   <HoverTip />
+  <ConfirmDialog />
 </div>
 
 <style>

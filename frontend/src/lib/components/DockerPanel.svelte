@@ -12,7 +12,6 @@
   let collapsedStacks = $state<Record<string, boolean>>({});
   let selection = $state<Selection>({ kind: "images" });
   let detailTab = $state<DetailTab>("logs");
-  let confirmRemove = $state<string | null>(null);
   let logEl: HTMLDivElement | undefined = $state();
   let leftWidth = $state(275);
   let lastSyncedProjectRoot = "";
@@ -149,7 +148,6 @@
   function selectContainer(name: string) {
     selection = { kind: "container", name };
     detailFilter = "";
-    confirmRemove = null;
     if (detailTab === "logs") {
       void ide.streamDockerLogsInline(name, 250);
     } else {
@@ -189,15 +187,6 @@
     if (s === "running") return "running";
     if (s === "paused" || s === "restarting") return "paused";
     return "stopped";
-  }
-
-  function handleConfirmRemove(key: string, fn: () => void) {
-    if (confirmRemove === key) {
-      confirmRemove = null;
-      fn();
-    } else {
-      confirmRemove = key;
-    }
   }
 
   function startColResize(e: MouseEvent) {
@@ -417,10 +406,9 @@
           <button
             type="button"
             class="mini-btn danger"
-            onclick={() =>
-              handleConfirmRemove(`c:${c.id}`, () => void ide.dockerContainerAction(c.name, "rm"))}
+            onclick={() => void ide.dockerContainerAction(c.name, "rm")}
           >
-            {confirmRemove === `c:${c.id}` ? "Sure?" : "Remove"}
+            Remove
           </button>
         </div>
       </div>
@@ -615,12 +603,9 @@
                       type="button"
                       class="mini-btn danger"
                       onclick={() =>
-                        handleConfirmRemove(
-                          `im:${im.id}`,
-                          () => void ide.removeDockerImage(im.id, false),
-                        )}
+                        void ide.removeDockerImage(im.id, false, `${im.repository}:${im.tag}`)}
                     >
-                      {confirmRemove === `im:${im.id}` ? "Sure?" : "Remove"}
+                      Remove
                     </button>
                   </td>
                 </tr>
@@ -657,13 +642,9 @@
                     <button
                       type="button"
                       class="mini-btn danger"
-                      onclick={() =>
-                        handleConfirmRemove(
-                          `vol:${v.name}`,
-                          () => void ide.removeDockerVolume(v.name),
-                        )}
+                      onclick={() => void ide.removeDockerVolume(v.name)}
                     >
-                      {confirmRemove === `vol:${v.name}` ? "Sure?" : "Remove"}
+                      Remove
                     </button>
                   </td>
                 </tr>

@@ -19,7 +19,6 @@
   let savingHost = $state(false);
 
   let ctxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
-  let confirmDeleteFile = $state<string | null>(null);
 
   let pathInput = $state("~");
   let creatingKind = $state<"file" | "dir" | null>(null);
@@ -597,17 +596,10 @@
                   <button
                     type="button"
                     class="row-btn danger"
-                    title={confirmDeleteFile === entry.path ? "Click again to delete" : "Delete"}
-                    onclick={() => {
-                      if (confirmDeleteFile === entry.path) {
-                        confirmDeleteFile = null;
-                        void ide.deleteRemoteEntry(ide.activeRemoteHost!, entry.path);
-                      } else {
-                        confirmDeleteFile = entry.path;
-                      }
-                    }}
+                    title="Delete"
+                    onclick={() => void ide.deleteRemoteEntry(ide.activeRemoteHost!, entry.path)}
                   >
-                    {confirmDeleteFile === entry.path ? "!" : "×"}
+                    ×
                   </button>
                 </div>
               </div>

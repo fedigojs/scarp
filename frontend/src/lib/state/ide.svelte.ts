@@ -3,6 +3,7 @@ import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
+import { confirmDelete, plural } from "./confirm.svelte";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
@@ -564,7 +565,15 @@ class IDEStore {
     void this.saveSettings({ toolWindowLayout: next });
   }
 
-  resetToolWindowLayout() {
+  async resetToolWindowLayout() {
+    if (
+      !(await confirmDelete({
+        title: "Reset Tool Window Layout",
+        message: "Put every tool window and toolbar button back in its default place?",
+        confirmLabel: "Reset",
+      }))
+    )
+      return;
     this.toolLayout = normalizeToolLayout(DEFAULT_TOOL_LAYOUT);
     this.reconcilePanes();
     void this.saveSettings({ toolWindowLayout: this.toolLayout, toolbarOrders: {} });
@@ -1145,7 +1154,16 @@ class IDEStore {
     }
   }
 
-  clearNotifications() {
+  async clearNotifications() {
+    if (this.notifications.length === 0) return;
+    if (
+      !(await confirmDelete({
+        title: "Clear Notifications",
+        message: `Remove all ${plural(this.notifications.length, "notification")}?`,
+        confirmLabel: "Clear",
+      }))
+    )
+      return;
     for (const t of this.balloonTimers.values()) clearTimeout(t);
     this.balloonTimers.clear();
     this.notifications = [];
@@ -1450,6 +1468,14 @@ class IDEStore {
   }
 
   async resetSettings() {
+    if (
+      !(await confirmDelete({
+        title: "Reset Settings",
+        message: "Reset all settings to their defaults? Your current settings will be lost.",
+        confirmLabel: "Reset",
+      }))
+    )
+      return;
     try {
       const saved = await WorkspaceService.ResetSettings();
       if (saved) {
@@ -2844,9 +2870,25 @@ class IDEStore {
     }
   }
 
-  async deleteEntry(targetPath: string) {
+  async deleteEntry(targetPath: string, isDir = false) {
     const project = this.activeProject;
     if (!project) return;
+    {
+      const root = project.info.root;
+      const rel = targetPath.startsWith(root + "/")
+        ? targetPath.slice(root.length + 1)
+        : targetPath;
+      const where = project.remoteHost ? ` on ${project.remoteHost}` : "";
+      const ok = await confirmDelete({
+        title: isDir ? "Delete Folder" : "Delete File",
+        message: isDir
+          ? `Delete the folder${where} with everything inside it?`
+          : `Delete the file${where}?`,
+        items: [rel],
+        detail: "Files are removed permanently, not moved to the Trash.",
+      });
+      if (!ok) return;
+    }
     if (project.remoteHost && project.remoteRoot) {
       try {
         await RemoteService.DeleteRemoteEntry(
@@ -3264,6 +3306,16 @@ class IDEStore {
   async restoreLocalSnapshot(relPath: string, snapshotId: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Revert to Local History",
+        message: "Replace the current content of this file with the selected snapshot?",
+        items: [relPath],
+        detail: "The current content is saved to Local History first.",
+        confirmLabel: "Revert",
+      }))
+    )
+      return;
     try {
       await HistoryService.RestoreSnapshot(project.info.root, relPath, snapshotId);
       const abs = `${project.info.root}/${relPath}`;
@@ -3863,6 +3915,14 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const state = project.gitStatus?.state || "operation";
+    if (
+      !(await confirmDelete({
+        title: `Abort ${state[0].toUpperCase()}${state.slice(1)}`,
+        message: `Abort the ${state} in progress? Conflict resolutions and changes made during it are discarded.`,
+        confirmLabel: "Abort",
+      }))
+    )
+      return;
     this.gitBusy = true;
     try {
       const msg = await this.runBackgroundTask(
@@ -4024,6 +4084,22 @@ class IDEStore {
   async resetBranch(hash: string, mode: "soft" | "mixed" | "hard") {
     const project = this.activeProject;
     if (!project) return;
+    {
+      const target = /^[0-9a-f]{40}$/i.test(hash) ? hash.slice(0, 7) : hash;
+      const branch = project.gitStatus?.branch || "the current branch";
+      const ok = await confirmDelete({
+        title: `Reset ${branch} (${mode[0].toUpperCase()}${mode.slice(1)})`,
+        message:
+          mode === "hard"
+            ? `Move ${branch} to ${target} and discard all uncommitted changes and every commit after it?`
+            : mode === "mixed"
+              ? `Move ${branch} to ${target}? Commits after it are removed from the branch; their changes stay in the working tree, unstaged.`
+              : `Move ${branch} to ${target}? Commits after it are removed from the branch; their changes stay staged.`,
+        detail: "Removed commits can be found in the Reflog for a while.",
+        confirmLabel: mode === "hard" ? "Reset Hard" : "Reset",
+      });
+      if (!ok) return;
+    }
     const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
@@ -4199,6 +4275,15 @@ class IDEStore {
   async revertGutterHunk(relPath: string, patch: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Revert Hunk",
+        message: "Discard this change and restore the committed lines?",
+        items: [relPath],
+        confirmLabel: "Revert",
+      }))
+    )
+      return;
     try {
       await GitService.RevertGutterHunk(project.info.root, patch);
       const abs = `${project.info.root}/${relPath}`;
@@ -4328,6 +4413,15 @@ class IDEStore {
   async discardFiles(paths: string[]) {
     const project = this.activeProject;
     if (!project || paths.length === 0) return;
+    if (
+      !(await confirmDelete({
+        title: "Rollback Changes",
+        message: `Discard local changes in ${plural(paths.length, "file")}? New files are deleted, modified files go back to their committed state.`,
+        items: paths,
+        confirmLabel: "Rollback",
+      }))
+    )
+      return;
     try {
       if (project.remoteHost && project.remoteRoot) {
         await RemoteService.RemoteGitDiscard(project.remoteHost, project.remoteRoot, paths);
@@ -4373,6 +4467,16 @@ class IDEStore {
   async discardHunk(patch: string) {
     const project = this.activeProject;
     if (!project) return;
+    {
+      const m = /^\+\+\+ b\/(.+)$/m.exec(patch) ?? /^--- a\/(.+)$/m.exec(patch);
+      const ok = await confirmDelete({
+        title: "Revert Hunk",
+        message: "Discard this change and restore the committed lines?",
+        items: m ? [m[1]] : undefined,
+        confirmLabel: "Revert",
+      });
+      if (!ok) return;
+    }
     try {
       await GitService.DiscardHunk(project.info.root, patch);
       await this.refreshGitStatusFor(project);
@@ -4601,6 +4705,16 @@ class IDEStore {
   async dropCommit(hash: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Drop Commit",
+        message:
+          "Remove this commit from the branch history? Later commits are rebased on top of its parent.",
+        items: [hash.slice(0, 7)],
+        confirmLabel: "Drop",
+      }))
+    )
+      return;
     const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
@@ -4701,6 +4815,15 @@ class IDEStore {
   async deleteRemoteBranch(remoteBranchName: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Delete Remote Branch",
+        message:
+          "Delete this branch on the remote? It disappears for everyone who uses the repository.",
+        items: [remoteBranchName],
+      }))
+    )
+      return;
     if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
@@ -4821,6 +4944,14 @@ class IDEStore {
   async deleteLocalTag(tagName: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Delete Tag",
+        message: "Delete this local tag? The tag on the remote, if any, is kept.",
+        items: [tagName],
+      }))
+    )
+      return;
     this.gitBusy = true;
     try {
       await GitService.DeleteLocalTag(project.info.root, tagName);
@@ -4847,6 +4978,14 @@ class IDEStore {
   async deleteRemoteTag(tagName: string, remote = "") {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Delete Remote Tag",
+        message: `Delete this tag on ${remote || "the remote"}? The local tag is kept.`,
+        items: [tagName],
+      }))
+    )
+      return;
     if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
@@ -4876,6 +5015,14 @@ class IDEStore {
   async deleteTagBoth(tagName: string, remote = "") {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Delete Tag Everywhere",
+        message: `Delete this tag locally and on ${remote || "the remote"}?`,
+        items: [tagName],
+      }))
+    )
+      return;
     if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
@@ -4915,6 +5062,15 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const ref = useParent ? `${hash}^` : hash;
+    if (
+      !(await confirmDelete({
+        title: useParent ? "Revert File to Parent" : "Checkout File from Commit",
+        message: `Overwrite the file in the working tree with its version from ${hash.slice(0, 7)}${useParent ? "^" : ""}? Uncommitted changes in it are lost.`,
+        items: [relPath],
+        confirmLabel: useParent ? "Revert" : "Overwrite",
+      }))
+    )
+      return;
     this.gitBusy = true;
     try {
       await GitService.CheckoutFileFromCommit(project.info.root, ref, relPath);
@@ -4982,6 +5138,15 @@ class IDEStore {
   async dropCommits(hashes: string[]) {
     const project = this.activeProject;
     if (!project || hashes.length === 0) return;
+    if (
+      !(await confirmDelete({
+        title: hashes.length === 1 ? "Drop Commit" : "Drop Commits",
+        message: `Remove ${plural(hashes.length, "commit")} from the branch history? Later commits are rebased.`,
+        items: hashes.map((h) => h.slice(0, 7)),
+        confirmLabel: "Drop",
+      }))
+    )
+      return;
     await this.ensureSavedBeforeGit();
     this.gitBusy = true;
     try {
@@ -5216,6 +5381,16 @@ class IDEStore {
   async removeRemote(name: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Remove Remote",
+        message:
+          "Remove this remote from the repository? Its remote-tracking branches are removed too.",
+        items: [name],
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     try {
       await GitService.RemoveRemote(project.info.root, name);
       await this.loadRemotes();
@@ -5619,6 +5794,17 @@ class IDEStore {
   async deleteBranch(name: string, force = false) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: force ? "Force Delete Branch" : "Delete Branch",
+        message: force
+          ? "Delete this local branch even if it is not merged? Its unmerged commits will be lost."
+          : "Delete this local branch? Git refuses if it is not fully merged.",
+        items: [name],
+        confirmLabel: force ? "Force Delete" : "Delete",
+      }))
+    )
+      return;
     this.gitBusy = true;
     try {
       await this.runBackgroundTask(
@@ -6073,6 +6259,14 @@ class IDEStore {
   }
 
   async clearGitConsole() {
+    if (
+      !(await confirmDelete({
+        title: "Clear Git Console",
+        message: "Delete the Git console log?",
+        confirmLabel: "Clear",
+      }))
+    )
+      return;
     try {
       await GitService.ClearConsoleLog();
       this.gitConsole = [];
@@ -6179,6 +6373,15 @@ class IDEStore {
   async stashDrop(ref: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Drop Stash",
+        message: "Delete this stash? The changes saved in it will be lost.",
+        items: [ref],
+        confirmLabel: "Drop",
+      }))
+    )
+      return;
     this.gitBusy = true;
     try {
       await this.runBackgroundTask(
@@ -6252,6 +6455,15 @@ class IDEStore {
   }
 
   async removeRememberedRemoteFolder(alias: string, remotePath: string) {
+    if (
+      !(await confirmDelete({
+        title: "Forget Saved Folder",
+        message: `Remove this folder from the saved folders of ${alias}? Nothing is deleted on the server.`,
+        items: [remotePath],
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     try {
       const st = await RemoteService.RemoveRememberedRemoteFolder(alias, remotePath);
       if (st) {
@@ -6295,6 +6507,15 @@ class IDEStore {
   }
 
   async deleteSSHHost(alias: string) {
+    if (
+      !(await confirmDelete({
+        title: "Remove SSH Host",
+        message: "Remove this host from ~/.ssh/config?",
+        items: [alias],
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     try {
       await RemoteService.DeleteSSHHost(alias);
       if (this.activeRemoteHost === alias) {
@@ -6533,6 +6754,15 @@ class IDEStore {
   }
 
   async deleteRemoteEntry(alias: string, targetPath: string) {
+    if (
+      !(await confirmDelete({
+        title: "Delete on Server",
+        message: `Delete this path on ${alias}? Folders are deleted with everything inside them.`,
+        items: [targetPath],
+        detail: "This runs rm -rf on the server and cannot be undone.",
+      }))
+    )
+      return;
     try {
       await RemoteService.DeleteRemoteEntry(alias, targetPath);
       await this.browseRemoteDir(alias, this.remoteDirPath);
@@ -6808,6 +7038,16 @@ class IDEStore {
     container: string,
     action: "start" | "stop" | "restart" | "pause" | "unpause" | "rm",
   ) {
+    if (
+      action === "rm" &&
+      !(await confirmDelete({
+        title: "Remove Container",
+        message: "Remove this Docker container? Data not stored in a volume will be lost.",
+        items: [container],
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     const target = this.dockerTargetHost;
     this.dockerBusy = true;
     try {
@@ -6878,7 +7118,18 @@ class IDEStore {
     }
   }
 
-  async removeDockerImage(id: string, force = false) {
+  async removeDockerImage(id: string, force = false, label = "") {
+    if (
+      !(await confirmDelete({
+        title: "Remove Image",
+        message: force
+          ? "Force-remove this Docker image, even if containers use it?"
+          : "Remove this Docker image?",
+        items: [label && !label.startsWith("<none>") ? `${label} (${id})` : id],
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     const target = this.dockerTargetHost;
     try {
       await RemoteService.RemoveDockerImage(target, id, force);
@@ -6895,6 +7146,15 @@ class IDEStore {
   }
 
   async removeDockerVolume(name: string) {
+    if (
+      !(await confirmDelete({
+        title: "Remove Volume",
+        message: "Remove this Docker volume? All data stored in it will be lost.",
+        items: [name],
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     const target = this.dockerTargetHost;
     try {
       await RemoteService.RemoveDockerVolume(target, name);
@@ -7043,6 +7303,14 @@ class IDEStore {
   }
 
   async clearProjectHistoryCache(root: string, name: string) {
+    if (
+      !(await confirmDelete({
+        title: "Clear Local History",
+        message: `Delete all Local History snapshots of ${name}? You will not be able to restore earlier versions of its files.`,
+        confirmLabel: "Clear",
+      }))
+    )
+      return;
     this.usageLoading = true;
     try {
       const res = await DiagService.ClearProjectHistory(root);
@@ -7066,6 +7334,15 @@ class IDEStore {
   }
 
   async clearAllHistoryCache() {
+    if (
+      !(await confirmDelete({
+        title: "Clear All Local History",
+        message:
+          "Delete the Local History snapshots of every project? You will not be able to restore earlier versions of files.",
+        confirmLabel: "Clear",
+      }))
+    )
+      return;
     this.usageLoading = true;
     try {
       const res = await DiagService.ClearAllHistory();
@@ -7089,6 +7366,14 @@ class IDEStore {
   }
 
   async clearProjectIndexCache(root: string, name: string) {
+    if (
+      !(await confirmDelete({
+        title: "Clear Index",
+        message: `Delete the search and symbol index of ${name}? It is rebuilt the next time it is needed.`,
+        confirmLabel: "Clear",
+      }))
+    )
+      return;
     this.usageLoading = true;
     try {
       const res = await DiagService.ClearProjectIndex(root);
@@ -7102,6 +7387,15 @@ class IDEStore {
   }
 
   async dropInactiveIndexes() {
+    if (
+      !(await confirmDelete({
+        title: "Drop Inactive Indexes",
+        message:
+          "Delete the indexes of projects that are not open? They are rebuilt when a project is opened again.",
+        confirmLabel: "Drop",
+      }))
+    )
+      return;
     this.usageLoading = true;
     try {
       const res = await DiagService.DropInactiveIndexes();
@@ -7115,6 +7409,14 @@ class IDEStore {
   }
 
   async clearWebKitDiskCache() {
+    if (
+      !(await confirmDelete({
+        title: "Clear WebKit Cache",
+        message: "Delete the WebKit disk cache?",
+        confirmLabel: "Clear",
+      }))
+    )
+      return;
     this.usageLoading = true;
     try {
       const res = await DiagService.ClearWebKitCache();
@@ -7138,6 +7440,15 @@ class IDEStore {
   }
 
   async clearManagedToolsDiskCache() {
+    if (
+      !(await confirmDelete({
+        title: "Clear Managed Tools",
+        message:
+          "Delete the language servers and tools Scarp downloaded? They are downloaded again when needed.",
+        confirmLabel: "Clear",
+      }))
+    )
+      return;
     this.usageLoading = true;
     try {
       const res = await DiagService.ClearManagedTools();
@@ -7761,6 +8072,15 @@ class IDEStore {
   }
 
   async clearAllBreakpoints() {
+    if (Object.keys(this.breakpointsByFile).length === 0) return;
+    if (
+      !(await confirmDelete({
+        title: "Remove All Breakpoints",
+        message: "Remove every breakpoint in the project?",
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     const files = Object.keys(this.breakpointsByFile);
     this.breakpointsByFile = {};
     if (this.debugState !== "idle") {

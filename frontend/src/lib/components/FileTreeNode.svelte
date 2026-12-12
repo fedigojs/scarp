@@ -35,7 +35,6 @@
   let renameInputEl: HTMLInputElement | undefined = $state();
   let createValue = $state("");
   let createInputEl: HTMLInputElement | undefined = $state();
-  let confirmDelete = $state(false);
   let nodeCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
   function openNodeMenu(e: MouseEvent) {
@@ -79,7 +78,6 @@
       {
         label: "Rename...",
         action: () => {
-          confirmDelete = false;
           renameValue = entry.name;
           renaming = true;
           tick().then(() => renameInputEl?.focus());
@@ -88,7 +86,7 @@
       {
         label: "Delete",
         danger: true,
-        action: () => void ide.deleteEntry(entry.path),
+        action: () => void ide.deleteEntry(entry.path, entry.isDir),
       },
     );
     nodeCtx = { x: e.clientX, y: e.clientY, items };
@@ -102,7 +100,6 @@
   });
 
   function handleClick() {
-    confirmDelete = false;
     ide.selectedTreePath = entry.path;
     if (entry.isDir) {
       void ide.toggleDir(entry.path);
@@ -113,7 +110,6 @@
 
   async function startRename(e: MouseEvent) {
     e.stopPropagation();
-    confirmDelete = false;
     renameValue = entry.name;
     renaming = true;
     await tick();
@@ -137,12 +133,7 @@
 
   function handleDelete(e: MouseEvent) {
     e.stopPropagation();
-    if (!confirmDelete) {
-      confirmDelete = true;
-      return;
-    }
-    confirmDelete = false;
-    void ide.deleteEntry(entry.path);
+    void ide.deleteEntry(entry.path, entry.isDir);
   }
 </script>
 
@@ -163,7 +154,6 @@
         handleClick();
       }
     }}
-    onmouseleave={() => (confirmDelete = false)}
   >
     {#if entry.isDir}
       <span class="chevron" class:open={isExpanded}>
@@ -225,15 +215,7 @@
           </button>
         {/if}
         <button type="button" class="act-btn" title="Rename" onclick={startRename}>✎</button>
-        <button
-          type="button"
-          class="act-btn"
-          class:danger={confirmDelete}
-          title={confirmDelete ? "Click again to permanently delete" : "Delete"}
-          onclick={handleDelete}
-        >
-          {confirmDelete ? "✓" : "×"}
-        </button>
+        <button type="button" class="act-btn" title="Delete" onclick={handleDelete}> × </button>
       </div>
     {/if}
   </div>
@@ -359,11 +341,6 @@
   .act-btn:hover {
     background: color-mix(in srgb, var(--text-primary) 9%, transparent);
     color: var(--text-primary);
-  }
-
-  .act-btn.danger {
-    background: color-mix(in srgb, var(--red) 22%, transparent);
-    color: var(--red);
   }
 
   .inline-create-row {

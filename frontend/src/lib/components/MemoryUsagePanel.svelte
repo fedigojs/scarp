@@ -3,7 +3,6 @@
   import type { MemoryHint, MemorySample } from "../../../bindings/scarp/internal/diag/models";
 
   let livePoll = $state(true);
-  let confirmClearKey = $state<string | null>(null);
 
   const u = $derived(ide.resourceUsage);
 
@@ -128,15 +127,6 @@
   function pct(part: number, total: number): number {
     if (!total || total <= 0 || !part || part <= 0) return 0;
     return Math.min(100, Math.max(1.5, (part / total) * 100));
-  }
-
-  function confirmAction(key: string, fn: () => void) {
-    if (confirmClearKey === key) {
-      confirmClearKey = null;
-      fn();
-    } else {
-      confirmClearKey = key;
-    }
   }
 </script>
 
@@ -459,13 +449,9 @@
                   <button
                     type="button"
                     class="inline-act danger"
-                    onclick={() =>
-                      confirmAction(
-                        `hist:${p.root}`,
-                        () => void ide.clearProjectHistoryCache(p.root, p.name),
-                      )}
+                    onclick={() => void ide.clearProjectHistoryCache(p.root, p.name)}
                   >
-                    {confirmClearKey === `hist:${p.root}` ? "Confirm?" : "Clear"}
+                    Clear
                   </button>
                 {/if}
               </span>
@@ -501,14 +487,13 @@
             <button
               type="button"
               class="copy-btn danger-btn"
-              onclick={() =>
-                confirmAction(`cache:${c.key}`, () => {
-                  if (c.key === "local-history") void ide.clearAllHistoryCache();
-                  if (c.key === "language-tools") void ide.clearManagedToolsDiskCache();
-                  if (c.key === "webkit-cache") void ide.clearWebKitDiskCache();
-                })}
+              onclick={() => {
+                if (c.key === "local-history") void ide.clearAllHistoryCache();
+                if (c.key === "language-tools") void ide.clearManagedToolsDiskCache();
+                if (c.key === "webkit-cache") void ide.clearWebKitDiskCache();
+              }}
             >
-              {confirmClearKey === `cache:${c.key}` ? "Sure?" : "Clear"}
+              Clear
             </button>
           {/if}
         </div>

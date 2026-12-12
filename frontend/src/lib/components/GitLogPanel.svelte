@@ -40,22 +40,6 @@
   let selectedBranch = $state<BranchInfo | null>(null);
   let lastClickIdx = $state<number>(-1);
 
-  let confirmModal = $state<{
-    title: string;
-    message: string;
-    confirmLabel: string;
-    onConfirm: () => void;
-  } | null>(null);
-
-  function openConfirm(opts: {
-    title: string;
-    message: string;
-    confirmLabel: string;
-    onConfirm: () => void;
-  }) {
-    confirmModal = opts;
-  }
-
   function buildBranchTree(branches: BranchInfo[]): BranchTreeNode {
     interface RawBNode {
       name: string;
@@ -469,24 +453,12 @@
       {
         label: `Delete Remote Tag '${tag.name}'`,
         danger: true,
-        action: () =>
-          openConfirm({
-            title: `Delete Remote Tag '${tag.name}'`,
-            message: `This will permanently delete tag '${tag.name}' on the remote server.`,
-            confirmLabel: "Delete Remote Tag",
-            onConfirm: () => void ide.deleteRemoteTag(tag.name),
-          }),
+        action: () => void ide.deleteRemoteTag(tag.name),
       },
       {
         label: `Delete Local & Remote Tag '${tag.name}'`,
         danger: true,
-        action: () =>
-          openConfirm({
-            title: `Delete Tag '${tag.name}' Locally & on Remote`,
-            message: `This will remove '${tag.name}' from both your local repository and the remote server.`,
-            confirmLabel: "Delete Both",
-            onConfirm: () => void ide.deleteTagBoth(tag.name),
-          }),
+        action: () => void ide.deleteTagBoth(tag.name),
       },
     ];
     ctxMenu = { x: e.clientX, y: e.clientY, items };
@@ -605,13 +577,7 @@
           items.push({
             label: `Reset Hard to '${b.upstream}'`,
             danger: true,
-            action: () =>
-              openConfirm({
-                title: `Reset '${b.name}' Hard to '${b.upstream}'`,
-                message: `All uncommitted and unpushed local changes on '${b.name}' will be discarded to match '${b.upstream}'.`,
-                confirmLabel: "Reset Hard",
-                onConfirm: () => void ide.resetBranch(b.upstream, "hard"),
-              }),
+            action: () => void ide.resetBranch(b.upstream, "hard"),
           });
         }
       }
@@ -644,24 +610,12 @@
       items.push({
         label: `Reset '${currentBranch}' Hard to '${b.name}'`,
         danger: true,
-        action: () =>
-          openConfirm({
-            title: `Reset '${currentBranch}' Hard to '${b.name}'`,
-            message: `Local branch '${currentBranch}' and working tree will be reset to match '${b.name}'.`,
-            confirmLabel: "Reset Hard",
-            onConfirm: () => void ide.resetBranch(b.name, "hard"),
-          }),
+        action: () => void ide.resetBranch(b.name, "hard"),
       });
       items.push({
         label: `Delete Remote Branch '${b.name}'`,
         danger: true,
-        action: () =>
-          openConfirm({
-            title: `Delete Remote Branch '${b.name}'`,
-            message: `This will permanently delete branch '${b.name}' on the remote server (git push --delete).`,
-            confirmLabel: "Delete Remote Branch",
-            onConfirm: () => void ide.deleteRemoteBranch(b.name),
-          }),
+        action: () => void ide.deleteRemoteBranch(b.name),
       });
     }
 
@@ -700,13 +654,7 @@
       items.push({
         label: `Drop ${n} Selected Commits`,
         danger: true,
-        action: () =>
-          openConfirm({
-            title: `Drop ${n} Selected Commits`,
-            message: `This will rewrite history on '${currentBranch}' and remove ${n} commits.`,
-            confirmLabel: `Drop ${n} Commits`,
-            onConfirm: () => void ide.dropCommits([...selectedHashes]),
-          }),
+        action: () => void ide.dropCommits([...selectedHashes]),
       });
       items.push({ divider: true });
     }
@@ -826,13 +774,7 @@
         items.push({
           label: `Delete Tag '${t.name}' (Local & Remote)`,
           danger: true,
-          action: () =>
-            openConfirm({
-              title: `Delete Tag '${t.name}'`,
-              message: `Delete tag '${t.name}' both locally and on the remote server?`,
-              confirmLabel: "Delete Tag",
-              onConfirm: () => void ide.deleteTagBoth(t.name),
-            }),
+          action: () => void ide.deleteTagBoth(t.name),
         });
       }
     }
@@ -936,12 +878,7 @@
           if (!selectedBranch || selectedBranch.isCurrent) return;
           if (selectedBranch.isRemote) {
             const name = selectedBranch.name;
-            openConfirm({
-              title: `Delete Remote Branch '${name}'`,
-              message: `This will permanently delete branch '${name}' on the remote server (git push --delete).`,
-              confirmLabel: "Delete Remote Branch",
-              onConfirm: () => void ide.deleteRemoteBranch(name),
-            });
+            void ide.deleteRemoteBranch(name);
           } else {
             void ide.deleteBranch(selectedBranch.name, false);
           }
@@ -1493,13 +1430,7 @@
             <button
               type="button"
               class="mb-btn danger"
-              onclick={() =>
-                openConfirm({
-                  title: `Drop ${selectedHashes.length} Selected Commits`,
-                  message: `Remove ${selectedHashes.length} commits from '${currentBranch}'?`,
-                  confirmLabel: "Drop Commits",
-                  onConfirm: () => void ide.dropCommits([...selectedHashes]),
-                })}
+              onclick={() => void ide.dropCommits([...selectedHashes])}
             >
               Drop
             </button>
@@ -1761,31 +1692,6 @@
       <button type="button" class="dlg-btn" onclick={() => (promptModal = null)}>Cancel</button>
       <button type="button" class="dlg-btn primary" onclick={submitPrompt}>
         {promptModal?.submitLabel}
-      </button>
-    {/snippet}
-  </Dialog>
-{/if}
-
-{#if confirmModal}
-  <Dialog
-    title={confirmModal.title}
-    width={420}
-    role="alertdialog"
-    onclose={() => (confirmModal = null)}
-  >
-    <div class="pm-msg">{confirmModal.message}</div>
-    {#snippet footer()}
-      <button type="button" class="dlg-btn" onclick={() => (confirmModal = null)}>Cancel</button>
-      <button
-        type="button"
-        class="dlg-btn danger"
-        onclick={() => {
-          const fn = confirmModal?.onConfirm;
-          confirmModal = null;
-          fn?.();
-        }}
-      >
-        {confirmModal?.confirmLabel}
       </button>
     {/snippet}
   </Dialog>
@@ -2602,11 +2508,5 @@
   .mb-btn.danger {
     color: #eb5c66;
     border-color: rgba(235, 92, 102, 0.4);
-  }
-
-  .pm-msg {
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--text-secondary);
   }
 </style>

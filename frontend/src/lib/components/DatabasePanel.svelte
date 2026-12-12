@@ -9,6 +9,7 @@
   import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
   import { sql, MySQL, PostgreSQL, SQLite, type SQLNamespace } from "@codemirror/lang-sql";
   import { ide } from "../state/ide.svelte";
+  import { confirmDelete } from "../state/confirm.svelte";
   import { scarpTheme } from "../editor/theme";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type {
@@ -403,13 +404,15 @@
     }
   }
 
-  let confirmDelete = $state("");
-  async function deleteConnection(id: string) {
-    if (confirmDelete !== id) {
-      confirmDelete = id;
-      return;
-    }
-    confirmDelete = "";
+  async function deleteConnection(c: Connection) {
+    const id = c.id;
+    const ok = await confirmDelete({
+      title: "Delete Connection",
+      message:
+        "Delete this database connection? Its saved passwords and console text are removed too. The database itself is not touched.",
+      items: [c.name || id],
+    });
+    if (!ok) return;
     try {
       await DatabaseService.DeleteConnection(id);
       localStorage.removeItem(CONSOLE_KEY + id);
@@ -522,11 +525,10 @@
                 <button
                   type="button"
                   class="mini"
-                  class:danger={confirmDelete === c.id}
-                  title={confirmDelete === c.id ? "Click again to delete" : "Delete"}
-                  onclick={() => void deleteConnection(c.id)}
+                  title="Delete"
+                  onclick={() => void deleteConnection(c)}
                 >
-                  {confirmDelete === c.id ? "Delete?" : "✕"}
+                  ✕
                 </button>
               </span>
             </div>

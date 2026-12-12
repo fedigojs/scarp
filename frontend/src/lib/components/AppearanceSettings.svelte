@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+  import { confirmDelete } from "../state/confirm.svelte";
   import {
     DARK_PRESETS,
     LIGHT_PRESETS,
@@ -96,7 +97,13 @@
     return !!(o.background || o.foreground || o.accent);
   }
 
-  function resetColors(kind: ThemeKind) {
+  async function resetColors(kind: ThemeKind) {
+    const ok = await confirmDelete({
+      title: "Reset Colors",
+      message: `Discard your custom ${kind} theme colors and go back to the preset?`,
+      confirmLabel: "Reset",
+    });
+    if (!ok) return;
     setPreset(kind, presetId(kind));
   }
 
@@ -243,7 +250,9 @@
     <span>{kind === "dark" ? "Dark Theme" : "Light Theme"}</span>
     {#if theme.kind === kind}<span class="in-use">In use</span>{/if}
     {#if isOverridden(kind)}
-      <button type="button" class="reset" onclick={() => resetColors(kind)}>Reset colors</button>
+      <button type="button" class="reset" onclick={() => void resetColors(kind)}>
+        Reset colors
+      </button>
     {/if}
   </div>
   <div class="card">

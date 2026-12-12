@@ -3,6 +3,7 @@
   import PathInput from "../ui/PathInput.svelte";
   import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
+  import { confirmDelete } from "../state/confirm.svelte";
   import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
 
   interface Draft {
@@ -75,7 +76,16 @@
     selected = drafts.length - 1;
   }
 
-  function removeDraft(i: number) {
+  async function removeDraft(i: number) {
+    const d = drafts[i];
+    if (!d) return;
+    const ok = await confirmDelete({
+      title: "Remove Run Configuration",
+      message: "Remove this run configuration? The change is saved when you click Save.",
+      items: [d.name || "Unnamed"],
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
     drafts = drafts.filter((_, j) => j !== i);
     selected = Math.max(0, Math.min(selected, drafts.length - 1));
   }
@@ -174,7 +184,7 @@
               class="dlg-list-tool"
               title="Remove configuration"
               disabled={!cur}
-              onclick={() => removeDraft(selected)}
+              onclick={() => void removeDraft(selected)}
             >
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
                 <path d="M1 5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />

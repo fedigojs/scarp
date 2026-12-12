@@ -6,6 +6,7 @@
     ProjectAccount,
   } from "../../../bindings/scarp/internal/gitaccounts/models";
   import { ide } from "../state/ide.svelte";
+  import { confirmDelete } from "../state/confirm.svelte";
 
   const PROVIDERS = [
     { value: "github", label: "GitHub" },
@@ -23,7 +24,6 @@
   let accounts = $state<Account[]>([]);
   let project = $state<ProjectAccount | null>(null);
   let checks = $state<Record<string, CheckResult | "running">>({});
-  let confirmRemove = $state("");
 
   // Add / edit form. formOpen with an empty id means "new account".
   let formOpen = $state(false);
@@ -150,11 +150,14 @@
   }
 
   async function remove(a: Account) {
-    if (confirmRemove !== a.id) {
-      confirmRemove = a.id;
-      return;
-    }
-    confirmRemove = "";
+    const ok = await confirmDelete({
+      title: "Remove Git Account",
+      message:
+        "Remove this account? Its token is deleted from the Keychain, and projects that use it will ask for an account again.",
+      items: [a.label],
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
     try {
       await GitAccountsService.RemoveAccount(a.id);
       ide.notify(`Removed ${a.label}`);
@@ -260,15 +263,8 @@
             {res === "running" ? "Checking..." : "Check access"}
           </button>
           <button type="button" class="dlg-btn small" onclick={() => openEdit(a)}>Edit</button>
-          <button
-            type="button"
-            class="dlg-btn small danger"
-            onclick={() => void remove(a)}
-            onblur={() => {
-              if (confirmRemove === a.id) confirmRemove = "";
-            }}
-          >
-            {confirmRemove === a.id ? "Confirm remove" : "Remove"}
+          <button type="button" class="dlg-btn small danger" onclick={() => void remove(a)}>
+            Remove
           </button>
         </div>
       </div>

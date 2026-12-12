@@ -209,7 +209,7 @@
           <button
             type="button"
             class="d-btn"
-            onclick={() => ide.clearNotifications()}
+            onclick={() => void ide.clearNotifications()}
             title="Clear all notifications"
           >
             Clear All

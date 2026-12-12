@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ide } from "../state/ide.svelte";
+  import { confirmDelete } from "../state/confirm.svelte";
 
   let rightTab = $state<"variables" | "console">("variables");
   let evalExpr = $state("");
@@ -350,7 +351,15 @@
               type="button"
               class="bp-del"
               title="Remove breakpoint"
-              onclick={() => void ide.toggleBreakpoint(bp.file, bp.line)}
+              onclick={async () => {
+                const ok = await confirmDelete({
+                  title: "Remove Breakpoint",
+                  message: "Remove this breakpoint?",
+                  items: [`${bp.name}:${bp.line}`],
+                  confirmLabel: "Remove",
+                });
+                if (ok) void ide.toggleBreakpoint(bp.file, bp.line);
+              }}
             >
               ×
             </button>
