@@ -5353,6 +5353,9 @@ class IDEStore {
     if (!(await this.ensureGitAccount(project))) return;
     const dest = targetBranch || branch;
     const commitCount = this.pushDialog?.commits?.length ?? 0;
+    // The push runs in the background: its progress and result live in the notification
+    // balloon, so the dialog closes right away (a pre-push hook can take minutes).
+    this.pushDialog = null;
     this.gitBusy = true;
     try {
       const msg = await this.runBackgroundTask(
@@ -5361,7 +5364,6 @@ class IDEStore {
           GitService.PushBranch(project.info.root, branch, remote, dest, forceWithLease, pushTags),
         project.info.name,
       );
-      this.pushDialog = null;
       await this.refreshGitFor(project);
       setTimeout(() => void this.refreshCIStatusFor(project, true), 5000);
       if (/everything up-to-date/i.test(msg)) {
@@ -5387,7 +5389,10 @@ class IDEStore {
         type: "error",
         title: "Push Rejected",
         body: this.cleanErr(err),
-        actions: [this.actOpenGitConsole()],
+        actions: [
+          { label: "Retry...", run: () => void this.openPushDialog(branch) },
+          this.actOpenGitConsole(),
+        ],
       });
     } finally {
       this.gitBusy = false;
