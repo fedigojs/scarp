@@ -6,6 +6,7 @@
   import { scarpTheme } from "./theme";
   import { getLanguageExtension } from "./languages";
   import { ide, type ActiveDiffTab } from "../state/ide.svelte";
+  import { buildChunkPatch } from "./chunkPatch";
 
   interface Props {
     activeDiff: ActiveDiffTab;
@@ -17,9 +18,78 @@
   let mergeHostEl: HTMLDivElement | undefined = $state();
   let mergeView: MergeView | null = null;
 
+  // Per-block controls in the gap between the panes (like JetBrains): revert
+  // or stage one block in a working diff, unstage it in a staged diff. Only
+  // for local working diffs that Git can patch (untracked files have no hunks).
+  let chunkOps = $derived(
+    activeDiff.kind === "working" &&
+      !activeDiff.diff.isBinary &&
+      (activeDiff.diff.hunks ?? []).length > 0 &&
+      !ide.activeProject?.remoteHost,
+  );
+
+  function chunkButton(act: string, label: string, title: string): HTMLButtonElement {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `scarp-chunk-btn ${act}`;
+    b.dataset.act = act;
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    return b;
+  }
+
+  function renderChunkControls(): HTMLElement {
+    const box = document.createElement("div");
+    box.className = "scarp-chunk-ctl";
+    if (activeDiff.staged) {
+      box.append(chunkButton("unstage", "»", "Unstage these lines"));
+    } else {
+      box.append(
+        chunkButton("revert", "»", "Revert these lines"),
+        chunkButton("stage", "+", "Stage these lines"),
+      );
+    }
+    return box;
+  }
+
+  // CodeMirror's own handler would edit the read-only right pane, so the
+  // mousedown is caught first (capture phase) and turned into a Git action.
+  function onChunkControl(e: MouseEvent) {
+    const target = e.target as HTMLElement | null;
+    const box = target?.closest<HTMLElement>(".cm-merge-revert [data-chunk]");
+    if (!box || !mergeView) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    const act = target?.closest<HTMLElement>("[data-act]")?.dataset.act;
+    const chunk = mergeView.chunks[Number(box.dataset.chunk)];
+    if (!act || !chunk) return;
+    const patch = buildChunkPatch(
+      activeDiff.diff.path,
+      chunk,
+      mergeView.a.state.doc,
+      activeDiff.diff.oldContent,
+      mergeView.b.state.doc,
+      activeDiff.diff.newContent,
+    );
+    if (act === "unstage") void ide.unstageHunk(patch);
+    else if (act === "stage") void ide.stageHunk(patch);
+    else if (act === "revert") void ide.discardHunk(patch);
+  }
+
+  // Keep the scroll position when the same diff is re-rendered after a block
+  // was reverted or staged.
+  let scrollKey = "";
+  let scrollTop = 0;
+
   function mountMerge() {
+    const key = `${activeDiff.kind}:${activeDiff.relPath}:${activeDiff.staged}:${activeDiff.commitHash}`;
+    const keepScroll = mergeView && key === scrollKey ? mergeView.dom.scrollTop : 0;
     mergeView?.destroy();
     mergeView = null;
+    scrollKey = key;
+    scrollTop = keepScroll;
     if (!mergeHostEl || activeDiff.diff.isBinary) return;
 
     const commonExts = [
@@ -43,7 +113,18 @@
       highlightChanges: true,
       gutter: true,
       collapseUnchanged: { margin: 4, minSize: 8 },
+      ...(chunkOps
+        ? { revertControls: "a-to-b" as const, renderRevertControl: renderChunkControls }
+        : {}),
     });
+    mergeView.dom.addEventListener("mousedown", onChunkControl, true);
+    if (scrollTop) {
+      const view = mergeView;
+      const top = scrollTop;
+      requestAnimationFrame(() => {
+        if (mergeView === view) view.dom.scrollTop = top;
+      });
+    }
   }
 
   $effect(() => {
@@ -406,6 +487,49 @@
 
   .merge-host :global(.cm-merge-b .cm-changedLineGutter) {
     background: rgba(99, 179, 110, 0.45) !important;
+  }
+
+  /* Per-block controls in the gap between the panes */
+  .merge-host :global(.cm-merge-revert) {
+    width: 22px;
+    background: var(--bg-surface);
+    border-left: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  .merge-host :global(.scarp-chunk-ctl) {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+  }
+
+  .merge-host :global(.cm-merge-revert .scarp-chunk-btn) {
+    position: static;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 13px;
+    line-height: 18px;
+    cursor: pointer;
+  }
+
+  .merge-host :global(.cm-merge-revert .scarp-chunk-btn:hover) {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+
+  .merge-host :global(.cm-merge-revert .scarp-chunk-btn.revert:hover) {
+    background: rgba(224, 108, 117, 0.2);
+    color: rgb(224, 108, 117);
   }
 
   .merge-host :global(.cm-mergeSpacer) {
