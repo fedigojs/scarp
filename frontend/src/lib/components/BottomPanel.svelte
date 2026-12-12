@@ -13,6 +13,7 @@
   import PullRequestsPanel from "./PullRequestsPanel.svelte";
   import DatabasePanel from "./DatabasePanel.svelte";
   import ToolWindowIcon from "./ToolWindowIcon.svelte";
+  import RunPanel from "./RunPanel.svelte";
   import {
     BOTTOM_TAB_LABELS,
     BOTTOM_TOOL_NAMES,
@@ -119,6 +120,11 @@
         />
       </div>
     {/each}
+
+    <!-- Run output stays mounted so launched configurations keep running and logging. -->
+    <div class="tab-pane" class:hidden={ide.bottomTab !== "run"}>
+      <RunPanel panelActive={ide.bottomVisible && ide.bottomTab === "run"} />
+    </div>
 
     {#if ide.bottomTab === "git"}
       <div class="tab-pane">
@@ -441,7 +447,11 @@
 </section>
 
 {#snippet tabPill(tab: BottomTab)}
-  {#if tab === "console"}
+  {#if tab === "run"}
+    {#if ide.runningRunCount > 0}
+      <span class="pill live-pill">{ide.runningRunCount}</span>
+    {/if}
+  {:else if tab === "console"}
     {#if ide.gitConsole.length > 0}
       <span class="pill">{ide.gitConsole.length}</span>
     {/if}

@@ -148,6 +148,11 @@
     ide.sidebarVisible = true;
   }
 
+  let bottomMounted = $state(false);
+  $effect(() => {
+    if (ide.bottomVisible) bottomMounted = true;
+  });
+
   function isToolActive(id: ToolWindowId): boolean {
     const pane = SIDE_PANE_TOOL[id];
     if (pane) return ide.isPaneToolOpen(pane);
@@ -157,6 +162,7 @@
   function toolBadge(id: ToolWindowId): number {
     if (id === "commit") return gitChangesCount;
     if (id === "problems") return ide.totalProblemErrors;
+    if (id === "run") return ide.runningRunCount;
     return 0;
   }
 
@@ -506,12 +512,18 @@
     } else if (key === "4") {
       e.preventDefault();
       ide.toggleBottomTool("run");
+    } else if (key === "5") {
+      e.preventDefault();
+      ide.toggleBottomTool("debug");
     } else if (key === "6") {
       e.preventDefault();
       ide.toggleBottomTool("problems");
+    } else if (key === "7") {
+      e.preventDefault();
+      ide.toggleBottomTool("database");
     } else if (key === "8") {
       e.preventDefault();
-      ide.toggleBottomTool("services");
+      ide.toggleBottomTool("docker");
     } else if (key === "t") {
       e.preventDefault();
       void ide.updateBranch("");
@@ -913,7 +925,15 @@
           aria-label="Resize bottom panel"
           onmousedown={startBottomResize}
         ></button>
-        <div class="bottom-slot" style:height={`${ide.bottomHeight}px`}>
+      {/if}
+      <!-- Once shown, the bottom panel stays mounted while hidden, so terminals and
+           running configurations survive Cmd+J. -->
+      {#if bottomMounted}
+        <div
+          class="bottom-slot"
+          class:hidden={!ide.bottomVisible}
+          style:height={`${ide.bottomHeight}px`}
+        >
           <BottomPanel />
         </div>
       {/if}
@@ -1114,6 +1134,10 @@
   .bottom-slot {
     flex-shrink: 0;
     overflow: hidden;
+  }
+
+  .bottom-slot.hidden {
+    display: none;
   }
 
   .preview-mode-bar {

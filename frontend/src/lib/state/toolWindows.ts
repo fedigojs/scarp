@@ -1,9 +1,9 @@
 // Tool window stripes: every tool window button sits on one of
 // four stripes (left top / left bottom / right top / right bottom) and can be
 // dragged between them. Panel tools (Project, Search, Commit, Remote) open in
-// the side pane of the stripe's side; bottom tools (Terminal, Git, Run,
-// Services, Problems, Activity) open in the bottom panel, which then shows only
-// that tool's own tabs.
+// the side pane of the stripe's side; bottom tools (Terminal, Run, Debug, Git,
+// Docker, Database, Problems, Activity) open in the bottom panel, which then
+// shows only that tool's own tabs.
 
 export type ToolWindowId =
   | "project"
@@ -11,14 +11,17 @@ export type ToolWindowId =
   | "commit"
   | "remote"
   | "terminal"
-  | "gitLog"
   | "run"
-  | "services"
+  | "debug"
+  | "gitLog"
+  | "docker"
+  | "database"
   | "problems"
   | "activity";
 
 /** A tab of the bottom panel. Each one belongs to exactly one bottom tool. */
 export type BottomTab =
+  | "run"
   | "git"
   | "console"
   | "problems"
@@ -34,19 +37,23 @@ export type BottomTab =
   | "activity";
 
 /** Tools that open in the bottom panel. */
-export type BottomTool = "terminal" | "gitLog" | "run" | "services" | "problems" | "activity";
+export type BottomTool =
+  "terminal" | "run" | "debug" | "gitLog" | "docker" | "database" | "problems" | "activity";
 
 /** The tabs of each bottom tool, in the order they are shown. */
 export const BOTTOM_TOOL_TABS: Record<BottomTool, BottomTab[]> = {
   terminal: ["terminal"],
+  run: ["run", "tests", "profiler"],
+  debug: ["debug"],
   gitLog: ["git", "console", "history", "prs"],
-  run: ["tests", "debug", "profiler"],
-  services: ["docker", "database"],
+  docker: ["docker"],
+  database: ["database"],
   problems: ["problems", "todo"],
   activity: ["activity"],
 };
 
 export const BOTTOM_TAB_LABELS: Record<BottomTab, string> = {
+  run: "Output",
   git: "Log",
   console: "Console",
   history: "File History",
@@ -65,9 +72,11 @@ export const BOTTOM_TAB_LABELS: Record<BottomTab, string> = {
 /** Short names shown in the bottom panel header. */
 export const BOTTOM_TOOL_NAMES: Record<BottomTool, string> = {
   terminal: "Terminal",
-  gitLog: "Git",
   run: "Run",
-  services: "Services",
+  debug: "Debug",
+  gitLog: "Git",
+  docker: "Docker",
+  database: "Database",
   problems: "Problems",
   activity: "Activity",
 };
@@ -105,9 +114,11 @@ export const TOOL_TITLES: Record<ToolWindowId, string> = {
   commit: "Commit / Git Changes (Cmd+K)",
   remote: "Remote SSH (~/.ssh/config & Remote Files)",
   terminal: "Terminal (Cmd+`)",
+  run: "Run: Output of Run Configurations, Tests, Profiler (Cmd+4)",
+  debug: "Debug (Cmd+5)",
   gitLog: "Git: Log, Console, File History, Pull Requests (Cmd+9)",
-  run: "Run: Tests, Debug, Profiler (Cmd+4)",
-  services: "Services: Docker, Database (Cmd+8)",
+  docker: "Docker: Containers & Images, Local or Remote SSH (Cmd+8)",
+  database: "Database: PostgreSQL, MySQL, SQLite (Cmd+7)",
   problems: "Problems & TODO (Cmd+6)",
   activity: "Activity Log",
 };
@@ -122,13 +133,13 @@ export const SIDE_PANE_TOOL: Partial<Record<ToolWindowId, SidePaneTool>> = {
 
 export const DEFAULT_TOOL_LAYOUT: ToolLayout = {
   leftTop: ["project", "search", "commit", "remote"],
-  leftBottom: ["terminal", "gitLog", "run", "services", "problems", "activity"],
+  leftBottom: ["terminal", "run", "debug", "gitLog", "docker", "database", "problems", "activity"],
   rightTop: [],
   rightBottom: [],
 };
 
 /** Ids that older versions stored, and the tool that replaced each. */
-const LEGACY_TOOL_IDS: Record<string, ToolWindowId> = { docker: "services" };
+const LEGACY_TOOL_IDS: Record<string, ToolWindowId> = { services: "docker" };
 
 const ALL_TOOLS = new Set<ToolWindowId>(STRIPES.flatMap((s) => DEFAULT_TOOL_LAYOUT[s]));
 
@@ -169,9 +180,16 @@ export function normalizeToolLayout(
     }
   }
   for (const stripe of STRIPES) {
-    for (const id of DEFAULT_TOOL_LAYOUT[stripe]) {
-      if (!seen.has(id)) out[stripe].push(id);
-    }
+    const defaults = DEFAULT_TOOL_LAYOUT[stripe];
+    defaults.forEach((id, i) => {
+      if (seen.has(id)) return;
+      // Place a new tool right after its default neighbour when that one is here.
+      const prev = i > 0 ? defaults[i - 1] : null;
+      const at = prev ? out[stripe].indexOf(prev) : -1;
+      if (at === -1) out[stripe].push(id);
+      else out[stripe].splice(at + 1, 0, id);
+      seen.add(id);
+    });
   }
   return out;
 }

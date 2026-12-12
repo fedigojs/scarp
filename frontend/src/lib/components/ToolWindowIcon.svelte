@@ -84,7 +84,39 @@
   >
     <path d="M4.5 3v10l8.5-5-8.5-5Z" stroke-linejoin="round" />
   </svg>
-{:else if id === "services"}
+{:else if id === "debug"}
+  <svg
+    viewBox="0 0 16 16"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.3"
+    stroke-linecap="round"
+  >
+    <rect x="5" y="5" width="6" height="8" rx="3" />
+    <path
+      d="M6.2 5.2 5.2 3.2M9.8 5.2l1-2M5 8H2.5M13.5 8H11M5.3 11 3 12.5M10.7 11l2.3 1.5M5.3 6.3 3 5M10.7 6.3 13 5M8 7.5v5"
+    />
+  </svg>
+{:else if id === "docker"}
+  <svg
+    viewBox="0 0 16 16"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.3"
+  >
+    <rect x="2.2" y="6.8" width="2.5" height="2.4" rx="0.3" />
+    <rect x="5.4" y="6.8" width="2.5" height="2.4" rx="0.3" />
+    <rect x="8.6" y="6.8" width="2.5" height="2.4" rx="0.3" />
+    <rect x="5.4" y="3.8" width="2.5" height="2.4" rx="0.3" />
+    <rect x="8.6" y="3.8" width="2.5" height="2.4" rx="0.3" />
+    <path d="M1.6 10.2h11.6c.4 1.9-1.1 3.5-4.3 3.5H5.2c-2.2 0-3.6-1.3-3.6-3.5Z" />
+    <path d="M13.2 9.4c.7-.3 1.2-.8 1.3-1.4-.5-.2-1.1-.1-1.6.2" stroke-linecap="round" />
+  </svg>
+{:else if id === "database"}
   <svg
     viewBox="0 0 16 16"
     width="15"

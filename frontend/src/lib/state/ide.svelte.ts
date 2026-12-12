@@ -321,6 +321,22 @@ export interface DockerLogStreamState {
   paused: boolean;
 }
 
+/** One run configuration launched in the Run tool window. */
+export interface RunSession {
+  /** Project root + config id: launching the same config again reuses the tab. */
+  key: string;
+  configId: string;
+  projectRoot: string;
+  name: string;
+  cwd: string;
+  command: string;
+  env: Record<string, string>;
+  /** Bumped on every (re)start; the view restarts the process when it changes. */
+  seq: number;
+  running: boolean;
+  exitCode: number | null;
+}
+
 export interface PendingTerminalCmd {
   seq: number;
   title: string;
@@ -580,6 +596,31 @@ class IDEStore {
     return toolOfBottomTab(this.bottomTab);
   }
 
+  /** Run sessions of the active project, in launch order. */
+  get projectRunSessions(): RunSession[] {
+    const root = this.activeProject?.info.root ?? "";
+    return this.runSessions.filter((r) => r.projectRoot === root);
+  }
+
+  get runningRunCount(): number {
+    return this.projectRunSessions.filter((r) => r.running).length;
+  }
+
+  rerunSession(key: string) {
+    const r = this.runSessions.find((x) => x.key === key);
+    if (r) void this.runConfiguration(r.configId);
+  }
+
+  closeRunSession(key: string) {
+    const idx = this.runSessions.findIndex((r) => r.key === key);
+    if (idx === -1) return;
+    this.runSessions.splice(idx, 1);
+    if (this.activeRunKey === key) {
+      const rest = this.projectRunSessions;
+      this.activeRunKey = rest[Math.min(idx, rest.length - 1)]?.key ?? null;
+    }
+  }
+
   rememberBottomTab(tab: BottomTab) {
     this.lastBottomTabs[toolOfBottomTab(tab)] = tab;
   }
@@ -646,6 +687,8 @@ class IDEStore {
   dockerInspect = $state<ContainerInspect | null>(null);
   dockerLogStream = $state<DockerLogStreamState | null>(null);
   pendingTerminalCmd = $state<PendingTerminalCmd | null>(null);
+  runSessions = $state<RunSession[]>([]);
+  activeRunKey = $state<string | null>(null);
 
   // ---- .editorconfig (resolved per open file path) ----
   editorConfigs = $state<Record<string, EditorConfig>>({});
@@ -2200,17 +2243,39 @@ class IDEStore {
       if (!resolved) return;
       await this.saveAllDirtyTabs(true);
       this.selectedRunConfigId = cfgId;
-      this.bottomTab = "terminal";
-      this.bottomVisible = true;
-      this.pendingTerminalCmd = {
-        seq: this.termCmdSeq++,
-        title: `▶ ${resolved.name}`,
-        cwd: resolved.cwd,
-        run: {
+      const key = `${project.info.root}\u0000${cfgId}`;
+      const env = Object.fromEntries(
+        Object.entries(resolved.env ?? {}).map(([k, v]) => [k, v ?? ""]),
+      );
+      const existing = this.runSessions.find((r) => r.key === key);
+      if (existing) {
+        // Same config again: restart it in its own tab with the current settings.
+        Object.assign(existing, {
+          name: resolved.name,
+          cwd: resolved.cwd,
           command: resolved.command,
-          env: Object.fromEntries(Object.entries(resolved.env ?? {}).map(([k, v]) => [k, v ?? ""])),
-        },
-      };
+          env,
+          seq: existing.seq + 1,
+          running: true,
+          exitCode: null,
+        });
+      } else {
+        this.runSessions.push({
+          key,
+          configId: cfgId,
+          projectRoot: project.info.root,
+          name: resolved.name,
+          cwd: resolved.cwd,
+          command: resolved.command,
+          env,
+          seq: 1,
+          running: true,
+          exitCode: null,
+        });
+      }
+      this.activeRunKey = key;
+      this.bottomTab = "run";
+      this.bottomVisible = true;
     } catch (err) {
       this.notify(`Run failed: ${String(err)}`);
     }

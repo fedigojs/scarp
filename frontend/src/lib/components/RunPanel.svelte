@@ -1,0 +1,374 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { ide } from "../state/ide.svelte";
+  import TerminalPane from "./TerminalPane.svelte";
+
+  interface Props {
+    /** The Run output tab is the one on screen. */
+    panelActive: boolean;
+  }
+
+  let { panelActive }: Props = $props();
+
+  const paneRefs: Record<string, ReturnType<typeof TerminalPane> | undefined> = {};
+
+  let sessions = $derived(ide.projectRunSessions);
+  let active = $derived(
+    sessions.find((r) => r.key === ide.activeRunKey) ?? sessions[sessions.length - 1] ?? null,
+  );
+
+  // A closed project takes its runs with it (its processes are already stopped).
+  $effect(() => {
+    const open = new Set(ide.projects.map((p) => p.info.root));
+    untrack(() => {
+      for (const r of [...ide.runSessions]) {
+        if (!open.has(r.projectRoot)) ide.closeRunSession(r.key);
+      }
+    });
+  });
+
+  function setRef(key: string, ref: ReturnType<typeof TerminalPane> | undefined) {
+    if (ref) paneRefs[key] = ref;
+    else delete paneRefs[key];
+  }
+
+  function stop(key: string) {
+    void paneRefs[key]?.stop();
+  }
+
+  function close(key: string) {
+    const r = ide.runSessions.find((x) => x.key === key);
+    if (r?.running) stop(key);
+    ide.closeRunSession(key);
+  }
+</script>
+
+<div class="run-shell">
+  {#if sessions.length === 0}
+    <div class="empty">
+      <p>Nothing is running.</p>
+      <p>
+        Start a run configuration with the ▶ button in the title bar (⌃R). Its output shows up here,
+        one tab per configuration.
+      </p>
+      <button type="button" class="link" onclick={() => (ide.runConfigModalOpen = true)}>
+        Edit Run Configurations...
+      </button>
+    </div>
+  {:else}
+    <div class="run-bar">
+      <div class="run-tabs" role="tablist">
+        {#each sessions as r (r.key)}
+          <div
+            class="rtab"
+            class:active={r.key === active?.key}
+            role="tab"
+            aria-selected={r.key === active?.key}
+            tabindex="0"
+            title={`${r.command}\n${r.cwd}`}
+            onclick={() => (ide.activeRunKey = r.key)}
+            onkeydown={(e) => {
+              if (e.key === "Enter") ide.activeRunKey = r.key;
+            }}
+          >
+            <span
+              class="dot"
+              class:running={r.running}
+              class:failed={!r.running && r.exitCode !== null && r.exitCode !== 0}
+            ></span>
+            <span>{r.name}</span>
+            <button
+              type="button"
+              class="tclose"
+              title={r.running ? "Stop and Close" : "Close"}
+              onclick={(e) => {
+                e.stopPropagation();
+                close(r.key);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
+  <div class="run-main" class:hidden={sessions.length === 0}>
+    {#if active}
+      <div class="run-rail">
+        <button
+          type="button"
+          class="rr-btn"
+          title={`Rerun '${active.name}' (⌃R)`}
+          onclick={() => ide.rerunSession(active!.key)}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="13"
+            height="13"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.45"
+          >
+            <path
+              d="M13 8a5 5 0 1 1-1.4-3.5M13 2.75v2.75h-2.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="rr-btn stop"
+          title={`Stop '${active.name}'`}
+          disabled={!active.running}
+          onclick={() => stop(active!.key)}
+        >
+          <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor">
+            <rect x="3" y="3" width="10" height="10" rx="1.5" />
+          </svg>
+        </button>
+        <div class="rr-sep"></div>
+        <button
+          type="button"
+          class="rr-btn"
+          title="Scroll to End"
+          onclick={() => paneRefs[active!.key]?.scrollToBottom()}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="13"
+            height="13"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.45"
+          >
+            <path
+              d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="rr-btn"
+          title="Clear Output"
+          onclick={() => paneRefs[active!.key]?.clear()}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="13"
+            height="13"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.35"
+          >
+            <circle cx="8" cy="8" r="5.5" />
+            <path d="m4.2 11.8 7.6-7.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    {/if}
+
+    <div class="run-out">
+      {#each ide.runSessions as r (r.key)}
+        {#key r.seq}
+          <div class="pane-slot" class:hidden={r.key !== active?.key}>
+            <TerminalPane
+              bind:this={() => paneRefs[r.key], (ref) => setRef(r.key, ref)}
+              cwd={r.cwd}
+              run={{ command: r.command, env: r.env }}
+              projectKey={r.projectRoot || "__default__"}
+              active={panelActive && r.key === active?.key}
+              onStart={() => {
+                r.running = true;
+                r.exitCode = null;
+              }}
+              onExit={(code) => {
+                r.running = false;
+                r.exitCode = code;
+              }}
+              onRerun={() => ide.rerunSession(r.key)}
+            />
+          </div>
+        {/key}
+      {/each}
+    </div>
+  </div>
+</div>
+
+<style>
+  .run-shell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-editor);
+    overflow: hidden;
+  }
+
+  .empty {
+    padding: 18px 20px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
+  .empty p {
+    margin: 0 0 6px;
+  }
+
+  .link {
+    color: var(--accent-text);
+    font-size: 12px;
+    padding: 0;
+  }
+
+  .link:hover {
+    text-decoration: underline;
+  }
+
+  .run-bar {
+    height: 26px;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .run-tabs {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .rtab {
+    height: 20px;
+    padding: 0 6px 0 8px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .rtab:hover {
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+  }
+
+  .rtab.active {
+    background: var(--bg-active);
+    color: var(--text-primary);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.6;
+  }
+
+  .dot.running {
+    background: var(--green);
+    opacity: 1;
+  }
+
+  .dot.failed {
+    background: var(--red);
+    opacity: 1;
+  }
+
+  .tclose {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tclose:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .run-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
+  .run-main.hidden,
+  .pane-slot.hidden {
+    display: none;
+  }
+
+  .run-rail {
+    width: 30px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 0;
+    border-right: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+
+  .rr-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .rr-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .rr-btn.stop:not(:disabled) {
+    color: var(--red);
+  }
+
+  .rr-btn:disabled {
+    opacity: 0.35;
+  }
+
+  .rr-sep {
+    width: 16px;
+    height: 1px;
+    margin: 4px 0;
+    background: var(--border-subtle);
+  }
+
+  .run-out {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+  }
+
+  .pane-slot {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+  }
+</style>

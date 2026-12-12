@@ -29,19 +29,39 @@
     args?: string[];
     /** Run Configuration: run `command` in the user's login shell instead of an interactive shell. */
     run?: RunSpec;
+    /** Project the session belongs to; defaults to the enclosing TerminalPanel's project. */
+    projectKey?: string;
     onFocus?: () => void;
+    /** Called when a process starts and when it exits (with its exit code). */
+    onStart?: () => void;
+    onExit?: (code: number) => void;
+    /** Replaces the built-in Rerun of a finished run (the Run tool window reruns the config). */
+    onRerun?: () => void;
   }
 
-  let { cwd, active, focused = active, program, args, run, onFocus }: Props = $props();
+  let {
+    cwd,
+    active,
+    focused = active,
+    program,
+    args,
+    run,
+    projectKey,
+    onFocus,
+    onStart,
+    onExit,
+    onRerun,
+  }: Props = $props();
 
-  const terminalProjectKey = getContext<(() => string) | undefined>("scarp-terminal-project");
+  const contextProjectKey = getContext<(() => string) | undefined>("scarp-terminal-project");
+  const terminalProjectKey = () => projectKey ?? contextProjectKey?.() ?? "__default__";
 
   function trackSession(id: string | null) {
     if (sessionId) ide.unregisterTerminalSession(sessionId);
     sessionId = id;
     if (id) {
       const label = run ? run.command : program ? [program, ...(args ?? [])].join(" ") : "";
-      ide.registerTerminalSession(id, terminalProjectKey?.() ?? "__default__", label);
+      ide.registerTerminalSession(id, terminalProjectKey(), label);
     }
   }
 
@@ -72,6 +92,23 @@
 
   export function clear() {
     term?.clear();
+  }
+
+  export function scrollToBottom() {
+    term?.scrollToBottom();
+  }
+
+  /** Stops the running process; the terminal keeps its output. */
+  export async function stop() {
+    if (!sessionId) return;
+    const old = sessionId;
+    trackSession(null);
+    await TerminalService.CloseSession(old);
+    if (!exited) {
+      exited = { code: 130 };
+      term?.writeln("\r\n\x1b[33m■ Stopped\x1b[0m");
+      onExit?.(130);
+    }
   }
 
   export function focus() {
@@ -170,6 +207,7 @@
       }
       if (info) {
         trackSession(info.id);
+        onStart?.();
       }
       term.focus();
     } catch (err) {
@@ -344,6 +382,7 @@
           trackSession(null);
           const code = ev.data.exitCode ?? 0;
           exited = { code };
+          onExit?.(code);
           if (run) {
             const color = code === 0 ? "32" : "31";
             term?.writeln(`\r\n\x1b[${color}m■ Process finished with exit code ${code}\x1b[0m`);
@@ -436,7 +475,13 @@
   {#if run && exited}
     <div class="run-bar" class:fail={exited.code !== 0}>
       <span>{exited.code === 0 ? "✓ Finished" : `✗ Exit code ${exited.code}`}</span>
-      <button type="button" class="ts-btn rerun" onclick={() => void restart(cwd)}>▶ Rerun</button>
+      <button
+        type="button"
+        class="ts-btn rerun"
+        onclick={() => (onRerun ? onRerun() : void restart(cwd))}
+      >
+        ▶ Rerun
+      </button>
     </div>
   {/if}
   <div
