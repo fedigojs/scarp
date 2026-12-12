@@ -6,30 +6,27 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
-	"net/url"
-	"os"
-	"path/filepath"
+	"maps"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
-	"github.com/go-sql-driver/mysql"
-	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" driver
-	_ "modernc.org/sqlite"             // "sqlite" driver (pure Go)
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
-	connectTimeout  = 10 * time.Second
-	queryTimeout    = 5 * time.Minute
 	defaultMaxRows  = 500
 	hardMaxRows     = 10000
 	maxCellChars    = 10000
 	maxSchemaTables = 3000
 )
+
+// ErrPasswordRequired is returned for "ask every time" connections until the user has typed
+// the password in this app session (see Unlock).
+var ErrPasswordRequired = errors.New("password required")
 
 // SchemaColumn is one column of a table or view.
 type SchemaColumn struct {
@@ -59,27 +56,66 @@ type QueryResult struct {
 	ReadOnly     bool        `json:"readOnly"`
 }
 
+// TestStep is one stage of a connection test.
+type TestStep struct {
+	Name   string `json:"name"` // "SSH" | "Database"
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+	Ms     int64  `json:"ms"`
+}
+
+// TestResult is what Test Connection reports.
+type TestResult struct {
+	OK            bool       `json:"ok"`
+	Steps         []TestStep `json:"steps"`
+	ServerVersion string     `json:"serverVersion"`
+	LatencyMs     int64      `json:"latencyMs"` // round trip of SELECT 1
+	Encryption    string     `json:"encryption"`
+	Error         string     `json:"error"`
+	Hint          string     `json:"hint"`
+}
+
 // Service is exposed to the frontend as DatabaseService.
 type Service struct {
 	store    store
 	mu       sync.Mutex
-	pools    map[string]*sql.DB
+	pools    map[string]*handle
 	inflight map[string]context.CancelFunc
+	// asked keeps passwords of "ask every time" connections for this app session only.
+	asked map[string]string
+	// keysDir is where Scarp's own known_hosts lives; "" = the config dir.
+	keysDir string
 }
 
 // NewService creates the database tool service.
 func NewService() *Service {
-	return &Service{pools: map[string]*sql.DB{}, inflight: map[string]context.CancelFunc{}}
+	return &Service{pools: map[string]*handle{}, inflight: map[string]context.CancelFunc{}, asked: map[string]string{}}
+}
+
+func (s *Service) hostKeys() *hostKeys {
+	dir := s.keysDir
+	if dir == "" {
+		dir, _ = s.store.base()
+	}
+	return newHostKeys(dir)
 }
 
 // ---- connections ----
 
-// ListConnections returns saved connections (passwords are never included).
+// ListConnections returns saved connections (secrets are never included).
 func (s *Service) ListConnections() ([]Connection, error) {
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
-	conns, _, err := s.store.load()
-	return conns, err
+	return s.store.load()
+}
+
+func findConn(conns []Connection, id string) int {
+	for i := range conns {
+		if conns[i].ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // SaveConnection creates or updates a connection and returns it.
@@ -90,45 +126,129 @@ func (s *Service) SaveConnection(in SaveConnectionInput) (*Connection, error) {
 	}
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
-	conns, secrets, err := s.store.load()
+	conns, err := s.store.load()
 	if err != nil {
 		return nil, err
 	}
+	var prev Connection
 	if c.ID == "" {
 		c.ID = newID()
 		conns = append(conns, c)
 	} else {
-		found := false
-		for i := range conns {
-			if conns[i].ID == c.ID {
-				conns[i] = c
-				found = true
-			}
-		}
-		if !found {
+		i := findConn(conns, c.ID)
+		if i < 0 {
 			return nil, fmt.Errorf("connection %s not found", c.ID)
 		}
+		prev = conns[i]
 	}
-	if !in.KeepPassword {
-		if in.Password == "" {
-			delete(secrets, c.ID)
-		} else {
-			secrets[c.ID] = in.Password
+	sec := s.store.secrets()
+
+	// Database password.
+	switch {
+	case c.PasswordMode != PasswordSave:
+		if err := sec.Delete(secretKeyDB(c.ID)); err != nil {
+			return nil, err
 		}
+		c.HasPassword = false
+	case in.KeepPassword && prev.HasPassword:
+		c.HasPassword = true
+	case in.Password == "":
+		if err := sec.Delete(secretKeyDB(c.ID)); err != nil {
+			return nil, err
+		}
+		c.HasPassword = false
+	default:
+		if err := sec.Set(secretKeyDB(c.ID), in.Password); err != nil {
+			return nil, fmt.Errorf("saving the password: %w", err)
+		}
+		c.HasPassword = true
 	}
-	if err := s.store.save(conns, secrets); err != nil {
+
+	// SSH password or key passphrase.
+	needsSSHSecret := c.SSH.Enabled && (c.SSH.Auth == SSHAuthPassword || c.SSH.Auth == SSHAuthKey)
+	switch {
+	case !needsSSHSecret:
+		if err := sec.Delete(secretKeySSH(c.ID)); err != nil {
+			return nil, err
+		}
+		c.SSH.HasSecret = false
+	case in.KeepSSHSecret && prev.SSH.HasSecret:
+		c.SSH.HasSecret = true
+	case in.SSHSecret == "":
+		if err := sec.Delete(secretKeySSH(c.ID)); err != nil {
+			return nil, err
+		}
+		c.SSH.HasSecret = false
+	default:
+		if err := sec.Set(secretKeySSH(c.ID), in.SSHSecret); err != nil {
+			return nil, fmt.Errorf("saving the SSH secret: %w", err)
+		}
+		c.SSH.HasSecret = true
+	}
+
+	conns[findConn(conns, c.ID)] = c
+	if err := s.store.save(conns); err != nil {
 		return nil, err
 	}
 	s.closePool(c.ID)
-	c.HasPassword = secrets[c.ID] != ""
+	s.mu.Lock()
+	delete(s.asked, c.ID)
+	s.mu.Unlock()
 	return &c, nil
 }
 
-// DeleteConnection removes a connection and its password.
+// DuplicateConnection copies a connection, with its saved secrets, and returns the copy.
+func (s *Service) DuplicateConnection(id string) (*Connection, error) {
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	conns, err := s.store.load()
+	if err != nil {
+		return nil, err
+	}
+	i := findConn(conns, id)
+	if i < 0 {
+		return nil, fmt.Errorf("connection %s not found", id)
+	}
+	c := conns[i]
+	c.ID = newID()
+	c.Name += " copy"
+	c.Params = append([]Param(nil), c.Params...)
+	sec := s.store.secrets()
+	for _, key := range [][2]string{{secretKeyDB(id), secretKeyDB(c.ID)}, {secretKeySSH(id), secretKeySSH(c.ID)}} {
+		if v, ok, err := sec.Get(key[0]); err == nil && ok {
+			if err := sec.Set(key[1], v); err != nil {
+				return nil, err
+			}
+		}
+	}
+	conns = append(conns[:i+1], append([]Connection{c}, conns[i+1:]...)...)
+	if err := s.store.save(conns); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// MoveConnection puts a connection into a group ("" = no group).
+func (s *Service) MoveConnection(id, group string) error {
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	conns, err := s.store.load()
+	if err != nil {
+		return err
+	}
+	i := findConn(conns, id)
+	if i < 0 {
+		return fmt.Errorf("connection %s not found", id)
+	}
+	conns[i].Group = strings.TrimSpace(group)
+	return s.store.save(conns)
+}
+
+// DeleteConnection removes a connection and its secrets.
 func (s *Service) DeleteConnection(id string) error {
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
-	conns, secrets, err := s.store.load()
+	conns, err := s.store.load()
 	if err != nil {
 		return err
 	}
@@ -138,175 +258,317 @@ func (s *Service) DeleteConnection(id string) error {
 			out = append(out, c)
 		}
 	}
-	delete(secrets, id)
+	sec := s.store.secrets()
+	_ = sec.Delete(secretKeyDB(id))
+	_ = sec.Delete(secretKeySSH(id))
 	s.closePool(id)
-	return s.store.save(out, secrets)
+	s.mu.Lock()
+	delete(s.asked, id)
+	s.mu.Unlock()
+	return s.store.save(out)
 }
 
-// TestConnection opens a connection with the dialog's values and pings it.
-func (s *Service) TestConnection(in SaveConnectionInput) (string, error) {
+// secretsFor collects the secrets of a saved connection. dbPassword overrides the saved one
+// when typed into the dialog.
+func (s *Service) secretsFor(c Connection, in *SaveConnectionInput) (openSecrets, error) {
+	var out openSecrets
+	sec := s.store.secrets()
+	switch c.PasswordMode {
+	case PasswordSave:
+		if in != nil && !in.KeepPassword {
+			out.password = in.Password
+		} else if c.ID != "" {
+			v, _, err := sec.Get(secretKeyDB(c.ID))
+			if err != nil {
+				return out, err
+			}
+			out.password = v
+		}
+	case PasswordAsk:
+		if in != nil && in.Password != "" {
+			out.password = in.Password
+		} else {
+			s.mu.Lock()
+			v, ok := s.asked[c.ID]
+			s.mu.Unlock()
+			if !ok {
+				return out, ErrPasswordRequired
+			}
+			out.password = v
+		}
+	}
+	if c.SSH.Enabled {
+		if in != nil && !in.KeepSSHSecret {
+			out.sshSecret = in.SSHSecret
+		} else if c.ID != "" {
+			v, _, err := sec.Get(secretKeySSH(c.ID))
+			if err != nil {
+				return out, err
+			}
+			out.sshSecret = v
+		}
+	}
+	return out, nil
+}
+
+// TestConnection connects with the dialog's values and reports each step: the SSH tunnel,
+// the database login, server version, round trip time and whether the link is encrypted.
+func (s *Service) TestConnection(in SaveConnectionInput) (*TestResult, error) {
 	c := in.Connection
 	if err := normalize(&c); err != nil {
-		return "", err
+		return nil, err
 	}
-	password := in.Password
-	if in.KeepPassword && c.ID != "" {
+	res := &TestResult{Steps: []TestStep{}}
+	fail := func(step string, start time.Time, err error) (*TestResult, error) {
+		msg := friendlyError(err).Error()
+		res.Steps = append(res.Steps, TestStep{Name: step, Detail: msg, Ms: time.Since(start).Milliseconds()})
+		res.Error = msg
+		res.Hint = hintFor(err, c)
+		return res, nil
+	}
+	if c.ID != "" {
+		// Editing: use the saved connection's id for its secrets.
 		s.store.mu.Lock()
-		_, secrets, err := s.store.load()
+		conns, err := s.store.load()
 		s.store.mu.Unlock()
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		password = secrets[c.ID]
+		if findConn(conns, c.ID) < 0 {
+			c.ID = ""
+		}
 	}
-	db, err := openDB(c, password)
+	if c.PasswordMode == PasswordAsk && in.Password == "" {
+		in.KeepPassword = true
+	}
+	sec, err := s.secretsFor(c, &in)
+	if errors.Is(err, ErrPasswordRequired) {
+		sec.password, err = "", nil
+		if c.ID != "" {
+			// Ask-every-time without a typed password: try the one given this session.
+			s.mu.Lock()
+			sec.password = s.asked[c.ID]
+			s.mu.Unlock()
+		}
+	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	keys := s.hostKeys()
+	h, err := openHandle(c, sec, keys)
+	if err != nil {
+		return fail("Database", time.Now(), err)
+	}
+	defer h.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*connectTimeoutOf(c))
 	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
-		return "", friendlyError(err)
+
+	if h.tunnel != nil {
+		start := time.Now()
+		if _, err := h.tunnel.get(ctx); err != nil {
+			return fail("SSH", start, err)
+		}
+		t := h.tunnel.target
+		detail := fmt.Sprintf("%s@%s", t.user, t.addr())
+		if keys.added != "" {
+			detail += " · new host key trusted: " + keys.added
+		}
+		res.Steps = append(res.Steps, TestStep{Name: "SSH", OK: true, Detail: detail, Ms: time.Since(start).Milliseconds()})
 	}
-	return serverVersion(ctx, db, c.Driver), nil
+	start := time.Now()
+	if err := h.db.PingContext(ctx); err != nil {
+		return fail("Database", start, err)
+	}
+	connectMs := time.Since(start).Milliseconds()
+	res.ServerVersion = serverVersion(ctx, h.db, c.Driver)
+	res.LatencyMs = roundTrip(ctx, h.db)
+	res.Encryption = encryption(ctx, h.db, c)
+	res.Steps = append(res.Steps, TestStep{Name: "Database", OK: true, Detail: res.ServerVersion, Ms: connectMs})
+	res.OK = true
+	return res, nil
+}
+
+func roundTrip(ctx context.Context, db *sql.DB) int64 {
+	best := int64(-1)
+	for range 3 {
+		start := time.Now()
+		var one int
+		if err := db.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
+			return best
+		}
+		if ms := time.Since(start).Microseconds(); best < 0 || ms < best {
+			best = ms
+		}
+	}
+	return (best + 500) / 1000
+}
+
+func encryption(ctx context.Context, db *sql.DB, c Connection) string {
+	switch c.Driver {
+	case "sqlite":
+		return "Local file"
+	case "postgres":
+		var ssl bool
+		var version, cipher sql.NullString
+		err := db.QueryRowContext(ctx, `SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()`).Scan(&ssl, &version, &cipher)
+		if err != nil {
+			return ""
+		}
+		if !ssl {
+			return "Not encrypted"
+		}
+		return strings.TrimSpace(version.String + " " + cipher.String)
+	case "mysql":
+		var name, version string
+		if err := db.QueryRowContext(ctx, `SHOW SESSION STATUS LIKE 'Ssl_version'`).Scan(&name, &version); err != nil {
+			return ""
+		}
+		if version == "" {
+			return "Not encrypted"
+		}
+		var cipher string
+		_ = db.QueryRowContext(ctx, `SHOW SESSION STATUS LIKE 'Ssl_cipher'`).Scan(&name, &cipher)
+		return strings.TrimSpace(version + " " + cipher)
+	}
+	return ""
+}
+
+// Unlock checks the password of an "ask every time" connection and keeps it in memory until
+// Scarp quits or the connection is disconnected.
+func (s *Service) Unlock(id, password string) error {
+	s.store.mu.Lock()
+	conns, err := s.store.load()
+	s.store.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	i := findConn(conns, id)
+	if i < 0 {
+		return fmt.Errorf("connection %s not found", id)
+	}
+	c := conns[i]
+	sec, err := s.secretsFor(c, &SaveConnectionInput{Password: password, KeepPassword: true, KeepSSHSecret: true})
+	if err != nil && !errors.Is(err, ErrPasswordRequired) {
+		return err
+	}
+	sec.password = password
+	h, err := s.connect(c, sec)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.asked[id] = password
+	old := s.pools[id]
+	s.pools[id] = h
+	s.mu.Unlock()
+	old.Close()
+	return nil
+}
+
+// PickFile shows the native file picker for certificate and key fields. dir is where it
+// starts ("" = home; "~/.ssh" works).
+func (s *Service) PickFile(title, dir string) (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("application not initialized")
+	}
+	dlg := app.Dialog.OpenFile().SetTitle(title).CanChooseFiles(true).CanChooseDirectories(false).ShowHiddenFiles(true)
+	if dir != "" {
+		dlg.SetDirectory(expandHome(dir))
+	}
+	return dlg.PromptForSingleSelection()
 }
 
 // CloseAll closes every open connection pool (app shutdown).
 func (s *Service) CloseAll() {
 	s.mu.Lock()
 	pools := s.pools
-	s.pools = map[string]*sql.DB{}
+	s.pools = map[string]*handle{}
 	cancels := s.inflight
 	s.inflight = map[string]context.CancelFunc{}
+	s.asked = map[string]string{}
 	s.mu.Unlock()
 	for _, cancel := range cancels {
 		cancel()
 	}
-	for _, db := range pools {
-		_ = db.Close()
+	for _, h := range pools {
+		h.Close()
 	}
 }
 
-// Disconnect closes the pooled connections of a saved connection.
-func (s *Service) Disconnect(id string) { s.closePool(id) }
+// Disconnect closes the pooled connections of a saved connection and forgets an
+// "ask every time" password.
+func (s *Service) Disconnect(id string) {
+	s.mu.Lock()
+	delete(s.asked, id)
+	s.mu.Unlock()
+	s.closePool(id)
+}
+
+// Connected lists the ids of connections with an open pool.
+func (s *Service) Connected() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Sorted(maps.Keys(s.pools))
+}
 
 func (s *Service) closePool(id string) {
 	s.mu.Lock()
-	db := s.pools[id]
+	h := s.pools[id]
 	delete(s.pools, id)
 	s.mu.Unlock()
-	if db != nil {
-		_ = db.Close()
+	h.Close()
+}
+
+func (s *Service) connect(c Connection, sec openSecrets) (*handle, error) {
+	h, err := openHandle(c, sec, s.hostKeys())
+	if err != nil {
+		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*connectTimeoutOf(c))
+	defer cancel()
+	if err := h.db.PingContext(ctx); err != nil {
+		h.Close()
+		return nil, friendlyError(err)
+	}
+	return h, nil
 }
 
 func (s *Service) pool(id string) (*sql.DB, Connection, error) {
 	s.store.mu.Lock()
-	conns, secrets, err := s.store.load()
+	conns, err := s.store.load()
 	s.store.mu.Unlock()
 	if err != nil {
 		return nil, Connection{}, err
 	}
-	var c *Connection
-	for i := range conns {
-		if conns[i].ID == id {
-			c = &conns[i]
-		}
-	}
-	if c == nil {
+	i := findConn(conns, id)
+	if i < 0 {
 		return nil, Connection{}, fmt.Errorf("connection %s not found", id)
 	}
+	c := conns[i]
 	s.mu.Lock()
-	db := s.pools[id]
+	h := s.pools[id]
 	s.mu.Unlock()
-	if db != nil {
-		return db, *c, nil
+	if h != nil {
+		return h.db, c, nil
 	}
-	db, err = openDB(*c, secrets[id])
+	sec, err := s.secretsFor(c, nil)
 	if err != nil {
-		return nil, *c, err
+		return nil, c, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
-		_ = db.Close()
-		return nil, *c, friendlyError(err)
+	h, err = s.connect(c, sec)
+	if err != nil {
+		return nil, c, err
 	}
 	s.mu.Lock()
 	if existing := s.pools[id]; existing != nil {
 		s.mu.Unlock()
-		_ = db.Close()
-		return existing, *c, nil
+		h.Close()
+		return existing.db, c, nil
 	}
-	s.pools[id] = db
+	s.pools[id] = h
 	s.mu.Unlock()
-	return db, *c, nil
-}
-
-func expandHome(p string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") {
-		if h, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(h, strings.TrimPrefix(p, "~"))
-		}
-	}
-	return p
-}
-
-func openDB(c Connection, password string) (*sql.DB, error) {
-	var driver, dsn string
-	switch c.Driver {
-	case "postgres":
-		u := &url.URL{Scheme: "postgres", Host: net.JoinHostPort(c.Host, strconv.Itoa(c.Port)), Path: "/" + c.Database}
-		if password != "" {
-			u.User = url.UserPassword(c.User, password)
-		} else if c.User != "" {
-			u.User = url.User(c.User)
-		}
-		q := url.Values{}
-		q.Set("sslmode", c.SSLMode)
-		q.Set("connect_timeout", strconv.Itoa(int(connectTimeout.Seconds())))
-		q.Set("application_name", "Scarp")
-		u.RawQuery = q.Encode()
-		driver, dsn = "pgx", u.String()
-	case "mysql":
-		cfg := mysql.NewConfig()
-		cfg.User = c.User
-		cfg.Passwd = password
-		cfg.Net = "tcp"
-		cfg.Addr = net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
-		cfg.DBName = c.Database
-		cfg.ParseTime = true
-		cfg.Timeout = connectTimeout
-		cfg.TLSConfig = c.SSLMode
-		driver, dsn = "mysql", cfg.FormatDSN()
-	case "sqlite":
-		p := expandHome(c.File)
-		if !filepath.IsAbs(p) {
-			return nil, errors.New("the SQLite file path must be absolute")
-		}
-		if _, err := os.Stat(p); err != nil {
-			return nil, fmt.Errorf("SQLite file: %w", err)
-		}
-		q := url.Values{}
-		q.Add("_pragma", "busy_timeout(5000)")
-		q.Add("_pragma", "foreign_keys(1)")
-		if c.ReadOnly {
-			q.Set("mode", "ro")
-			q.Add("_pragma", "query_only(1)")
-		}
-		driver, dsn = "sqlite", "file:"+(&url.URL{Path: p}).EscapedPath()+"?"+q.Encode()
-	default:
-		return nil, fmt.Errorf("unsupported driver %q", c.Driver)
-	}
-	db, err := sql.Open(driver, dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(4)
-	db.SetMaxIdleConns(2)
-	db.SetConnMaxIdleTime(5 * time.Minute)
-	return db, nil
+	return h.db, c, nil
 }
 
 func serverVersion(ctx context.Context, db *sql.DB, driver string) string {
@@ -321,6 +583,9 @@ func serverVersion(ctx context.Context, db *sql.DB, driver string) string {
 	if i := strings.Index(v, " on "); i > 0 && driver == "postgres" {
 		v = v[:i]
 	}
+	if driver == "mysql" && !strings.Contains(strings.ToLower(v), "maria") {
+		v = "MySQL " + v
+	}
 	return v
 }
 
@@ -333,6 +598,55 @@ func friendlyError(err error) error {
 		return fmt.Errorf("unknown host: %s", msg)
 	}
 	return err
+}
+
+// hintFor suggests what to change after a failed connection test.
+func hintFor(err error, c Connection) string {
+	msg := strings.ToLower(err.Error())
+	has := func(subs ...string) bool {
+		for _, s := range subs {
+			if strings.Contains(msg, s) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("host key") && has("changed"):
+		return "The SSH server's identity changed. Check with the server's administrator before trusting it."
+	case has("ssh-agent"):
+		return "Start ssh-agent and add your key (ssh-add), or switch SSH authentication to a key file."
+	case has("unable to authenticate", "ssh: handshake failed"):
+		return "SSH login failed. Check the SSH user and the key, passphrase or password on the SSH tab."
+	case has("passphrase"):
+		return "Enter the key passphrase on the SSH tab."
+	case has("ssh "):
+		if has("connection refused", "timeout", "i/o timeout", "no route") {
+			return "The SSH server is not reachable. Check the SSH host and port, and your VPN."
+		}
+	case has("password authentication failed", "access denied for user", "authentication failed", "password required"):
+		return "Check the user name and password."
+	case has("no pg_hba.conf entry"):
+		if c.SSLMode == "disable" {
+			return "The server refuses this client. It may require SSL: set SSL mode to require on the SSL tab."
+		}
+		return "The server's pg_hba.conf does not allow this user, database or address."
+	case has("database") && has("does not exist", "unknown database"):
+		return "Check the database name."
+	case has("x509", "certificate", "tls: "):
+		return "The server certificate was not accepted. Set the CA certificate on the SSL tab, or use a less strict SSL mode."
+	case has("server does not support ssl", "ssl is not enabled", "server refused tls"):
+		return "The server has no SSL. Set SSL mode to prefer or disable."
+	case has("connection refused"):
+		return "Nothing listens on this host and port. Is the server running? If it is only reachable from a bastion, use the SSH tab."
+	case has("no such host", "unknown host"):
+		return "Check the host name. If it only resolves inside a private network, use an SSH tunnel."
+	case has("timeout", "deadline exceeded", "timed out"):
+		return "The server did not answer in time. Check the host, port, firewall or VPN, or raise the connect timeout on the Advanced tab."
+	case has("startup sql"):
+		return "Fix the startup SQL on the Advanced tab."
+	}
+	return ""
 }
 
 // ---- schema ----
@@ -491,7 +805,7 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeoutOf(c))
 	defer cancel()
 	if queryID != "" {
 		s.mu.Lock()
@@ -523,7 +837,7 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 	if !returnsRows(statement) {
 		r, err := q.ExecContext(ctx, statement)
 		if err != nil {
-			return nil, queryError(ctx, err)
+			return nil, queryError(ctx, err, queryTimeoutOf(c))
 		}
 		res.Kind = "exec"
 		if n, err := r.RowsAffected(); err == nil {
@@ -535,7 +849,7 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 
 	rows, err := q.QueryContext(ctx, statement)
 	if err != nil {
-		return nil, queryError(ctx, err)
+		return nil, queryError(ctx, err, queryTimeoutOf(c))
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
@@ -569,18 +883,18 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 		res.Rows = append(res.Rows, row)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, queryError(ctx, err)
+		return nil, queryError(ctx, err, queryTimeoutOf(c))
 	}
 	res.DurationMs = time.Since(start).Milliseconds()
 	return res, nil
 }
 
-func queryError(ctx context.Context, err error) error {
+func queryError(ctx context.Context, err error, timeout time.Duration) error {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return errors.New("query cancelled")
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("query timed out after %s", queryTimeout)
+		return fmt.Errorf("query timed out after %s (change the limit on the connection's Advanced tab)", timeout)
 	}
 	return err
 }

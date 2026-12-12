@@ -102,11 +102,19 @@ Open the **Pull Requests** panel in any local repository whose `origin` remote p
 Open the **Database** panel to manage connections, browse schemas, and run SQL queries without leaving Scarp.
 
 - **Supported Drivers:**
-  - **PostgreSQL** (`pgx` driver — supports `sslMode`: `disable`, `prefer`, `require`, `verify-full`)
-  - **MySQL / MariaDB** (`go-sql-driver/mysql` — supports `sslMode`: `false`, `true`, `skip-verify`, `preferred`)
+  - **PostgreSQL** (`pgx`), SSL modes `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`
+  - **MySQL / MariaDB** (`go-sql-driver/mysql`), SSL modes `disabled`, `preferred`, `required`, `verify-ca`, `verify-identity`
   - **SQLite** (pure-Go `modernc.org/sqlite` — no external CGO SQLite library required)
-- **Credential Security:** connection metadata is saved in `<ConfigDir>/scarp/db-connections.json`, while passwords are stored separately in `<ConfigDir>/scarp/db-secrets.json` (`0600`) and are **never sent back to the WebView**.
-- **Connection Features:** Test Connection, **Read-Only mode** (blocks write statements when enabled), Disconnect, and per-connection persistent SQL console tabs.
+- **Connection dialog** with four tabs:
+  - **General:** paste a connection URL (`postgres://…`, `mysql://…`, `jdbc:…`, Go MySQL DSNs, `sqlite://…`) to fill the fields, or **Copy URL** back; name and group; environment (Development, Test, Staging, Production) with its color or a custom one; password **saved in the Keychain**, **asked on first connect** (kept in memory only) or none; Read-only and "Confirm destructive statements" (both on by default for Production).
+  - **SSH:** tunnel through a bastion with ssh-agent, a private key (with passphrase) or a password. Host aliases, users, ports and `IdentityFile` from `~/.ssh/config` are used. Host keys are checked against `~/.ssh/known_hosts`; a new host is trusted on first connect and remembered in `<ConfigDir>/scarp/known_hosts`, a changed key is refused. The tunnel reconnects on its own after a drop.
+  - **SSL:** mode plus CA certificate, client certificate and client key files.
+  - **Advanced:** connect and query timeouts, default row limit, Postgres default schema (`search_path`), startup SQL run on every new session, and extra driver options.
+- **Test Connection** reports each step (SSH, database) with its time, the server version, the round trip of `SELECT 1` and the TLS version and cipher, or a hint on what to fix.
+- **Credential Security:** connection metadata is saved in `<ConfigDir>/scarp/db-connections.json`; passwords and SSH secrets live in the OS keychain (macOS Keychain, Windows Credential Manager, Secret Service) and are **never sent back to the WebView**. Without a keychain they fall back to `db-secrets.json` (`0600`); passwords saved there by older versions move to the keychain automatically.
+- **Connection list:** groups, environment color stripe and tag, SSH and read-only badges, Duplicate, Disconnect, and **import of connections found in the project** (`DATABASE_URL`-style URLs, Laravel `DB_*`, `PG*`, `POSTGRES_*`/`MYSQL_*` in `.env` and Docker Compose files, with published Compose ports).
+- **Safety:** Read-only connections run every statement in a read-only transaction; with "Confirm destructive statements" the console asks before `DROP`, `TRUNCATE`, `ALTER TABLE … DROP` and `UPDATE`/`DELETE` without `WHERE`. A colored bar above the console names the environment.
+- **Console tabs:** each connection keeps its own SQL console text between sessions.
 - **Schema Browser:** expandable tree of schemas, tables, views, columns, SQL types, nullability, and primary key markers; click tables to inspect or query quickly.
 - **SQL Console & Results:**
   - CodeMirror 6 editor with PostgreSQL/MySQL/SQLite dialect highlighting and live autocomplete populated from your loaded schema.

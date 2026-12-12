@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from "../ui/Dialog.svelte";
+  import DbConnectionDialog from "./DbConnectionDialog.svelte";
   import { onDestroy, onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Compartment, EditorState } from "@codemirror/state";
@@ -12,12 +13,12 @@
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type {
     Connection,
+    DetectedConnection,
     QueryResult,
     SchemaTable,
   } from "../../../bindings/scarp/internal/database/models";
+  import { connColor, envInfo, isPasswordRequired } from "../database/env";
   import { qualifiedName, splitStatements, statementAt, toCSV, toJSON } from "../database/sqlSplit";
-
-  type Driver = "postgres" | "mysql" | "sqlite";
 
   let connections = $state<Connection[]>([]);
   let activeId = $state("");
@@ -34,30 +35,42 @@
   let maxRows = $state(500);
   let filter = $state("");
 
-  // Connection dialog
+  // Connection dialog: the connection being edited, or a new one (with optional prefill).
   let dialog = $state<{
-    id: string;
-    name: string;
-    driver: Driver;
-    host: string;
-    port: number;
-    user: string;
-    password: string;
-    keepPassword: boolean;
-    hasPassword: boolean;
-    database: string;
-    sslMode: string;
-    file: string;
-    readOnly: boolean;
+    initial: Connection | null;
+    prefill: { conn: Partial<Connection>; password?: string } | null;
   } | null>(null);
-  let dialogBusy = $state(false);
-  let dialogMsg = $state<{ ok: boolean; text: string } | null>(null);
+  // "Ask on first connect" password prompt; retry runs once the password is accepted.
+  let unlock = $state<{ conn: Connection; retry: () => void } | null>(null);
+  let unlockPassword = $state("");
+  let unlockError = $state("");
+  let unlockBusy = $state(false);
+  // Destructive statement confirmation.
+  let confirmRun = $state<{ reason: string; run: () => void } | null>(null);
+  // Connections found in the project's .env / compose files.
+  let detected = $state<DetectedConnection[]>([]);
+  let showDetected = $state(false);
+  const collapsedGroups = new SvelteSet<string>();
 
   let editorHost: HTMLDivElement | undefined = $state();
   let view: EditorView | null = null;
   const langCompartment = new Compartment();
 
   const active = $derived(connections.find((c) => c.id === activeId) ?? null);
+  const activeColor = $derived(connColor(active));
+  const groups = $derived(
+    [...new Set(connections.map((c) => c.group).filter((g) => g))].sort((a, b) =>
+      a.localeCompare(b),
+    ),
+  );
+  const grouped = $derived.by(() => {
+    const out: { group: string; items: Connection[] }[] = [];
+    const loose = connections.filter((c) => !c.group);
+    if (loose.length) out.push({ group: "", items: loose });
+    for (const g of groups) out.push({ group: g, items: connections.filter((c) => c.group === g) });
+    return out;
+  });
+  const freshDetected = $derived(detected.filter((d) => !d.exists));
   const CONSOLE_KEY = "scarp.db.console:";
   const ACTIVE_KEY = "scarp.db.active";
 
@@ -113,6 +126,7 @@
       ide.notify(`Database connections: ${errText(err)}`);
       connections = [];
     }
+    void detectProject();
     const saved = localStorage.getItem(ACTIVE_KEY) ?? "";
     if (!connections.some((c) => c.id === activeId)) {
       selectConnection(connections.find((c) => c.id === saved)?.id ?? connections[0]?.id ?? "");
@@ -154,6 +168,8 @@
     view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     result = null;
     resultError = "";
+    const c = connections.find((x) => x.id === id);
+    maxRows = c?.defaultRowLimit || 500;
     reconfigureLanguage();
     if (id && !schemas[id]) void loadSchema(id);
   }
@@ -165,7 +181,11 @@
       schemas = { ...schemas, [id]: (await DatabaseService.GetSchema(id)) ?? [] };
       expandedConns.add(id);
     } catch (err) {
-      schemaErrors = { ...schemaErrors, [id]: errText(err) };
+      const msg = errText(err);
+      if (isPasswordRequired(msg)) {
+        askPassword(id, () => void loadSchema(id));
+        schemaErrors = { ...schemaErrors, [id]: "Password required." };
+      } else schemaErrors = { ...schemaErrors, [id]: msg };
     } finally {
       loadingSchema = "";
       if (id === activeId) reconfigureLanguage();
@@ -220,9 +240,21 @@
     await execute(view.state.doc.toString(), true);
   }
 
-  async function execute(text: string, script = false) {
+  async function execute(text: string, script = false, confirmed = false) {
     const statement = text.trim();
     if (!statement || !activeId || running) return;
+    if (!confirmed && active?.confirmDestructive) {
+      let reason = "";
+      try {
+        reason = await DatabaseService.ReviewStatement(statement);
+      } catch {
+        /* run without the check rather than block the console */
+      }
+      if (reason) {
+        confirmRun = { reason, run: () => void execute(text, script, true) };
+        return;
+      }
+    }
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     running = id;
     resultError = "";
@@ -247,6 +279,9 @@
     } catch (err) {
       resultError = errText(err);
       result = null;
+      if (isPasswordRequired(resultError)) {
+        askPassword(activeId, () => void execute(text, script, true));
+      }
     } finally {
       running = null;
     }
@@ -278,101 +313,93 @@
 
   // ---- connection dialog ----
 
-  function newConnection(driver: Driver = "postgres") {
-    dialogMsg = null;
-    dialog = {
-      id: "",
-      name: "",
-      driver,
-      host: "localhost",
-      port: driver === "mysql" ? 3306 : driver === "postgres" ? 5432 : 0,
-      user: driver === "postgres" ? "postgres" : driver === "mysql" ? "root" : "",
-      password: "",
-      keepPassword: false,
-      hasPassword: false,
-      database: "",
-      sslMode: driver === "mysql" ? "preferred" : "prefer",
-      file: "",
-      readOnly: false,
-    };
+  function newConnection(prefill: { conn: Partial<Connection>; password?: string } | null = null) {
+    dialog = { initial: null, prefill };
   }
 
   function editConnection(c: Connection) {
-    dialogMsg = null;
-    dialog = {
-      id: c.id,
-      name: c.name,
-      driver: c.driver as Driver,
-      host: c.host,
-      port: c.port,
-      user: c.user,
-      password: "",
-      keepPassword: c.hasPassword,
-      hasPassword: c.hasPassword,
-      database: c.database,
-      sslMode: c.sslMode,
-      file: c.file,
-      readOnly: c.readOnly,
-    };
+    dialog = { initial: c, prefill: null };
   }
 
-  function setDriver(d: Driver) {
-    if (!dialog) return;
-    dialog.driver = d;
-    dialog.port = d === "mysql" ? 3306 : d === "postgres" ? 5432 : 0;
-    dialog.sslMode = d === "mysql" ? "preferred" : "prefer";
+  async function onSaved(saved: Connection) {
+    dialog = null;
+    await loadConnections();
+    const { [saved.id]: _drop, ...rest } = schemas;
+    void _drop;
+    schemas = rest;
+    selectConnection(saved.id);
+    void detectProject();
   }
 
-  function dialogInput() {
-    const d = dialog!;
-    return {
-      id: d.id,
-      name: d.name,
-      driver: d.driver,
-      host: d.host,
-      port: Number(d.port) || 0,
-      user: d.user,
-      database: d.database,
-      sslMode: d.sslMode,
-      file: d.file,
-      readOnly: d.readOnly,
-      hasPassword: false,
-      password: d.password,
-      keepPassword: d.keepPassword && !d.password,
-    };
-  }
-
-  async function testDialog() {
-    if (!dialog) return;
-    dialogBusy = true;
-    dialogMsg = null;
+  async function duplicateConnection(c: Connection) {
     try {
-      const v = await DatabaseService.TestConnection(dialogInput());
-      dialogMsg = { ok: true, text: `Connected: ${v}` };
+      const copy = await DatabaseService.DuplicateConnection(c.id);
+      await loadConnections();
+      if (copy) editConnection(copy);
     } catch (err) {
-      dialogMsg = { ok: false, text: errText(err) };
-    } finally {
-      dialogBusy = false;
+      ide.notify(`Duplicate failed: ${errText(err)}`);
     }
   }
 
-  async function saveDialog() {
-    if (!dialog) return;
-    dialogBusy = true;
+  async function disconnect(c: Connection) {
+    await DatabaseService.Disconnect(c.id);
+    const { [c.id]: _drop, ...rest } = schemas;
+    void _drop;
+    schemas = rest;
+    expandedConns.delete(c.id);
+    ide.notify(`Disconnected from ${c.name}`);
+  }
+
+  async function detectProject() {
+    const root = ide.activeProjectRoot;
+    if (!root) {
+      detected = [];
+      return;
+    }
     try {
-      const saved = await DatabaseService.SaveConnection(dialogInput());
-      dialog = null;
-      await loadConnections();
-      if (saved) {
-        const { [saved.id]: _drop, ...rest } = schemas;
-        void _drop;
-        schemas = rest;
-        selectConnection(saved.id);
-      }
+      detected = (await DatabaseService.DetectProjectConnections(root)) ?? [];
+    } catch {
+      detected = [];
+    }
+  }
+
+  function addDetected(d: DetectedConnection) {
+    showDetected = false;
+    const { password, source: _s, exists: _e, ...conn } = d;
+    void _s;
+    void _e;
+    newConnection({ conn, password });
+  }
+
+  function toggleGroup(g: string) {
+    if (collapsedGroups.has(g)) collapsedGroups.delete(g);
+    else collapsedGroups.add(g);
+  }
+
+  // ---- "ask on first connect" passwords ----
+
+  function askPassword(id: string, retry: () => void) {
+    const conn = connections.find((c) => c.id === id);
+    if (!conn || unlock) return;
+    unlockPassword = "";
+    unlockError = "";
+    unlock = { conn, retry };
+  }
+
+  async function submitUnlock() {
+    if (!unlock) return;
+    unlockBusy = true;
+    unlockError = "";
+    try {
+      await DatabaseService.Unlock(unlock.conn.id, unlockPassword);
+      const retry = unlock.retry;
+      unlock = null;
+      unlockPassword = "";
+      retry();
     } catch (err) {
-      dialogMsg = { ok: false, text: errText(err) };
+      unlockError = errText(err);
     } finally {
-      dialogBusy = false;
+      unlockBusy = false;
     }
   }
 
@@ -398,6 +425,16 @@
   <aside class="side">
     <div class="side-bar">
       <span class="side-title">Connections</span>
+      {#if freshDetected.length > 0}
+        <button
+          type="button"
+          class="icon found"
+          title="Database settings found in this project"
+          onclick={() => (showDetected = true)}
+        >
+          ⤓ {freshDetected.length}
+        </button>
+      {/if}
       <button type="button" class="icon" title="New connection" onclick={() => newConnection()}>
         ＋
       </button>
@@ -409,90 +446,141 @@
           <button type="button" class="link" onclick={() => newConnection()}>
             Add PostgreSQL, MySQL or SQLite
           </button>
+          {#if freshDetected.length > 0}
+            <button type="button" class="link" onclick={() => (showDetected = true)}>
+              Import {freshDetected.length} found in this project
+            </button>
+          {/if}
         </div>
       {/if}
-      {#each connections as c (c.id)}
-        <div class="conn" class:sel={c.id === activeId}>
-          <button
-            type="button"
-            class="conn-main"
-            onclick={() => toggleConn(c.id)}
-            title={c.driver === "sqlite" ? c.file : `${c.user}@${c.host}:${c.port}/${c.database}`}
-          >
-            <span class="caret">{expandedConns.has(c.id) ? "▾" : "▸"}</span>
-            <span class="drv drv-{c.driver}">
-              {c.driver === "postgres" ? "PG" : c.driver === "mysql" ? "My" : "SL"}
-            </span>
-            <span class="conn-name">{c.name}</span>
-            {#if c.readOnly}<span class="ro" title="Read-only connection">RO</span>{/if}
+      {#each grouped as g (g.group)}
+        {#if g.group}
+          <button type="button" class="group-row" onclick={() => toggleGroup(g.group)}>
+            <span class="caret">{collapsedGroups.has(g.group) ? "▸" : "▾"}</span>
+            <span class="group-name">{g.group}</span>
+            <span class="muted">{g.items.length}</span>
           </button>
-          <span class="conn-acts">
-            <button
-              type="button"
-              class="mini"
-              title="Refresh schema"
-              onclick={() => void loadSchema(c.id)}
+        {/if}
+        {#if !collapsedGroups.has(g.group)}
+          {#each g.items as c (c.id)}
+            {@const color = connColor(c)}
+            <div
+              class="conn"
+              class:sel={c.id === activeId}
+              class:grouped={!!g.group}
+              style:--conn-color={color || "transparent"}
             >
-              ⟳
-            </button>
-            <button type="button" class="mini" title="Edit" onclick={() => editConnection(c)}>
-              ✎
-            </button>
-            <button
-              type="button"
-              class="mini"
-              class:danger={confirmDelete === c.id}
-              title={confirmDelete === c.id ? "Click again to delete" : "Delete"}
-              onclick={() => void deleteConnection(c.id)}
-            >
-              {confirmDelete === c.id ? "Delete?" : "✕"}
-            </button>
-          </span>
-        </div>
-        {#if expandedConns.has(c.id)}
-          {#if loadingSchema === c.id}
-            <div class="leaf muted">Loading…</div>
-          {:else if schemaErrors[c.id]}
-            <div class="leaf err">{schemaErrors[c.id]}</div>
-          {:else}
-            {#each schemas[c.id] ?? [] as t (`${t.schema}.${t.name}`)}
-              {@const key = `${c.id}:${t.schema}.${t.name}`}
               <button
                 type="button"
-                class="table-row"
-                onclick={() => toggleTable(key)}
-                ondblclick={() => openTable(c, t)}
-                title="Double-click to query"
+                class="conn-main"
+                onclick={() => toggleConn(c.id)}
+                title={c.driver === "sqlite"
+                  ? c.file
+                  : `${c.user}@${c.host}:${c.port}/${c.database}`}
               >
-                <span class="caret">{expandedTables.has(key) ? "▾" : "▸"}</span>
-                <span class="tbl-icon">{t.kind === "view" ? "◇" : "▦"}</span>
-                <span class="tbl-name">
-                  {#if t.schema && t.schema !== "public" && t.schema !== "main" && c.driver === "postgres"}<span
-                      class="muted"
-                    >
-                      {t.schema}.
-                    </span>{/if}{t.name}
+                <span class="caret">{expandedConns.has(c.id) ? "▾" : "▸"}</span>
+                <span class="drv drv-{c.driver}">
+                  {c.driver === "postgres" ? "PG" : c.driver === "mysql" ? "My" : "SL"}
                 </span>
+                <span class="conn-name">{c.name}</span>
+                {#if c.env}<span class="env-tag" style:color>{envInfo(c.env).short}</span>{/if}
+                {#if c.ssh?.enabled}<span class="tag" title="Through SSH {c.ssh.host}">
+                    SSH
+                  </span>{/if}
+                {#if c.readOnly}<span class="ro" title="Read-only connection">RO</span>{/if}
               </button>
-              {#if expandedTables.has(key)}
-                {#each t.columns ?? [] as col (col.name)}
-                  <div class="col-row">
-                    <span class="col-key">{col.primaryKey ? "🔑" : ""}</span>
-                    <span class="col-name">{col.name}</span>
-                    <span class="col-type">{col.type}{col.nullable ? "" : " not null"}</span>
-                  </div>
+              <span class="conn-acts">
+                <button
+                  type="button"
+                  class="mini"
+                  title="Refresh schema"
+                  onclick={() => void loadSchema(c.id)}
+                >
+                  ⟳
+                </button>
+                <button type="button" class="mini" title="Edit" onclick={() => editConnection(c)}>
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  class="mini"
+                  title="Duplicate"
+                  onclick={() => void duplicateConnection(c)}
+                >
+                  ⧉
+                </button>
+                {#if schemas[c.id]}
+                  <button
+                    type="button"
+                    class="mini"
+                    title="Disconnect"
+                    onclick={() => void disconnect(c)}
+                  >
+                    ⏏
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="mini"
+                  class:danger={confirmDelete === c.id}
+                  title={confirmDelete === c.id ? "Click again to delete" : "Delete"}
+                  onclick={() => void deleteConnection(c.id)}
+                >
+                  {confirmDelete === c.id ? "Delete?" : "✕"}
+                </button>
+              </span>
+            </div>
+            {#if expandedConns.has(c.id)}
+              {#if loadingSchema === c.id}
+                <div class="leaf muted">Loading…</div>
+              {:else if schemaErrors[c.id]}
+                <div class="leaf err">{schemaErrors[c.id]}</div>
+              {:else}
+                {#each schemas[c.id] ?? [] as t (`${t.schema}.${t.name}`)}
+                  {@const key = `${c.id}:${t.schema}.${t.name}`}
+                  <button
+                    type="button"
+                    class="table-row"
+                    onclick={() => toggleTable(key)}
+                    ondblclick={() => openTable(c, t)}
+                    title="Double-click to query"
+                  >
+                    <span class="caret">{expandedTables.has(key) ? "▾" : "▸"}</span>
+                    <span class="tbl-icon">{t.kind === "view" ? "◇" : "▦"}</span>
+                    <span class="tbl-name">
+                      {#if t.schema && t.schema !== "public" && t.schema !== "main" && c.driver === "postgres"}<span
+                          class="muted"
+                        >
+                          {t.schema}.
+                        </span>{/if}{t.name}
+                    </span>
+                  </button>
+                  {#if expandedTables.has(key)}
+                    {#each t.columns ?? [] as col (col.name)}
+                      <div class="col-row">
+                        <span class="col-key">{col.primaryKey ? "🔑" : ""}</span>
+                        <span class="col-name">{col.name}</span>
+                        <span class="col-type">{col.type}{col.nullable ? "" : " not null"}</span>
+                      </div>
+                    {/each}
+                  {/if}
+                {:else}
+                  <div class="leaf muted">No tables.</div>
                 {/each}
               {/if}
-            {:else}
-              <div class="leaf muted">No tables.</div>
-            {/each}
-          {/if}
+            {/if}
+          {/each}
         {/if}
       {/each}
     </div>
   </aside>
 
-  <section class="main">
+  <section class="main" style:--conn-color={activeColor || "transparent"}>
+    {#if active?.env}
+      <div class="env-bar" style:background={activeColor}>
+        {envInfo(active.env).label.toUpperCase()} · {active.name}
+      </div>
+    {/if}
     <div class="toolbar">
       <select
         value={activeId}
@@ -500,7 +588,7 @@
       >
         <option value="" disabled>Choose connection…</option>
         {#each connections as c (c.id)}
-          <option value={c.id}>{c.name}</option>
+          <option value={c.id}>{c.env ? `[${envInfo(c.env).short}] ` : ""}{c.name}</option>
         {/each}
       </select>
       {#if running}
@@ -626,150 +714,116 @@
   </section>
 
   {#if dialog}
-    <Dialog
-      title={dialog.id ? "Edit Connection" : "New Connection"}
-      width={560}
-      closeOnBackdrop={false}
+    <DbConnectionDialog
+      initial={dialog.initial}
+      prefill={dialog.prefill}
+      {groups}
       onclose={() => (dialog = null)}
-      onsubmit={() => void saveDialog()}
-    >
-      {#snippet titlebarExtra()}
-        <div class="dlg-segmented" role="tablist">
-          {#each [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"]] as [d, label] (d)}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={dialog?.driver === d}
-              class:active={dialog?.driver === d}
-              onclick={() => setDriver(d as Driver)}
-            >
-              {label}
-            </button>
-          {/each}
-        </div>
-      {/snippet}
+      onsaved={(c) => void onSaved(c)}
+    />
+  {/if}
 
+  {#if unlock}
+    <Dialog
+      title="Password for {unlock.conn.name}"
+      width={400}
+      closeOnBackdrop={false}
+      onclose={() => (unlock = null)}
+      onsubmit={() => void submitUnlock()}
+    >
       <div class="dlg-form">
-        <label class="dlg-label" for="db-name">Name</label>
+        <label class="dlg-label" for="db-unlock">Password</label>
         <div class="dlg-field">
-          <input id="db-name" class="dlg-input" bind:value={dialog.name} placeholder="Optional" />
-        </div>
-        {#if dialog.driver === "sqlite"}
-          <label class="dlg-label" for="db-file">Database file</label>
-          <div class="dlg-field">
-            <input
-              id="db-file"
-              class="dlg-input mono"
-              bind:value={dialog.file}
-              placeholder="/path/to/app.db"
-              spellcheck="false"
-            />
-          </div>
-        {:else}
-          <label class="dlg-label" for="db-host">Host</label>
-          <div class="dlg-field">
-            <div class="host-row">
-              <input
-                id="db-host"
-                class="dlg-input mono"
-                bind:value={dialog.host}
-                spellcheck="false"
-              />
-              <span class="port-lbl">Port</span>
-              <input
-                class="dlg-input mono port"
-                type="number"
-                bind:value={dialog.port}
-                aria-label="Port"
-              />
-            </div>
-          </div>
-          <label class="dlg-label" for="db-user">User</label>
-          <div class="dlg-field">
-            <input
-              id="db-user"
-              class="dlg-input"
-              bind:value={dialog.user}
-              spellcheck="false"
-              autocomplete="off"
-            />
-          </div>
-          <label class="dlg-label" for="db-pass">Password</label>
-          <div class="dlg-field">
-            <input
-              id="db-pass"
-              class="dlg-input"
-              type="password"
-              bind:value={dialog.password}
-              placeholder={dialog.hasPassword ? "Unchanged" : ""}
-              autocomplete="off"
-            />
-          </div>
-          <label class="dlg-label" for="db-database">Database</label>
-          <div class="dlg-field">
-            <input
-              id="db-database"
-              class="dlg-input mono"
-              bind:value={dialog.database}
-              spellcheck="false"
-            />
-          </div>
-          <label class="dlg-label" for="db-ssl">SSL mode</label>
-          <div class="dlg-field">
-            <select id="db-ssl" class="dlg-select" bind:value={dialog.sslMode}>
-              {#if dialog.driver === "postgres"}
-                {#each ["disable", "prefer", "require", "verify-ca", "verify-full"] as m (m)}
-                  <option value={m}>{m}</option>
-                {/each}
-              {:else}
-                {#each ["false", "preferred", "true", "skip-verify"] as m (m)}
-                  <option value={m}>{m}</option>
-                {/each}
-              {/if}
-            </select>
-          </div>
-        {/if}
-        <span class="dlg-label"></span>
-        <div class="dlg-field">
-          <label class="dlg-check">
-            <input type="checkbox" bind:checked={dialog.readOnly} /> Read-only
-          </label>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            id="db-unlock"
+            class="dlg-input"
+            type="password"
+            bind:value={unlockPassword}
+            autocomplete="off"
+            autofocus
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void submitUnlock();
+              }
+            }}
+          />
           <span class="dlg-hint">
-            Every statement runs in a read-only transaction. Recommended for production.
+            {unlock.conn.user}@{unlock.conn.host}. Kept in memory until Scarp quits.
           </span>
+          {#if unlockError}<span class="dlg-hint err">{unlockError}</span>{/if}
         </div>
       </div>
-      {#if dialogMsg}
-        <div class="msg" class:ok={dialogMsg.ok} class:bad={!dialogMsg.ok}>{dialogMsg.text}</div>
-      {/if}
-
-      {#snippet footerStart()}
-        <button
-          type="button"
-          class="dlg-btn"
-          disabled={dialogBusy}
-          onclick={() => void testDialog()}
-        >
-          Test Connection
-        </button>
-        <span
-          class="secure-note"
-          title="Passwords stay in Scarp's config folder, readable only by you, and are never sent to the UI."
-        >
-          Password is stored locally
-        </span>
-      {/snippet}
       {#snippet footer()}
-        <button type="button" class="dlg-btn" onclick={() => (dialog = null)}>Cancel</button>
+        <button type="button" class="dlg-btn" onclick={() => (unlock = null)}>Cancel</button>
         <button
           type="button"
           class="dlg-btn primary"
-          disabled={dialogBusy}
-          onclick={() => void saveDialog()}
+          disabled={unlockBusy}
+          onclick={() => void submitUnlock()}
         >
-          Save
+          Connect
         </button>
       {/snippet}
+    </Dialog>
+  {/if}
+
+  {#if confirmRun}
+    <Dialog
+      title="Run destructive statement?"
+      width={440}
+      role="alertdialog"
+      onclose={() => (confirmRun = null)}
+    >
+      <p class="confirm-text">
+        <b>{confirmRun.reason}</b><br />
+        Connection: <span style:color={activeColor}>{active?.name}</span>
+        {#if active?.env}({envInfo(active.env).label}){/if}
+      </p>
+      {#snippet footer()}
+        <button type="button" class="dlg-btn" onclick={() => (confirmRun = null)}>Cancel</button>
+        <button
+          type="button"
+          class="dlg-btn danger"
+          onclick={() => {
+            const run = confirmRun?.run;
+            confirmRun = null;
+            run?.();
+          }}
+        >
+          Run anyway
+        </button>
+      {/snippet}
+    </Dialog>
+  {/if}
+
+  {#if showDetected}
+    <Dialog title="Found in this project" width={560} flush onclose={() => (showDetected = false)}>
+      <div class="dlg-rows detected">
+        {#each detected as d (d.source + d.database + d.port)}
+          <div class="dlg-rowline">
+            <span class="drv drv-{d.driver}">
+              {d.driver === "postgres" ? "PG" : d.driver === "mysql" ? "My" : "SL"}
+            </span>
+            <span class="det-main">
+              <span class="mono">
+                {d.driver === "sqlite" ? d.file : `${d.user}@${d.host}:${d.port}/${d.database}`}
+              </span>
+              <span class="muted">{d.source}</span>
+            </span>
+            {#if d.exists}
+              <span class="dlg-tag">Added</span>
+            {:else}
+              <button type="button" class="dlg-btn small" onclick={() => addDetected(d)}>
+                Add…
+              </button>
+            {/if}
+          </div>
+        {:else}
+          <div class="dlg-empty">No database settings found in .env or Compose files.</div>
+        {/each}
+      </div>
     </Dialog>
   {/if}
 </div>
@@ -816,8 +870,9 @@
   .conn.sel {
     background: var(--bg-active);
   }
-  .conn:hover .conn-acts {
-    opacity: 1;
+  .conn:hover .conn-acts,
+  .conn:focus-within .conn-acts {
+    display: flex;
   }
   .conn-main,
   .table-row {
@@ -849,8 +904,8 @@
     white-space: nowrap;
   }
   .conn-acts {
-    display: flex;
-    opacity: 0;
+    display: none;
+    flex: none;
     padding-right: 4px;
   }
   .mini {
@@ -1110,36 +1165,83 @@
       transform: rotate(360deg);
     }
   }
-  .host-row {
+  .conn {
+    box-shadow: inset 3px 0 0 var(--conn-color);
+  }
+  .conn.grouped .conn-main {
+    padding-left: 14px;
+  }
+  .group-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-  }
-  .port-lbl {
+    gap: 6px;
+    width: 100%;
+    border: none;
+    background: transparent;
     color: var(--text-secondary);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    padding: 4px 6px 2px;
   }
-  .port {
-    width: 80px;
-    flex-shrink: 0;
+  .group-row:hover {
+    color: var(--text-primary);
   }
-  .secure-note {
-    font-size: 11px;
+  .group-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .env-tag,
+  .tag {
+    flex: none;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+  .tag {
     color: var(--text-muted);
   }
-  .msg {
-    margin-top: 12px;
-    padding: 6px 8px;
-    border-radius: 4px;
+  .icon.found {
+    font-size: 11px;
+    color: var(--accent);
+  }
+  .env-bar {
+    flex: none;
+    padding: 2px 10px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: #fff;
+  }
+  .main {
+    box-shadow: inset 0 2px 0 var(--conn-color);
+  }
+  .confirm-text {
+    margin: 0;
+    line-height: 1.6;
+  }
+  .detected {
+    max-height: 360px;
+  }
+  .det-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+  }
+  .det-main > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .detected .dlg-rowline {
+    height: 40px;
+  }
+  .mono {
     font-family: var(--font-mono);
-    font-size: 11.5px;
-    word-break: break-word;
-  }
-  .msg.ok {
-    color: var(--green);
-    background: rgba(97, 201, 124, 0.1);
-  }
-  .msg.bad {
-    color: var(--red);
-    background: rgba(242, 119, 122, 0.1);
   }
 </style>

@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * BuildConnectionURL renders the dialog fields as a URL. The password is only included when
+ * the caller passes the one typed in the dialog; saved passwords never leave the keychain.
+ */
+export function BuildConnectionURL(c: $models.Connection, password: string): $CancellablePromise<string> {
+    return $Call.ByID(2550558248, c, password);
+}
+
+/**
  * CancelQuery aborts a running query.
  */
 export function CancelQuery(queryID: string): $CancellablePromise<void> {
@@ -29,17 +37,41 @@ export function CloseAll(): $CancellablePromise<void> {
 }
 
 /**
- * DeleteConnection removes a connection and its password.
+ * Connected lists the ids of connections with an open pool.
+ */
+export function Connected(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2265629060);
+}
+
+/**
+ * DeleteConnection removes a connection and its secrets.
  */
 export function DeleteConnection(id: string): $CancellablePromise<void> {
     return $Call.ByID(1122435082, id);
 }
 
 /**
- * Disconnect closes the pooled connections of a saved connection.
+ * DetectProjectConnections looks for database settings in a project's .env and Docker
+ * Compose files: connection URLs (DATABASE_URL and friends) and DB_*, PG*, POSTGRES_* or
+ * MYSQL_* variable groups.
+ */
+export function DetectProjectConnections(root: string): $CancellablePromise<$models.DetectedConnection[] | null> {
+    return $Call.ByID(2533530588, root);
+}
+
+/**
+ * Disconnect closes the pooled connections of a saved connection and forgets an
+ * "ask every time" password.
  */
 export function Disconnect(id: string): $CancellablePromise<void> {
     return $Call.ByID(512203199, id);
+}
+
+/**
+ * DuplicateConnection copies a connection, with its saved secrets, and returns the copy.
+ */
+export function DuplicateConnection(id: string): $CancellablePromise<$models.Connection | null> {
+    return $Call.ByID(2981570094, id);
 }
 
 /**
@@ -50,10 +82,43 @@ export function GetSchema(id: string): $CancellablePromise<$models.SchemaTable[]
 }
 
 /**
- * ListConnections returns saved connections (passwords are never included).
+ * ListConnections returns saved connections (secrets are never included).
  */
 export function ListConnections(): $CancellablePromise<$models.Connection[] | null> {
     return $Call.ByID(328891918);
+}
+
+/**
+ * MoveConnection puts a connection into a group ("" = no group).
+ */
+export function MoveConnection(id: string, group: string): $CancellablePromise<void> {
+    return $Call.ByID(2370691840, id, group);
+}
+
+/**
+ * ParseConnectionURL reads a connection URL into dialog fields. It understands
+ * postgres://, postgresql://, mysql://, mariadb://, sqlite:// and file: URLs, the same
+ * with a jdbc: prefix, and Go MySQL DSNs (user:pass@tcp(host:3306)/db).
+ */
+export function ParseConnectionURL(raw: string): $CancellablePromise<$models.ParsedConnection | null> {
+    return $Call.ByID(3315056905, raw);
+}
+
+/**
+ * PickFile shows the native file picker for certificate and key fields. dir is where it
+ * starts ("" = home; "~/.ssh" works).
+ */
+export function PickFile(title: string, dir: string): $CancellablePromise<string> {
+    return $Call.ByID(2090264762, title, dir);
+}
+
+/**
+ * ReviewStatement explains why a statement is destructive, or returns "" when it is not.
+ * The console asks for confirmation before running such statements on connections that
+ * have "Confirm destructive statements" on.
+ */
+export function ReviewStatement(statement: string): $CancellablePromise<string> {
+    return $Call.ByID(2122330694, statement);
 }
 
 /**
@@ -72,8 +137,24 @@ export function SaveConnection($in: $models.SaveConnectionInput): $CancellablePr
 }
 
 /**
- * TestConnection opens a connection with the dialog's values and pings it.
+ * SecretStorage names where saved passwords go, for the connection dialog.
  */
-export function TestConnection($in: $models.SaveConnectionInput): $CancellablePromise<string> {
+export function SecretStorage(): $CancellablePromise<string> {
+    return $Call.ByID(2218648174);
+}
+
+/**
+ * TestConnection connects with the dialog's values and reports each step: the SSH tunnel,
+ * the database login, server version, round trip time and whether the link is encrypted.
+ */
+export function TestConnection($in: $models.SaveConnectionInput): $CancellablePromise<$models.TestResult | null> {
     return $Call.ByID(414911453, $in);
+}
+
+/**
+ * Unlock checks the password of an "ask every time" connection and keeps it in memory until
+ * Scarp quits or the connection is disconnected.
+ */
+export function Unlock(id: string, password: string): $CancellablePromise<void> {
+    return $Call.ByID(4068919465, id, password);
 }

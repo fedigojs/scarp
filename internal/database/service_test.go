@@ -12,6 +12,8 @@ func newTestService(t *testing.T) *Service {
 	t.Helper()
 	s := NewService()
 	s.store.dir = t.TempDir()
+	s.store.sec = &memSecrets{}
+	s.keysDir = t.TempDir()
 	return s
 }
 
@@ -51,9 +53,8 @@ func TestConnectionStoreKeepsPasswordsApart(t *testing.T) {
 	if strings.Contains(string(raw), "s3cret") {
 		t.Fatal("password leaked into db-connections.json")
 	}
-	st, _ := os.Stat(filepath.Join(s.store.dir, "db-secrets.json"))
-	if st.Mode().Perm() != 0o600 {
-		t.Fatalf("secrets mode = %v", st.Mode().Perm())
+	if v, ok, _ := s.store.sec.Get(c.ID); !ok || v != "s3cret" {
+		t.Fatalf("keychain = %q %v", v, ok)
 	}
 
 	// Editing with KeepPassword leaves the secret in place; an empty password removes it.
@@ -81,8 +82,9 @@ func TestConnectionStoreKeepsPasswordsApart(t *testing.T) {
 func TestSQLiteSchemaAndQueries(t *testing.T) {
 	s := newTestService(t)
 	file := makeSQLite(t)
-	if v, err := s.TestConnection(SaveConnectionInput{Connection: Connection{Driver: "sqlite", File: file}}); err != nil || !strings.HasPrefix(v, "SQLite ") {
-		t.Fatalf("test connection: %q %v", v, err)
+	if v, err := s.TestConnection(SaveConnectionInput{Connection: Connection{Driver: "sqlite", File: file}}); err != nil || !v.OK ||
+		!strings.HasPrefix(v.ServerVersion, "SQLite ") || v.Encryption != "Local file" || len(v.Steps) != 1 {
+		t.Fatalf("test connection: %+v %v", v, err)
 	}
 	c, err := s.SaveConnection(SaveConnectionInput{Connection: Connection{Driver: "sqlite", File: file}})
 	if err != nil {
@@ -156,21 +158,74 @@ func TestReturnsRows(t *testing.T) {
 	}
 }
 
-func TestOpenDBBuildsDSNs(t *testing.T) {
+func TestBuildConnectors(t *testing.T) {
 	for _, c := range []Connection{
-		{Driver: "postgres", Host: "h", Port: 5432, User: "u@x", Database: "d", SSLMode: "require"},
-		{Driver: "mysql", Host: "h", Port: 3306, User: "u", Database: "d", SSLMode: "preferred"},
+		{
+			Driver: "postgres", Host: "h", Port: 5432, User: "u@x", Database: "d", SSLMode: "require", DefaultSchema: "app,public",
+			Params: []Param{{Key: "statement_timeout", Value: "5000"}},
+		},
+		{Driver: "mysql", Host: "h", Port: 3306, User: "u", Database: "d", SSLMode: "preferred", Params: []Param{{Key: "charset", Value: "utf8mb4"}}},
+		{Driver: "mysql", Host: "h", Port: 3306, User: "u", Database: "d", SSLMode: "verify-identity"},
 	} {
-		db, err := openDB(c, "p:/@ss")
+		h, err := openHandle(c, openSecrets{password: "p:/@ss"}, newHostKeys(t.TempDir()))
 		if err != nil {
 			t.Fatalf("%s: %v", c.Driver, err)
 		}
-		_ = db.Close()
+		h.Close()
 	}
-	if _, err := openDB(Connection{Driver: "sqlite", File: "relative.db"}, ""); err == nil {
+	if _, err := openHandle(Connection{Driver: "sqlite", File: "relative.db"}, openSecrets{}, nil); err == nil {
 		t.Fatal("relative sqlite path should be rejected")
+	}
+	if _, err := openHandle(Connection{Driver: "mysql", Host: "h", Port: 1, SSLMode: "required", SSLCert: "/x.pem"}, openSecrets{}, nil); err == nil {
+		t.Fatal("a client certificate without a key should be rejected")
 	}
 	if err := normalize(&Connection{Driver: "oracle"}); err == nil {
 		t.Fatal("unknown driver should be rejected")
+	}
+	if err := normalize(&Connection{Driver: "postgres", SSLMode: "true"}); err == nil {
+		t.Fatal("unknown SSL mode should be rejected")
+	}
+	c := Connection{Driver: "mysql", SSLMode: "skip-verify"}
+	if err := normalize(&c); err != nil || c.SSLMode != "required" {
+		t.Fatalf("legacy mysql mode: %q %v", c.SSLMode, err)
+	}
+	u := postgresURL(Connection{Driver: "postgres", Host: "h", Port: 5, SSLMode: "verify-full", SSLRootCert: "/ca.pem", ConnectTimeout: 3}, "")
+	if !strings.Contains(u, "sslrootcert=%2Fca.pem") || !strings.Contains(u, "connect_timeout=3") {
+		t.Fatalf("postgres url = %s", u)
+	}
+}
+
+func TestStartupSQLAndRowDefaults(t *testing.T) {
+	s := newTestService(t)
+	file := makeSQLite(t)
+	c, err := s.SaveConnection(SaveConnectionInput{Connection: Connection{
+		Driver: "sqlite", File: file,
+		StartupSQL: "CREATE TEMP TABLE boot (v TEXT);\n-- seed\nINSERT INTO boot VALUES ('a;b');",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.RunQuery(c.ID, "", "SELECT v FROM temp.boot", 0)
+	if err != nil || len(r.Rows) != 1 || *r.Rows[0][0] != "a;b" {
+		t.Fatalf("startup sql: %+v %v", r, err)
+	}
+	c.StartupSQL = "SELEC broken"
+	if _, err := s.SaveConnection(SaveConnectionInput{Connection: *c}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunQuery(c.ID, "", "SELECT 1", 0); err == nil || !strings.Contains(err.Error(), "startup SQL") {
+		t.Fatalf("broken startup sql: %v", err)
+	}
+	res, _ := s.TestConnection(SaveConnectionInput{Connection: *c})
+	if res == nil || res.OK || !strings.Contains(res.Hint, "startup SQL") {
+		t.Fatalf("test result = %+v", res)
+	}
+}
+
+func TestSplitSQL(t *testing.T) {
+	got := splitSQL("select 1; select ';' ; -- x;\n/* ; */ select $$a;b$$; $fn$ x; $fn$;\n-- only comment\n")
+	want := []string{"select 1", "select ';'", "-- x;\n/* ; */ select $$a;b$$", "$fn$ x; $fn$"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("splitSQL = %q", got)
 	}
 }

@@ -60,7 +60,10 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Checkout PR locally** (including fork PRs), post comments, **Create Pull Request** (including Draft PRs) directly from your current branch, and **Merge PR** (`squash`, `merge`, or `rebase`).
 
 ### Built-in Database Tool (PostgreSQL, MySQL/MariaDB, SQLite)
-- Saved connections per user with passwords isolated in `db-secrets.json` (`0600`, never sent back to the WebView), **Test Connection**, SSL/TLS mode configuration, and **Read-Only** safety mode.
+- Connection dialog with **General / SSH / SSL / Advanced** tabs: paste a connection URL to fill every field, **SSH tunnel** (ssh-agent, key file or password, `~/.ssh/config` aliases, known_hosts checking), SSL modes with CA / client certificate / key files, timeouts, default schema, startup SQL and driver options.
+- Passwords and SSH secrets in the **macOS Keychain** (or "ask on first connect"), never sent back to the WebView.
+- **Environment colors** (Dev / Test / Staging / Production), connection groups, Duplicate, **Read-Only** mode and confirmation before `DROP`, `TRUNCATE` and `UPDATE`/`DELETE` without `WHERE`.
+- Detailed **Test Connection** (each step, server version, round trip, TLS) with hints, and import of connections found in the project's `.env` and Docker Compose files.
 - **Schema Browser** listing schemas, tables, views, columns, data types, nullability, and primary keys.
 - **CodeMirror 6 SQL Console** with dialect-aware syntax highlighting & schema-powered table/column autocomplete (`⌘↵` run current statement, `⇧⌘↵` run all), query cancellation, row limits, live result filtering, and **CSV / JSON export**.
 
@@ -328,7 +331,7 @@ Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts.
 | --- | --- |
 | Settings, open projects & remote folders | `<ConfigDir>/scarp/` |
 | Trusted workspace roots | `<ConfigDir>/scarp/trusted-projects.json` (`0600`) |
-| Database connections & isolated secrets | `<ConfigDir>/scarp/db-connections.json` & `db-secrets.json` (`0600`) |
+| Database connections (secrets in the OS keychain) | `<ConfigDir>/scarp/db-connections.json`, SSH host keys in `<ConfigDir>/scarp/known_hosts` |
 | Project Run Configurations | `<project>/.scarp/run.json` |
 | Local History snapshots | `<ConfigDir>/scarp/local-history/` |
 | Managed LSP servers, formatters & debuggers | `<ConfigDir>/scarp/tools/` |

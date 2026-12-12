@@ -8,8 +8,14 @@ export {
 
 export type {
     Connection,
+    DetectedConnection,
+    Param,
+    ParsedConnection,
     QueryResult,
+    SSHTunnel,
     SaveConnectionInput,
     SchemaColumn,
-    SchemaTable
+    SchemaTable,
+    TestResult,
+    TestStep
 } from "./models.js";
