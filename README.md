@@ -30,6 +30,8 @@
 
 ## Why Scarp?
 
+**Why the name?** A *scarp* is a steep cliff face, the clean edge left where the ground has been cut away. Scarp is what remains of a heavyweight IDE once everything it doesn't need is cut off: no Electron, no bundled Chromium, no JVM, no gigabytes of RAM, typically 2–3× lighter than VS Code. And from the top of a scarp you see the whole landscape, just as you see your whole codebase from here.
+
 Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Git, Database, HTTP, and debugging tools at the cost of high memory usage and slow startup, while browser-runtime editors consume gigabytes of RAM and ship minimal built-in tooling.
 
 **Scarp** pairs a native Go backend with a thin Svelte 5 + CodeMirror 6 frontend inside the OS WebView (no bundled Chromium, no JVM):
