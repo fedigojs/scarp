@@ -369,9 +369,23 @@
         {
           id: "act:git-stash",
           kind: "action",
-          title: "Git: Stash Changes",
-          subtitle: "Save uncommitted changes to stash",
-          run: () => void ide.stashSave("", true),
+          title: "Git: Stash Changes...",
+          subtitle: "Put uncommitted changes aside to work on later",
+          run: () => ide.openStashModal([]),
+        },
+        {
+          id: "act:git-stashes",
+          kind: "action",
+          title: "Git: Show Stashes",
+          subtitle: "Restore changes you put aside",
+          run: () => ide.showStashes(),
+        },
+        {
+          id: "act:git-apply-patch",
+          kind: "action",
+          title: "Git: Apply Patch...",
+          subtitle: "Apply a .patch or .diff file to the working tree",
+          run: () => ide.openPatchModal(),
         },
       );
     }

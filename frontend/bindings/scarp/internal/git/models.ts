@@ -598,8 +598,33 @@ export interface RepoStatus {
 export interface StashEntry {
     "index": number;
     "ref": string;
+
+    /**
+     * Hash is the stash commit; it never changes, so the UI caches the file list by it.
+     */
+    "hash": string;
+
+    /**
+     * Message is the raw reflog subject, e.g. "On main: wip" or "WIP on main: 1a2b3c4 subject".
+     */
     "message": string;
+
+    /**
+     * Branch is the branch the stash was made on ("" when Git did not record one).
+     */
+    "branch": string;
+
+    /**
+     * Title is the user's stash message; "" when the stash was saved without one.
+     */
+    "title": string;
+
+    /**
+     * Base is the subject of the commit the stash was made on top of (unnamed stashes only).
+     */
+    "base": string;
     "relDate": string;
+    "dateISO": string;
 }
 
 /**

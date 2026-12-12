@@ -7,5 +7,6 @@ export {
 };
 
 export type {
-    Options
+    Options,
+    SaveOptions
 } from "./models.js";

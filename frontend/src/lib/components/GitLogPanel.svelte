@@ -209,7 +209,9 @@
       items: [
         { label: "Reflog (Recover Lost Commits)...", action: () => void ide.openReflogModal() },
         { label: "Manage Remotes...", action: () => void ide.openRemotesModal() },
-        { label: "Stash / Patch...", action: () => ide.openStashModal([]) },
+        { label: "Stash Changes...", action: () => ide.openStashModal([]) },
+        { label: "Show Stashes", action: () => ide.showStashes() },
+        { label: "Apply Patch...", action: () => ide.openPatchModal() },
       ],
     };
   }

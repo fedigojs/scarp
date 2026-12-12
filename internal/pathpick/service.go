@@ -67,6 +67,42 @@ func (s *Service) Pick(opts Options) (string, error) {
 	return s.format(selected, opts), nil
 }
 
+// SaveOptions describes one "Save As" request.
+type SaveOptions struct {
+	Title string `json:"title"`
+	// FileName is the suggested file name.
+	FileName string `json:"fileName"`
+	// StartDir is where the dialog opens ("~" allowed). Empty: the system default.
+	StartDir string `json:"startDir"`
+}
+
+// PickSave shows the native "Save As" dialog and returns the chosen absolute path,
+// or "" when the user cancels.
+func (s *Service) PickSave(opts SaveOptions) (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("application not initialized")
+	}
+	title := opts.Title
+	if title == "" {
+		title = "Save"
+	}
+	dlg := app.Dialog.SaveFile().
+		SetMessage(title).
+		SetButtonText("Save").
+		CanCreateDirectories(true).
+		AllowsOtherFileTypes(true)
+	if opts.FileName != "" {
+		dlg.SetFilename(opts.FileName)
+	}
+	if dir := s.expand(opts.StartDir, ""); dir != "" {
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			dlg.SetDirectory(dir)
+		}
+	}
+	return dlg.PromptForSingleSelection()
+}
+
 // expand turns "~", "~/x" and root-relative paths into absolute ones.
 func (s *Service) expand(p, root string) string {
 	p = strings.TrimSpace(p)

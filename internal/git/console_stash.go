@@ -116,6 +116,31 @@ func (s *Service) StashApply(repoRoot string, ref string) error {
 	return err
 }
 
+// StashBranch creates a new branch from the commit the stash was made on, checks it out,
+// applies the stash there and drops it when that succeeds (`git stash branch`).
+func (s *Service) StashBranch(repoRoot string, ref string, branch string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	name := strings.TrimSpace(branch)
+	if name == "" {
+		return errors.New("branch name is empty")
+	}
+	if strings.HasPrefix(name, "-") {
+		return errors.New("invalid branch name: " + name)
+	}
+	if _, err := runGitOK(root, "check-ref-format", "--branch", name); err != nil {
+		return errors.New("invalid branch name: " + name)
+	}
+	args := []string{"stash", "branch", name}
+	if r := strings.TrimSpace(ref); r != "" {
+		args = append(args, r)
+	}
+	_, err := runGitOK(root, args...)
+	return err
+}
+
 // GetStashFiles returns the list of changed files inside a stash entry (including untracked files if present).
 func (s *Service) GetStashFiles(repoRoot string, ref string) ([]CommitFileChange, error) {
 	root, ok := resolveGitRoot(repoRoot)

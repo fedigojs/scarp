@@ -13,6 +13,7 @@ import * as TestRunnerService from "../../../bindings/scarp/internal/testrunner/
 import * as DebugService from "../../../bindings/scarp/internal/debug/service";
 import * as ProfilerService from "../../../bindings/scarp/internal/profiler/service";
 import * as TrustService from "../../../bindings/scarp/internal/trust/service";
+import * as PathPickService from "../../../bindings/scarp/internal/pathpick/service";
 import * as GitAccountsService from "../../../bindings/scarp/internal/gitaccounts/service";
 import type { Account as GitAccount } from "../../../bindings/scarp/internal/gitaccounts/models";
 import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/service";
@@ -926,6 +927,8 @@ class IDEStore {
   stashPatchModalOpen = $state<boolean>(false);
   stashPatchMode = $state<"stash" | "patch">("stash");
   stashPatchPaths = $state<string[]>([]);
+  /** Which view the Commit tool window shows. */
+  commitPanelTab = $state<"changes" | "stashes">("changes");
 
   // Built-in Test Runner state
   testsByFile = $state<Record<string, TestItem[]>>({});
@@ -5580,6 +5583,139 @@ class IDEStore {
     this.stashPatchModalOpen = true;
   }
 
+  /** Opens the Commit tool window on its Stashes view. */
+  showStashes() {
+    this.sidebarTool = "git";
+    this.sidebarVisible = true;
+    this.commitPanelTab = "stashes";
+    void this.refreshGit();
+  }
+
+  private actShowStashes(): NotificationAction {
+    return { label: "Show Stashes", run: () => this.showStashes() };
+  }
+
+  /** Turns Git's stash errors into something a person can act on. */
+  private stashErrText(err: unknown): string {
+    const raw = this.cleanErr(err);
+    if (/CONFLICT/.test(raw)) {
+      return "The stash was restored, but some files conflict with your current code. Resolve the conflicts in the Commit panel. The stash is kept, so nothing is lost.";
+    }
+    if (/would be overwritten/.test(raw)) {
+      return "Some files in this stash were changed after it was saved and are not committed yet. Commit or stash your current changes first, then try again.";
+    }
+    if (/already exists, no checkout/.test(raw) || /could not restore untracked files/.test(raw)) {
+      return "Some new files from this stash already exist in the project. Move or delete them, then try again.";
+    }
+    if (/already exists/.test(raw) && /branch/.test(raw)) {
+      return "A branch with this name already exists. Choose another name.";
+    }
+    return raw;
+  }
+
+  /** Copies all uncommitted changes to tracked files (staged or not) as one patch. */
+  async copyChangesPatch() {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const patch = await GitService.CreateChangesPatch(project.info.root);
+      if (!patch.trim()) {
+        this.pushNotification({
+          type: "info",
+          title: "Nothing to Copy",
+          body: "There are no changes to tracked files. New files are included once they are staged.",
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(patch);
+      const files = patch.split("\n").filter((l) => l.startsWith("diff --git ")).length;
+      this.pushNotification({
+        type: "success",
+        title: "Patch Copied",
+        body: `Copied changes in ${plural(files, "file")} to the clipboard.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Copy Patch Failed",
+        body: this.cleanErr(err),
+      });
+    }
+  }
+
+  /** Saves all uncommitted changes to tracked files as a .patch file the user picks. */
+  async saveChangesPatch() {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      const branch = this.gitStatus?.branch || project.info.name;
+      const dest = await PathPickService.PickSave({
+        title: "Save Changes as Patch",
+        fileName: `${branch.replace(/[^\w.-]+/g, "-")}.patch`,
+        startDir: "~/Desktop",
+      });
+      if (!dest) return;
+      const files = await GitService.SaveChangesPatch(project.info.root, dest);
+      this.pushNotification({
+        type: "success",
+        title: "Patch Saved",
+        body: `Saved changes in ${plural(files, "file")} to ${dest}.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Save Patch Failed",
+        body: this.cleanErr(err),
+      });
+    }
+  }
+
+  /** Dry-runs a patch: null when it applies cleanly, else Git's reason. No notifications. */
+  async checkPatchQuiet(patchContent: string): Promise<string | null> {
+    const project = this.activeProject;
+    if (!project) return "No project is open.";
+    try {
+      await GitService.ApplyPatchContent(project.info.root, patchContent, true);
+      return null;
+    } catch (err) {
+      return this.cleanErr(err);
+    }
+  }
+
+  /** `git stash branch`: new branch from the stash's base commit, stash applied and dropped. */
+  async stashBranch(ref: string, branch: string): Promise<boolean> {
+    const project = this.activeProject;
+    if (!project) return false;
+    await this.ensureSavedBeforeGit();
+    this.gitBusy = true;
+    try {
+      await this.runBackgroundTask(
+        `Creating branch ${branch} from ${ref}...`,
+        () => GitService.StashBranch(project.info.root, ref, branch),
+        project.info.name,
+      );
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Branch Created from Stash",
+        body: `Switched to ${branch} with the stashed changes restored. The stash was removed.`,
+      });
+      return true;
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "New Branch from Stash Failed",
+        body: this.stashErrText(err),
+        actions: [this.actOpenGitConsole()],
+      });
+      return false;
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
   async stashSaveWithOptions(
     message: string,
     includeUntracked: boolean,
@@ -5589,6 +5725,9 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     await this.ensureSavedBeforeGit();
+    const fileCount = (this.gitStatus?.changes ?? []).filter(
+      (c) => includeUntracked || !c.untracked,
+    ).length;
     this.gitBusy = true;
     try {
       await GitService.StashSaveOptions(
@@ -5606,9 +5745,17 @@ class IDEStore {
         type: "success",
         title: "Changes Stashed",
         body:
-          paths.length > 0
-            ? `Stashed ${paths.length} selected file(s).`
-            : "Saved working changes to stash.",
+          (paths.length > 0
+            ? `Put ${plural(paths.length, "file")} on the shelf.`
+            : `Put ${plural(fileCount, "changed file")} on the shelf.`) +
+          " Restore them anytime from the Stashes tab.",
+        actions: [
+          {
+            label: "Restore",
+            run: () => void this.stashPop("stash@{0}"),
+          },
+          this.actShowStashes(),
+        ],
       });
     } catch (err) {
       this.pushNotification({
@@ -6378,36 +6525,6 @@ class IDEStore {
     }
   }
 
-  async stashSave(message = "", includeUntracked = true) {
-    const project = this.activeProject;
-    if (!project) return;
-    await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
-    try {
-      await this.runBackgroundTask(
-        "Stashing changes...",
-        () => GitService.StashSave(project.info.root, message, includeUntracked),
-        project.info.name,
-      );
-      await this.refreshGitFor(project);
-      await this.reloadAllTabsFor(project);
-      this.pushNotification({
-        type: "success",
-        title: "Changes Stashed",
-        body: message ? `Saved stash: ${message}` : "Working tree changes saved to stash.",
-        actions: [this.actOpenGitLog()],
-      });
-    } catch (err) {
-      this.pushNotification({
-        type: "error",
-        title: "Stash Failed",
-        body: this.cleanErr(err),
-      });
-    } finally {
-      this.gitBusy = false;
-    }
-  }
-
   async refreshGitConsole() {
     try {
       const entries = await GitService.GetConsoleLog();
@@ -6486,13 +6603,14 @@ class IDEStore {
       this.pushNotification({
         type: "success",
         title: "Stash Applied",
-        body: `Applied ${ref} to working tree (stash entry kept).`,
+        body: "The changes are back in your working tree. The stash is still in the list.",
       });
     } catch (err) {
+      await this.refreshGitFor(project);
       this.pushNotification({
         type: "error",
-        title: "Stash Apply Failed",
-        body: this.cleanErr(err),
+        title: "Could Not Apply Stash",
+        body: this.stashErrText(err),
         actions: [this.actOpenGitConsole()],
       });
     } finally {
@@ -6506,7 +6624,7 @@ class IDEStore {
     this.gitBusy = true;
     try {
       await this.runBackgroundTask(
-        `Popping ${ref}...`,
+        `Restoring ${ref}...`,
         () => GitService.StashPop(project.info.root, ref),
         project.info.name,
       );
@@ -6514,14 +6632,15 @@ class IDEStore {
       await this.reloadAllTabsFor(project);
       this.pushNotification({
         type: "success",
-        title: "Stash Popped",
-        body: `Applied and removed ${ref}.`,
+        title: "Stash Restored",
+        body: "The changes are back in your working tree and the stash was removed.",
       });
     } catch (err) {
+      await this.refreshGitFor(project);
       this.pushNotification({
         type: "error",
-        title: "Stash Pop Failed",
-        body: this.cleanErr(err),
+        title: "Could Not Restore Stash",
+        body: this.stashErrText(err),
         actions: [this.actOpenGitConsole()],
       });
     } finally {
@@ -6535,7 +6654,7 @@ class IDEStore {
     if (
       !(await confirmDelete({
         title: "Drop Stash",
-        message: "Delete this stash? The changes saved in it will be lost.",
+        message: "Delete this stash? The changes saved in it will be lost for good.",
         items: [ref],
         confirmLabel: "Drop",
       }))

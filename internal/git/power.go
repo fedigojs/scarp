@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -686,6 +688,45 @@ func (s *Service) CreatePatch(repoRoot string, paths []string, staged bool) (str
 		return "", errors.New(strings.TrimSpace(errOut))
 	}
 	return out, nil
+}
+
+// CreateChangesPatch returns every uncommitted change to tracked files, staged or not, as one
+// patch (`git diff HEAD`). New files are included once they are staged.
+func (s *Service) CreateChangesPatch(repoRoot string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	out, errOut, err := runGit(root, "", "diff", "--no-color", "--binary", "HEAD")
+	if err != nil {
+		return "", errors.New(strings.TrimSpace(errOut))
+	}
+	return out, nil
+}
+
+// SaveChangesPatch writes CreateChangesPatch to dest (a path the user chose in a save dialog).
+// It returns the number of files in the patch.
+func (s *Service) SaveChangesPatch(repoRoot string, dest string) (int, error) {
+	if !filepath.IsAbs(dest) {
+		return 0, errors.New("destination must be an absolute path")
+	}
+	patch, err := s.CreateChangesPatch(repoRoot)
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(patch) == "" {
+		return 0, errors.New("there are no changes to save")
+	}
+	if err := os.WriteFile(dest, []byte(patch), 0o644); err != nil {
+		return 0, err
+	}
+	files := 0
+	for _, line := range strings.Split(patch, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			files++
+		}
+	}
+	return files, nil
 }
 
 // ApplyPatchContent applies (or dry-run checks when checkOnly=true) a unified diff patch via `git apply`.

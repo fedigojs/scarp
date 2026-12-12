@@ -20,3 +20,11 @@ import * as $models from "./models.js";
 export function Pick(opts: $models.Options): $CancellablePromise<string> {
     return $Call.ByID(3093267597, opts);
 }
+
+/**
+ * PickSave shows the native "Save As" dialog and returns the chosen absolute path,
+ * or "" when the user cancels.
+ */
+export function PickSave(opts: $models.SaveOptions): $CancellablePromise<string> {
+    return $Call.ByID(4273610256, opts);
+}

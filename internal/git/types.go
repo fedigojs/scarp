@@ -137,10 +137,20 @@ type CommitDetail struct {
 
 // StashEntry represents one entry in `git stash list`.
 type StashEntry struct {
-	Index   int    `json:"index"`
-	Ref     string `json:"ref"`
+	Index int    `json:"index"`
+	Ref   string `json:"ref"`
+	// Hash is the stash commit; it never changes, so the UI caches the file list by it.
+	Hash string `json:"hash"`
+	// Message is the raw reflog subject, e.g. "On main: wip" or "WIP on main: 1a2b3c4 subject".
 	Message string `json:"message"`
+	// Branch is the branch the stash was made on ("" when Git did not record one).
+	Branch string `json:"branch"`
+	// Title is the user's stash message; "" when the stash was saved without one.
+	Title string `json:"title"`
+	// Base is the subject of the commit the stash was made on top of (unnamed stashes only).
+	Base    string `json:"base"`
 	RelDate string `json:"relDate"`
+	DateISO string `json:"dateISO"`
 }
 
 // RemoteInfo describes a configured Git remote.

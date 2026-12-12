@@ -885,29 +885,72 @@ func (s *Service) GetStashList(repoRoot string) ([]StashEntry, error) {
 		return []StashEntry{}, nil
 	}
 	const sep = "\x1f"
-	out, err := runGitOK(root, "stash", "list", "--format=%gd"+sep+"%gs"+sep+"%cr")
+	out, err := runGitOK(root, "stash", "list", "--format=%gd"+sep+"%H"+sep+"%gs"+sep+"%cr"+sep+"%cI")
 	if err != nil {
 		return []StashEntry{}, nil
 	}
-	var list []StashEntry
+	list := []StashEntry{}
 	idx := 0
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 		if line == "" {
 			continue
 		}
 		parts := strings.Split(line, sep)
-		if len(parts) < 3 {
+		if len(parts) < 5 {
 			continue
 		}
+		branch, title, base := parseStashSubject(parts[2])
 		list = append(list, StashEntry{
 			Index:   idx,
 			Ref:     parts[0],
-			Message: parts[1],
-			RelDate: parts[2],
+			Hash:    parts[1],
+			Message: parts[2],
+			Branch:  branch,
+			Title:   title,
+			Base:    base,
+			RelDate: parts[3],
+			DateISO: parts[4],
 		})
 		idx++
 	}
 	return list, nil
+}
+
+// parseStashSubject splits a stash reflog subject into its parts:
+//
+//	"On main: my message"            -> branch "main", title "my message"
+//	"WIP on main: 1a2b3c4 fix login" -> branch "main", base "fix login"
+//	"WIP on (no branch): 1a2b3c4 x"  -> branch "", base "x"
+//
+// Anything else comes back whole as the title.
+func parseStashSubject(subject string) (branch, title, base string) {
+	wip := false
+	rest := subject
+	switch {
+	case strings.HasPrefix(rest, "WIP on "):
+		wip = true
+		rest = strings.TrimPrefix(rest, "WIP on ")
+	case strings.HasPrefix(rest, "On "):
+		rest = strings.TrimPrefix(rest, "On ")
+	default:
+		return "", subject, ""
+	}
+	i := strings.Index(rest, ": ")
+	if i < 0 {
+		return "", subject, ""
+	}
+	branch, rest = rest[:i], rest[i+2:]
+	if branch == "(no branch)" {
+		branch = ""
+	}
+	if !wip {
+		return branch, rest, ""
+	}
+	// "<short hash> <subject>"
+	if j := strings.IndexByte(rest, ' '); j > 0 {
+		rest = rest[j+1:]
+	}
+	return branch, "", rest
 }
 
 // StashSave stashes current working tree changes.

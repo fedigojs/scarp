@@ -34,3 +34,20 @@ export interface Options {
      */
     "home": boolean;
 }
+
+/**
+ * SaveOptions describes one "Save As" request.
+ */
+export interface SaveOptions {
+    "title": string;
+
+    /**
+     * FileName is the suggested file name.
+     */
+    "fileName": string;
+
+    /**
+     * StartDir is where the dialog opens ("~" allowed). Empty: the system default.
+     */
+    "startDir": string;
+}

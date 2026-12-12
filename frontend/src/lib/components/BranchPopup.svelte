@@ -247,7 +247,7 @@
         </button>
       {/if}
 
-      {#if matchesAction("Stash Changes Patch")}
+      {#if matchesAction("Stash Changes")}
         <button
           type="button"
           class="bp-item"
@@ -257,7 +257,7 @@
           }}
         >
           <span class="ico">◫</span>
-          <span class="lbl">Stash Changes / Patch...</span>
+          <span class="lbl">Stash Changes...</span>
         </button>
       {/if}
 

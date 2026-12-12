@@ -182,6 +182,14 @@ export function CreateBranch(repoRoot: string, name: string, startPoint: string,
 }
 
 /**
+ * CreateChangesPatch returns every uncommitted change to tracked files, staged or not, as one
+ * patch (`git diff HEAD`). New files are included once they are staged.
+ */
+export function CreateChangesPatch(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(463215057, repoRoot);
+}
+
+/**
  * CreatePatch returns a unified diff patch for the given paths (or all working/staged changes if paths is empty).
  */
 export function CreatePatch(repoRoot: string, paths: string[] | null, staged: boolean): $CancellablePromise<string> {
@@ -651,6 +659,14 @@ export function RewordCommit(repoRoot: string, hash: string, newMessage: string)
 }
 
 /**
+ * SaveChangesPatch writes CreateChangesPatch to dest (a path the user chose in a save dialog).
+ * It returns the number of files in the patch.
+ */
+export function SaveChangesPatch(repoRoot: string, dest: string): $CancellablePromise<number> {
+    return $Call.ByID(3090682912, repoRoot, dest);
+}
+
+/**
  * SetBranchUpstream sets or unsets the upstream tracking branch for a local branch.
  * Passing an empty upstream unsets tracking (`--unset-upstream`).
  */
@@ -712,6 +728,14 @@ export function StageHunk(repoRoot: string, patch: string): $CancellablePromise<
  */
 export function StashApply(repoRoot: string, ref: string): $CancellablePromise<void> {
     return $Call.ByID(2801953423, repoRoot, ref);
+}
+
+/**
+ * StashBranch creates a new branch from the commit the stash was made on, checks it out,
+ * applies the stash there and drops it when that succeeds (`git stash branch`).
+ */
+export function StashBranch(repoRoot: string, ref: string, branch: string): $CancellablePromise<void> {
+    return $Call.ByID(3052018593, repoRoot, ref, branch);
 }
 
 /**
