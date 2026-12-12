@@ -2,6 +2,7 @@
   import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
   import AppearanceSettings from "./AppearanceSettings.svelte";
+  import GitAccountsSettings from "./GitAccountsSettings.svelte";
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
 
   type Section =
@@ -270,6 +271,8 @@
                   })}
               />
             </div>
+
+            <GitAccountsSettings />
           {:else if ide.settingsSection === "editor"}
             <div class="sec-title">Editor</div>
 

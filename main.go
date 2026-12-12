@@ -13,6 +13,7 @@ import (
 	"scarp/internal/debug"
 	"scarp/internal/diag"
 	"scarp/internal/git"
+	"scarp/internal/gitaccounts"
 	"scarp/internal/history"
 	"scarp/internal/httpclient"
 	"scarp/internal/lifecycle"
@@ -91,6 +92,7 @@ func main() {
 	profilerService := profiler.NewService()
 	previewService := preview.NewService(wsService)
 	trustService := trust.Shared()
+	gitAccountsService := gitaccounts.Shared()
 	runConfigService := runconfig.NewService()
 	httpClientService := httpclient.NewService()
 	lifecycleService := lifecycle.NewService(termService)
@@ -140,6 +142,7 @@ func main() {
 			application.NewService(profilerService),
 			application.NewService(previewService),
 			application.NewService(trustService),
+			application.NewService(gitAccountsService),
 			application.NewService(runConfigService),
 			application.NewService(httpClientService),
 			application.NewService(lifecycleService),

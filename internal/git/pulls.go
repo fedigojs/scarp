@@ -30,7 +30,7 @@ var githubAPIBase = githubAPI
 type GitHubAuthStatus struct {
 	RepoSlug    string `json:"repoSlug"`    // "owner/repo", "" when origin is not on github.com
 	HasToken    bool   `json:"hasToken"`    // a token is available
-	TokenSource string `json:"tokenSource"` // "env" | "scarp" | "gh" | ""
+	TokenSource string `json:"tokenSource"` // "env" | "scarp" | "account" | "gh" | ""
 	Login       string `json:"login"`       // authenticated user, when the token works
 	Error       string `json:"error"`
 }

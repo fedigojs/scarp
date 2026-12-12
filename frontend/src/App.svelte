@@ -24,6 +24,7 @@
   import GitStashPatchModal from "./lib/components/GitStashPatchModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
   import TrustPromptModal from "./lib/components/TrustPromptModal.svelte";
+  import GitAccountPromptModal from "./lib/components/GitAccountPromptModal.svelte";
   import StopProcessesModal from "./lib/components/StopProcessesModal.svelte";
   import RunConfigsModal from "./lib/components/RunConfigsModal.svelte";
   import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
@@ -977,6 +978,7 @@
   <SettingsModal />
   <RunConfigsModal />
   <TrustPromptModal />
+  <GitAccountPromptModal />
   <StopProcessesModal />
   <RemoteFolderPickerModal />
   <NavOverlay />

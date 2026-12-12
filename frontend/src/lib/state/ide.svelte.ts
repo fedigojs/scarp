@@ -12,6 +12,8 @@ import * as TestRunnerService from "../../../bindings/scarp/internal/testrunner/
 import * as DebugService from "../../../bindings/scarp/internal/debug/service";
 import * as ProfilerService from "../../../bindings/scarp/internal/profiler/service";
 import * as TrustService from "../../../bindings/scarp/internal/trust/service";
+import * as GitAccountsService from "../../../bindings/scarp/internal/gitaccounts/service";
+import type { Account as GitAccount } from "../../../bindings/scarp/internal/gitaccounts/models";
 import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/service";
 import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
 import type { EditorConfig } from "../../../bindings/scarp/internal/workspace/models";
@@ -616,6 +618,15 @@ class IDEStore {
   trustedRoots = $state<string[]>([]);
   /** Roots known to be trusted (cache of TrustService.IsTrusted for open projects). */
   trustByRoot = $state<Record<string, boolean>>({});
+  /** Open while the user picks which Git account a project pushes/pulls with. */
+  gitAccountPrompt = $state<{
+    projectName: string;
+    remoteHost: string;
+    candidates: GitAccount[];
+    resolve: (binding: string | null) => void;
+  } | null>(null);
+  /** Bumped when accounts or bindings change, so Settings re-reads them. */
+  gitAccountsVersion = $state(0);
   trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(
     null,
   );
@@ -2060,6 +2071,45 @@ class IDEStore {
     this.trustPrompt = null;
     if (ok) await this.setProjectTrust(root, true);
     return ok;
+  }
+
+  /**
+   * Called before an interactive push/pull/fetch. A project without a Git account gets one: the
+   * only account matching its remote is bound automatically, otherwise the user picks once and
+   * the choice is pinned to the project. Resolves false when the user cancels.
+   */
+  async ensureGitAccount(project: ProjectSession): Promise<boolean> {
+    const root = project.info.root;
+    let plan;
+    try {
+      plan = await GitAccountsService.PrepareNetwork(root);
+    } catch {
+      return true;
+    }
+    if (plan.autoBound) {
+      this.gitAccountsVersion++;
+      this.notify(`${project.info.name} now uses the Git account "${plan.autoBound.label}"`);
+      return true;
+    }
+    if (!plan.needsChoice) return true;
+    const choice = await new Promise<string | null>((resolve) => {
+      this.gitAccountPrompt = {
+        projectName: project.info.name,
+        remoteHost: plan.remoteHost,
+        candidates: plan.candidates ?? [],
+        resolve,
+      };
+    });
+    this.gitAccountPrompt = null;
+    if (choice === null) return false;
+    try {
+      await GitAccountsService.SetProjectAccount(root, choice);
+      this.gitAccountsVersion++;
+    } catch (err) {
+      this.notify(`Could not set the Git account: ${this.cleanErr(err)}`);
+      return false;
+    }
+    return true;
   }
 
   // ================= Run Configurations =================
@@ -4539,6 +4589,7 @@ class IDEStore {
   async deleteRemoteBranch(remoteBranchName: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
       const msg = await this.runBackgroundTask(
@@ -4570,6 +4621,7 @@ class IDEStore {
   async fetchPruneRepo() {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
       const msg = await this.runBackgroundTask(
@@ -4628,6 +4680,7 @@ class IDEStore {
   async pushTag(tagName: string, remote = "") {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
       const msg = await this.runBackgroundTask(
@@ -4682,6 +4735,7 @@ class IDEStore {
   async deleteRemoteTag(tagName: string, remote = "") {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
       const msg = await this.runBackgroundTask(
@@ -4710,6 +4764,7 @@ class IDEStore {
   async deleteTagBoth(tagName: string, remote = "") {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
       await this.runBackgroundTask(
@@ -5295,6 +5350,7 @@ class IDEStore {
   ) {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     const dest = targetBranch || branch;
     const commitCount = this.pushDialog?.commits?.length ?? 0;
     this.gitBusy = true;
@@ -5361,6 +5417,7 @@ class IDEStore {
   async pushUpToCommit(hash: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     const branch = project.gitStatus?.branch || "";
     const short = hash.slice(0, 7);
     this.gitBusy = true;
@@ -5473,6 +5530,7 @@ class IDEStore {
   async fetchRepo() {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     this.gitBusy = true;
     try {
       const res = await this.runBackgroundTask(
@@ -5521,6 +5579,7 @@ class IDEStore {
   async updateBranch(branchName = "") {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     await this.ensureSavedBeforeGit();
     const strategy = this.settings.gitUpdateStrategy || "rebase";
     const autoStash = this.settings.gitAutoStash;
@@ -5581,6 +5640,7 @@ class IDEStore {
   async pullRepo() {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
@@ -5621,6 +5681,7 @@ class IDEStore {
   async pullRebase(remoteBranch = "") {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {
@@ -5819,6 +5880,7 @@ class IDEStore {
   async pushRepo() {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.ensureGitAccount(project))) return;
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
     try {

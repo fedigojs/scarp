@@ -77,6 +77,7 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 - **Stash & Patch Modal:** create stashes with custom message, `-u` (include untracked), `--keep-index`, or stash a single file from the Commit panel; export working/staged changes as unified `.patch`, load a `.patch` file, run **Dry-Run Check (`git apply --check`)**, and **Apply Patch**.
 - **Git Reflog Modal:** searchable history of `HEAD@{...}` movements with action badges (`commit`, `rebase`, `reset`, `checkout`) and one-click `Checkout`, `Branch`, `Reset` (mixed), and `Hard` recovery.
 - **Manage Remotes Modal:** list, add, edit URL, rename, remove remotes, and run `Fetch & Prune`.
+- **Git Accounts (Settings → Git & Version Control):** add GitHub, GitLab, Bitbucket, Gitea/Forgejo or any other Git server account with a personal access token (kept in the system keychain, never in Scarp's files), author name and e-mail. Accounts are global; each project uses one. The first push, pull or fetch in a project without an account binds the only matching account automatically, or asks once and remembers the choice (or *System Git* to keep SSH keys and your own credential helper). A bound project commits with the account's author (written to its `.git/config`) and authenticates HTTPS remotes with its token. **Check access** shows the token's login, scopes and expiry, your permission on the repository, and runs `git ls-remote`.
 - **Inline Blame, Gutter Hunks & Local History:** click gutter bars to preview/revert individual hunks, annotate lines with Git Blame, and browse/diff/restore **Local History** snapshots independent of Git.
 
 ---
@@ -85,7 +86,7 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 
 Open the **Pull Requests** panel in any local repository whose `origin` remote points to `github.com`.
 
-- **Authentication:** automatically detects tokens in order: `GITHUB_TOKEN` / `GH_TOKEN` env vars → Scarp-saved token (stored with `0600` permissions) → `gh auth token`. You can also paste or clear a token directly inside the panel.
+- **Authentication:** automatically detects tokens in order: `GITHUB_TOKEN` / `GH_TOKEN` env vars → Scarp-saved token (stored with `0600` permissions) → a `github.com` account from Settings → Git accounts → `gh auth token`. You can also paste or clear a token directly inside the panel.
 - **Filters:** `Open`, `Mine`, `Review` (review requested), and `Closed`.
 - **Inspect & Review:** view Markdown PR body (sanitized), labels, requested reviewers, live CI check runs with conclusions, submitted reviews, conversation & inline comments, and per-file unified diff patches.
 - **Actions:**

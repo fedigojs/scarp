@@ -295,7 +295,7 @@ export interface GitHubAuthStatus {
     "hasToken": boolean;
 
     /**
-     * "env" | "scarp" | "gh" | ""
+     * "env" | "scarp" | "account" | "gh" | ""
      */
     "tokenSource": string;
 

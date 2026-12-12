@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"scarp/internal/fsutil"
+	"scarp/internal/gitaccounts"
 	"scarp/internal/tools"
 )
 
 // GitHub token resolution, in order: GITHUB_TOKEN / GH_TOKEN env, a token saved in Scarp
-// (<UserConfigDir>/scarp/github-token, 0600) and finally `gh auth token`. The token never
+// (<UserConfigDir>/scarp/github-token, 0600), a github.com account from Settings → Git accounts
+// (kept in the system keychain) and finally `gh auth token`. The token never
 // leaves the Go side.
 
 var (
@@ -86,7 +88,7 @@ func ghCLIAuthToken() string {
 	return ghCLIToken
 }
 
-// githubToken returns the token and where it came from ("env", "scarp", "gh" or "").
+// githubToken returns the token and where it came from ("env", "scarp", "account", "gh" or "").
 func githubToken() (string, string) {
 	if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
 		return tok, "env"
@@ -96,6 +98,9 @@ func githubToken() (string, string) {
 	}
 	if tok := readStoredGitHubToken(); tok != "" {
 		return tok, "scarp"
+	}
+	if tok := gitaccounts.TokenForHost("github.com"); tok != "" {
+		return tok, "account"
 	}
 	if tok := ghCLIAuthToken(); tok != "" {
 		return tok, "gh"
