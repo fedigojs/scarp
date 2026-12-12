@@ -25,3 +25,22 @@ func TestGitEnvDisablesOptionalLocks(t *testing.T) {
 		}
 	}
 }
+
+func TestTalksToRemote(t *testing.T) {
+	cases := map[string]bool{
+		"push origin main":      true,
+		"-c a=b fetch --all":    true,
+		"pull --rebase":         true,
+		"remote get-url origin": false,
+		"remote add up x":       false,
+		"remote update":         true,
+		"remote show origin":    true,
+		"status --porcelain":    false,
+		"commit -m remote":      false,
+	}
+	for in, want := range cases {
+		if got := talksToRemote(strings.Fields(in)); got != want {
+			t.Errorf("talksToRemote(%q) = %v, want %v", in, got, want)
+		}
+	}
+}

@@ -45,9 +45,10 @@ export function ListAccounts(): $CancellablePromise<$models.Account[] | null> {
 }
 
 /**
- * PrepareNetwork is called by the UI before an interactive push/pull/fetch. If the project has
- * no account yet: one account matching the remote host is bound automatically; otherwise the UI
- * must ask (once: the answer is bound to the project). Without any accounts nothing changes.
+ * PrepareNetwork is called by the UI before a commit, push, pull or fetch. A project that has
+ * no account yet must get one first: the user always chooses (the choice is then pinned to the
+ * project), and when there are no accounts at all the UI asks to add one. Scarp never picks an
+ * account, or falls back to the system Git credentials, on its own.
  */
 export function PrepareNetwork(root: string): $CancellablePromise<$models.NetworkPlan> {
     return $Call.ByID(565251255, root);

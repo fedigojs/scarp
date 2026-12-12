@@ -76,17 +76,22 @@ export interface CheckResult {
 }
 
 /**
- * NetworkPlan tells the UI, before a push/pull/fetch, whether it must ask for an account.
+ * NetworkPlan tells the UI, before a commit, push, pull or fetch, whether it must ask which
+ * account the project uses.
  */
 export interface NetworkPlan {
     "needsChoice": boolean;
-    "candidates": Account[] | null;
-    "remoteHost": string;
 
     /**
-     * AutoBound is set when exactly one account matched the remote and was bound right away.
+     * NoAccounts is set when there is no account at all: the UI offers to add one.
      */
-    "autoBound": Account | null;
+    "noAccounts": boolean;
+
+    /**
+     * accounts on the remote's host first
+     */
+    "candidates": Account[] | null;
+    "remoteHost": string;
 }
 
 /**

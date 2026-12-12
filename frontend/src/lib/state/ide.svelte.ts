@@ -486,6 +486,9 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
   };
 }
 
+/** gitAccountPrompt answer that means "open Settings and add an account". */
+export const GIT_ACCOUNT_ADD = "__add__";
+
 class IDEStore {
   projects = $state<ProjectSession[]>([]);
   activeProjectRoot = $state<string | null>(null);
@@ -706,6 +709,8 @@ class IDEStore {
   } | null>(null);
   /** Bumped when accounts or bindings change, so Settings re-reads them. */
   gitAccountsVersion = $state(0);
+  /** Bumped to open the "Add account" form in Settings. */
+  gitAccountAddRequest = $state(0);
   trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(
     null,
   );
@@ -1391,7 +1396,9 @@ class IDEStore {
             // Never stack fetches: a slow or stuck remote must not spawn a new git process every tick.
             if (!p.gitStatus?.isRepo || this.autoFetchInFlight.has(root)) continue;
             this.autoFetchInFlight.add(root);
-            void GitService.Fetch(root)
+            // Background fetch never asks: a project without a chosen Git account is skipped.
+            void GitAccountsService.GetProjectAccount(root)
+              .then((pa) => (pa.binding ? GitService.Fetch(root) : Promise.reject()))
               .then(() => this.refreshGitFor(p))
               .catch(() => {})
               .finally(() => this.autoFetchInFlight.delete(root));
@@ -2153,21 +2160,17 @@ class IDEStore {
   }
 
   /**
-   * Called before an interactive push/pull/fetch. A project without a Git account gets one: the
-   * only account matching its remote is bound automatically, otherwise the user picks once and
-   * the choice is pinned to the project. Resolves false when the user cancels.
+   * Called before a commit, push, pull or fetch. Scarp alone decides who commits and pushes: a
+   * project without a Git account always asks once (the choice is pinned to the project), and
+   * with no accounts at all the user is sent to add one. Resolves false when nothing was chosen.
    */
   async ensureGitAccount(project: ProjectSession): Promise<boolean> {
+    if (project.remoteHost) return true;
     const root = project.info.root;
     let plan;
     try {
       plan = await GitAccountsService.PrepareNetwork(root);
     } catch {
-      return true;
-    }
-    if (plan.autoBound) {
-      this.gitAccountsVersion++;
-      this.notify(`${project.info.name} now uses the Git account "${plan.autoBound.label}"`);
       return true;
     }
     if (!plan.needsChoice) return true;
@@ -2181,6 +2184,11 @@ class IDEStore {
     });
     this.gitAccountPrompt = null;
     if (choice === null) return false;
+    if (choice === GIT_ACCOUNT_ADD) {
+      this.openSettings("git");
+      this.gitAccountAddRequest++;
+      return false;
+    }
     try {
       await GitAccountsService.SetProjectAccount(root, choice);
       this.gitAccountsVersion++;
@@ -4386,6 +4394,8 @@ class IDEStore {
       });
       return;
     }
+
+    if (!(await this.ensureGitAccount(project))) return;
 
     const stagedCount = (project.gitStatus?.changes ?? []).filter(
       (c) => !c.conflicted && (c.staged === "full" || c.staged === "partial"),

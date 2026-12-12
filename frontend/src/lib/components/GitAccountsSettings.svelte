@@ -58,6 +58,16 @@
     void reload();
   });
 
+  // "Add Account..." in the account prompt opens Settings with the form.
+  let lastAddRequest = 0;
+  $effect(() => {
+    const req = ide.gitAccountAddRequest;
+    if (req > lastAddRequest) {
+      lastAddRequest = req;
+      openNew();
+    }
+  });
+
   function providerLabel(p: string) {
     return PROVIDERS.find((x) => x.value === p)?.label ?? p;
   }
@@ -184,9 +194,10 @@
 
 <div class="sec-title sub">Accounts</div>
 <p class="desc">
-  Accounts are shared by all projects. A project uses one account: commits get its author name and
-  e-mail (written to the project's <code>.git/config</code>), and push, pull and fetch over HTTPS
-  use its token. Tokens are kept in the system keychain.
+  Accounts are shared by all projects. Each project uses the one you choose: commits get its author
+  name and e-mail (also written to the project's <code>.git/config</code>), and push, pull and fetch
+  over HTTPS use only its token, never your global Git identity or saved credentials. Tokens are
+  kept in the system keychain.
 </p>
 
 {#if project?.isRepo}
@@ -200,7 +211,7 @@
         {:else if project.binding === "system"}
           Uses your SSH keys, Git credential helper and global author.
         {:else}
-          Not chosen yet: Scarp asks on the first push, pull or fetch.
+          Not chosen yet: Scarp asks before the first commit, push, pull or fetch.
         {/if}
       </div>
     </div>
@@ -209,7 +220,7 @@
       value={project.binding}
       onchange={(e) => void bindProject((e.currentTarget as HTMLSelectElement).value)}
     >
-      <option value="">Ask on first push</option>
+      <option value="">Ask before first commit or push</option>
       <option value="system">System Git</option>
       {#each accounts as a (a.id)}
         <option value={a.id}>{a.label} ({a.host})</option>
@@ -296,7 +307,10 @@
     </div>
   {:else}
     {#if !formOpen}
-      <div class="empty">No accounts yet. Push and pull use your system Git setup.</div>
+      <div class="empty">
+        No accounts yet. Add one: Scarp will not commit or push in a project until you choose who
+        does.
+      </div>
     {/if}
   {/each}
 </div>

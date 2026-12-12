@@ -129,7 +129,7 @@ func TestSaveAccountVerifiesTokenAndKeepsItOutOfJSON(t *testing.T) {
 	}
 }
 
-func TestBindingWritesIdentityAndAuthenticatesOnlyTheAccountHost(t *testing.T) {
+func TestBindingControlsAuthorAndCredentials(t *testing.T) {
 	isolateGit(t)
 	s, _ := newTestService(t)
 	acc, err := s.SaveAccount(AccountInput{Provider: ProviderOther, Host: "git.example.com", Username: "me", Name: "Me Myself", Email: "me@example.com", Token: "tok"})
@@ -139,8 +139,11 @@ func TestBindingWritesIdentityAndAuthenticatesOnlyTheAccountHost(t *testing.T) {
 	repo := gitInit(t, "https://git.example.com/acme/app.git")
 
 	plan := s.PrepareNetwork(repo)
-	if plan.AutoBound == nil || plan.AutoBound.ID != acc.ID || plan.NeedsChoice {
-		t.Fatalf("one matching account must be bound automatically: %+v", plan)
+	if !plan.NeedsChoice || plan.NoAccounts || len(plan.Candidates) != 1 {
+		t.Fatalf("an unbound project must ask even with one matching account: %+v", plan)
+	}
+	if err := s.SetProjectAccount(repo, acc.ID); err != nil {
+		t.Fatal(err)
 	}
 	if name, _ := gitQuick(repo, "config", "--local", "user.name"); name != "Me Myself" {
 		t.Fatalf("user.name = %q", name)
@@ -148,13 +151,17 @@ func TestBindingWritesIdentityAndAuthenticatesOnlyTheAccountHost(t *testing.T) {
 	if email, _ := gitQuick(repo, "config", "--local", "user.email"); email != "me@example.com" {
 		t.Fatalf("user.email = %q", email)
 	}
-	if p := s.PrepareNetwork(repo); p.NeedsChoice || p.AutoBound != nil {
+	if p := s.PrepareNetwork(repo); p.NeedsChoice {
 		t.Fatalf("a bound project must not ask again: %+v", p)
 	}
 
-	args, env := s.credentialsFor(filepath.Join(repo, "."))
-	if len(args) == 0 {
-		t.Fatal("bound project must get credentials")
+	local, _, err := s.gitOptions(repo, false)
+	if err != nil || !strings.Contains(strings.Join(local, " "), "user.email=me@example.com") {
+		t.Fatalf("local commands must carry the account author: %v %v", local, err)
+	}
+	args, env, err := s.gitOptions(filepath.Join(repo, "."), true)
+	if err != nil || len(args) == 0 {
+		t.Fatalf("bound project must get credentials: %v", err)
 	}
 	for _, a := range args {
 		if strings.Contains(a, "tok") && !strings.Contains(a, envToken) {
@@ -162,56 +169,75 @@ func TestBindingWritesIdentityAndAuthenticatesOnlyTheAccountHost(t *testing.T) {
 		}
 	}
 
-	// git itself must hand out the account for git.example.com and nothing for other hosts,
-	// even when the user's own config has a credential helper.
+	// git must hand out the account for git.example.com and nothing at all for other hosts, even
+	// when the user's own config has credential helpers (global and host-specific).
 	gc := os.Getenv("GIT_CONFIG_GLOBAL")
-	if err := os.WriteFile(gc, []byte("[credential]\n\thelper = \"!f() { echo username=system; echo password=system; }; f\"\n"), 0o600); err != nil {
+	sys := "\t\thelper = \"!f() { echo username=system; echo password=system; }; f\"\n"
+	if err := os.WriteFile(gc, []byte("[credential]\n"+sys+"[credential \"https://other.example.com\"]\n"+sys), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fill := func(host string) string {
 		cmd := exec.Command("git", append(append([]string{"-C", repo}, args...), "credential", "fill")...)
 		cmd.Env = gitEnv(env...)
 		cmd.Stdin = strings.NewReader("protocol=https\nhost=" + host + "\n\n")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("credential fill %s: %v %s", host, err, out)
-		}
+		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
 	if out := fill("git.example.com"); !strings.Contains(out, "username=me") || !strings.Contains(out, "password=tok") {
 		t.Fatalf("account host got %q", out)
 	}
-	if out := fill("other.example.com"); strings.Contains(out, "tok") || !strings.Contains(out, "password=system") {
-		t.Fatalf("other host must keep the user's helper, got %q", out)
+	for _, h := range []string{"other.example.com", "github.com"} {
+		if out := fill(h); strings.Contains(out, "password=") {
+			t.Fatalf("%s must get no credentials, got %q", h, out)
+		}
 	}
 
 	if err := s.SetProjectAccount(repo, SystemBinding); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := s.credentialsFor(repo); a != nil {
+	if a, _, _ := s.gitOptions(repo, true); a != nil {
 		t.Fatal("system binding must use plain git")
 	}
 }
 
-func TestPrepareNetworkAsksWhenAmbiguous(t *testing.T) {
+func TestEnforcedRefusesNetworkWithoutAccount(t *testing.T) {
+	isolateGit(t)
+	SetEnforced(true)
+	t.Cleanup(func() { SetEnforced(false) })
+	s, _ := newTestService(t)
+	repo := gitInit(t, "https://git.example.com/acme/app.git")
+
+	if p := s.PrepareNetwork(repo); !p.NeedsChoice || !p.NoAccounts {
+		t.Fatalf("no accounts must ask to add one: %+v", p)
+	}
+	if _, _, err := s.gitOptions(repo, true); !errors.Is(err, ErrNoAccount) {
+		t.Fatalf("network command without an account must be refused, got %v", err)
+	}
+	if _, _, err := s.gitOptions(repo, false); err != nil {
+		t.Fatalf("local commands must keep working: %v", err)
+	}
+	if _, _, err := s.gitOptions(t.TempDir(), true); err != nil {
+		t.Fatalf("outside a repository (clone) nothing is refused: %v", err)
+	}
+}
+
+func TestPrepareNetworkListsMatchingAccountsFirst(t *testing.T) {
 	isolateGit(t)
 	s, _ := newTestService(t)
-	for _, n := range []string{"work", "home"} {
-		if _, err := s.SaveAccount(AccountInput{Provider: ProviderOther, Host: "git.example.com", Label: n, Username: n}); err != nil {
+	for _, in := range []AccountInput{
+		{Provider: ProviderOther, Host: "elsewhere.example.com", Label: "other", Username: "o"},
+		{Provider: ProviderOther, Host: "git.example.com", Label: "work", Username: "w"},
+	} {
+		if _, err := s.SaveAccount(in); err != nil {
 			t.Fatal(err)
 		}
 	}
 	repo := gitInit(t, "git@git.example.com:acme/app.git")
 	plan := s.PrepareNetwork(repo)
-	if !plan.NeedsChoice || len(plan.Candidates) != 2 {
-		t.Fatalf("expected a choice between two accounts: %+v", plan)
+	if !plan.NeedsChoice || len(plan.Candidates) != 2 || plan.Candidates[0].Label != "work" || plan.RemoteHost != "git.example.com" {
+		t.Fatalf("unexpected plan %+v", plan)
 	}
-	// An SSH alias host matches nothing: offer every account.
-	alias := gitInit(t, "git@work-alias:acme/app.git")
-	if p := s.PrepareNetwork(alias); !p.NeedsChoice || len(p.Candidates) != 2 {
-		t.Fatalf("unmatched host must offer all accounts: %+v", p)
-	}
-	if err := s.SetProjectAccount(repo, s.ListAccounts()[0].ID); err != nil {
+	if err := s.SetProjectAccount(repo, plan.Candidates[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	if p := s.PrepareNetwork(repo); p.NeedsChoice {

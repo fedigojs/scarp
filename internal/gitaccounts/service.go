@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -74,13 +75,14 @@ type ProjectAccount struct {
 	Account *Account `json:"account"`
 }
 
-// NetworkPlan tells the UI, before a push/pull/fetch, whether it must ask for an account.
+// NetworkPlan tells the UI, before a commit, push, pull or fetch, whether it must ask which
+// account the project uses.
 type NetworkPlan struct {
-	NeedsChoice bool      `json:"needsChoice"`
-	Candidates  []Account `json:"candidates"`
-	RemoteHost  string    `json:"remoteHost"`
-	// AutoBound is set when exactly one account matched the remote and was bound right away.
-	AutoBound *Account `json:"autoBound"`
+	NeedsChoice bool `json:"needsChoice"`
+	// NoAccounts is set when there is no account at all: the UI offers to add one.
+	NoAccounts bool      `json:"noAccounts"`
+	Candidates []Account `json:"candidates"` // accounts on the remote's host first
+	RemoteHost string    `json:"remoteHost"`
 }
 
 var validProviders = map[string]bool{
@@ -236,55 +238,57 @@ func (s *Service) SetProjectAccount(root, binding string) error {
 	return s.st.setBinding(top, binding)
 }
 
-// PrepareNetwork is called by the UI before an interactive push/pull/fetch. If the project has
-// no account yet: one account matching the remote host is bound automatically; otherwise the UI
-// must ask (once: the answer is bound to the project). Without any accounts nothing changes.
+// PrepareNetwork is called by the UI before a commit, push, pull or fetch. A project that has
+// no account yet must get one first: the user always chooses (the choice is then pinned to the
+// project), and when there are no accounts at all the UI asks to add one. Scarp never picks an
+// account, or falls back to the system Git credentials, on its own.
 func (s *Service) PrepareNetwork(root string) NetworkPlan {
 	top := repoTopLevel(root)
 	if top == "" {
 		return NetworkPlan{}
 	}
-	if b := s.st.binding(top); b == SystemBinding {
+	if s.bound(top) {
 		return NetworkPlan{}
-	} else if b != "" {
-		if _, ok := s.st.get(b); ok {
-			return NetworkPlan{}
-		}
 	}
+	plan := NetworkPlan{NeedsChoice: true}
 	accounts := s.st.list()
 	if len(accounts) == 0 {
-		return NetworkPlan{}
+		plan.NoAccounts = true
+		return plan
 	}
 	remotes := repoRemotes(top)
-	if len(remotes) == 0 {
-		return NetworkPlan{}
-	}
-	plan := NetworkPlan{RemoteHost: remotes[0].Host}
 	hosts := map[string]bool{}
 	for _, r := range remotes {
 		if r.Host != "" {
 			hosts[r.Host] = true
 		}
 	}
-	var matching []Account
+	if len(remotes) > 0 {
+		plan.RemoteHost = remotes[0].Host
+	}
+	var other []Account
 	for _, a := range accounts {
 		if hosts[a.Host] {
-			matching = append(matching, a)
+			plan.Candidates = append(plan.Candidates, a)
+		} else {
+			other = append(other, a)
 		}
 	}
-	if len(matching) == 1 {
-		if err := s.SetProjectAccount(top, matching[0].ID); err == nil {
-			plan.AutoBound = &matching[0]
-			return plan
-		}
-	}
-	plan.NeedsChoice = true
-	plan.Candidates = matching
-	if len(matching) == 0 {
-		// e.g. an SSH host alias such as github-work: let the user pick from all accounts.
-		plan.Candidates = accounts
-	}
+	plan.Candidates = append(plan.Candidates, other...)
 	return plan
+}
+
+// bound reports whether the repository at top has a usable binding (an account or "system").
+func (s *Service) bound(top string) bool {
+	b := s.st.binding(top)
+	if b == SystemBinding {
+		return true
+	}
+	if b == "" {
+		return false
+	}
+	_, ok := s.st.get(b)
+	return ok
 }
 
 // CheckAccess verifies an account's token and, when root is a repository, its access to the
@@ -384,30 +388,86 @@ func emailWarning(acc Account, ident identity) string {
 	return "The commit e-mail " + acc.Email + " is not a verified address of this account: commits will not be linked to the profile."
 }
 
-// CredentialsFor returns git global options and environment that authenticate network commands
-// in the repository at root with its bound account. It is a package function on purpose: Wails
-// binds every exported method of Service, and secrets must never reach the frontend.
-func CredentialsFor(root string) (args []string, env []string) {
-	return Shared().credentialsFor(root)
+// enforced is switched on by the app (not by tests of other packages): network commands in a
+// repository without a chosen account are refused instead of silently using system credentials.
+var enforced atomic.Bool
+
+// SetEnforced turns strict sender control on or off.
+func SetEnforced(on bool) { enforced.Store(on) }
+
+// ErrNoAccount is returned for network commands in a repository without a chosen account.
+var ErrNoAccount = errors.New("no Git account is chosen for this project: choose one in Settings, Git & Version Control, Accounts")
+
+// GitOptions returns the git global options and environment for a command in the repository at
+// root. For a project bound to an account: its author is passed explicitly (so the global
+// ~/.gitconfig identity is never used) and, for network commands, every credential helper of the
+// user's config is switched off and only the account's token is offered to its host. It is a
+// package function on purpose: Wails binds every exported method of Service, and secrets must
+// never reach the frontend.
+func GitOptions(root string, network bool) (args []string, env []string, err error) {
+	return Shared().gitOptions(root, network)
 }
 
-func (s *Service) credentialsFor(root string) (args []string, env []string) {
-	if s == nil || !s.st.hasBindings() {
-		return nil, nil
+func (s *Service) gitOptions(root string, network bool) (args []string, env []string, err error) {
+	if s == nil {
+		return nil, nil, nil
 	}
-	top := repoTopLevel(root)
+	if !enforced.Load() && !s.st.hasBindings() {
+		return nil, nil, nil
+	}
+	top := cachedTopLevel(root)
 	if top == "" {
-		return nil, nil
+		return nil, nil, nil // not a repository yet (clone, init)
 	}
 	id := s.st.binding(top)
-	if id == "" || id == SystemBinding {
-		return nil, nil
+	if id == SystemBinding {
+		return nil, nil, nil
 	}
 	acc, ok := s.st.get(id)
-	if !ok || !acc.HasToken {
-		return nil, nil
+	if !ok {
+		if network && enforced.Load() {
+			return nil, nil, ErrNoAccount
+		}
+		return nil, nil, nil
 	}
-	return credentialArgs(acc, s.st.token(id))
+	if acc.Name != "" {
+		args = append(args, "-c", "user.name="+acc.Name)
+	}
+	if acc.Email != "" {
+		args = append(args, "-c", "user.email="+acc.Email)
+	}
+	if !network {
+		return args, nil, nil
+	}
+	token := ""
+	if acc.HasToken {
+		token = s.st.token(acc.ID)
+	}
+	credArgs, credEnv := credentialArgs(acc, token)
+	return append(args, credArgs...), credEnv, nil
+}
+
+var (
+	topMu    sync.Mutex
+	topCache = map[string]string{}
+)
+
+// cachedTopLevel is repoTopLevel memoized per directory (git status polling calls this often).
+// Only hits are cached, so a folder that becomes a repository later is picked up.
+func cachedTopLevel(dir string) string {
+	topMu.Lock()
+	top, ok := topCache[dir]
+	topMu.Unlock()
+	if ok {
+		return top
+	}
+	top = repoTopLevel(dir)
+	if top != "" {
+		topMu.Lock()
+		topCache[dir] = top
+		topMu.Unlock()
+	}
+	return top
 }
 
 // TokenForHost returns the token of the first account on host that has one ("" if none).

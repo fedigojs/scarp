@@ -20,6 +20,30 @@ var networkSubcommands = map[string]bool{
 	"submodule": true, "remote": true, "lfs": true,
 }
 
+// talksToRemote reports whether a command contacts a remote and therefore needs credentials.
+// Unlike networkSubcommands (used for timeouts) it excludes local bookkeeping such as
+// `git remote add` or `git remote get-url`.
+func talksToRemote(args []string) bool {
+	sub := firstGitSubcommand(args)
+	switch sub {
+	case "fetch", "pull", "push", "ls-remote", "submodule", "lfs":
+		return true
+	case "remote":
+		for i, a := range args {
+			if a == "remote" {
+				if i+1 < len(args) {
+					switch args[i+1] {
+					case "update", "prune", "show":
+						return true
+					}
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
 // firstGitSubcommand returns the git subcommand from an argument list, skipping global options
 // such as `-c key=value` or `-C dir`.
 func firstGitSubcommand(args []string) string {

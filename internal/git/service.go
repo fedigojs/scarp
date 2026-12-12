@@ -30,14 +30,15 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 		return "", "", errors.New("repository root is empty")
 	}
 	cmdArgs := append([]string{"-C", repoRoot}, args...)
-	var credEnv []string
-	if networkSubcommands[firstGitSubcommand(args)] {
-		// A project bound to a Git account authenticates with its token (see internal/gitaccounts).
-		// The options go into cmdArgs only, so the Git console never shows them.
-		var credArgs []string
-		credArgs, credEnv = gitaccounts.CredentialsFor(repoRoot)
-		cmdArgs = append(credArgs, cmdArgs...)
+	// A project bound to a Git account commits as its author and authenticates with its token
+	// only (see internal/gitaccounts). The options go into cmdArgs only, so the Git console
+	// never shows them.
+	accArgs, accEnv, accErr := gitaccounts.GitOptions(repoRoot, talksToRemote(args))
+	if accErr != nil {
+		recordGitConsole(repoRoot, args, "", accErr.Error(), accErr)
+		return "", accErr.Error(), accErr
 	}
+	cmdArgs = append(accArgs, cmdArgs...)
 	timeout := gitTimeoutFor(args)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -45,7 +46,7 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 	// If git is killed on timeout, don't wait forever for helpers (ssh, credential managers)
 	// that inherited its stdout/stderr pipes.
 	cmd.WaitDelay = 3 * time.Second
-	cmd.Env = gitEnv(credEnv...)
+	cmd.Env = gitEnv(accEnv...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}

@@ -93,6 +93,8 @@ func main() {
 	previewService := preview.NewService(wsService)
 	trustService := trust.Shared()
 	gitAccountsService := gitaccounts.Shared()
+	// Scarp alone decides who commits and pushes: no silent fallback to system credentials.
+	gitaccounts.SetEnforced(true)
 	runConfigService := runconfig.NewService()
 	httpClientService := httpclient.NewService()
 	lifecycleService := lifecycle.NewService(termService)

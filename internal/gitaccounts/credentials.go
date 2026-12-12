@@ -12,15 +12,17 @@ const (
 const credentialHelper = `!f() { test "$1" = get || exit 0; printf 'username=%s\npassword=%s\n' "$` +
 	envUsername + `" "$` + envToken + `"; }; f`
 
-// credentialArgs returns the git global options and extra environment that make git
-// authenticate to acc.Host over HTTPS with token. The empty helper first resets any helpers from
-// the user's config (osxkeychain, manager...) for that host only; other hosts are untouched.
+// credentialArgs returns the git global options and extra environment for network commands of a
+// project bound to acc. The empty helper first resets every credential helper from the user's
+// config (osxkeychain, manager...) for all hosts, so git never falls back to credentials Scarp does
+// not control; then only acc.Host gets the account's token. Without a token HTTPS remotes get no
+// credentials at all (SSH remotes still use the user's SSH key).
 func credentialArgs(acc Account, token string) (args []string, env []string) {
+	args = []string{"-c", "credential.helper="}
 	if acc.Host == "" || token == "" {
-		return nil, nil
+		return args, nil
 	}
-	key := "credential.https://" + acc.Host + ".helper"
-	args = []string{"-c", key + "=", "-c", key + "=" + credentialHelper}
+	args = append(args, "-c", "credential.https://"+acc.Host+".helper="+credentialHelper)
 	env = []string{envUsername + "=" + gitUsername(acc), envToken + "=" + token}
 	return args, env
 }
