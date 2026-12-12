@@ -120,7 +120,7 @@ export const TOOL_TITLES: Record<ToolWindowId, string> = {
   docker: "Docker: Containers & Images, Local or Remote SSH (Cmd+8)",
   database: "Database: PostgreSQL, MySQL, SQLite (Cmd+7)",
   problems: "Problems & TODO (Cmd+6)",
-  activity: "Activity Log",
+  activity: "Activity Log (from Notifications or View → Activity Log)",
 };
 
 /** The side-pane content of a panel tool; bottom tools are absent. */
@@ -133,7 +133,8 @@ export const SIDE_PANE_TOOL: Partial<Record<ToolWindowId, SidePaneTool>> = {
 
 export const DEFAULT_TOOL_LAYOUT: ToolLayout = {
   leftTop: ["project", "search", "commit", "remote"],
-  leftBottom: ["terminal", "run", "debug", "gitLog", "docker", "database", "problems", "activity"],
+  // Activity is not on a stripe: it opens from the Notifications drawer and View menu.
+  leftBottom: ["terminal", "run", "debug", "gitLog", "docker", "database", "problems"],
   rightTop: [],
   rightBottom: [],
 };

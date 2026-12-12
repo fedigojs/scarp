@@ -358,6 +358,9 @@ func buildMenu(app *application.App) *application.Menu {
 	viewMenu.Add("Toggle Terminal").SetAccelerator("CmdOrCtrl+`").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "toggle-terminal")
 	})
+	viewMenu.Add("Activity Log").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "activity-log")
+	})
 	viewMenu.AddSeparator()
 	viewMenu.AddRole(application.ToggleFullscreen)
 

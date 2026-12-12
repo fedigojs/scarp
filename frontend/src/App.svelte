@@ -272,6 +272,9 @@
       case "toggle-terminal":
         toggleTerminal();
         break;
+      case "activity-log":
+        ide.toggleBottomTool("activity");
+        break;
       case "git-commit":
         openCommitPanel();
         break;

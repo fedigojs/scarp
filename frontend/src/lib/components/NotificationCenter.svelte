@@ -194,6 +194,17 @@
     <div class="d-hdr">
       <span class="d-title">Notifications</span>
       <div class="d-tools">
+        <button
+          type="button"
+          class="d-btn"
+          onclick={() => {
+            ide.notificationsDrawerOpen = false;
+            ide.showBottomTab("activity");
+          }}
+          title="Open the Activity Log in the bottom panel"
+        >
+          Activity Log
+        </button>
         {#if ide.notifications.length > 0}
           <button
             type="button"
