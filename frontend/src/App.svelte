@@ -208,7 +208,7 @@
 
   let dockDrag = $state<{ tool: BottomTool; zone: DockArea | null } | null>(null);
   let dockZones = $state<Record<DockArea, DOMRect> | null>(null);
-  const ZONE = 72;
+  const ZONE = 56;
 
   function computeZones(): Record<DockArea, DOMRect> | null {
     const r = topSplitEl?.parentElement?.getBoundingClientRect();
@@ -219,6 +219,18 @@
       bottom: new DOMRect(r.left + ZONE, r.bottom - ZONE, r.width - 2 * ZONE, ZONE),
     };
   }
+
+  /** The area the dragged window would take if dropped now. */
+  let dockPreview = $derived.by(() => {
+    const zone = dockDrag?.zone;
+    const r = topSplitEl?.parentElement?.getBoundingClientRect();
+    if (!zone || !r || !dockDrag) return null;
+    const size = Math.min(ide.toolDocks[dockDrag.tool].size, r.width * 0.6);
+    if (zone === "left") return new DOMRect(r.left, r.top, size, r.height);
+    if (zone === "right") return new DOMRect(r.right - size, r.top, size, r.height);
+    const h = Math.min(ide.bottomHeight, r.height * 0.6);
+    return new DOMRect(r.left, r.bottom - h, r.width, h);
+  });
 
   function zoneAt(x: number, y: number): DockArea | null {
     if (!dockZones) return null;
@@ -1216,19 +1228,15 @@
     </div>
   {/each}
 
-  {#if dockDrag && dockZones}
-    {#each Object.entries(dockZones) as [zone, r] (zone)}
-      <div
-        class="dock-zone"
-        class:hot={dockDrag.zone === zone}
-        style:left={`${r.left}px`}
-        style:top={`${r.top}px`}
-        style:width={`${r.width}px`}
-        style:height={`${r.height}px`}
-      >
-        <span>Dock {zone[0].toUpperCase() + zone.slice(1)}</span>
-      </div>
-    {/each}
+  <!-- Only once the pointer reaches an edge: a thin outline of where the window will dock. -->
+  {#if dockDrag?.zone && dockPreview}
+    <div
+      class="dock-preview"
+      style:left={`${dockPreview.left}px`}
+      style:top={`${dockPreview.top}px`}
+      style:width={`${dockPreview.width}px`}
+      style:height={`${dockPreview.height}px`}
+    ></div>
   {/if}
 
   <StatusBar {cursor} />
@@ -1490,25 +1498,13 @@
     cursor: nwse-resize;
   }
 
-  .dock-zone {
+  .dock-preview {
     position: fixed;
     z-index: 120;
-    border: 2px dashed var(--border-strong);
-    background: color-mix(in srgb, var(--accent-fill) 10%, transparent);
-    border-radius: 6px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     pointer-events: none;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .dock-zone.hot {
-    border-style: solid;
-    border-color: var(--accent-fill);
-    background: color-mix(in srgb, var(--accent-fill) 22%, transparent);
-    color: var(--text-primary);
+    border: 1.5px solid var(--accent-fill, var(--accent));
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent-fill, var(--accent)) 7%, transparent);
   }
 
   :global(body.tool-dragging) {
