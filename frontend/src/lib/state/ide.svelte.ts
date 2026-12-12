@@ -845,6 +845,7 @@ class IDEStore {
     terminalScrollback: 10000,
     terminalSmartHighlight: true,
     terminalCopyOnSelect: false,
+    terminalShell: "",
     editorKeymap: "default",
     allowOnlineDiagramRendering: false,
     themeMode: "dark",

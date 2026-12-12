@@ -105,6 +105,11 @@ export interface AppSettings {
     "terminalCopyOnSelect": boolean;
 
     /**
+     * path of the shell for new terminals; empty = system default
+     */
+    "terminalShell": string;
+
+    /**
      * Editor keymap: "default" | "vim"
      */
     "editorKeymap": string;

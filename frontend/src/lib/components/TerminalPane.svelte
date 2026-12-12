@@ -206,6 +206,7 @@
         info = await TerminalService.CreateSession(targetCwd, term.cols || 100, term.rows || 20);
       }
       if (info) {
+        if (info.warning) term.writeln(`\x1b[33m⚠ ${info.warning}\x1b[0m`);
         trackSession(info.id);
         onStart?.();
       }

@@ -4,6 +4,8 @@
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import GitAccountsSettings from "./GitAccountsSettings.svelte";
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
+  import PathInput from "../ui/PathInput.svelte";
+  import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
 
   type Section =
     "appearance" | "editor" | "git" | "interface" | "terminal" | "tools" | "privacy" | "usage";
@@ -44,6 +46,61 @@
   ];
 
   let s = $derived(ide.settings);
+
+  // Terminal shell: "" = system default, else a path from the list or typed / picked by hand.
+  const CUSTOM_SHELL = "__custom__";
+  let shellOptions = $state<{ systemDefault: string; available: string[] } | null>(null);
+  let customShellMode = $state(false);
+  // Follows the saved path; typing changes it until the next save.
+  let customShellPath = $derived(s.terminalShell);
+  let shellProblem = $state("");
+
+  $effect(() => {
+    if (!ide.settingsOpen || ide.settingsSection !== "terminal") return;
+    TerminalService.GetShellOptions()
+      .then((o) => {
+        shellOptions = { systemDefault: o.systemDefault, available: o.available ?? [] };
+      })
+      .catch((err) => console.error("GetShellOptions:", err));
+  });
+
+  $effect(() => {
+    const path = s.terminalShell;
+    if (!path) {
+      shellProblem = "";
+      return;
+    }
+    TerminalService.CheckShell(path)
+      .then((msg) => {
+        if (s.terminalShell === path) shellProblem = msg;
+      })
+      .catch(() => {});
+  });
+
+  let shellIsCustom = $derived(
+    customShellMode ||
+      (shellOptions !== null &&
+        s.terminalShell !== "" &&
+        !shellOptions.available.includes(s.terminalShell)),
+  );
+
+  function selectShell(value: string) {
+    if (value === CUSTOM_SHELL) {
+      customShellMode = true;
+      customShellPath = s.terminalShell;
+      return;
+    }
+    customShellMode = false;
+    void ide.saveSettings({ terminalShell: value });
+  }
+
+  function saveCustomShell() {
+    const path = customShellPath.trim();
+    if (path === s.terminalShell) return;
+    if (path === "") customShellMode = false;
+    void ide.saveSettings({ terminalShell: path });
+  }
+
   let lspMap = $derived(ide.activeProject?.lspStatuses ?? {});
   let lspTools = $derived(ide.toolsList.filter((t) => t.category === "lsp"));
   let formatterTools = $derived(ide.toolsList.filter((t) => t.category === "formatter"));
@@ -669,6 +726,55 @@
             </div>
           {:else if ide.settingsSection === "terminal"}
             <div class="sec-title">Terminal</div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Shell</div>
+                <div class="r-desc">
+                  Used by new terminal tabs and Run Configurations. Open tabs keep their shell.
+                </div>
+              </div>
+              <select
+                class="ctrl-select wide"
+                value={shellIsCustom ? CUSTOM_SHELL : s.terminalShell}
+                onchange={(e) => selectShell((e.currentTarget as HTMLSelectElement).value)}
+              >
+                <option value="">
+                  System default{shellOptions?.systemDefault
+                    ? ` (${shellOptions.systemDefault})`
+                    : ""}
+                </option>
+                {#each shellOptions?.available ?? [] as sh (sh)}
+                  <option value={sh}>{sh}</option>
+                {/each}
+                <option value={CUSTOM_SHELL}>Custom…</option>
+              </select>
+            </div>
+            {#if shellIsCustom}
+              <div
+                class="row-sub"
+                role="presentation"
+                onfocusout={saveCustomShell}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") saveCustomShell();
+                }}
+              >
+                <PathInput
+                  class="ctrl-path"
+                  bind:value={customShellPath}
+                  kind="file"
+                  title="Choose Shell"
+                  placeholder="/opt/homebrew/bin/fish"
+                  onpick={saveCustomShell}
+                />
+              </div>
+            {/if}
+            {#if shellProblem}
+              <div class="row-warn">
+                {shellProblem[0].toUpperCase() + shellProblem.slice(1)}. New terminals will use the
+                system default shell.
+              </div>
+            {/if}
 
             <div class="row">
               <div class="r-info">
@@ -1307,6 +1413,29 @@
 
   .ctrl-select.wide {
     min-width: 185px;
+  }
+
+  .row-sub {
+    padding: 0 0 5px;
+  }
+
+  .row-sub :global(.ctrl-path) {
+    width: 100%;
+    height: 26px;
+    padding: 0 26px 0 7px;
+    border-radius: 4px;
+    background: var(--bg-bar);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    outline: none;
+  }
+
+  .row-warn {
+    padding: 0 0 5px;
+    font-size: 11px;
+    color: var(--warning, #d29922);
   }
 
   .ctrl-check {

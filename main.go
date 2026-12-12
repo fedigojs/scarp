@@ -81,6 +81,13 @@ func main() {
 	wsService := workspace.NewService(historyService)
 	gitService := git.NewService()
 	termService := terminal.NewService()
+	terminal.SetShellPreference(termService, func() string {
+		cfg, err := wsService.GetSettings()
+		if err != nil {
+			return ""
+		}
+		return cfg.TerminalShell
+	})
 	lspService := lsp.NewService()
 	toolsService := tools.NewService(func(_ string, languages []string, _ bool) {
 		lspService.StopLanguageServers(languages)

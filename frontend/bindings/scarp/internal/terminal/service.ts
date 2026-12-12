@@ -22,6 +22,13 @@ export function BusySessions(): $CancellablePromise<$models.SessionActivity[] | 
 }
 
 /**
+ * CheckShell returns why path can't be used as the terminal shell, or "" when it can.
+ */
+export function CheckShell(path: string): $CancellablePromise<string> {
+    return $Call.ByID(2470546732, path);
+}
+
+/**
  * CloseAll terminates all running PTY sessions and their processes (app shutdown).
  */
 export function CloseAll(): $CancellablePromise<void> {
@@ -54,10 +61,10 @@ export function CreateCommandSession(cwd: string, program: string, args: string[
 }
 
 /**
- * CreateRunSession runs a Run Configuration command (`$SHELL -lc <command>`) in a PTY so the
- * program gets a real terminal (colors, progress bars, Ctrl+C). env entries override the
- * inherited environment. The project must be trusted: Run Configurations can come from the
- * repository itself (.scarp/run.json).
+ * CreateRunSession runs a Run Configuration command (`<shell> -lc <command>` with the shell
+ * chosen in Settings) in a PTY so the program gets a real terminal (colors, progress bars,
+ * Ctrl+C). env entries override the inherited environment. The project must be trusted:
+ * Run Configurations can come from the repository itself (.scarp/run.json).
  */
 export function CreateRunSession(cwd: string, command: string, env: { [_ in string]?: string } | null, cols: number, rows: number): $CancellablePromise<$models.SessionInfo | null> {
     return $Call.ByID(100912737, cwd, command, env, cols, rows);
@@ -76,6 +83,13 @@ export function CreateSession(cwd: string, cols: number, rows: number): $Cancell
  */
 export function GetSessionActivity(sessionIDs: string[] | null): $CancellablePromise<$models.SessionActivity[] | null> {
     return $Call.ByID(1572773223, sessionIDs);
+}
+
+/**
+ * GetShellOptions returns the system default shell and the shells installed on this machine.
+ */
+export function GetShellOptions(): $CancellablePromise<$models.ShellOptions> {
+    return $Call.ByID(1487864070);
 }
 
 /**

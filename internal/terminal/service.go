@@ -40,6 +40,9 @@ type SessionInfo struct {
 	ID    string `json:"id"`
 	Cwd   string `json:"cwd"`
 	Shell string `json:"shell"`
+	// Warning is set when the shell chosen in Settings could not be used and the
+	// session fell back to the system default.
+	Warning string `json:"warning,omitempty"`
 }
 
 type ptySession struct {
@@ -69,6 +72,8 @@ type Service struct {
 	seq      atomic.Int64
 	emitData func(DataEvent)
 	emitExit func(ExitEvent)
+	// shellPref returns the shell chosen in Settings ("" = system default).
+	shellPref func() string
 }
 
 // NewService creates a Terminal Service.
@@ -98,22 +103,9 @@ func safeLocalCwd(cwd string) string {
 	return "/"
 }
 
-// userShell returns the user's login shell ($SHELL, falling back to zsh/bash/sh).
-func userShell() string {
-	if shell := os.Getenv("SHELL"); shell != "" {
-		return shell
-	}
-	for _, cand := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
-		if _, err := os.Stat(cand); err == nil {
-			return cand
-		}
-	}
-	return "/bin/sh"
-}
-
 // CreateSession spawns an interactive shell inside cwd with the given initial cols/rows.
 func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, error) {
-	shell := userShell()
+	shell, warning := s.resolveShell()
 
 	cwd = safeLocalCwd(cwd)
 	if cols <= 0 {
@@ -141,9 +133,10 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 
 	id := fmt.Sprintf("term-%d", s.seq.Add(1))
 	info := SessionInfo{
-		ID:    id,
-		Cwd:   cwd,
-		Shell: shell,
+		ID:      id,
+		Cwd:     cwd,
+		Shell:   shell,
+		Warning: warning,
 	}
 
 	sess := &ptySession{
@@ -222,10 +215,10 @@ func (s *Service) CreateCommandSession(cwd string, program string, args []string
 	return &info, nil
 }
 
-// CreateRunSession runs a Run Configuration command (`$SHELL -lc <command>`) in a PTY so the
-// program gets a real terminal (colors, progress bars, Ctrl+C). env entries override the
-// inherited environment. The project must be trusted: Run Configurations can come from the
-// repository itself (.scarp/run.json).
+// CreateRunSession runs a Run Configuration command (`<shell> -lc <command>` with the shell
+// chosen in Settings) in a PTY so the program gets a real terminal (colors, progress bars,
+// Ctrl+C). env entries override the inherited environment. The project must be trusted:
+// Run Configurations can come from the repository itself (.scarp/run.json).
 func (s *Service) CreateRunSession(cwd string, command string, env map[string]string, cols int, rows int) (*SessionInfo, error) {
 	command = strings.TrimSpace(command)
 	if command == "" {
@@ -241,7 +234,7 @@ func (s *Service) CreateRunSession(cwd string, command string, env map[string]st
 	if rows <= 0 {
 		rows = 24
 	}
-	shell := userShell()
+	shell, warning := s.resolveShell()
 	cmd := exec.Command(shell, "-lc", command)
 	cmd.Dir = cwd
 	cmd.Env = append(augmentedTermEnv(),
@@ -262,7 +255,7 @@ func (s *Service) CreateRunSession(cwd string, command string, env map[string]st
 		return nil, fmt.Errorf("start run pty: %w", err)
 	}
 	id := fmt.Sprintf("term-%d", s.seq.Add(1))
-	info := SessionInfo{ID: id, Cwd: cwd, Shell: shell}
+	info := SessionInfo{ID: id, Cwd: cwd, Shell: shell, Warning: warning}
 	sess := &ptySession{info: info, ptmx: ptmx, cmd: cmd, kind: "run", label: command}
 	s.mu.Lock()
 	s.sessions[id] = sess

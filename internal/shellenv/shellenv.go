@@ -82,7 +82,7 @@ func ApplyLoginShellPATH(timeout time.Duration) {
 	if runtime.GOOS == "windows" || os.Getenv(DisableEnv) == "1" {
 		return
 	}
-	shell := userShell()
+	shell := UserShell()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	p := LoginShellPATH(ctx, shell)
@@ -92,9 +92,10 @@ func ApplyLoginShellPATH(timeout time.Duration) {
 	_ = os.Setenv("PATH", MergePATH(p, os.Getenv("PATH")))
 }
 
-// userShell returns $SHELL, the account's shell from Directory Services on
-// macOS (launchd may not set $SHELL), or a platform default.
-func userShell() string {
+// UserShell returns the user's login shell: $SHELL, then the account's shell
+// from Directory Services on macOS (launchd may not set $SHELL), then the
+// first of /bin/zsh, /bin/bash and /bin/sh that exists.
+func UserShell() string {
 	if sh := os.Getenv("SHELL"); sh != "" {
 		return sh
 	}
@@ -107,7 +108,11 @@ func userShell() string {
 				}
 			}
 		}
-		return "/bin/zsh"
+	}
+	for _, cand := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
+		if _, err := os.Stat(cand); err == nil {
+			return cand
+		}
 	}
 	return "/bin/sh"
 }

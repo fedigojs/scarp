@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // AppSettings holds persistent user preferences for Scarp (stored in settings.json).
@@ -46,6 +47,7 @@ type AppSettings struct {
 	TerminalScrollback     int    `json:"terminalScrollback"`     // lines kept in history (1000..100000)
 	TerminalSmartHighlight bool   `json:"terminalSmartHighlight"` // colorize plain log output (levels, timestamps, URLs...)
 	TerminalCopyOnSelect   bool   `json:"terminalCopyOnSelect"`   // copy selection to clipboard automatically
+	TerminalShell          string `json:"terminalShell"`          // path of the shell for new terminals; empty = system default
 
 	// Editor keymap: "default" | "vim"
 	EditorKeymap string `json:"editorKeymap"`
@@ -204,6 +206,10 @@ func (cfg *AppSettings) normalize() {
 	if cfg.TerminalScrollback < 1000 || cfg.TerminalScrollback > 100000 {
 		cfg.TerminalScrollback = def.TerminalScrollback
 	}
+	cfg.TerminalShell = strings.TrimSpace(cfg.TerminalShell)
+	if len(cfg.TerminalShell) > maxShellPathLen || strings.ContainsAny(cfg.TerminalShell, "\x00\r\n") {
+		cfg.TerminalShell = ""
+	}
 	if cfg.EditorKeymap != "default" && cfg.EditorKeymap != "vim" {
 		cfg.EditorKeymap = def.EditorKeymap
 	}
@@ -227,6 +233,9 @@ func (cfg *AppSettings) normalize() {
 	cfg.ToolWindowLayout.normalize()
 	cfg.ToolbarOrders = normalizeToolbarOrders(cfg.ToolbarOrders)
 }
+
+// maxShellPathLen caps the stored terminal shell path.
+const maxShellPathLen = 1024
 
 // Limits for stored toolbar orders: they come from the UI, so keep them small.
 const (

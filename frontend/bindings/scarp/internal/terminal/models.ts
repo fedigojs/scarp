@@ -47,6 +47,12 @@ export interface SessionInfo {
     "id": string;
     "cwd": string;
     "shell": string;
+
+    /**
+     * Warning is set when the shell chosen in Settings could not be used and the
+     * session fell back to the system default.
+     */
+    "warning"?: string;
 }
 
 /**
@@ -57,4 +63,19 @@ export interface SessionProc {
     "Shell": string;
     "Cwd": string;
     "PID": number;
+}
+
+/**
+ * ShellOptions is what Settings → Terminal offers in its shell picker.
+ */
+export interface ShellOptions {
+    /**
+     * shell used when no shell is chosen
+     */
+    "systemDefault": string;
+
+    /**
+     * shells found on this machine
+     */
+    "available": string[] | null;
 }

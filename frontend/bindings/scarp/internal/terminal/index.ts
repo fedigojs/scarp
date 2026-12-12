@@ -11,5 +11,6 @@ export type {
     ExitEvent,
     SessionActivity,
     SessionInfo,
-    SessionProc
+    SessionProc,
+    ShellOptions
 } from "./models.js";
