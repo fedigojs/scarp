@@ -468,3 +468,70 @@ export function buildThreeWayPlan(
 
   return buildPlanFromRegions(baseLines, leftLines, rightLines, regions, hasTrailingNewline);
 }
+
+/** Words, runs of whitespace and single other characters. */
+function tokenize(text: string): string[] {
+  return text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+}
+
+const MAX_SIMPLE_MERGE_TOKENS = 20000;
+
+/**
+ * Tries to resolve a conflict the way JetBrains' "Resolve simple conflicts"
+ * does: both sides changed the same lines, but not the same words. The base,
+ * left and right text of the region are merged word by word; if no word was
+ * changed differently on both sides, the merged lines are returned. Returns
+ * null when the region is a real conflict (or has no common base).
+ */
+export function mergeSimpleConflict(region: MergeRegion): string[] | null {
+  if (region.kind !== "conflict" || region.baseLines.length === 0) return null;
+  const join = (lines: string[]) => lines.join("\n");
+  const base = tokenize(join(region.baseLines));
+  const left = tokenize(join(region.leftLines));
+  const right = tokenize(join(region.rightLines));
+  if (Math.max(base.length, left.length, right.length) > MAX_SIMPLE_MERGE_TOKENS) return null;
+
+  type Edit = { start: number; end: number; tokens: string[] };
+  const edits = (other: string[]): Edit[] =>
+    computeDiffSpans(base, other).map((s) => ({
+      start: s.baseStart,
+      end: s.baseEnd,
+      tokens: other.slice(s.otherStart, s.otherEnd),
+    }));
+  const le = edits(left);
+  const re = edits(right);
+
+  // Two edits clash when they overlap in the base, or when either is an
+  // insertion that touches the other (the order of the result is unclear).
+  const clash = (a: Edit, b: Edit) =>
+    (a.start < b.end && b.start < a.end) ||
+    ((a.start === a.end || b.start === b.end) && a.start <= b.end && b.start <= a.end);
+
+  const out: string[] = [];
+  let pos = 0;
+  let i = 0;
+  let j = 0;
+  while (i < le.length || j < re.length) {
+    const l = le[i];
+    const r = re[j];
+    let take: Edit;
+    if (l && r && clash(l, r)) {
+      // Identical edits on both sides are fine; anything else is a real conflict.
+      if (l.start !== r.start || l.end !== r.end || join(l.tokens) !== join(r.tokens)) return null;
+      take = l;
+      i++;
+      j++;
+    } else if (l && (!r || l.start < r.start || (l.start === r.start && l.end <= r.end))) {
+      take = l;
+      i++;
+    } else {
+      take = r!;
+      j++;
+    }
+    out.push(...base.slice(pos, take.start), ...take.tokens);
+    pos = take.end;
+  }
+  out.push(...base.slice(pos));
+  const text = out.join("");
+  return text === "" ? [] : text.split("\n");
+}

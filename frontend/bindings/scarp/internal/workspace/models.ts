@@ -68,6 +68,11 @@ export interface AppSettings {
     "gitBlameByDefault": boolean;
 
     /**
+     * Merge window: apply non-conflicting changes as soon as it opens
+     */
+    "gitMergeAutoApply": boolean;
+
+    /**
      * Interface & Terminal
      */
     "showHiddenFiles": boolean;

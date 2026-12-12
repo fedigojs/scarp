@@ -36,6 +36,8 @@ type AppSettings struct {
 	GitAutoFetchMinutes int    `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
 	GitLogLimit         int    `json:"gitLogLimit"`         // 100, 200, 500, 1000
 	GitBlameByDefault   bool   `json:"gitBlameByDefault"`
+	// Merge window: apply non-conflicting changes as soon as it opens
+	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
 
 	// Interface & Terminal
 	ShowHiddenFiles  bool `json:"showHiddenFiles"`
@@ -187,6 +189,7 @@ func DefaultSettings() AppSettings {
 		GitAutoFetchMinutes: 0,
 		GitLogLimit:         200,
 		GitBlameByDefault:   false,
+		GitMergeAutoApply:   true,
 
 		ShowHiddenFiles:  true,
 		MultiRowTabs:     true,

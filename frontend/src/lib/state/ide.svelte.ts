@@ -981,6 +981,7 @@ class IDEStore {
     gitAutoFetchMinutes: 0,
     gitLogLimit: 200,
     gitBlameByDefault: false,
+    gitMergeAutoApply: true,
     showHiddenFiles: true,
     multiRowTabs: true,
     terminalFontSize: 12,

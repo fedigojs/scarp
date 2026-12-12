@@ -1,6 +1,6 @@
 <script lang="ts">
   import { draggable } from "../actions/draggable";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import {
     EditorState,
     RangeSetBuilder,
@@ -19,7 +19,12 @@
   import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
   import { scarpTheme } from "./theme";
   import { getLanguageExtension } from "./languages";
-  import { buildThreeWayPlan, type MergeRegion, type ThreeWayPlan } from "./threeWayDiff";
+  import {
+    buildThreeWayPlan,
+    mergeSimpleConflict,
+    type MergeRegion,
+    type ThreeWayPlan,
+  } from "./threeWayDiff";
   import { ide, type ActiveConflictTab } from "../state/ide.svelte";
 
   interface Props {
@@ -38,6 +43,9 @@
     rightApplied: boolean;
     rightIgnored: boolean;
     editedManually: boolean;
+    // Word-level merge of both sides for a conflict, or null when it is a
+    // real conflict that needs a human (see mergeSimpleConflict).
+    simpleMerge: string[] | null;
   }
 
   interface ConnectorGeom {
@@ -88,7 +96,6 @@
   let syncScroll = $state(true);
   let hoveredHunkId = $state<number | null>(null);
   let activeHunkId = $state<number | null>(null);
-  let confirmApplyWithUnresolved = $state(false);
 
   let oursHost: HTMLDivElement | undefined = $state();
   let resultHost: HTMLDivElement | undefined = $state();
@@ -146,6 +153,8 @@
     ),
   );
   let totalUnresolved = $derived(unresolvedConflicts.length + unresolvedNonConflicts.length);
+
+  let simpleConflicts = $derived(unresolvedConflicts.filter((h) => h.simpleMerge));
   let hasLeftMarkers = $derived(/^<<<<<<<(?: |$)/m.test(resultText));
 
   function hasTrailingNewlineDoc(doc: Text): boolean {
@@ -255,10 +264,50 @@
       return item;
     });
 
-    confirmApplyWithUnresolved = false;
     activeHunkId = hunkId;
     refreshAllDecorations();
     scheduleDrawConnectors();
+  }
+
+  // Puts word-merged lines (both sides' edits) into the Result for one conflict.
+  function applyMergedLines(hunkId: number, lines: string[]) {
+    if (!resultView) return;
+    const idx = hunks.findIndex((h) => h.id === hunkId);
+    if (idx < 0) return;
+    const h = hunks[idx];
+    replaceCenterLineRange(resultView, h.cStart, h.cEnd, lines);
+    const delta = lines.length - (h.cEnd - h.cStart);
+    hunks = hunks.map((item, i) => {
+      if (i === idx) {
+        return {
+          ...item,
+          cEnd: item.cStart + lines.length,
+          leftApplied: true,
+          rightApplied: true,
+          leftIgnored: false,
+          rightIgnored: false,
+          editedManually: false,
+        };
+      }
+      if (i > idx && delta !== 0) {
+        return { ...item, cStart: item.cStart + delta, cEnd: item.cEnd + delta };
+      }
+      return item;
+    });
+  }
+
+  function resolveSimpleConflicts() {
+    if (!resultView) return;
+    const todo = simpleConflicts.map((h) => ({ id: h.id, lines: h.simpleMerge! }));
+    for (const t of todo) applyMergedLines(t.id, t.lines);
+    refreshAllDecorations();
+    scheduleDrawConnectors();
+    if (todo.length === 0) {
+      ide.notify("No simple conflicts to resolve");
+      return;
+    }
+    ide.notify(`Resolved ${todo.length} simple conflict${todo.length === 1 ? "" : "s"}`);
+    if (unresolvedConflicts.length > 0) scrollToHunk(unresolvedConflicts[0].id);
   }
 
   function ignoreHunkSide(hunkId: number, side: "left" | "right") {
@@ -267,7 +316,6 @@
       if (side === "left") return { ...item, leftIgnored: true };
       return { ...item, rightIgnored: true };
     });
-    confirmApplyWithUnresolved = false;
     refreshAllDecorations();
     scheduleDrawConnectors();
   }
@@ -325,7 +373,6 @@
       rightIgnored: side === "left",
       editedManually: false,
     }));
-    confirmApplyWithUnresolved = false;
     refreshAllDecorations();
     scheduleDrawConnectors();
   }
@@ -342,7 +389,6 @@
       applyingProgrammatically = false;
     }
     hunks = buildInitialHunks(plan);
-    confirmApplyWithUnresolved = false;
     refreshAllDecorations();
     scheduleDrawConnectors();
   }
@@ -363,6 +409,7 @@
         rightApplied: r.kind === "bothSame",
         rightIgnored: false,
         editedManually: false,
+        simpleMerge: r.kind === "conflict" ? mergeSimpleConflict(r) : null,
       });
     }
     return list;
@@ -691,7 +738,6 @@
     const initialHunks = buildInitialHunks(p);
     hunks = initialHunks;
     resultText = p.initialCenterText;
-    confirmApplyWithUnresolved = false;
     hoveredHunkId = null;
 
     const langExt = getLanguageExtension(ac.conflict.language);
@@ -804,6 +850,12 @@
     refreshAllDecorations();
     requestAnimationFrame(() => {
       drawConnectorsNow();
+      // Like JetBrains: take every one-sided change right away, so only the
+      // real conflicts are left (Settings → Git; undo with ⌘Z).
+      if (ide.settings.gitMergeAutoApply && unresolvedNonConflicts.length > 0) {
+        applyAllNonConflicting();
+        return;
+      }
       // Jump automatically to the first conflict (or first change)
       const firstConflict =
         initialHunks.find((h) => h.region.kind === "conflict") ?? initialHunks[0];
@@ -816,7 +868,9 @@
   $effect(() => {
     const ac = activeConflict;
     if (!oursHost || !resultHost || !theirsHost) return;
-    mountAllViews(ac);
+    // Re-mount only for a new conflict; the merge state it writes (hunks,
+    // result text) must not re-trigger this effect and wipe the user's work.
+    untrack(() => mountAllViews(ac));
   });
 
   // Redraw connectors smoothly when maximize state toggles
@@ -830,17 +884,21 @@
     destroyViews();
   });
 
-  async function applyResolution(force = false) {
+  // Apply stays locked until every change has been taken or ignored (like
+  // JetBrains), so nothing is left behind by accident.
+  async function applyResolution() {
     if (hasLeftMarkers) {
       ide.notify("Remove remaining <<<<<<< / >>>>>>> markers before applying");
       return;
     }
-    if (unresolvedConflicts.length > 0 && !force) {
-      confirmApplyWithUnresolved = true;
-      scrollToHunk(unresolvedConflicts[0].id);
+    if (totalUnresolved > 0) {
+      const next = hunks.find((h) => !isHunkResolved(h));
+      if (next) scrollToHunk(next.id);
+      ide.notify(
+        `${totalUnresolved} change${totalUnresolved === 1 ? "" : "s"} still need a decision`,
+      );
       return;
     }
-    confirmApplyWithUnresolved = false;
     await ide.resolveConflict(activeConflict.relPath, resultText, true);
   }
 
@@ -859,14 +917,10 @@
       jumpNextChange(-1);
     } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
-      void applyResolution(false);
+      void applyResolution();
     } else if (e.key === "Escape") {
       e.preventDefault();
-      if (confirmApplyWithUnresolved) {
-        confirmApplyWithUnresolved = false;
-      } else {
-        ide.closeConflict();
-      }
+      ide.closeConflict();
     }
   }
 
@@ -1024,6 +1078,15 @@
         >
           «» Apply Non-Conflicting
         </button>
+        <button
+          type="button"
+          class="tb-btn magic"
+          disabled={simpleConflicts.length === 0}
+          title="Resolve conflicts where both sides changed the same lines but different words"
+          onclick={resolveSimpleConflicts}
+        >
+          ✨ Resolve Simple{simpleConflicts.length ? ` (${simpleConflicts.length})` : ""}
+        </button>
 
         <span class="tb-sep"></span>
 
@@ -1080,24 +1143,21 @@
       </div>
     </div>
 
-    <!-- Unresolved conflict guard bar (when clicking Apply while red conflicts remain) -->
-    {#if confirmApplyWithUnresolved}
-      <div class="warn-bar">
+    <!-- Every change has been taken or ignored: say so and offer Apply -->
+    {#if totalUnresolved === 0 && hunks.length > 0 && !hasLeftMarkers}
+      <div class="done-bar">
         <span class="wb-txt">
-          <strong>
-            {unresolvedConflicts.length} unresolved conflict{unresolvedConflicts.length === 1
-              ? ""
-              : "s"} remaining.
-          </strong>
-          Click <code>»</code> or <code>«</code> in the gutters to pull changes into Result, or apply
-          current Result as-is.
+          <strong>✓ All changes have been processed.</strong>
+          Apply to save the Result and mark the file as resolved.
         </span>
         <div class="wb-acts">
-          <button type="button" class="tb-btn" onclick={() => (confirmApplyWithUnresolved = false)}>
-            Keep Merging
-          </button>
-          <button type="button" class="tb-btn danger" onclick={() => void applyResolution(true)}>
-            Apply Anyway
+          <button
+            type="button"
+            class="tb-btn done"
+            disabled={ide.gitBusy}
+            onclick={() => void applyResolution()}
+          >
+            Apply (⌘↵)
           </button>
         </div>
       </div>
@@ -1312,11 +1372,13 @@
         <button
           type="button"
           class="ft-btn primary"
-          disabled={ide.gitBusy || hasLeftMarkers}
-          title="Save merged Result and mark conflict resolved (⌘Enter)"
-          onclick={() => void applyResolution(false)}
+          disabled={ide.gitBusy || hasLeftMarkers || totalUnresolved > 0}
+          title={totalUnresolved > 0
+            ? `Take or ignore every change first (${totalUnresolved} left)`
+            : "Save merged Result and mark conflict resolved (⌘Enter)"}
+          onclick={() => void applyResolution()}
         >
-          Apply {unresolvedConflicts.length === 0 ? "(⌘↵)" : ""}
+          Apply {totalUnresolved === 0 ? "(⌘↵)" : `(${totalUnresolved} left)`}
         </button>
       </div>
     </div>
@@ -1549,17 +1611,6 @@
     color: var(--text-bright);
   }
 
-  .tb-btn.danger {
-    background: color-mix(in srgb, var(--red) 18%, transparent);
-    border-color: color-mix(in srgb, var(--red) 55%, transparent);
-    color: var(--red);
-  }
-
-  .tb-btn.danger:hover {
-    background: color-mix(in srgb, var(--red) 24%, transparent);
-    color: var(--red);
-  }
-
   .stat-pill {
     font-family: var(--font-mono);
     font-size: 10.5px;
@@ -1595,24 +1646,23 @@
   }
 
   /* Warning bar */
-  .warn-bar {
+  .done-bar {
     padding: 7px 12px;
-    background: color-mix(in srgb, var(--red) 14%, transparent);
-    border-bottom: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--green) 40%, transparent);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     font-size: 11.5px;
-    color: var(--red);
+    color: var(--green);
     flex-shrink: 0;
   }
 
-  .wb-txt code {
-    font-family: var(--font-mono);
-    background: rgba(0, 0, 0, 0.35);
-    padding: 0 4px;
-    border-radius: 2px;
+  .tb-btn.done {
+    background: color-mix(in srgb, var(--green) 22%, transparent);
+    border-color: color-mix(in srgb, var(--green) 55%, transparent);
+    color: var(--green);
   }
 
   .wb-acts {

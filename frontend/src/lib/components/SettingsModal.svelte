@@ -329,6 +329,25 @@
               />
             </div>
 
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Apply Non-Conflicting Changes Automatically</div>
+                <div class="r-desc">
+                  When the merge window opens, take every change made on one side only, so just the
+                  real conflicts are left for you.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitMergeAutoApply}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitMergeAutoApply: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
             <GitAccountsSettings />
           {:else if ide.settingsSection === "editor"}
             <div class="sec-title">Editor</div>
