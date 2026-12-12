@@ -1246,4 +1246,26 @@
   .mono {
     font-family: var(--font-mono);
   }
+
+  /* Narrow tool window (left/right dock, small float): connections above, query below. */
+  @container toolwin (max-width: 640px) {
+    .db {
+      flex-direction: column;
+    }
+    .side {
+      width: 100%;
+      min-width: 0;
+      height: 38%;
+      min-height: 90px;
+      max-height: 80%;
+      flex: none;
+      resize: vertical;
+      overflow: hidden;
+      border-right: none;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .main {
+      min-height: 0;
+    }
+  }
 </style>

@@ -1249,4 +1249,31 @@
     color: var(--text-secondary);
     word-break: break-word;
   }
+
+  /* Narrow tool window (left/right dock, small float): containers above, details below. */
+  @container toolwin (max-width: 640px) {
+    .docker-services {
+      flex-direction: column;
+    }
+
+    .left-tree {
+      width: 100% !important;
+      height: 40%;
+      min-height: 90px;
+      max-height: 80%;
+      flex: none;
+      resize: vertical;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .v-resizer {
+      display: none;
+    }
+
+    .right-detail {
+      flex: 1;
+      height: auto;
+      min-height: 0;
+    }
+  }
 </style>

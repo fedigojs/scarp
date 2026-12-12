@@ -144,3 +144,17 @@ func TestToolbarOrdersNormalize(t *testing.T) {
 		t.Fatalf("unexpected ids: %v", ids)
 	}
 }
+
+func TestToolWindowDocksNormalize(t *testing.T) {
+	got := normalizeToolWindowDocks(map[string]ToolWindowDock{
+		"terminal": {Mode: "float", X: 10, Y: 20, W: 99999, H: 300},
+		"gitLog":   {Mode: "sideways"},
+		"bad id":   {Mode: "left"},
+	})
+	if len(got) != 1 {
+		t.Fatalf("expected one dock, got %v", got)
+	}
+	if d := got["terminal"]; d.Mode != "float" || d.W != 8000 || d.X != 10 {
+		t.Fatalf("unexpected dock: %+v", d)
+	}
+}

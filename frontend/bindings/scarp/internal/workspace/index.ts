@@ -20,6 +20,7 @@ export type {
     SearchMatch,
     SearchResponse,
     ThemeColors,
+    ToolWindowDock,
     ToolWindowLayout,
     WorkspaceInfo,
     WorkspacesSnapshot

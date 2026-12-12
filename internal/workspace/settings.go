@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -68,6 +69,42 @@ type AppSettings struct {
 	// Button order of panel toolbars the user rearranged by dragging, keyed by
 	// toolbar id (e.g. "gitLogRail"). Ids not listed keep their default place.
 	ToolbarOrders map[string][]string `json:"toolbarOrders"`
+
+	// Where each bottom tool window is shown (bottom, left, right or a
+	// floating window) and its sizes, keyed by tool id.
+	ToolWindowDocks map[string]ToolWindowDock `json:"toolWindowDocks"`
+}
+
+// ToolWindowDock is the placement of one tool window. Size is the width of a
+// left/right dock; X, Y, W, H are the floating window's rectangle in CSS pixels.
+type ToolWindowDock struct {
+	Mode string  `json:"mode"`
+	Size float64 `json:"size"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	W    float64 `json:"w"`
+	H    float64 `json:"h"`
+}
+
+var dockModes = map[string]bool{"bottom": true, "left": true, "right": true, "float": true}
+
+// normalizeToolWindowDocks drops unknown modes and malformed ids and keeps
+// sizes in a sane range.
+func normalizeToolWindowDocks(in map[string]ToolWindowDock) map[string]ToolWindowDock {
+	out := map[string]ToolWindowDock{}
+	clamp := func(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
+	for id, d := range in {
+		if len(out) >= maxToolbars || len(id) > maxToolbarIDLen || !toolbarIDRe.MatchString(id) || !dockModes[d.Mode] {
+			continue
+		}
+		d.Size = clamp(d.Size, 0, 4000)
+		d.X = clamp(d.X, -4000, 8000)
+		d.Y = clamp(d.Y, -4000, 8000)
+		d.W = clamp(d.W, 0, 8000)
+		d.H = clamp(d.H, 0, 8000)
+		out[id] = d
+	}
+	return out
 }
 
 // ToolWindowLayout lists the tool window ids on each of the four stripes, top
@@ -171,6 +208,7 @@ func DefaultSettings() AppSettings {
 
 		ToolWindowLayout: defaultToolWindowLayout(),
 		ToolbarOrders:    map[string][]string{},
+		ToolWindowDocks:  map[string]ToolWindowDock{},
 	}
 }
 
@@ -232,6 +270,7 @@ func (cfg *AppSettings) normalize() {
 	cfg.DarkThemeColors.normalize()
 	cfg.ToolWindowLayout.normalize()
 	cfg.ToolbarOrders = normalizeToolbarOrders(cfg.ToolbarOrders)
+	cfg.ToolWindowDocks = normalizeToolWindowDocks(cfg.ToolWindowDocks)
 }
 
 // maxShellPathLen caps the stored terminal shell path.

@@ -2,7 +2,15 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { ide } from "./lib/state/ide.svelte";
-  import { SIDE_PANE_TOOL, isBottomTool, type ToolWindowId } from "./lib/state/toolWindows";
+  import {
+    BOTTOM_TOOL_TABS,
+    SIDE_PANE_TOOL,
+    isBottomTool,
+    type BottomTool,
+    type ToolWindowId,
+  } from "./lib/state/toolWindows";
+  import type { DockArea } from "./lib/state/ide.svelte";
+  import { portal } from "./lib/actions/portal";
   import { toolDrag } from "./lib/state/toolDrag.svelte";
   import ToolStripe from "./lib/components/ToolStripe.svelte";
   import ToolWindowIcon from "./lib/components/ToolWindowIcon.svelte";
@@ -149,15 +157,188 @@
     ide.sidebarVisible = true;
   }
 
-  let bottomMounted = $state(false);
+  // ---- Bottom tool windows: docks, floating windows and tear-off ----
+  let parkEl = $state<HTMLElement>();
+  let bottomSlotEl = $state<HTMLElement>();
+  let leftSlotEl = $state<HTMLElement>();
+  let rightSlotEl = $state<HTMLElement>();
+  let topSplitEl = $state<HTMLElement>();
+  let floatEls = $state<Partial<Record<BottomTool, HTMLElement>>>({});
+  /** Tools opened at least once; they stay mounted from then on. */
+  let mountedTools = $state<BottomTool[]>([]);
+
   $effect(() => {
-    if (ide.bottomVisible) bottomMounted = true;
+    const visible = (Object.keys(BOTTOM_TOOL_TABS) as BottomTool[]).filter((t) =>
+      ide.isToolVisible(t),
+    );
+    untrack(() => {
+      const add = visible.filter((t) => !mountedTools.includes(t));
+      if (add.length) mountedTools = [...mountedTools, ...add];
+    });
   });
+
+  let floatTools = $derived(
+    (Object.keys(BOTTOM_TOOL_TABS) as BottomTool[]).filter(
+      (t) => ide.toolDocks[t].mode === "float" && ide.floatStack.includes(t),
+    ),
+  );
+
+  let bottomShown = $derived(
+    ide.areaOpen.bottom &&
+      !!ide.areaTool.bottom &&
+      ide.toolDocks[ide.areaTool.bottom].mode === "bottom",
+  );
+
+  function sideShown(area: "left" | "right"): boolean {
+    const t = ide.areaTool[area];
+    return ide.areaOpen[area] && !!t && ide.toolDocks[t].mode === area;
+  }
+
+  function sideWidth(area: "left" | "right"): string {
+    const t = ide.areaTool[area];
+    return `${t ? ide.toolDocks[t].size : 440}px`;
+  }
+
+  function targetFor(tool: BottomTool): HTMLElement | undefined {
+    if (!ide.isToolVisible(tool)) return parkEl;
+    const mode = ide.toolDocks[tool].mode;
+    if (mode === "float") return floatEls[tool] ?? parkEl;
+    return { bottom: bottomSlotEl, left: leftSlotEl, right: rightSlotEl }[mode] ?? parkEl;
+  }
+
+  let dockDrag = $state<{ tool: BottomTool; zone: DockArea | null } | null>(null);
+  let dockZones = $state<Record<DockArea, DOMRect> | null>(null);
+  const ZONE = 72;
+
+  function computeZones(): Record<DockArea, DOMRect> | null {
+    const r = topSplitEl?.parentElement?.getBoundingClientRect();
+    if (!r) return null;
+    return {
+      left: new DOMRect(r.left, r.top, ZONE, r.height),
+      right: new DOMRect(r.right - ZONE, r.top, ZONE, r.height),
+      bottom: new DOMRect(r.left + ZONE, r.bottom - ZONE, r.width - 2 * ZONE, ZONE),
+    };
+  }
+
+  function zoneAt(x: number, y: number): DockArea | null {
+    if (!dockZones) return null;
+    for (const [zone, r] of Object.entries(dockZones) as [DockArea, DOMRect][]) {
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return zone;
+    }
+    return null;
+  }
+
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+  /** Dragging a tool window's header moves a floating window, or tears a docked one off. */
+  function startHeaderDrag(tool: BottomTool, e: PointerEvent) {
+    if (e.button !== 0) return;
+    const panel = (e.currentTarget as HTMLElement).closest(".bottom-panel") as HTMLElement | null;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let started = false;
+    let offX = 0;
+    let offY = 0;
+
+    const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+        started = true;
+        const dock = ide.toolDocks[tool];
+        if (dock.mode !== "float") {
+          const r = panel?.getBoundingClientRect();
+          const w = clamp(r?.width ?? 720, 360, 900);
+          const h = clamp(r?.height ?? 360, 220, 520);
+          offX = clamp(startX - (r?.left ?? startX), 20, w - 60);
+          offY = clamp(startY - (r?.top ?? startY), 4, 24);
+          ide.moveToolTo(tool, "float", { x: ev.clientX - offX, y: ev.clientY - offY, w, h });
+        } else {
+          offX = startX - dock.x;
+          offY = startY - dock.y;
+        }
+        dockZones = computeZones();
+        dockDrag = { tool, zone: null };
+        document.body.classList.add("tool-dragging");
+      }
+      const d = ide.toolDocks[tool];
+      d.x = clamp(ev.clientX - offX, 80 - d.w, window.innerWidth - 80);
+      d.y = clamp(ev.clientY - offY, 0, window.innerHeight - 40);
+      if (dockDrag) dockDrag.zone = zoneAt(ev.clientX, ev.clientY);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (!started) return;
+      document.body.classList.remove("tool-dragging");
+      const zone = dockDrag?.zone ?? null;
+      dockDrag = null;
+      dockZones = null;
+      if (zone) ide.moveToolTo(tool, zone);
+      else ide.saveToolDocks();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function startFloatResize(e: PointerEvent, tool: BottomTool, edge: "e" | "s" | "w" | "se") {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const d = ide.toolDocks[tool];
+    const start = { x: e.clientX, y: e.clientY, left: d.x, w: d.w, h: d.h };
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      if (edge === "e" || edge === "se") d.w = clamp(start.w + dx, 280, window.innerWidth);
+      if (edge === "s" || edge === "se") d.h = clamp(start.h + dy, 160, window.innerHeight);
+      if (edge === "w") {
+        const w = clamp(start.w - dx, 280, window.innerWidth);
+        d.x = start.left + (start.w - w);
+        d.w = w;
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      ide.saveToolDocks();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function startDockResize(e: MouseEvent, area: "left" | "right") {
+    const tool = ide.areaTool[area];
+    if (!tool) return;
+    e.preventDefault();
+    const d = ide.toolDocks[tool];
+    const startX = e.clientX;
+    const startW = d.size;
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      d.size = clamp(area === "left" ? startW + dx : startW - dx, 260, window.innerWidth * 0.7);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      ide.saveToolDocks();
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  // Keep floating windows reachable when the app window shrinks.
+  function keepFloatsOnScreen() {
+    for (const t of ide.floatStack) {
+      const d = ide.toolDocks[t];
+      d.x = clamp(d.x, 80 - d.w, window.innerWidth - 80);
+      d.y = clamp(d.y, 0, window.innerHeight - 40);
+    }
+  }
 
   function isToolActive(id: ToolWindowId): boolean {
     const pane = SIDE_PANE_TOOL[id];
     if (pane) return ide.isPaneToolOpen(pane);
-    return isBottomTool(id) && ide.bottomVisible && ide.bottomTool === id;
+    return isBottomTool(id) && ide.isToolVisible(id);
   }
 
   function toolBadge(id: ToolWindowId): number {
@@ -268,7 +449,7 @@
         ide.sidebarVisible = !ide.sidebarVisible;
         break;
       case "toggle-bottom":
-        ide.bottomVisible = !ide.bottomVisible;
+        ide.toggleBottomArea();
         break;
       case "toggle-terminal":
         toggleTerminal();
@@ -494,7 +675,7 @@
       void ide.resetUIScale();
     } else if (key === "j") {
       e.preventDefault();
-      ide.bottomVisible = !ide.bottomVisible;
+      ide.toggleBottomArea();
     } else if (key === "n") {
       e.preventDefault();
       ide.startInlineCreate("file");
@@ -713,6 +894,8 @@
   });
 </script>
 
+<svelte:window onresize={keepFloatsOnScreen} />
+
 <div class="shell" class:dragging={dragging !== null}>
   <TitleBar />
   <ProjectTabs />
@@ -723,7 +906,7 @@
     {/if}
 
     <div class="main-column">
-      <div class="top-split">
+      <div class="top-split" bind:this={topSplitEl}>
         {#if ide.leftPaneVisible}
           <div class="sidebar-slot" style:width={`${ide.sidebarWidth}px`}>
             <FileTree tool={ide.leftPaneTool} />
@@ -733,6 +916,18 @@
             class="v-resizer"
             aria-label="Resize sidebar"
             onmousedown={startSidebarResize}
+          ></button>
+        {/if}
+
+        <div class="dock-slot" class:hidden={!sideShown("left")} style:width={sideWidth("left")}>
+          <div class="dock-inner" bind:this={leftSlotEl}></div>
+        </div>
+        {#if sideShown("left")}
+          <button
+            type="button"
+            class="v-resizer"
+            aria-label="Resize left dock"
+            onmousedown={(e) => startDockResize(e, "left")}
           ></button>
         {/if}
 
@@ -909,6 +1104,18 @@
           {/if}
         </div>
 
+        {#if sideShown("right")}
+          <button
+            type="button"
+            class="v-resizer"
+            aria-label="Resize right dock"
+            onmousedown={(e) => startDockResize(e, "right")}
+          ></button>
+        {/if}
+        <div class="dock-slot" class:hidden={!sideShown("right")} style:width={sideWidth("right")}>
+          <div class="dock-inner" bind:this={rightSlotEl}></div>
+        </div>
+
         {#if ide.rightPaneVisible}
           <button
             type="button"
@@ -922,7 +1129,7 @@
         {/if}
       </div>
 
-      {#if ide.bottomVisible}
+      {#if bottomShown}
         <button
           type="button"
           class="h-resizer"
@@ -930,17 +1137,12 @@
           onmousedown={startBottomResize}
         ></button>
       {/if}
-      <!-- Once shown, the bottom panel stays mounted while hidden, so terminals and
-           running configurations survive Cmd+J. -->
-      {#if bottomMounted}
-        <div
-          class="bottom-slot"
-          class:hidden={!ide.bottomVisible}
-          style:height={`${ide.bottomHeight}px`}
-        >
-          <BottomPanel />
-        </div>
-      {/if}
+      <div
+        class="bottom-slot"
+        class:hidden={!bottomShown}
+        style:height={`${ide.bottomHeight}px`}
+        bind:this={bottomSlotEl}
+      ></div>
     </div>
 
     {#if ide.toolLayout.rightTop.length + ide.toolLayout.rightBottom.length > 0 || toolDrag.active}
@@ -961,6 +1163,72 @@
     >
       <ToolWindowIcon id={toolDrag.id} />
     </div>
+  {/if}
+
+  <!-- Bottom tool windows are mounted once here and moved (not re-created) into
+       whichever dock or floating window shows them, so terminals and running
+       processes survive being moved, hidden or torn off. -->
+  <div class="tool-park" bind:this={parkEl}>
+    {#each mountedTools as tool (tool)}
+      <div class="tool-host" use:portal={targetFor(tool)}>
+        <BottomPanel {tool} onHeaderPointerDown={(e) => startHeaderDrag(tool, e)} />
+      </div>
+    {/each}
+  </div>
+
+  <!-- Stable order (no DOM moves when a window is raised); stacking comes from z-index. -->
+  {#each floatTools as tool (tool)}
+    {@const d = ide.toolDocks[tool]}
+    <div
+      class="float-win"
+      class:moving={dockDrag?.tool === tool}
+      style:left={`${d.x}px`}
+      style:top={`${d.y}px`}
+      style:width={`${d.w}px`}
+      style:height={`${d.h}px`}
+      style:z-index={60 + ide.floatStack.indexOf(tool)}
+      role="dialog"
+      aria-label={`${tool} tool window`}
+      tabindex="-1"
+      onpointerdown={() => ide.raiseFloat(tool)}
+    >
+      <div class="float-body" bind:this={floatEls[tool]}></div>
+      <div
+        class="fr fr-e"
+        role="presentation"
+        onpointerdown={(e) => startFloatResize(e, tool, "e")}
+      ></div>
+      <div
+        class="fr fr-s"
+        role="presentation"
+        onpointerdown={(e) => startFloatResize(e, tool, "s")}
+      ></div>
+      <div
+        class="fr fr-w"
+        role="presentation"
+        onpointerdown={(e) => startFloatResize(e, tool, "w")}
+      ></div>
+      <div
+        class="fr fr-se"
+        role="presentation"
+        onpointerdown={(e) => startFloatResize(e, tool, "se")}
+      ></div>
+    </div>
+  {/each}
+
+  {#if dockDrag && dockZones}
+    {#each Object.entries(dockZones) as [zone, r] (zone)}
+      <div
+        class="dock-zone"
+        class:hot={dockDrag.zone === zone}
+        style:left={`${r.left}px`}
+        style:top={`${r.top}px`}
+        style:width={`${r.width}px`}
+        style:height={`${r.height}px`}
+      >
+        <span>Dock {zone[0].toUpperCase() + zone.slice(1)}</span>
+      </div>
+    {/each}
   {/if}
 
   <StatusBar {cursor} />
@@ -1139,6 +1407,113 @@
   .bottom-slot {
     flex-shrink: 0;
     overflow: hidden;
+  }
+
+  .dock-slot {
+    flex-shrink: 0;
+    min-width: 0;
+    overflow: hidden;
+    border-left: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  .dock-slot.hidden,
+  .tool-park {
+    display: none;
+  }
+
+  .dock-inner,
+  .float-body {
+    width: 100%;
+    height: 100%;
+  }
+
+  .tool-host {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Side docks and floats: the panel header is a top border, not a separator. */
+  .dock-inner :global(.bottom-panel),
+  .float-body :global(.bottom-panel) {
+    border-top: none;
+  }
+
+  .float-win {
+    position: fixed;
+    display: flex;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+  }
+
+  .float-win.moving {
+    opacity: 0.85;
+  }
+
+  .fr {
+    position: absolute;
+    z-index: 2;
+  }
+
+  .fr-e {
+    top: 0;
+    right: 0;
+    width: 6px;
+    height: 100%;
+    cursor: ew-resize;
+  }
+
+  .fr-w {
+    top: 0;
+    left: 0;
+    width: 6px;
+    height: 100%;
+    cursor: ew-resize;
+  }
+
+  .fr-s {
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 6px;
+    cursor: ns-resize;
+  }
+
+  .fr-se {
+    right: 0;
+    bottom: 0;
+    width: 14px;
+    height: 14px;
+    cursor: nwse-resize;
+  }
+
+  .dock-zone {
+    position: fixed;
+    z-index: 120;
+    border: 2px dashed var(--border-strong);
+    background: color-mix(in srgb, var(--accent-fill) 10%, transparent);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .dock-zone.hot {
+    border-style: solid;
+    border-color: var(--accent-fill);
+    background: color-mix(in srgb, var(--accent-fill) 22%, transparent);
+    color: var(--text-primary);
+  }
+
+  :global(body.tool-dragging) {
+    cursor: grabbing;
+    user-select: none;
   }
 
   .bottom-slot.hidden {

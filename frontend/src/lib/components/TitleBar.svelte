@@ -480,46 +480,6 @@
       </div>
     {/if}
     <button
-      data-rid="sidebar"
-      type="button"
-      class="icon-btn"
-      class:active={ide.sidebarVisible}
-      onclick={() => (ide.sidebarVisible = !ide.sidebarVisible)}
-      title="Toggle Sidebar (Cmd+B)"
-    >
-      <svg
-        viewBox="0 0 16 16"
-        width="13"
-        height="13"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.4"
-      >
-        <rect x="1.75" y="2.5" width="12.5" height="11" rx="1" />
-        <line x1="5.75" y1="2.5" x2="5.75" y2="13.5" />
-      </svg>
-    </button>
-    <button
-      data-rid="bottom"
-      type="button"
-      class="icon-btn"
-      class:active={ide.bottomVisible}
-      onclick={() => (ide.bottomVisible = !ide.bottomVisible)}
-      title="Toggle Bottom Panel (Cmd+J)"
-    >
-      <svg
-        viewBox="0 0 16 16"
-        width="13"
-        height="13"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.4"
-      >
-        <rect x="1.75" y="2.5" width="12.5" height="11" rx="1" />
-        <line x1="1.75" y1="9.75" x2="14.25" y2="9.75" />
-      </svg>
-    </button>
-    <button
       data-rid="notifications"
       type="button"
       class="icon-btn notif-btn"

@@ -155,6 +155,12 @@ export interface AppSettings {
      * toolbar id (e.g. "gitLogRail"). Ids not listed keep their default place.
      */
     "toolbarOrders": { [_ in string]?: string[] | null } | null;
+
+    /**
+     * Where each bottom tool window is shown (bottom, left, right or a
+     * floating window) and its sizes, keyed by tool id.
+     */
+    "toolWindowDocks": { [_ in string]?: ToolWindowDock } | null;
 }
 
 /**
@@ -295,6 +301,19 @@ export interface ThemeColors {
     "background": string;
     "foreground": string;
     "accent": string;
+}
+
+/**
+ * ToolWindowDock is the placement of one tool window. Size is the width of a
+ * left/right dock; X, Y, W, H are the floating window's rectangle in CSS pixels.
+ */
+export interface ToolWindowDock {
+    "mode": string;
+    "size": number;
+    "x": number;
+    "y": number;
+    "w": number;
+    "h": number;
 }
 
 /**

@@ -322,6 +322,37 @@ export interface DockerLogStreamState {
   paused: boolean;
 }
 
+export type DockMode = "bottom" | "left" | "right" | "float";
+export type DockArea = Exclude<DockMode, "float">;
+
+export interface FloatRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Placement of a bottom tool window; `size` is the width of a left/right dock. */
+export interface ToolDock extends FloatRect {
+  mode: DockMode;
+  size: number;
+}
+
+function defaultFloatRect(): FloatRect {
+  const vw = typeof window === "undefined" ? 1400 : window.innerWidth;
+  const vh = typeof window === "undefined" ? 900 : window.innerHeight;
+  const w = Math.min(820, Math.round(vw * 0.6));
+  const h = Math.min(460, Math.round(vh * 0.5));
+  return { x: Math.round((vw - w) / 2), y: Math.round((vh - h) / 2), w, h };
+}
+
+function defaultToolDocks(): Record<BottomTool, ToolDock> {
+  const tools = Object.keys(BOTTOM_TOOL_TABS) as BottomTool[];
+  return Object.fromEntries(
+    tools.map((t) => [t, { mode: "bottom", size: 440, ...defaultFloatRect() }]),
+  ) as Record<BottomTool, ToolDock>;
+}
+
 /** One run configuration launched in the Run tool window. */
 export interface RunSession {
   /** Project root + config id: launching the same config again reuses the tab. */
@@ -597,15 +628,133 @@ class IDEStore {
       }
     }
   }
-  bottomVisible = $state<boolean>(false);
   bottomHeight = $state<number>(290);
-  bottomTab = $state<BottomTab>("git");
-  /** The tab each bottom tool showed last, so reopening a tool returns there. */
-  private lastBottomTabs: Partial<Record<BottomTool, BottomTab>> = {};
 
-  /** The bottom tool whose tabs the bottom panel shows. */
+  // Bottom tool windows. Each tool is docked at the bottom, left or right, or
+  // floats; each dock area shows one tool at a time, floating tools each get a
+  // window. `bottomTab` is the tab opened last, and `bottomVisible` tells
+  // whether its tool is on screen: setting it opens or hides that tool.
+  private focusTab = $state<BottomTab>("git");
+  /** The tab each tool shows. */
+  toolTabs = $state<Record<BottomTool, BottomTab>>(
+    Object.fromEntries(
+      (Object.keys(BOTTOM_TOOL_TABS) as BottomTool[]).map((t) => [t, BOTTOM_TOOL_TABS[t][0]]),
+    ) as Record<BottomTool, BottomTab>,
+  );
+  toolDocks = $state<Record<BottomTool, ToolDock>>(defaultToolDocks());
+  areaTool = $state<Record<DockArea, BottomTool | null>>({
+    bottom: "gitLog",
+    left: null,
+    right: null,
+  });
+  areaOpen = $state<Record<DockArea, boolean>>({ bottom: false, left: false, right: false });
+  /** Open floating tools, bottom-most first. */
+  floatStack = $state<BottomTool[]>([]);
+  private toolDocksLoaded = false;
+  private lastDocks: Partial<Record<BottomTool, DockArea>> = {};
+
+  /** Where a floating tool goes back to when docked with one click. */
+  lastDockOf(tool: BottomTool): DockArea {
+    return this.lastDocks[tool] ?? "bottom";
+  }
+
+  get bottomTab(): BottomTab {
+    return this.focusTab;
+  }
+
+  set bottomTab(tab: BottomTab) {
+    this.focusTab = tab;
+    this.toolTabs[toolOfBottomTab(tab)] = tab;
+  }
+
+  get bottomVisible(): boolean {
+    return this.isToolVisible(toolOfBottomTab(this.focusTab));
+  }
+
+  set bottomVisible(v: boolean) {
+    const tool = toolOfBottomTab(this.focusTab);
+    if (v) this.openTool(tool);
+    else this.closeTool(tool);
+  }
+
+  /** The tool of the tab opened last. */
   get bottomTool(): BottomTool {
-    return toolOfBottomTab(this.bottomTab);
+    return toolOfBottomTab(this.focusTab);
+  }
+
+  isToolVisible(tool: BottomTool): boolean {
+    const mode = this.toolDocks[tool].mode;
+    if (mode === "float") return this.floatStack.includes(tool);
+    return this.areaOpen[mode] && this.areaTool[mode] === tool;
+  }
+
+  /** The tab is on screen: its tool is visible and shows it. */
+  isTabVisible(tab: BottomTab): boolean {
+    const tool = toolOfBottomTab(tab);
+    return this.toolTabs[tool] === tab && this.isToolVisible(tool);
+  }
+
+  openTool(tool: BottomTool) {
+    const mode = this.toolDocks[tool].mode;
+    if (mode === "float") {
+      this.floatStack = [...this.floatStack.filter((t) => t !== tool), tool];
+    } else {
+      this.areaTool[mode] = tool;
+      this.areaOpen[mode] = true;
+    }
+  }
+
+  closeTool(tool: BottomTool) {
+    const mode = this.toolDocks[tool].mode;
+    if (mode === "float") {
+      this.floatStack = this.floatStack.filter((t) => t !== tool);
+    } else if (this.areaTool[mode] === tool) {
+      this.areaOpen[mode] = false;
+    }
+  }
+
+  /** Raises a floating tool above the others. */
+  raiseFloat(tool: BottomTool) {
+    if (this.floatStack[this.floatStack.length - 1] === tool) return;
+    if (this.floatStack.includes(tool)) {
+      this.floatStack = [...this.floatStack.filter((t) => t !== tool), tool];
+    }
+  }
+
+  /** Cmd+J: shows or hides the bottom dock area. */
+  toggleBottomArea() {
+    if (this.areaOpen.bottom && this.areaTool.bottom) {
+      this.areaOpen.bottom = false;
+      return;
+    }
+    const docked = (Object.keys(BOTTOM_TOOL_TABS) as BottomTool[]).filter(
+      (t) => this.toolDocks[t].mode === "bottom",
+    );
+    const current = this.areaTool.bottom;
+    const tool = current && docked.includes(current) ? current : docked[0];
+    if (tool) this.showBottomTab(this.toolTabs[tool]);
+  }
+
+  /**
+   * Docks `tool` at `mode` (or floats it). A visible tool stays visible in its
+   * new place; a float rectangle can be given for a tool being torn off.
+   */
+  moveToolTo(tool: BottomTool, mode: DockMode, rect?: FloatRect) {
+    const wasVisible = this.isToolVisible(tool);
+    this.closeTool(tool);
+    const dock = this.toolDocks[tool];
+    if (dock.mode !== "float") this.lastDocks[tool] = dock.mode;
+    dock.mode = mode;
+    if (rect) Object.assign(dock, rect);
+    if (mode === "float" && (dock.w < 200 || dock.h < 120)) {
+      Object.assign(dock, defaultFloatRect());
+    }
+    if (wasVisible || rect) this.openTool(tool);
+    this.saveToolDocks();
+  }
+
+  saveToolDocks() {
+    void this.saveSettings({ toolWindowDocks: { ...this.toolDocks } });
   }
 
   /** Run sessions of the active project, in launch order. */
@@ -633,10 +782,6 @@ class IDEStore {
     }
   }
 
-  rememberBottomTab(tab: BottomTab) {
-    this.lastBottomTabs[toolOfBottomTab(tab)] = tab;
-  }
-
   /** Shows a bottom panel tab and loads what the tab needs. */
   showBottomTab(tab: BottomTab) {
     switch (tab) {
@@ -662,13 +807,13 @@ class IDEStore {
     this.bottomVisible = true;
   }
 
-  /** Hides the bottom panel if it shows `tool`, otherwise opens `tool` on its last tab. */
+  /** Hides `tool` if it is on screen, otherwise opens it on its last tab. */
   toggleBottomTool(tool: BottomTool) {
-    if (this.bottomVisible && this.bottomTool === tool) {
-      this.bottomVisible = false;
+    if (this.isToolVisible(tool)) {
+      this.closeTool(tool);
       return;
     }
-    this.showBottomTab(this.lastBottomTabs[tool] ?? BOTTOM_TOOL_TABS[tool][0]);
+    this.showBottomTab(this.toolTabs[tool]);
   }
 
   // Overlays
@@ -855,6 +1000,7 @@ class IDEStore {
     darkThemeColors: { background: "", foreground: "", accent: "" },
     toolWindowLayout: { ...DEFAULT_TOOL_LAYOUT },
     toolbarOrders: {},
+    toolWindowDocks: {},
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   private autoFetchInFlight = new Set<string>();
@@ -1364,6 +1510,17 @@ class IDEStore {
       this.toolLayout = layout;
       this.reconcilePanes();
     }
+    if (!this.toolDocksLoaded) {
+      // Placement is read once; afterwards this session's state is the truth.
+      this.toolDocksLoaded = true;
+      for (const [id, d] of Object.entries(cfg.toolWindowDocks ?? {})) {
+        if (!d || !(id in this.toolDocks)) continue;
+        const dock = this.toolDocks[id as BottomTool];
+        dock.mode = d.mode as DockMode;
+        if (d.size > 0) dock.size = d.size;
+        if (d.w > 0 && d.h > 0) Object.assign(dock, { x: d.x, y: d.y, w: d.w, h: d.h });
+      }
+    }
     if (typeof document !== "undefined") {
       const scale = Math.min(125, Math.max(90, cfg.uiScale || 100)) / 100;
       const root = document.documentElement.style;
@@ -1692,7 +1849,7 @@ class IDEStore {
       await this.ensureProjectLoaded(target);
     } else {
       void this.refreshGitStatusFor(target);
-      if (this.bottomVisible && this.bottomTab === "git") {
+      if (this.isTabVisible("git")) {
         void this.refreshGitLogFor(target);
       }
     }
@@ -3474,7 +3631,7 @@ class IDEStore {
     const p = this.activeProject;
     if (!p || this.gitBusy || (!p.info.isGitRepo && !p.gitStatus?.isRepo)) return;
     await this.refreshGitStatusFor(p);
-    if (this.bottomVisible && this.bottomTab === "git") {
+    if (this.isTabVisible("git")) {
       await this.refreshGitLogFor(p);
     }
   }

@@ -20,7 +20,44 @@
     BOTTOM_TOOL_TABS,
     TOOL_TITLES,
     type BottomTab,
+    type BottomTool,
   } from "../state/toolWindows";
+  import type { DockMode } from "../state/ide.svelte";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+
+  interface Props {
+    /** The tool window this panel shows. */
+    tool: BottomTool;
+    /** Pointer down on the header: lets the caller drag the window (tear off / move). */
+    onHeaderPointerDown?: (e: PointerEvent) => void;
+  }
+
+  let { tool, onHeaderPointerDown }: Props = $props();
+
+  let current = $derived(ide.toolTabs[tool]);
+  let visible = $derived(ide.isToolVisible(tool));
+  let mode = $derived(ide.toolDocks[tool].mode);
+  let dockMenu = $state<{ x: number; y: number } | null>(null);
+
+  const DOCK_LABELS: Record<DockMode, string> = {
+    bottom: "Dock Bottom",
+    left: "Dock Left",
+    right: "Dock Right",
+    float: "Float",
+  };
+
+  let dockMenuItems = $derived<ContextMenuItem[]>(
+    (["bottom", "left", "right", "float"] as DockMode[]).map((m) => ({
+      label: DOCK_LABELS[m],
+      disabled: m === mode,
+      action: () => ide.moveToolTo(tool, m),
+    })),
+  );
+
+  function onHeaderDown(e: PointerEvent) {
+    if ((e.target as HTMLElement).closest("button, input, select")) return;
+    onHeaderPointerDown?.(e);
+  }
 
   let mountedTerminalKeys = $state<string[]>([]);
   let activeTermKey = $derived(ide.activeProjectRoot || "__default__");
@@ -29,9 +66,9 @@
 
   // Lazily mount a dedicated TerminalPanel for each project when Terminal is opened in it.
   $effect(() => {
-    const visible = ide.bottomVisible && ide.bottomTab === "terminal";
+    const show = tool === "terminal" && visible && current === "terminal";
     const key = activeTermKey;
-    if (!visible) return;
+    if (!show) return;
     untrack(() => {
       if (!mountedTerminalKeys.includes(key)) {
         mountedTerminalKeys = [...mountedTerminalKeys, key];
@@ -50,12 +87,7 @@
     });
   });
 
-  // Reopening a tool from the stripe returns to the tab it showed last.
-  $effect(() => {
-    ide.rememberBottomTab(ide.bottomTab);
-  });
-
-  let toolTabs = $derived(BOTTOM_TOOL_TABS[ide.bottomTool]);
+  let toolTabs = $derived(BOTTOM_TOOL_TABS[tool]);
 
   async function submitLabel() {
     const txt = labelText.trim();
@@ -67,12 +99,12 @@
   }
 </script>
 
-<section class="bottom-panel">
-  <div class="header">
+<section class="bottom-panel" class:floating={mode === "float"}>
+  <div class="header" role="toolbar" tabindex="-1" onpointerdown={onHeaderDown}>
     <div class="head-left">
-      <span class="tool-name" title={TOOL_TITLES[ide.bottomTool]}>
-        <ToolWindowIcon id={ide.bottomTool} />
-        {BOTTOM_TOOL_NAMES[ide.bottomTool]}
+      <span class="tool-name" title={TOOL_TITLES[tool]}>
+        <ToolWindowIcon id={tool} />
+        {BOTTOM_TOOL_NAMES[tool]}
         {#if toolTabs.length === 1}
           {@render tabPill(toolTabs[0])}
         {/if}
@@ -83,7 +115,7 @@
             <button
               type="button"
               class="tab"
-              class:active={ide.bottomTab === tab}
+              class:active={current === tab}
               onclick={() => ide.showBottomTab(tab)}
             >
               {BOTTOM_TAB_LABELS[tab]}
@@ -94,55 +126,111 @@
       {/if}
     </div>
 
-    <button
-      type="button"
-      class="close-btn"
-      title="Hide Bottom Panel (Cmd+J)"
-      onclick={() => (ide.bottomVisible = false)}
-    >
-      ×
-    </button>
+    <div class="head-acts">
+      <button
+        type="button"
+        class="head-btn"
+        title={mode === "float" ? "Dock back" : "Float (drag the header to move or dock it)"}
+        onclick={() => ide.moveToolTo(tool, mode === "float" ? ide.lastDockOf(tool) : "float")}
+      >
+        {#if mode === "float"}
+          <svg
+            viewBox="0 0 16 16"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.35"
+          >
+            <rect x="2" y="2.5" width="12" height="11" rx="1.3" />
+            <path d="M2 9.5h12" />
+          </svg>
+        {:else}
+          <svg
+            viewBox="0 0 16 16"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.35"
+          >
+            <rect x="1.8" y="4.8" width="8.6" height="8.4" rx="1.2" />
+            <path d="M5.6 4.8V2.8h8.6v8.4h-3.8" />
+          </svg>
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="head-btn"
+        title="Move to..."
+        onclick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          dockMenu = { x: r.left, y: r.bottom + 2 };
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
+          <circle cx="3.5" cy="8" r="1.2" />
+          <circle cx="8" cy="8" r="1.2" />
+          <circle cx="12.5" cy="8" r="1.2" />
+        </svg>
+      </button>
+      <button type="button" class="close-btn" title="Hide" onclick={() => ide.closeTool(tool)}>
+        ×
+      </button>
+    </div>
   </div>
+  {#if dockMenu}
+    <ContextMenu
+      x={dockMenu.x}
+      y={dockMenu.y}
+      items={dockMenuItems}
+      onClose={() => (dockMenu = null)}
+    />
+  {/if}
 
   <div class="body">
     <!-- Dedicated per-project TerminalPanel instances: stay alive in background when switching projects -->
-    {#each mountedTerminalKeys as projKey (projKey)}
-      {@const proj = ide.projects.find((p) => p.info.root === projKey)}
-      {@const isCurrent = ide.bottomTab === "terminal" && projKey === activeTermKey}
-      <div class="tab-pane" class:hidden={!isCurrent}>
-        <TerminalPanel
-          projectKey={projKey}
-          projectRoot={proj?.info.root || ide.defaultFolder || ""}
-          projectName={proj?.info.name || "Local"}
-          remoteHost={proj?.remoteHost}
-          remoteRoot={proj?.remoteRoot}
-          panelActive={ide.bottomVisible && isCurrent}
-        />
-      </div>
-    {/each}
+    {#if tool === "terminal"}
+      {#each mountedTerminalKeys as projKey (projKey)}
+        {@const proj = ide.projects.find((p) => p.info.root === projKey)}
+        {@const isCurrent = current === "terminal" && projKey === activeTermKey}
+        <div class="tab-pane" class:hidden={!isCurrent}>
+          <TerminalPanel
+            projectKey={projKey}
+            projectRoot={proj?.info.root || ide.defaultFolder || ""}
+            projectName={proj?.info.name || "Local"}
+            remoteHost={proj?.remoteHost}
+            remoteRoot={proj?.remoteRoot}
+            panelActive={visible && isCurrent}
+          />
+        </div>
+      {/each}
+    {/if}
 
     <!-- Run output stays mounted so launched configurations keep running and logging. -->
-    <div class="tab-pane" class:hidden={ide.bottomTab !== "run"}>
-      <RunPanel panelActive={ide.bottomVisible && ide.bottomTab === "run"} />
-    </div>
+    {#if tool === "run"}
+      <div class="tab-pane" class:hidden={current !== "run"}>
+        <RunPanel panelActive={visible && current === "run"} />
+      </div>
+    {/if}
 
-    {#if ide.bottomTab === "git"}
+    {#if current === "git"}
       <div class="tab-pane">
         <GitLogPanel />
       </div>
-    {:else if ide.bottomTab === "tests"}
+    {:else if current === "tests"}
       <div class="tab-pane">
         <TestRunnerPanel />
       </div>
-    {:else if ide.bottomTab === "debug"}
+    {:else if current === "debug"}
       <div class="tab-pane">
         <DebugPanel />
       </div>
-    {:else if ide.bottomTab === "profiler"}
+    {:else if current === "profiler"}
       <div class="tab-pane">
         <ProfilerPanel />
       </div>
-    {:else if ide.bottomTab === "console"}
+    {:else if current === "console"}
       <div class="console-view">
         <div class="hist-hdr">
           <span class="h-path">Git Command Output (stdout / stderr)</span>
@@ -181,7 +269,7 @@
           {/if}
         </div>
       </div>
-    {:else if ide.bottomTab === "problems"}
+    {:else if current === "problems"}
       <div class="problems-view">
         <div class="hist-hdr">
           <span class="h-path">
@@ -287,7 +375,7 @@
           {/if}
         </div>
       </div>
-    {:else if ide.bottomTab === "history"}
+    {:else if current === "history"}
       <div class="history-view">
         <div class="hist-hdr">
           <div class="h-seg">
@@ -401,23 +489,23 @@
           {/if}
         {/if}
       </div>
-    {:else if ide.bottomTab === "docker"}
+    {:else if current === "docker"}
       <div class="tab-pane">
         <DockerPanel />
       </div>
-    {:else if ide.bottomTab === "prs"}
+    {:else if current === "prs"}
       <div class="tab-pane">
         <PullRequestsPanel />
       </div>
-    {:else if ide.bottomTab === "database"}
+    {:else if current === "database"}
       <div class="tab-pane">
         <DatabasePanel />
       </div>
-    {:else if ide.bottomTab === "todo"}
+    {:else if current === "todo"}
       <div class="tab-pane">
         <TodoPanel />
       </div>
-    {:else if ide.bottomTab === "activity"}
+    {:else if current === "activity"}
       <div class="activity-scroll">
         <div class="log-list">
           {#if ide.activity.length === 0}
@@ -522,6 +610,35 @@
     flex-shrink: 0;
   }
 
+  .head-acts {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .head-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 2px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .head-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .header {
+    cursor: default;
+  }
+
+  .floating .header {
+    cursor: grab;
+  }
+
   .head-left {
     display: flex;
     align-items: stretch;
@@ -600,6 +717,9 @@
   }
 
   .body {
+    /* Panels switch to a stacked layout when the window is narrow (left/right dock). */
+    container-type: inline-size;
+    container-name: toolwin;
     flex: 1;
     min-height: 0;
     overflow: hidden;
