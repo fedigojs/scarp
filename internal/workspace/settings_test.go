@@ -97,7 +97,7 @@ func TestToolWindowLayoutPersistsAndNormalizes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveSettings failed: %v", err)
 	}
-	if len(saved.ToolWindowLayout.LeftBottom) != 4 {
+	if len(saved.ToolWindowLayout.LeftBottom) != len(defaultToolWindowLayout().LeftBottom) {
 		t.Fatalf("expected default layout fallback, got %+v", saved.ToolWindowLayout)
 	}
 }
@@ -128,5 +128,19 @@ func TestProjectTabsKeepPinnedPaths(t *testing.T) {
 	}
 	if len(st.PinnedPaths) != 1 || st.PinnedPaths[0] != a {
 		t.Fatalf("pinned paths should keep only open files: %+v", st.PinnedPaths)
+	}
+}
+
+func TestToolbarOrdersNormalize(t *testing.T) {
+	got := normalizeToolbarOrders(map[string][]string{
+		"gitLogRail": {"newBranch", "update", "newBranch", "bad id", ""},
+		"bad key!":   {"a"},
+		"empty":      {"<>"},
+	})
+	if len(got) != 1 {
+		t.Fatalf("expected one toolbar, got %v", got)
+	}
+	if ids := got["gitLogRail"]; len(ids) != 2 || ids[0] != "newBranch" || ids[1] != "update" {
+		t.Fatalf("unexpected ids: %v", ids)
 	}
 }

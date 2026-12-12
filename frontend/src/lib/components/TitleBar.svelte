@@ -2,6 +2,7 @@
   import { ide } from "../state/ide.svelte";
   import BranchPopup from "./BranchPopup.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
+  import { reorderable } from "../actions/reorderable.svelte";
 
   const AVATAR_PALETTE = [
     { bg: "#20523c", fg: "#7de0a8" },
@@ -215,8 +216,9 @@
         <BranchPopup left={branchPopupLeft} onClose={() => (branchPopupOpen = false)} />
       {/if}
 
-      <div class="git-icons">
+      <div class="git-icons" use:reorderable={{ bar: "titleGitBar", axis: "x" }}>
         <button
+          data-rid="back"
           type="button"
           class="icon-btn"
           disabled={!ide.canNavigateBack}
@@ -235,6 +237,7 @@
           </svg>
         </button>
         <button
+          data-rid="forward"
           type="button"
           class="icon-btn"
           disabled={!ide.canNavigateForward}
@@ -252,8 +255,9 @@
             <path d="M5.5 3.5 10 8l-4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
-        <span class="tb-sep" aria-hidden="true"></span>
+        <span data-rid="sep" class="tb-sep" aria-hidden="true"></span>
         <button
+          data-rid="commit"
           type="button"
           class="icon-btn"
           onclick={() => {
@@ -276,6 +280,7 @@
           </svg>
         </button>
         <button
+          data-rid="fetch"
           type="button"
           class="icon-btn"
           disabled={ide.gitBusy}
@@ -298,6 +303,7 @@
           </svg>
         </button>
         <button
+          data-rid="update"
           type="button"
           class="icon-btn"
           disabled={ide.gitBusy}
@@ -320,6 +326,7 @@
           </svg>
         </button>
         <button
+          data-rid="push"
           type="button"
           class="icon-btn"
           disabled={ide.gitBusy}
@@ -410,9 +417,9 @@
     </button>
   </div>
 
-  <div class="right">
+  <div class="right" use:reorderable={{ bar: "titleRightBar", axis: "x" }}>
     {#if ide.workspace && !ide.activeProject?.remoteHost}
-      <div class="run-widget">
+      <div data-rid="run" class="run-widget">
         {#if !ide.isProjectTrusted(ide.activeProject?.info.root ?? "")}
           <button
             type="button"
@@ -473,6 +480,7 @@
       </div>
     {/if}
     <button
+      data-rid="sidebar"
       type="button"
       class="icon-btn"
       class:active={ide.sidebarVisible}
@@ -492,6 +500,7 @@
       </svg>
     </button>
     <button
+      data-rid="bottom"
       type="button"
       class="icon-btn"
       class:active={ide.bottomVisible}
@@ -511,6 +520,7 @@
       </svg>
     </button>
     <button
+      data-rid="notifications"
       type="button"
       class="icon-btn notif-btn"
       class:active={ide.notificationsDrawerOpen}
@@ -536,6 +546,7 @@
       {/if}
     </button>
     <button
+      data-rid="settings"
       type="button"
       class="icon-btn"
       class:active={ide.settingsOpen}

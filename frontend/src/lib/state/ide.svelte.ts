@@ -567,7 +567,7 @@ class IDEStore {
   resetToolWindowLayout() {
     this.toolLayout = normalizeToolLayout(DEFAULT_TOOL_LAYOUT);
     this.reconcilePanes();
-    void this.saveSettings({ toolWindowLayout: this.toolLayout });
+    void this.saveSettings({ toolWindowLayout: this.toolLayout, toolbarOrders: {} });
   }
 
   /** Keeps each pane's tool on that pane's side after the layout changes. */
@@ -844,6 +844,7 @@ class IDEStore {
     lightThemeColors: { background: "", foreground: "", accent: "" },
     darkThemeColors: { background: "", foreground: "", accent: "" },
     toolWindowLayout: { ...DEFAULT_TOOL_LAYOUT },
+    toolbarOrders: {},
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   private autoFetchInFlight = new Set<string>();

@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import TerminalPane from "./TerminalPane.svelte";
+  import { reorderable } from "../actions/reorderable.svelte";
 
   interface Props {
     /** The Run output tab is the one on screen. */
@@ -96,8 +97,9 @@
 
   <div class="run-main" class:hidden={sessions.length === 0}>
     {#if active}
-      <div class="run-rail">
+      <div class="run-rail" use:reorderable={{ bar: "runRail" }}>
         <button
+          data-rid="rerun"
           type="button"
           class="rr-btn"
           title={`Rerun '${active.name}' (⌃R)`}
@@ -119,6 +121,7 @@
           </svg>
         </button>
         <button
+          data-rid="stop"
           type="button"
           class="rr-btn stop"
           title={`Stop '${active.name}'`}
@@ -129,8 +132,9 @@
             <rect x="3" y="3" width="10" height="10" rx="1.5" />
           </svg>
         </button>
-        <div class="rr-sep"></div>
+        <div data-rid="sep" class="rr-sep"></div>
         <button
+          data-rid="scroll"
           type="button"
           class="rr-btn"
           title="Scroll to End"
@@ -152,6 +156,7 @@
           </svg>
         </button>
         <button
+          data-rid="clear"
           type="button"
           class="rr-btn"
           title="Clear Output"

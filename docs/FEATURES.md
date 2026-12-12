@@ -268,6 +268,7 @@ Scarp never mutates your global system binaries and automatically falls back to 
 - **4-Stripe Drag-and-Drop Tool Windows:** tool window buttons sit on four stripes (**left top**, **left bottom**, **right top**, **right bottom**) and can be dragged freely between stripes or moved via context menu. Left and right side panes can be open simultaneously; layout persists in `settings.json`.
 - **Bottom Tool Windows:** the bottom panel shows one tool at a time with only its own tabs: **Terminal** (⌘\`), **Run** (run configuration output, Tests, Profiler; ⌘4), **Debug** (⌘5), **Problems** (Problems, TODO; ⌘6), **Database** (⌘7), **Docker** (⌘8), **Git** (Log, Console, File History, Pull Requests; ⌘9). The Activity Log opens from the Notifications drawer or View → Activity Log. Reopening a tool returns to the tab it showed last; hiding the panel keeps terminals and running configurations alive.
 - **Run Tool Window:** each launched run configuration gets its own output tab with a status dot, Rerun, Stop, Scroll to End and Clear; launching the same configuration again restarts it in its tab.
+- **Rearrangeable Toolbars:** drag the buttons of the Git Log rail, the Run rail and the title bar groups to change their order; it is saved in `settings.json` (`toolbarOrders`). Right-click the tool window stripe → Reset Tool Window Layout & Button Order restores the defaults.
 - **Unified Draggable Dialogs:** dialogs share a consistent look and can be dragged anywhere on screen by their title bar.
 
 ---

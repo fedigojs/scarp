@@ -144,6 +144,12 @@ export interface AppSettings {
      * Tool window stripes: which button sits on which stripe, in order
      */
     "toolWindowLayout": ToolWindowLayout;
+
+    /**
+     * Button order of panel toolbars the user rearranged by dragging, keyed by
+     * toolbar id (e.g. "gitLogRail"). Ids not listed keep their default place.
+     */
+    "toolbarOrders": { [_ in string]?: string[] | null } | null;
 }
 
 /**

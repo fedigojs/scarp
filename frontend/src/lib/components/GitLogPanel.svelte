@@ -3,6 +3,7 @@
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+  import { reorderable } from "../actions/reorderable.svelte";
   import { theme } from "../theme/theme.svelte";
   import CommitFileTree, { type FileTreeGroup } from "./CommitFileTree.svelte";
   import BranchTreeList, { type BranchTreeNode } from "./BranchTreeList.svelte";
@@ -844,8 +845,9 @@
 {:else}
   <div class="git-log-3pane" class:branches-collapsed={!branchesVisible}>
     <!-- Vertical Git Branches Left Toolbar -->
-    <div class="git-left-rail">
+    <div class="git-left-rail" use:reorderable={{ bar: "gitLogRail" }}>
       <button
+        data-rid="toggleTree"
         type="button"
         class="glr-btn"
         title={branchesVisible ? "Hide Branches Tree" : "Show Branches Tree"}
@@ -867,9 +869,10 @@
         </svg>
       </button>
 
-      <div class="glr-sep"></div>
+      <div data-rid="sep1" class="glr-sep"></div>
 
       <button
+        data-rid="newBranch"
         type="button"
         class="glr-btn"
         title="New Branch..."
@@ -894,6 +897,7 @@
       </button>
 
       <button
+        data-rid="update"
         type="button"
         class="glr-btn"
         disabled={ide.gitBusy || (selectedBranch ? selectedBranch.isRemote : false)}
@@ -918,6 +922,7 @@
       </button>
 
       <button
+        data-rid="delete"
         type="button"
         class="glr-btn"
         disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent}
@@ -958,6 +963,7 @@
       </button>
 
       <button
+        data-rid="compare"
         type="button"
         class="glr-btn"
         disabled={!selectedBranch}
@@ -985,6 +991,7 @@
       </button>
 
       <button
+        data-rid="more"
         type="button"
         class="glr-btn"
         title="More Git Actions (Reflog, Remotes, Stash)"
@@ -997,9 +1004,10 @@
         </svg>
       </button>
 
-      <div class="glr-sep"></div>
+      <div data-rid="sep2" class="glr-sep"></div>
 
       <button
+        data-rid="goHead"
         type="button"
         class="glr-btn"
         title="Navigate to HEAD"
@@ -1019,7 +1027,13 @@
         </svg>
       </button>
 
-      <button type="button" class="glr-btn" title="Expand All Sections" onclick={expandAllSections}>
+      <button
+        data-rid="expandAll"
+        type="button"
+        class="glr-btn"
+        title="Expand All Sections"
+        onclick={expandAllSections}
+      >
         <svg
           viewBox="0 0 16 16"
           width="12"
@@ -1037,6 +1051,7 @@
       </button>
 
       <button
+        data-rid="collapseAll"
         type="button"
         class="glr-btn"
         title="Collapse All Sections"

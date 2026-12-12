@@ -62,6 +62,10 @@ type AppSettings struct {
 
 	// Tool window stripes: which button sits on which stripe, in order
 	ToolWindowLayout ToolWindowLayout `json:"toolWindowLayout"`
+
+	// Button order of panel toolbars the user rearranged by dragging, keyed by
+	// toolbar id (e.g. "gitLogRail"). Ids not listed keep their default place.
+	ToolbarOrders map[string][]string `json:"toolbarOrders"`
 }
 
 // ToolWindowLayout lists the tool window ids on each of the four stripes, top
@@ -76,13 +80,14 @@ type ToolWindowLayout struct {
 
 var knownToolWindows = map[string]bool{
 	"project": true, "search": true, "commit": true, "remote": true,
-	"terminal": true, "docker": true, "gitLog": true, "activity": true,
+	"terminal": true, "run": true, "debug": true, "gitLog": true,
+	"docker": true, "database": true, "problems": true, "activity": true,
 }
 
 func defaultToolWindowLayout() ToolWindowLayout {
 	return ToolWindowLayout{
 		LeftTop:     []string{"project", "search", "commit", "remote"},
-		LeftBottom:  []string{"terminal", "docker", "gitLog", "activity"},
+		LeftBottom:  []string{"terminal", "run", "debug", "gitLog", "docker", "database", "problems"},
 		RightTop:    []string{},
 		RightBottom: []string{},
 	}
@@ -163,6 +168,7 @@ func DefaultSettings() AppSettings {
 		DarkTheme:  "default-dark",
 
 		ToolWindowLayout: defaultToolWindowLayout(),
+		ToolbarOrders:    map[string][]string{},
 	}
 }
 
@@ -219,6 +225,42 @@ func (cfg *AppSettings) normalize() {
 	cfg.LightThemeColors.normalize()
 	cfg.DarkThemeColors.normalize()
 	cfg.ToolWindowLayout.normalize()
+	cfg.ToolbarOrders = normalizeToolbarOrders(cfg.ToolbarOrders)
+}
+
+// Limits for stored toolbar orders: they come from the UI, so keep them small.
+const (
+	maxToolbars       = 32
+	maxToolbarButtons = 64
+	maxToolbarIDLen   = 64
+)
+
+var toolbarIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
+
+// normalizeToolbarOrders drops malformed toolbar and button ids and repeats.
+func normalizeToolbarOrders(in map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	validID := func(id string) bool { return len(id) <= maxToolbarIDLen && toolbarIDRe.MatchString(id) }
+	for bar, ids := range in {
+		if len(out) >= maxToolbars || !validID(bar) {
+			continue
+		}
+		seen := map[string]bool{}
+		clean := []string{}
+		for _, id := range ids {
+			if len(clean) >= maxToolbarButtons {
+				break
+			}
+			if validID(id) && !seen[id] {
+				seen[id] = true
+				clean = append(clean, id)
+			}
+		}
+		if len(clean) > 0 {
+			out[bar] = clean
+		}
+	}
+	return out
 }
 
 var hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

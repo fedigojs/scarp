@@ -38,7 +38,10 @@
         action: () => ide.moveToolWindow(id, s, ide.toolLayout[s].length),
       })),
       { divider: true },
-      { label: "Reset Tool Window Layout", action: () => ide.resetToolWindowLayout() },
+      {
+        label: "Reset Tool Window Layout & Button Order",
+        action: () => ide.resetToolWindowLayout(),
+      },
     ];
   });
 

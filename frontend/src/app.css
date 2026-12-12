@@ -235,3 +235,14 @@ input[type="checkbox"]:disabled {
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* Toolbar buttons being rearranged by drag (actions/reorderable). */
+.reorder-active {
+  cursor: grabbing;
+}
+
+.reorder-dragging {
+  opacity: 0.45;
+  outline: 1px dashed var(--accent-fill);
+  outline-offset: -1px;
+}
