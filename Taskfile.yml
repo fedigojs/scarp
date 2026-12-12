@@ -116,7 +116,7 @@ tasks:
   test:
     summary: Runs Go unit tests
     cmds:
-      - go test -v ./internal/...
+      - scripts/go-test.sh -v ./internal/...
 
   release:
     summary: "Bumps version, verifies tests, tags vX.Y.Z, and pushes to GitHub to trigger auto-update release (usage: task release V=1.0.1)"
@@ -144,7 +144,7 @@ tasks:
 
         echo "==> Running quality checks before releasing v$VER..."
         go vet ./...
-        go test -race -count=1 ./internal/...
+        scripts/go-test.sh -race -count=1 ./internal/...
         npm --prefix frontend run check
 
         echo "==> Updating VERSION and macOS Info.plist files to $VER..."
