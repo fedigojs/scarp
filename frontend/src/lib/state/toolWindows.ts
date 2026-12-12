@@ -1,11 +1,86 @@
 // Tool window stripes: every tool window button sits on one of
 // four stripes (left top / left bottom / right top / right bottom) and can be
 // dragged between them. Panel tools (Project, Search, Commit, Remote) open in
-// the side pane of the stripe's side; bottom tools (Terminal, Docker, Git Log,
-// Activity) always open in the bottom panel.
+// the side pane of the stripe's side; bottom tools (Terminal, Git, Run,
+// Services, Problems, Activity) open in the bottom panel, which then shows only
+// that tool's own tabs.
 
 export type ToolWindowId =
-  "project" | "search" | "commit" | "remote" | "terminal" | "docker" | "gitLog" | "activity";
+  | "project"
+  | "search"
+  | "commit"
+  | "remote"
+  | "terminal"
+  | "gitLog"
+  | "run"
+  | "services"
+  | "problems"
+  | "activity";
+
+/** A tab of the bottom panel. Each one belongs to exactly one bottom tool. */
+export type BottomTab =
+  | "git"
+  | "console"
+  | "problems"
+  | "tests"
+  | "debug"
+  | "profiler"
+  | "history"
+  | "terminal"
+  | "docker"
+  | "todo"
+  | "prs"
+  | "database"
+  | "activity";
+
+/** Tools that open in the bottom panel. */
+export type BottomTool = "terminal" | "gitLog" | "run" | "services" | "problems" | "activity";
+
+/** The tabs of each bottom tool, in the order they are shown. */
+export const BOTTOM_TOOL_TABS: Record<BottomTool, BottomTab[]> = {
+  terminal: ["terminal"],
+  gitLog: ["git", "console", "history", "prs"],
+  run: ["tests", "debug", "profiler"],
+  services: ["docker", "database"],
+  problems: ["problems", "todo"],
+  activity: ["activity"],
+};
+
+export const BOTTOM_TAB_LABELS: Record<BottomTab, string> = {
+  git: "Log",
+  console: "Console",
+  history: "File History",
+  prs: "Pull Requests",
+  tests: "Tests",
+  debug: "Debug",
+  profiler: "Profiler",
+  docker: "Docker",
+  database: "Database",
+  problems: "Problems",
+  todo: "TODO",
+  terminal: "Terminal",
+  activity: "Activity",
+};
+
+/** Short names shown in the bottom panel header. */
+export const BOTTOM_TOOL_NAMES: Record<BottomTool, string> = {
+  terminal: "Terminal",
+  gitLog: "Git",
+  run: "Run",
+  services: "Services",
+  problems: "Problems",
+  activity: "Activity",
+};
+
+export function isBottomTool(id: ToolWindowId): id is BottomTool {
+  return id in BOTTOM_TOOL_TABS;
+}
+
+/** The bottom tool a tab belongs to. */
+export function toolOfBottomTab(tab: BottomTab): BottomTool {
+  const tools = Object.keys(BOTTOM_TOOL_TABS) as BottomTool[];
+  return tools.find((t) => BOTTOM_TOOL_TABS[t].includes(tab)) ?? "terminal";
+}
 
 export type StripeId = "leftTop" | "leftBottom" | "rightTop" | "rightBottom";
 export type Side = "left" | "right";
@@ -30,8 +105,10 @@ export const TOOL_TITLES: Record<ToolWindowId, string> = {
   commit: "Commit / Git Changes (Cmd+K)",
   remote: "Remote SSH (~/.ssh/config & Remote Files)",
   terminal: "Terminal (Cmd+`)",
-  docker: "Docker Services (Local & Remote SSH)",
-  gitLog: "Git Log & Graph (Cmd+9)",
+  gitLog: "Git: Log, Console, File History, Pull Requests (Cmd+9)",
+  run: "Run: Tests, Debug, Profiler (Cmd+4)",
+  services: "Services: Docker, Database (Cmd+8)",
+  problems: "Problems & TODO (Cmd+6)",
   activity: "Activity Log",
 };
 
@@ -45,10 +122,13 @@ export const SIDE_PANE_TOOL: Partial<Record<ToolWindowId, SidePaneTool>> = {
 
 export const DEFAULT_TOOL_LAYOUT: ToolLayout = {
   leftTop: ["project", "search", "commit", "remote"],
-  leftBottom: ["terminal", "docker", "gitLog", "activity"],
+  leftBottom: ["terminal", "gitLog", "run", "services", "problems", "activity"],
   rightTop: [],
   rightBottom: [],
 };
+
+/** Ids that older versions stored, and the tool that replaced each. */
+const LEGACY_TOOL_IDS: Record<string, ToolWindowId> = { docker: "services" };
 
 const ALL_TOOLS = new Set<ToolWindowId>(STRIPES.flatMap((s) => DEFAULT_TOOL_LAYOUT[s]));
 
@@ -81,7 +161,7 @@ export function normalizeToolLayout(
     const list = raw?.[stripe];
     if (!Array.isArray(list)) continue;
     for (const v of list) {
-      const id = v as ToolWindowId;
+      const id = (LEGACY_TOOL_IDS[v as string] ?? v) as ToolWindowId;
       if (ALL_TOOLS.has(id) && !seen.has(id)) {
         seen.add(id);
         out[stripe].push(id);

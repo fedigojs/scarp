@@ -73,22 +73,42 @@
   >
     <path d="M2.5 4.5 6.25 8 2.5 11.5M7.5 11.5h6" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
-{:else if id === "docker"}
+{:else if id === "run"}
+  <svg
+    viewBox="0 0 16 16"
+    width="14"
+    height="14"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.4"
+  >
+    <path d="M4.5 3v10l8.5-5-8.5-5Z" stroke-linejoin="round" />
+  </svg>
+{:else if id === "services"}
   <svg
     viewBox="0 0 16 16"
     width="15"
     height="15"
     fill="none"
     stroke="currentColor"
-    stroke-width="1.3"
+    stroke-width="1.35"
   >
-    <rect x="2.2" y="6.8" width="2.5" height="2.4" rx="0.3" />
-    <rect x="5.4" y="6.8" width="2.5" height="2.4" rx="0.3" />
-    <rect x="8.6" y="6.8" width="2.5" height="2.4" rx="0.3" />
-    <rect x="5.4" y="3.8" width="2.5" height="2.4" rx="0.3" />
-    <rect x="8.6" y="3.8" width="2.5" height="2.4" rx="0.3" />
-    <path d="M1.6 10.2h11.6c.4 1.9-1.1 3.5-4.3 3.5H5.2c-2.2 0-3.6-1.3-3.6-3.5Z" />
-    <path d="M13.2 9.4c.7-.3 1.2-.8 1.3-1.4-.5-.2-1.1-.1-1.6.2" stroke-linecap="round" />
+    <ellipse cx="8" cy="3.75" rx="5" ry="1.75" />
+    <path d="M3 3.75v8.5c0 1 2.2 1.75 5 1.75s5-.75 5-1.75v-8.5" />
+    <path d="M3 8c0 1 2.2 1.75 5 1.75S13 9 13 8" />
+  </svg>
+{:else if id === "problems"}
+  <svg
+    viewBox="0 0 16 16"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.35"
+  >
+    <path d="M8 2.2 14.2 13H1.8L8 2.2Z" stroke-linejoin="round" />
+    <path d="M8 6.5v3" stroke-linecap="round" />
+    <circle cx="8" cy="11.2" r="0.55" fill="currentColor" stroke="none" />
   </svg>
 {:else if id === "gitLog"}
   <svg

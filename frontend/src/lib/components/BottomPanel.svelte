@@ -12,6 +12,14 @@
   import TodoPanel from "./TodoPanel.svelte";
   import PullRequestsPanel from "./PullRequestsPanel.svelte";
   import DatabasePanel from "./DatabasePanel.svelte";
+  import ToolWindowIcon from "./ToolWindowIcon.svelte";
+  import {
+    BOTTOM_TAB_LABELS,
+    BOTTOM_TOOL_NAMES,
+    BOTTOM_TOOL_TABS,
+    TOOL_TITLES,
+    type BottomTab,
+  } from "../state/toolWindows";
 
   let mountedTerminalKeys = $state<string[]>([]);
   let activeTermKey = $derived(ide.activeProjectRoot || "__default__");
@@ -41,12 +49,12 @@
     });
   });
 
-  function openHistoryTab() {
-    ide.bottomTab = "history";
-    if (!ide.fileHistoryPath && ide.activeTab && !ide.activeTab.isBinary) {
-      void ide.openFileHistory(ide.activeTab.relPath, "local");
-    }
-  }
+  // Reopening a tool from the stripe returns to the tab it showed last.
+  $effect(() => {
+    ide.rememberBottomTab(ide.bottomTab);
+  });
+
+  let toolTabs = $derived(BOTTOM_TOOL_TABS[ide.bottomTool]);
 
   async function submitLabel() {
     const txt = labelText.trim();
@@ -60,159 +68,29 @@
 
 <section class="bottom-panel">
   <div class="header">
-    <div class="tabs">
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "git"}
-        onclick={() => {
-          ide.bottomTab = "git";
-          void ide.refreshGitLog();
-        }}
-      >
-        Git Log
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "console"}
-        onclick={() => {
-          ide.bottomTab = "console";
-          void ide.refreshGitConsole();
-        }}
-      >
-        Git Console
-        {#if ide.gitConsole.length > 0}
-          <span class="pill">{ide.gitConsole.length}</span>
+    <div class="head-left">
+      <span class="tool-name" title={TOOL_TITLES[ide.bottomTool]}>
+        <ToolWindowIcon id={ide.bottomTool} />
+        {BOTTOM_TOOL_NAMES[ide.bottomTool]}
+        {#if toolTabs.length === 1}
+          {@render tabPill(toolTabs[0])}
         {/if}
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "problems"}
-        onclick={() => (ide.bottomTab = "problems")}
-      >
-        Problems
-        {#if ide.totalProblemErrors > 0}
-          <span class="pill err-pill">✕ {ide.totalProblemErrors}</span>
-        {/if}
-        {#if ide.totalProblemWarnings > 0}
-          <span class="pill warn-pill">▲ {ide.totalProblemWarnings}</span>
-        {/if}
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "tests"}
-        onclick={() => (ide.bottomTab = "tests")}
-      >
-        Tests
-        {#if ide.testRunning}
-          <span class="pill live-pill">…</span>
-        {:else if ide.testSummary}
-          {#if ide.testSummary.failed > 0}
-            <span class="pill err-pill">✕ {ide.testSummary.failed}</span>
-          {:else if ide.testSummary.passed > 0}
-            <span class="pill live-pill">✓ {ide.testSummary.passed}</span>
-          {/if}
-        {/if}
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "debug"}
-        onclick={() => (ide.bottomTab = "debug")}
-      >
-        Debug
-        {#if ide.debugState === "paused"}
-          <span class="pill warn-pill">paused</span>
-        {:else if ide.debugState === "running"}
-          <span class="pill live-pill">live</span>
-        {/if}
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "profiler"}
-        onclick={() => (ide.bottomTab = "profiler")}
-      >
-        Profiler
-        {#if ide.profileRunning}
-          <span class="pill live-pill">…</span>
-        {:else if ide.profileReport}
-          <span class="pill">{ide.profileReport.totalLabel}</span>
-        {/if}
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "terminal"}
-        onclick={() => {
-          ide.bottomTab = "terminal";
-          void ide.handleFocusLossAutoSave();
-        }}
-      >
-        Terminal
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "docker"}
-        onclick={() => ide.openDockerPanel()}
-      >
-        Docker
-        {#if ide.activeProject?.remoteHost}
-          <span class="pill live-pill">{ide.activeProject.remoteHost}</span>
-        {:else if ide.dockerResources?.containers?.length}
-          <span class="pill">{ide.dockerResources.containers.length}</span>
-        {/if}
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "history"}
-        onclick={openHistoryTab}
-      >
-        History
-        {#if ide.fileHistoryPath}
-          <span class="pill">{ide.fileHistoryPath.split("/").pop()}</span>
-        {/if}
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "prs"}
-        onclick={() => (ide.bottomTab = "prs")}
-      >
-        Pull Requests
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "database"}
-        onclick={() => (ide.bottomTab = "database")}
-      >
-        Database
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "todo"}
-        onclick={() => (ide.bottomTab = "todo")}
-      >
-        TODO
-      </button>
-      <button
-        type="button"
-        class="tab"
-        class:active={ide.bottomTab === "activity"}
-        onclick={() => (ide.bottomTab = "activity")}
-      >
-        Activity
-        {#if ide.activity.length > 0}
-          <span class="pill">{ide.activity.length}</span>
-        {/if}
-      </button>
+      </span>
+      {#if toolTabs.length > 1}
+        <div class="tabs">
+          {#each toolTabs as tab (tab)}
+            <button
+              type="button"
+              class="tab"
+              class:active={ide.bottomTab === tab}
+              onclick={() => ide.showBottomTab(tab)}
+            >
+              {BOTTOM_TAB_LABELS[tab]}
+              {@render tabPill(tab)}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
 
     <button
@@ -562,6 +440,57 @@
   </div>
 </section>
 
+{#snippet tabPill(tab: BottomTab)}
+  {#if tab === "console"}
+    {#if ide.gitConsole.length > 0}
+      <span class="pill">{ide.gitConsole.length}</span>
+    {/if}
+  {:else if tab === "problems"}
+    {#if ide.totalProblemErrors > 0}
+      <span class="pill err-pill">✕ {ide.totalProblemErrors}</span>
+    {/if}
+    {#if ide.totalProblemWarnings > 0}
+      <span class="pill warn-pill">▲ {ide.totalProblemWarnings}</span>
+    {/if}
+  {:else if tab === "tests"}
+    {#if ide.testRunning}
+      <span class="pill live-pill">…</span>
+    {:else if ide.testSummary}
+      {#if ide.testSummary.failed > 0}
+        <span class="pill err-pill">✕ {ide.testSummary.failed}</span>
+      {:else if ide.testSummary.passed > 0}
+        <span class="pill live-pill">✓ {ide.testSummary.passed}</span>
+      {/if}
+    {/if}
+  {:else if tab === "debug"}
+    {#if ide.debugState === "paused"}
+      <span class="pill warn-pill">paused</span>
+    {:else if ide.debugState === "running"}
+      <span class="pill live-pill">live</span>
+    {/if}
+  {:else if tab === "profiler"}
+    {#if ide.profileRunning}
+      <span class="pill live-pill">…</span>
+    {:else if ide.profileReport}
+      <span class="pill">{ide.profileReport.totalLabel}</span>
+    {/if}
+  {:else if tab === "docker"}
+    {#if ide.activeProject?.remoteHost}
+      <span class="pill live-pill">{ide.activeProject.remoteHost}</span>
+    {:else if ide.dockerResources?.containers?.length}
+      <span class="pill">{ide.dockerResources.containers.length}</span>
+    {/if}
+  {:else if tab === "history"}
+    {#if ide.fileHistoryPath}
+      <span class="pill">{ide.fileHistoryPath.split("/").pop()}</span>
+    {/if}
+  {:else if tab === "activity"}
+    {#if ide.activity.length > 0}
+      <span class="pill">{ide.activity.length}</span>
+    {/if}
+  {/if}
+{/snippet}
+
 <style>
   .bottom-panel {
     height: 100%;
@@ -581,6 +510,25 @@
     border-bottom: 1px solid var(--border-subtle);
     background: var(--bg-bar);
     flex-shrink: 0;
+  }
+
+  .head-left {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .tool-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px 0 2px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    border-right: 1px solid var(--border-subtle);
   }
 
   .tabs {

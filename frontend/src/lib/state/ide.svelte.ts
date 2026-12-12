@@ -101,6 +101,10 @@ import {
   stripeOf,
   stripeSide,
   toolForSidePane,
+  toolOfBottomTab,
+  BOTTOM_TOOL_TABS,
+  type BottomTab,
+  type BottomTool,
   type Side,
   type StripeId,
   type ToolLayout,
@@ -306,20 +310,7 @@ export interface NavLocation {
 }
 
 export type SidebarTool = "files" | "search" | "git" | "remote";
-export type BottomTab =
-  | "git"
-  | "console"
-  | "problems"
-  | "tests"
-  | "debug"
-  | "profiler"
-  | "history"
-  | "terminal"
-  | "docker"
-  | "todo"
-  | "prs"
-  | "database"
-  | "activity";
+export type { BottomTab };
 
 export interface DockerLogStreamState {
   streamId: string;
@@ -581,6 +572,51 @@ class IDEStore {
   bottomVisible = $state<boolean>(false);
   bottomHeight = $state<number>(290);
   bottomTab = $state<BottomTab>("git");
+  /** The tab each bottom tool showed last, so reopening a tool returns there. */
+  private lastBottomTabs: Partial<Record<BottomTool, BottomTab>> = {};
+
+  /** The bottom tool whose tabs the bottom panel shows. */
+  get bottomTool(): BottomTool {
+    return toolOfBottomTab(this.bottomTab);
+  }
+
+  rememberBottomTab(tab: BottomTab) {
+    this.lastBottomTabs[toolOfBottomTab(tab)] = tab;
+  }
+
+  /** Shows a bottom panel tab and loads what the tab needs. */
+  showBottomTab(tab: BottomTab) {
+    switch (tab) {
+      case "docker":
+        this.openDockerPanel();
+        return;
+      case "git":
+        void this.refreshGitLog();
+        break;
+      case "console":
+        void this.refreshGitConsole();
+        break;
+      case "history":
+        if (!this.fileHistoryPath && this.activeTab && !this.activeTab.isBinary) {
+          void this.openFileHistory(this.activeTab.relPath, "local");
+        }
+        break;
+      case "terminal":
+        void this.handleFocusLossAutoSave();
+        break;
+    }
+    this.bottomTab = tab;
+    this.bottomVisible = true;
+  }
+
+  /** Hides the bottom panel if it shows `tool`, otherwise opens `tool` on its last tab. */
+  toggleBottomTool(tool: BottomTool) {
+    if (this.bottomVisible && this.bottomTool === tool) {
+      this.bottomVisible = false;
+      return;
+    }
+    this.showBottomTab(this.lastBottomTabs[tool] ?? BOTTOM_TOOL_TABS[tool][0]);
+  }
 
   // Overlays
   quickOpenVisible = $state<boolean>(false);

@@ -214,6 +214,20 @@
   // Context menu state
   let ctxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
+  /** Rarely used repository tools, kept out of the toolbar. */
+  function openMoreMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    ctxMenu = {
+      x: r.right + 4,
+      y: r.top,
+      items: [
+        { label: "Reflog (Recover Lost Commits)...", action: () => void ide.openReflogModal() },
+        { label: "Manage Remotes...", action: () => void ide.openRemotesModal() },
+        { label: "Stash / Patch...", action: () => ide.openStashModal([]) },
+      ],
+    };
+  }
+
   // Clean inline prompt modal state (replaces window.prompt)
   let promptModal = $state<{
     title: string;
@@ -906,29 +920,6 @@
       <button
         type="button"
         class="glr-btn"
-        disabled={ide.gitBusy}
-        title="Fetch & Prune All Remotes"
-        onclick={() => void ide.fetchPruneRepo()}
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.4"
-        >
-          <path
-            d="M13 8a5 5 0 1 1-1.4-3.5M13 2.75v2.75h-2.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="glr-btn"
         disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent}
         title={selectedBranch && !selectedBranch.isCurrent
           ? selectedBranch.isRemote
@@ -993,65 +984,16 @@
         </svg>
       </button>
 
-      <div class="glr-sep"></div>
-
       <button
         type="button"
         class="glr-btn"
-        title="Git Reflog (Recover Lost Commits)"
-        onclick={() => void ide.openReflogModal()}
+        title="More Git Actions (Reflog, Remotes, Stash)"
+        onclick={openMoreMenu}
       >
-        <svg
-          viewBox="0 0 16 16"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.35"
-        >
-          <path
-            d="M3.5 8a4.5 4.5 0 1 0 1.2-3.1M3 3v2.6h2.6M8 5.4V8l1.9 1.2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="glr-btn"
-        title="Manage Git Remotes..."
-        onclick={() => void ide.openRemotesModal()}
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.35"
-        >
-          <circle cx="8" cy="8" r="5.5" />
-          <path d="M2.5 8h11M8 2.5c1.7 1.6 1.7 9.4 0 11M8 2.5c-1.7 1.6-1.7 9.4 0 11" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="glr-btn"
-        title="Stash Changes / Create or Apply Patch..."
-        onclick={() => ide.openStashModal([])}
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.35"
-        >
-          <rect x="2.5" y="3.5" width="11" height="9" rx="1.4" />
-          <path d="M2.5 6.8h11M6.3 9.4h3.4" stroke-linecap="round" />
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+          <circle cx="3.5" cy="8" r="1.2" />
+          <circle cx="8" cy="8" r="1.2" />
+          <circle cx="12.5" cy="8" r="1.2" />
         </svg>
       </button>
 
@@ -1076,30 +1018,6 @@
           <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" stroke-linecap="round" />
         </svg>
       </button>
-
-      <button
-        type="button"
-        class="glr-btn"
-        title="Git Settings (⌘,)"
-        onclick={() => ide.openSettings()}
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.3"
-        >
-          <circle cx="8" cy="8" r="2.2" />
-          <path
-            d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.75 3.75l1.15 1.15M11.1 11.1l1.15 1.15M12.25 3.75 11.1 4.9M4.9 11.1l-1.15 1.15"
-            stroke-linecap="round"
-          />
-        </svg>
-      </button>
-
-      <div class="glr-sep"></div>
 
       <button type="button" class="glr-btn" title="Expand All Sections" onclick={expandAllSections}>
         <svg
@@ -1516,14 +1434,6 @@
         {/if}
 
         <span class="filter-pill">{activeFilter === "ALL" ? "All" : activeFilter}</span>
-        <button
-          type="button"
-          class="mini-btn"
-          title="Push Commits... (Cmd+Shift+K)"
-          onclick={() => void ide.openPushDialog()}
-        >
-          ↑
-        </button>
         <button
           type="button"
           class="mini-btn"

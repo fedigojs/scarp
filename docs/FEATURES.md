@@ -258,6 +258,7 @@ Scarp never mutates your global system binaries and automatically falls back to 
   - **16 WCAG AA contrast-verified presets:** Default Dark, Default Light, Catppuccin (Dark & Light), Dracula, Everforest (Dark & Light), Gruvbox Material (Dark & Light), Monokai, Nord, One Dark Pro, One Light, Tokyo Night, Tokyo Night Day, Solarized Dark, Solarized Light, and Vesper.
   - Customize background, foreground, and accent overrides, editor/terminal font family & size, and UI zoom (`⌘+` / `⌘-` / `⌘0`).
 - **4-Stripe Drag-and-Drop Tool Windows:** tool window buttons sit on four stripes (**left top**, **left bottom**, **right top**, **right bottom**) and can be dragged freely between stripes or moved via context menu. Left and right side panes can be open simultaneously; layout persists in `settings.json`.
+- **Grouped Bottom Tools:** the bottom panel shows one tool at a time with only its own tabs: **Terminal** (⌘\`), **Git** (Log, Console, File History, Pull Requests; ⌘9), **Run** (Tests, Debug, Profiler; ⌘4), **Services** (Docker, Database; ⌘8), **Problems** (Problems, TODO; ⌘6) and **Activity**. Reopening a tool returns to the tab it showed last.
 - **Unified Draggable Dialogs:** dialogs share a consistent look and can be dragged anywhere on screen by their title bar.
 
 ---

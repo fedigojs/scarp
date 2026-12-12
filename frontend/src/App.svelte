@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { ide, type BottomTab } from "./lib/state/ide.svelte";
-  import { SIDE_PANE_TOOL, type ToolWindowId } from "./lib/state/toolWindows";
+  import { ide } from "./lib/state/ide.svelte";
+  import { SIDE_PANE_TOOL, isBottomTool, type ToolWindowId } from "./lib/state/toolWindows";
   import { toolDrag } from "./lib/state/toolDrag.svelte";
   import ToolStripe from "./lib/components/ToolStripe.svelte";
   import ToolWindowIcon from "./lib/components/ToolWindowIcon.svelte";
@@ -136,24 +136,11 @@
   }
 
   function toggleGitLog() {
-    if (ide.bottomVisible && ide.bottomTab === "git") {
-      ide.bottomVisible = false;
-    } else {
-      void ide.handleFocusLossAutoSave();
-      ide.bottomTab = "git";
-      ide.bottomVisible = true;
-      void ide.refreshGitLog();
-    }
+    ide.toggleBottomTool("gitLog");
   }
 
   function toggleTerminal() {
-    if (ide.bottomVisible && ide.bottomTab === "terminal") {
-      ide.bottomVisible = false;
-    } else {
-      void ide.handleFocusLossAutoSave();
-      ide.bottomTab = "terminal";
-      ide.bottomVisible = true;
-    }
+    ide.toggleBottomTool("terminal");
   }
 
   function openSearchPanel() {
@@ -161,21 +148,16 @@
     ide.sidebarVisible = true;
   }
 
-  const BOTTOM_TAB_OF: Partial<Record<ToolWindowId, BottomTab>> = {
-    terminal: "terminal",
-    docker: "docker",
-    gitLog: "git",
-    activity: "activity",
-  };
-
   function isToolActive(id: ToolWindowId): boolean {
     const pane = SIDE_PANE_TOOL[id];
     if (pane) return ide.isPaneToolOpen(pane);
-    return ide.bottomVisible && ide.bottomTab === BOTTOM_TAB_OF[id];
+    return isBottomTool(id) && ide.bottomVisible && ide.bottomTool === id;
   }
 
   function toolBadge(id: ToolWindowId): number {
-    return id === "commit" ? gitChangesCount : 0;
+    if (id === "commit") return gitChangesCount;
+    if (id === "problems") return ide.totalProblemErrors;
+    return 0;
   }
 
   /** Click on a stripe button: toggles its tool window. */
@@ -201,23 +183,8 @@
         ide.sidebarVisible = true;
         void ide.refreshSSHHosts();
         break;
-      case "terminal":
-        toggleTerminal();
-        break;
-      case "gitLog":
-        toggleGitLog();
-        break;
-      case "docker":
-        if (ide.bottomVisible && ide.bottomTab === "docker") ide.bottomVisible = false;
-        else ide.openDockerPanel();
-        break;
-      case "activity":
-        if (ide.bottomVisible && ide.bottomTab === "activity") {
-          ide.bottomVisible = false;
-        } else {
-          ide.bottomTab = "activity";
-          ide.bottomVisible = true;
-        }
+      default:
+        if (isBottomTool(id)) ide.toggleBottomTool(id);
         break;
     }
   }
@@ -536,6 +503,15 @@
     } else if (key === "9") {
       e.preventDefault();
       toggleGitLog();
+    } else if (key === "4") {
+      e.preventDefault();
+      ide.toggleBottomTool("run");
+    } else if (key === "6") {
+      e.preventDefault();
+      ide.toggleBottomTool("problems");
+    } else if (key === "8") {
+      e.preventDefault();
+      ide.toggleBottomTool("services");
     } else if (key === "t") {
       e.preventDefault();
       void ide.updateBranch("");
