@@ -49,9 +49,11 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 ### First-Class Git & Version Control
 - **3-Pane Git Log (`⌘9`)** — Prefix-grouped **Branch Tree** (`Tree / Flat` toggle for `origin/...`, `feat/...`, etc.), segmented high-contrast branch graph colors (`HEAD` bullseye, unpushed teal, pushed indigo, incoming sky blue, distinct side-branch colors, chronological `--date-order`, and current-branch row tint), green outgoing (`↗N`) / blue incoming (`↙N`) / diverged (`↗N ↙M`) tracking badges, live **GitHub Actions CI status column** (`✓` / `!` / `●`), changed files tree, and real Editor Diff Tabs (`⇄ file`).
 - **Multi-Commit & Branch Power Tools** — `⌘Click` / `⇧Click` multi-select commits for combined file diffs, batch **Cherry-Pick**, **Squash**, and **Drop**; **Compare Branches** modal (`Only in Target`, `Only in Current`, `Changed Files` + `⇄ Swap`); **Checkout / Revert File** from any commit; **Delete Remote Branch** & **Fetch & Prune**; full **Tags** context menu (checkout, branch from tag, push, delete local/remote/both); **Git Reflog** recovery modal; **Manage Remotes**; and **Copy Commit / Branch / Open on Web / Create PR**.
-- **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers), smooth **SVG Bezier connector ribbons**, gutter arrows (`»`, `«`, `×`, `+»`, `«+`), one-click **`«» Apply Non-Conflicting`**, live editing + undo/redo, and conflict file switcher.
+- **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers), smooth **SVG Bezier connector ribbons**, gutter arrows (`»`, `«`, `×`, `+»`, `«+`), non-conflicting changes **applied automatically on open** (or one click on **`«» Apply Non-Conflicting`**), word-level **Resolve Simple** for conflicts that touch different words, **Apply** enabled only once every change is taken or ignored, live editing + undo/redo, and conflict file switcher.
+- **Side-by-Side Diff Block Actions** — Each changed block in the diff view has controls in the gap between the panes: `»` reverts just that block (with confirmation) and `+` stages it; in a staged diff `»` unstages it.
 - **Interactive Rebase & Conflict Safety Gate** — 2-pane *Interactively Rebase from Here* modal (`pick`, `reword`, `squash`, `fixup`, `drop`, multi-squash, drag/reorder) with mid-resolution **Abort & Rollback** guard across rebase, merge, cherry-pick, and revert.
-- **Commit, Push, Stash & Patch (`⌘K`, `⇧⌘K`)** — Directory-grouped Commit tree with Unversioned Files, partial hunk staging, **Stash Changes** modal (`-u` untracked, `--keep-index`, stash single/selected files), **Create & Apply Patch** (`.patch` export, file upload, dry-run `--check`, apply), **Git Console** with full ANSI color rendering, and 2-pane **Push Commits** dialog (with Push Tags and Force Push).
+- **Commit, Push, Stash & Patch (`⌘K`, `⇧⌘K`)** — Commit panel with **Changes | Stashes** tabs: directory-grouped Commit tree with Unversioned Files and partial hunk staging; a **Stashes** list with one-click **Restore** plus Apply, New Branch from Stash and Drop; **Stash Changes** dialog in plain language (include untracked, keep staged, stash single/selected files); patch actions in the panel's `⋯` menu (**Copy / Save Changes as Patch**, **Apply Patch** checked as you paste); **Git Console** with full ANSI color rendering; and 2-pane **Push Commits** dialog (Push Tags, Force Push) that closes at once while the push **runs in the background** and reports its result in a notification.
+- **Git Accounts** — Global GitHub / GitLab / Bitbucket / Gitea / any-server accounts in Settings with tokens in the **system keychain**. Scarp decides who commits and pushes: before the first commit, push, pull or fetch it asks which account the project uses and pins it; the account's author and token are used for that repository only (global identity and credential helpers are switched off), and unbound projects are never pushed or fetched behind your back. *System Git* stays available as an explicit choice.
 - **Inline Git Blame, Gutter Hunks & Local History** — Clickable gutter bars to preview/revert individual hunks, clickable blame annotations to jump into Git Log, and independent **Local History** snapshots on save with named labels and diff rollback.
 
 ### GitHub Pull Requests Panel
@@ -85,8 +87,8 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Built-in CPU & Memory Profiler** — Profile files or tests via Go `pprof`, Python `cProfile` & `tracemalloc`, and Node.js V8 `--cpu-prof` / `--heap-prof` with Self/Total heat bars, `My Code` filtering, and one-click `file:line` jump.
 
 ### Run Configurations, Pro Split Terminal & Process Lifecycle
-- **Run Configurations** — Define named launch commands in `<project>/.scarp/run.json` (committable by your team) with working directory, custom environment variables, and `.env` file loading.
-- **Pro Per-Project Split Terminal (`⌘\``)** — Isolated `xterm.js` PTY shells per project with recursive **Split Right** / **Split Down**, login-shell `PATH` loading at startup, batched high-throughput PTY output, clickable **`file:line`** error links, and **Smart Output Highlighting** (automatically colors plain log levels, timestamps, URLs, `[process]` prefixes, `key=value` pairs, and `PASS/FAIL` markers without touching ANSI-colored tools or full-screen apps like `vim`/`htop`).
+- **Run Configurations & Run Tool Window (`⌘4`)** — Define named launch commands in `<project>/.scarp/run.json` (committable by your team) with working directory, custom environment variables, and `.env` file loading; each launched configuration gets its own output tab in the **Run** tool window with Rerun, Stop, Scroll to End and Clear.
+- **Pro Per-Project Split Terminal (`⌘\``)** — Isolated `xterm.js` PTY shells per project with recursive **Split Right** / **Split Down**, a **Shell** choice in Settings (system default, any shell from `/etc/shells` or Homebrew, or a custom path), login-shell `PATH` loading at startup, batched high-throughput PTY output, clickable **`file:line`** error links, and **Smart Output Highlighting** (automatically colors plain log levels, timestamps, URLs, `[process]` prefixes, `key=value` pairs, and `PASS/FAIL` markers without touching ANSI-colored tools or full-screen apps like `vim`/`htop`).
 - **Clean Project Process Lifecycle** — Tracks child processes spawned inside each project's terminals and gracefully stops (or prompts via **Stop Processes** dialog) when closing a project tab or quitting Scarp.
 
 ### Rich Diagrams, Markdown & Media Preview
@@ -103,7 +105,8 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 
 ### Themes, Flexible Layout, Security & Diagnostics
 - **Theme Engine & Appearance** — **Dark / Light / System** modes with **16 built-in WCAG AA verified theme presets** (Default Dark/Light, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro / One Light, Tokyo Night / Day, Solarized Dark/Light, Vesper), custom background/foreground/accent overrides, font settings, and UI scaling (`⌘+` / `⌘-` / `⌘0`).
-- **4-Stripe Tool Windows & Draggable Dialogs** — Drag-and-drop tool window buttons across four stripes (left top/bottom, right top/bottom) so left and right panes can be open simultaneously; unified dialog styling with title-bar dragging.
+- **Tool Windows: 4 Stripes, Dock & Float** — Drag-and-drop tool window buttons across four stripes (left top/bottom, right top/bottom) so left and right panes can be open simultaneously. Bottom tools (**Terminal**, **Run**, **Debug**, **Problems**, **Database**, **Docker**, **Git**) each show only their own tabs and can be **docked bottom, left or right, or floated** by dragging the header; placement, sizes and the drag-to-reorder order of toolbar buttons are remembered. The **Activity Log** opens from Notifications or **View → Activity Log**.
+- **Project Tabs, Dialogs & Path Fields** — The open project tab is tinted with the project's color; dialogs share one look and move by their title bar; every file or folder path field has a button for the **native picker**; and **every delete, discard and reset asks for confirmation** in one consistent dialog.
 - **Workspace Trust & Security Hardening** — Newly opened folders start in **Restricted Mode** (blocking automatic execution of project-local binaries like `node_modules/.bin` or `.venv/bin`) until explicitly trusted (with parent-directory trust inheritance); strict HTML/SVG sanitization for previews and PR comments; atomic file writes; and HTTPS host/redirect/identity/SHA-256 verification on self-updates.
 - **Memory & Storage Diagnostics (`Settings → Memory & Storage`)** — Live clickable StatusBar RAM meter with total footprint breakdown (Go backend, WebKit helper processes, LSP servers, terminal shells — accurately excluding user programs running inside terminals), 15-minute memory history chart & peaks, Go heap breakdown (symbol indexes, live heap, stacks, runtime, free held), actionable memory-freeing hints (`Run GC`, `Drop Inactive Indexes`), disk storage cleanup, and opt-in `SCARP_PPROF=127.0.0.1:6060` runtime profiling.
 
@@ -150,8 +153,12 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | | Run All SQL Statements in Console | `⇧⌘↵` |
 | **Debugging** | Step Over / Step Into / Step Out | `F8` / `F7` / `⇧F8` |
 | | Resume / Stop Debugger | `F9` / `⌘F2` |
+| | Toggle Breakpoint | `⌘F8` |
 | **Panels & App** | Project View | `⌘1` |
 | | Built-in Terminal | `⌘\`` |
+| | Run / Debug / Problems | `⌘4` / `⌘5` / `⌘6` |
+| | Database / Docker | `⌘7` / `⌘8` |
+| | Show / Hide Bottom Panel | `⌘J` |
 | | Settings | `⌘,` |
 | | Zoom In / Out / Reset | `⌘+` / `⌘-` / `⌘0` |
 
@@ -166,7 +173,8 @@ scarp/
 ├── internal/
 │   ├── workspace/             # Multi-workspace manager, file I/O, fsnotify, search, .editorconfig, settings & formatters
 │   ├── git/                   # Git status, log, segmented graph, rebase, 3-way merge, reflog, remotes, CI & GitHub PRs
-│   ├── database/              # PostgreSQL, MySQL/MariaDB & SQLite connection pools, schema browser & SQL runner
+│   ├── gitaccounts/           # Git accounts (tokens in the OS keychain), per-project binding & sender enforcement
+│   ├── database/              # PostgreSQL, MySQL/MariaDB & SQLite connections, SSH tunnels, keychain secrets, schema browser & SQL runner
 │   ├── httpclient/            # .http/.rest parser, env & dynamic variable resolver, HTTP executor
 │   ├── lsp/                   # JSON-RPC LSP client, project error checker, code actions, refactor & compact symbol index
 │   ├── debug/                 # Visual DAP (Go dlv, Python debugpy) & Node.js V8 CDP debugger
@@ -183,10 +191,11 @@ scarp/
 │   ├── diag/                  # Real-time footprint (app + WebKit + LSP + terminals), history chart, heap & storage diagnostics
 │   ├── updater/               # GitHub Releases auto-updater with rate-limit fallback, SHA-256 & identity verification
 │   ├── shellenv/              # Login-shell PATH & environment loader at startup
+│   ├── pathpick/              # Native file/folder open & save dialogs for path fields
 │   └── fsutil/                # Atomic file write helpers
 ├── frontend/
 │   ├── src/
-│   │   ├── App.svelte         # Main IDE layout, 4-stripe tool windows, keybindings & modal orchestration
+│   │   ├── App.svelte         # Main IDE layout, 4-stripe & dockable tool windows, keybindings & modal orchestration
 │   │   └── lib/
 │   │       ├── state/         # Svelte 5 runes IDE store (per-project isolated sessions & tool layout)
 │   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, HTTP Client, 3-Way Merge & Previews
@@ -194,7 +203,8 @@ scarp/
 │   │       ├── terminal/      # ANSI renderer, clickable file:line links & smart log highlighter
 │   │       ├── theme/         # 16 WCAG AA verified light/dark presets & color mixing engine
 │   │       ├── security/      # HTML/SVG & URL sanitization
-│   │       ├── ui/            # Unified draggable Dialog primitive
+│   │       ├── ui/            # Unified draggable Dialog primitive & PathInput (native picker)
+│   │       ├── actions/       # Drag-to-reorder toolbars, portals for docked/floating tool windows
 │   │       └── components/    # Git Log, PRs, Database, Commit, Rebase, Reflog, Remotes, Docker, SSH, Debug, Profiler, TODO & Settings
 │   └── bindings/              # Auto-generated Wails v3 TypeScript bindings
 └── build/                     # macOS / Linux / Windows packaging, DMG assets, app icon & tray icon
@@ -203,6 +213,8 @@ scarp/
 ---
 
 ## Installation
+
+**System requirements:** macOS 13 Ventura or later (Apple Silicon or Intel), or a Linux distribution with GTK4 & WebKitGTK 6.0.
 
 ### Option 1: Install on macOS via `.dmg` Installer (Recommended)
 
@@ -260,7 +272,7 @@ Download the Linux package from **[GitHub Releases](https://github.com/fedigojs/
 ### Prerequisites
 
 - **Go** `1.27.5+`
-- **Node.js** `20+` and `npm`
+- **Node.js** `26` (Active LTS, see `frontend/.nvmrc`) and `npm`
 - **Git** CLI (and **OpenSSH** / **Docker** CLI if using Remote SSH or Docker Services)
 - **Wails v3 CLI** and **Task**:
   ```bash
@@ -316,10 +328,10 @@ npm --prefix frontend run format:check
 Installed copies of Scarp automatically check GitHub Releases for newer versions (with a rate-limit-free fallback if the GitHub REST API returns HTTP 403/429) and offer one-click **Update & Restart**:
 
 ```bash
-task release V=1.0.7    # or: task release:patch / task release:minor
+task release V=1.2.0    # or: task release:patch / task release:minor
 ```
 
-This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.0.7`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), and `checksums.txt`.
+This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.2.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), and `checksums.txt`.
 
 ---
 
@@ -332,6 +344,8 @@ Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts.
 | Settings, open projects & remote folders | `<ConfigDir>/scarp/` |
 | Trusted workspace roots | `<ConfigDir>/scarp/trusted-projects.json` (`0600`) |
 | Database connections (secrets in the OS keychain) | `<ConfigDir>/scarp/db-connections.json`, SSH host keys in `<ConfigDir>/scarp/known_hosts` |
+| Git accounts (tokens in the OS keychain) | `<ConfigDir>/scarp/git-accounts.json` |
+| GitHub token pasted in the Pull Requests panel | `<ConfigDir>/scarp/github-token` (`0600`) |
 | Project Run Configurations | `<project>/.scarp/run.json` |
 | Local History snapshots | `<ConfigDir>/scarp/local-history/` |
 | Managed LSP servers, formatters & debuggers | `<ConfigDir>/scarp/tools/` |
