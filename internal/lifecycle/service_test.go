@@ -1,6 +1,7 @@
 package lifecycle
 
 import (
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -9,6 +10,15 @@ import (
 )
 
 func TestAllowQuitAsksWhileTerminalsRunSomething(t *testing.T) {
+	// A plain /bin/sh with an empty home: the developer's rc files must not start
+	// helpers that briefly count as "busy" before the real command runs.
+	home := t.TempDir()
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", home)
+	t.Setenv("ENV", "")
+	t.Setenv("BASH_ENV", "")
+
 	term := terminal.NewService()
 	defer term.CloseAll()
 	s := NewService(term)
@@ -25,8 +35,11 @@ func TestAllowQuitAsksWhileTerminalsRunSomething(t *testing.T) {
 	}
 	_ = term.Write(info.ID, "sleep 300\n")
 	deadline := time.Now().Add(5 * time.Second)
-	for len(term.BusySessions()) == 0 && time.Now().Before(deadline) {
+	for !runsSleep(term) && time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
+	}
+	if !runsSleep(term) {
+		t.Fatalf("sleep never showed up as running: %+v", term.BusySessions())
 	}
 	first := AllowQuit(s)
 	second := AllowQuit(s) // e.g. window close followed by the app terminate request
@@ -42,4 +55,14 @@ func TestAllowQuitAsksWhileTerminalsRunSomething(t *testing.T) {
 	if quit.Load() != 1 || !AllowQuit(s) || len(term.BusySessions()) != 0 {
 		t.Fatalf("after confirm: quit=%d busy=%v", quit.Load(), term.BusySessions())
 	}
+}
+
+// runsSleep reports whether a terminal is running the test's sleep command.
+func runsSleep(term *terminal.Service) bool {
+	for _, a := range term.BusySessions() {
+		if slices.Contains(a.Processes, "sleep") {
+			return true
+		}
+	}
+	return false
 }
