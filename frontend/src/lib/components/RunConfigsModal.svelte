@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from "../ui/Dialog.svelte";
+  import PathInput from "../ui/PathInput.svelte";
   import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
@@ -17,6 +18,9 @@
   let selected = $state(0);
   let error = $state("");
   let saving = $state(false);
+  // Paths are stored relative to the project; the native picker only sees local projects.
+  const projectRoot = $derived(ide.activeProject?.info.root ?? "");
+  const canPick = $derived(!!projectRoot && !ide.activeProject?.remoteHost);
 
   function toDraft(c: RunConfig): Draft {
     const env = c.env ?? {};
@@ -223,31 +227,43 @@
                 spellcheck="false"
                 placeholder="npm run dev"></textarea>
               <span class="dlg-hint">
-                Runs in your login shell, so aliases, nvm/pyenv and <code>&amp;&amp;</code> chains
-                work. For example <code>go run ./cmd/api</code> or <code>docker compose up</code>.
+                What you would type in a terminal to start the app, e.g. <code>npm run dev</code>,
+                <code>go run ./cmd/api</code> or <code>docker compose up</code>. It runs in your
+                login shell, so aliases, nvm/pyenv and <code>&amp;&amp;</code> work.
               </span>
             </div>
 
             <label class="dlg-label" for="rc-cwd">Working directory</label>
             <div class="dlg-field">
-              <input
+              <PathInput
                 id="rc-cwd"
                 class="dlg-input mono"
                 bind:value={cur.cwd}
+                kind="dir"
+                title="Choose Working Directory"
+                root={projectRoot}
+                rootAsEmpty
+                pickable={canPick}
                 placeholder="Project root"
-                spellcheck="false"
+                onerror={(m) => (error = m)}
               />
+              <span class="dlg-hint">Folder the command starts in, relative to the project.</span>
             </div>
 
             <label class="dlg-label" for="rc-envfile">Env file</label>
             <div class="dlg-field">
-              <input
+              <PathInput
                 id="rc-envfile"
                 class="dlg-input mono"
                 bind:value={cur.envFile}
-                placeholder=".env"
-                spellcheck="false"
+                kind="file"
+                title="Choose Env File"
+                root={projectRoot}
+                pickable={canPick}
+                placeholder="Optional, e.g. .env"
+                onerror={(m) => (error = m)}
               />
+              <span class="dlg-hint">A file with KEY=value lines loaded before the command.</span>
             </div>
 
             <label class="dlg-label" for="rc-env">Environment</label>

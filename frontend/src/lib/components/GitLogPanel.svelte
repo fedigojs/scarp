@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from "../ui/Dialog.svelte";
+  import PathInput from "../ui/PathInput.svelte";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
@@ -1433,13 +1434,18 @@
           <option value="1 year ago">Last year</option>
         </select>
 
-        <input
-          class="flt-path"
-          class:active={!!pathFilter.trim()}
+        <PathInput
+          class={pathFilter.trim() ? "flt-path active" : "flt-path"}
           bind:value={pathFilter}
+          kind="any"
+          title="Choose File or Folder to Filter By"
+          root={ide.activeProject?.info.root ?? ""}
+          rootAsEmpty
+          pickable={!!ide.activeProject && !ide.activeProject.remoteHost}
           oninput={onSearchInput}
+          onpick={applyFilters}
           placeholder="Paths..."
-          title="Filter commits touching a file or folder path"
+          tooltip="Filter commits touching a file or folder path"
         />
 
         {#if hasExtraFilters}
@@ -2225,7 +2231,7 @@
     color: var(--accent-text);
   }
 
-  .flt-path {
+  :global(.flt-path) {
     height: 21px;
     width: 96px;
     padding: 0 6px;
@@ -2241,8 +2247,8 @@
     flex-shrink: 0;
   }
 
-  .flt-path:focus,
-  .flt-path.active {
+  :global(.flt-path:focus),
+  :global(.flt-path.active) {
     border-color: var(--accent);
     width: 135px;
   }

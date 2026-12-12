@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { ide } from "../state/ide.svelte";
   import FileIcon from "./FileIcon.svelte";
+  import PathInput from "../ui/PathInput.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import type { SSHHost } from "../../../bindings/scarp/internal/remote/models";
 
@@ -269,7 +270,13 @@
       </label>
       <label class="field">
         <span>IdentityFile (optional)</span>
-        <input bind:value={fIdentityFile} placeholder="~/.ssh/id_ed25519" />
+        <PathInput
+          bind:value={fIdentityFile}
+          title="Choose SSH Private Key"
+          startDir="~/.ssh"
+          home
+          placeholder="~/.ssh/id_ed25519"
+        />
       </label>
       <label class="field">
         <span>ProxyJump (optional)</span>
@@ -730,7 +737,7 @@
     color: var(--text-muted);
   }
 
-  .field input {
+  .field :global(input) {
     height: 23px;
     padding: 0 6px;
     border-radius: 3px;
@@ -744,7 +751,7 @@
     user-select: text;
   }
 
-  .field input:focus {
+  .field :global(input:focus) {
     border-color: var(--accent);
   }
 

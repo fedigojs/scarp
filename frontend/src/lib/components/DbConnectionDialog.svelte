@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from "../ui/Dialog.svelte";
+  import PathInput from "../ui/PathInput.svelte";
   import { onMount, untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
@@ -211,24 +212,6 @@
     }
   }
 
-  async function browse(field: "file" | "sslRootCert" | "sslCert" | "sslKey" | "sshKey") {
-    const titles = {
-      file: "Choose SQLite Database",
-      sslRootCert: "Choose CA Certificate",
-      sslCert: "Choose Client Certificate",
-      sslKey: "Choose Client Key",
-      sshKey: "Choose SSH Private Key",
-    };
-    try {
-      const p = await DatabaseService.PickFile(titles[field], field === "sshKey" ? "~/.ssh" : "");
-      if (!p) return;
-      if (field === "sshKey") form.ssh.keyFile = p;
-      else form[field] = p;
-    } catch (err) {
-      error = errText(err);
-    }
-  }
-
   function addParam() {
     form.params = [...(form.params ?? []), { key: "", value: "" }];
   }
@@ -422,23 +405,15 @@
         {#if form.driver === "sqlite"}
           <label class="dlg-label" for="db-file">Database file</label>
           <div class="dlg-field">
-            <div class="dlg-row tight">
-              <input
-                id="db-file"
-                class="dlg-input mono"
-                bind:value={form.file}
-                placeholder="/path/to/app.db"
-                spellcheck="false"
-              />
-              <button
-                type="button"
-                class="dlg-btn small icon"
-                title="Browse…"
-                onclick={() => void browse("file")}
-              >
-                📁
-              </button>
-            </div>
+            <PathInput
+              id="db-file"
+              class="dlg-input mono"
+              bind:value={form.file}
+              title="Choose SQLite Database"
+              home
+              placeholder="/path/to/app.db"
+              onerror={(m) => (error = m)}
+            />
           </div>
         {:else}
           <label class="dlg-label" for="db-host">Host</label>
@@ -603,23 +578,16 @@
           {#if form.ssh.auth === "key"}
             <label class="dlg-label" for="ssh-key">Private key</label>
             <div class="dlg-field">
-              <div class="dlg-row tight">
-                <input
-                  id="ssh-key"
-                  class="dlg-input mono"
-                  bind:value={form.ssh.keyFile}
-                  placeholder="~/.ssh/id_ed25519 (empty: from ~/.ssh/config)"
-                  spellcheck="false"
-                />
-                <button
-                  type="button"
-                  class="dlg-btn small icon"
-                  title="Browse…"
-                  onclick={() => void browse("sshKey")}
-                >
-                  📁
-                </button>
-              </div>
+              <PathInput
+                id="ssh-key"
+                class="dlg-input mono"
+                bind:value={form.ssh.keyFile}
+                title="Choose SSH Private Key"
+                startDir="~/.ssh"
+                home
+                placeholder="~/.ssh/id_ed25519 (empty: from ~/.ssh/config)"
+                onerror={(m) => (error = m)}
+              />
             </div>
           {/if}
           {#if form.ssh.auth !== "agent"}
@@ -663,23 +631,15 @@
         {#each [["sslRootCert", "CA certificate", "ca.pem: needed for verify modes with a private CA"], ["sslCert", "Client certificate", "client-cert.pem (optional)"], ["sslKey", "Client key", "client-key.pem (optional)"]] as [field, label, ph] (field)}
           <label class="dlg-label" for="ssl-{field}">{label}</label>
           <div class="dlg-field">
-            <div class="dlg-row tight">
-              <input
-                id="ssl-{field}"
-                class="dlg-input mono"
-                bind:value={form[field as "sslRootCert" | "sslCert" | "sslKey"]}
-                placeholder={ph}
-                spellcheck="false"
-              />
-              <button
-                type="button"
-                class="dlg-btn small icon"
-                title="Browse…"
-                onclick={() => void browse(field as "sslRootCert" | "sslCert" | "sslKey")}
-              >
-                📁
-              </button>
-            </div>
+            <PathInput
+              id="ssl-{field}"
+              class="dlg-input mono"
+              bind:value={form[field as "sslRootCert" | "sslCert" | "sslKey"]}
+              title={`Choose ${label}`}
+              home
+              placeholder={ph}
+              onerror={(m) => (error = m)}
+            />
           </div>
         {/each}
         <span class="dlg-label"></span>

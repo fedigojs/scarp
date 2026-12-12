@@ -13,8 +13,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -463,20 +461,6 @@ func (s *Service) Unlock(id, password string) error {
 	s.mu.Unlock()
 	old.Close()
 	return nil
-}
-
-// PickFile shows the native file picker for certificate and key fields. dir is where it
-// starts ("" = home; "~/.ssh" works).
-func (s *Service) PickFile(title, dir string) (string, error) {
-	app := application.Get()
-	if app == nil {
-		return "", errors.New("application not initialized")
-	}
-	dlg := app.Dialog.OpenFile().SetTitle(title).CanChooseFiles(true).CanChooseDirectories(false).ShowHiddenFiles(true)
-	if dir != "" {
-		dlg.SetDirectory(expandHome(dir))
-	}
-	return dlg.PromptForSingleSelection()
 }
 
 // CloseAll closes every open connection pool (app shutdown).

@@ -18,6 +18,7 @@ import (
 	"scarp/internal/httpclient"
 	"scarp/internal/lifecycle"
 	"scarp/internal/lsp"
+	"scarp/internal/pathpick"
 	"scarp/internal/preview"
 	"scarp/internal/profiler"
 	"scarp/internal/remote"
@@ -99,6 +100,7 @@ func main() {
 	httpClientService := httpclient.NewService()
 	lifecycleService := lifecycle.NewService(termService)
 	databaseService := database.NewService()
+	pathPickService := pathpick.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -149,6 +151,7 @@ func main() {
 			application.NewService(httpClientService),
 			application.NewService(lifecycleService),
 			application.NewService(databaseService),
+			application.NewService(pathPickService),
 		},
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {

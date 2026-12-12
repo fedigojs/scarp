@@ -105,14 +105,6 @@ export function ParseConnectionURL(raw: string): $CancellablePromise<$models.Par
 }
 
 /**
- * PickFile shows the native file picker for certificate and key fields. dir is where it
- * starts ("" = home; "~/.ssh" works).
- */
-export function PickFile(title: string, dir: string): $CancellablePromise<string> {
-    return $Call.ByID(2090264762, title, dir);
-}
-
-/**
  * ReviewStatement explains why a statement is destructive, or returns "" when it is not.
  * The console asks for confirmation before running such statements on connections that
  * have "Confirm destructive statements" on.
