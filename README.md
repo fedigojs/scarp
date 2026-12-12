@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A fast, lightweight native code editor &amp; IDE built with Go, Wails v3, and Svelte 5.</strong><br/>
-  First-class Git &amp; 3-Way Merge, Remote SSH projects, Docker Services, Split Terminals, and an isolated built-in LSP manager — in ~150 MB of RAM.
+  First-class Git &amp; 3-Way Merge, GitHub Pull Requests, Database Tool, HTTP Client, Debugger &amp; Profiler, Remote SSH projects, Docker Services, Pro Split Terminals, and an isolated built-in LSP manager — without bundled Chromium or a JVM.
 </p>
 
 <p align="center">
@@ -17,74 +17,90 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-3574F0?style=flat-square" />
 </p>
 
+<p align="center">
+  <a href="docs/FEATURES.md"><strong>Complete Feature Guide</strong></a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#keyboard-shortcuts-macos">Shortcuts</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#building-from-source">Build from Source</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
 ---
 
 ## Why Scarp?
 
-Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Git tooling (Interactive Rebase, 3-Way Merge, Commit trees, Local History) at the cost of high memory usage and slow startup, while browser-runtime editors consume gigabytes of RAM and ship minimal Git UIs.
+Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Git, Database, HTTP, and debugging tools at the cost of high memory usage and slow startup, while browser-runtime editors consume gigabytes of RAM and ship minimal built-in tooling.
 
-**Scarp** combines a native Go backend with a thin Svelte 5 + CodeMirror 6 frontend inside the OS WebView (no bundled Chromium, no JVM):
+**Scarp** pairs a native Go backend with a thin Svelte 5 + CodeMirror 6 frontend inside the OS WebView (no bundled Chromium, no JVM):
 
-- **~150 MB RAM footprint** across multiple open projects, with a live built-in **Memory & Storage Diagnostics** screen.
-- **Focused modern dark & light ergonomics**, familiar keyboard shortcuts, multi-project tabs, and zero-telemetry local-first design.
-- **Built for daily backend, frontend, and DevOps work** — local repos, Remote SSH servers, and Docker Compose stacks side by side.
+- **Lightweight native architecture** across multiple open projects, backed by a Go soft memory limit (`GOMEMLIMIT`), compact idle-evicting symbol indexes, and live **Memory & Storage Diagnostics** with history charts and actionable hints.
+- **Complete daily workflow out of the box** — Git Log + 3-Way Merge, GitHub Pull Requests, PostgreSQL/MySQL/SQLite Database Tool, `.http` / `.rest` HTTP Client, Go/Python/TypeScript Debugger & Profiler, Remote SSH, Docker Services, and Run Configurations.
+- **Security-first & local-first** — Workspace Trust (Restricted Mode for untrusted repos), zero telemetry, atomic config writes, isolated secrets storage (`0600`), and verified in-app auto-updates.
+
+> Looking for full usage guides, config formats (`.scarp/run.json`, `http-client.env.json`, `.editorconfig`), and detailed workflows? Read the **[Complete Feature Guide](docs/FEATURES.md)**.
 
 ---
 
 ## Features
 
 ### First-Class Git & Version Control
-- **3-Pane Git Log (`⌘9`)** — Branch rail (Local, Remote, Tags) with ahead/behind/merged badges, commit graph with `HEAD` indicator and unpushed commit tint, changed files tree, and side-by-side commit diffs. Filter by branch, author, date, path, hash, regex, or case sensitivity.
-- **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers):
-  - Smooth interactive **SVG Bezier connector ribbons** between Left↔Result and Result↔Right.
-  - Gutter action arrows (**`»`**, **`«`**, **`×`**, plus **`+»`** / **`«+`** to append both sides in either order).
-  - **`«» Apply Non-Conflicting`** magic button to apply all blue/green changes in one click, leaving only true red conflicts.
-  - Full live editing + `Undo`/`Redo` in the center Result pane, synchronized scrolling, and conflict file switcher.
-- **Interactive Rebase** — 2-pane modal (*Interactively Rebase from Here*) supporting `pick`, `reword`, `squash`, `fixup`, `drop`, multi-squash, and commit reordering.
-- **Conflict Safety Gate & Mid-Resolution Abort** — Nothing is committed or finalized until conflicts are resolved; one-click **Abort & Rollback** safely restores the repo during rebase, merge, cherry-pick, or revert and reloads open editor tabs.
-- **Commit & Push Flow (`⌘K`, `⇧⌘K`)** — Directory-grouped Commit tree with Unversioned Files, partial hunk staging, Stash preview & apply, Git Console log, and a 2-pane Push Commits dialog with tag push and Force Push.
-- **Inline Git Blame (Annotate) & Gutter Hunks** — Click any gutter change bar to preview and revert individual hunks; click blame annotations to jump directly to the commit in Git Log.
-- **Local History** — Automatic local file snapshots on save with diff inspection and one-click rollback, independent of Git.
+- **3-Pane Git Log (`⌘9`)** — Prefix-grouped **Branch Tree** (`Tree / Flat` toggle for `origin/...`, `feat/...`, etc.), segmented high-contrast branch graph colors (`HEAD` bullseye, unpushed teal, pushed indigo, incoming sky blue, distinct side-branch colors, chronological `--date-order`, and current-branch row tint), green outgoing (`↗N`) / blue incoming (`↙N`) / diverged (`↗N ↙M`) tracking badges, live **GitHub Actions CI status column** (`✓` / `!` / `●`), changed files tree, and real Editor Diff Tabs (`⇄ file`).
+- **Multi-Commit & Branch Power Tools** — `⌘Click` / `⇧Click` multi-select commits for combined file diffs, batch **Cherry-Pick**, **Squash**, and **Drop**; **Compare Branches** modal (`Only in Target`, `Only in Current`, `Changed Files` + `⇄ Swap`); **Checkout / Revert File** from any commit; **Delete Remote Branch** & **Fetch & Prune**; full **Tags** context menu (checkout, branch from tag, push, delete local/remote/both); **Git Reflog** recovery modal; **Manage Remotes**; and **Copy Commit / Branch / Open on Web / Create PR**.
+- **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers), smooth **SVG Bezier connector ribbons**, gutter arrows (`»`, `«`, `×`, `+»`, `«+`), one-click **`«» Apply Non-Conflicting`**, live editing + undo/redo, and conflict file switcher.
+- **Interactive Rebase & Conflict Safety Gate** — 2-pane *Interactively Rebase from Here* modal (`pick`, `reword`, `squash`, `fixup`, `drop`, multi-squash, drag/reorder) with mid-resolution **Abort & Rollback** guard across rebase, merge, cherry-pick, and revert.
+- **Commit, Push, Stash & Patch (`⌘K`, `⇧⌘K`)** — Directory-grouped Commit tree with Unversioned Files, partial hunk staging, **Stash Changes** modal (`-u` untracked, `--keep-index`, stash single/selected files), **Create & Apply Patch** (`.patch` export, file upload, dry-run `--check`, apply), **Git Console** with full ANSI color rendering, and 2-pane **Push Commits** dialog (with Push Tags and Force Push).
+- **Inline Git Blame, Gutter Hunks & Local History** — Clickable gutter bars to preview/revert individual hunks, clickable blame annotations to jump into Git Log, and independent **Local History** snapshots on save with named labels and diff rollback.
 
-### Code Editor & Navigation
-- **CodeMirror 6 Editor** — Syntax highlighting for Go, Python, TypeScript/JS, JSX/TSX, Svelte, Rust, HTML, CSS, JSON, YAML, SQL, Markdown, plus DevOps & config files (**Shell**, **Dockerfile**, **TOML**, **Nginx**, **`.env`/INI**, **Makefile**, **XML/SVG/plist**, **Diff/Patch**).
-- **Ergonomic Code Editing** — Vertical **Indent Guides**, `Alt+Click` multicursor, `⌘D` duplicate line, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌘R` Find & Replace, `⌃G` select next occurrence, `⇧⌘U` toggle case, smart `⌘/` comments, and a full editor right-click context menu.
-- **Code Formatting (`⌥⌘L`)** — Built-in JSON formatter plus automatic detection of `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt` (project-local, Scarp-managed, or system).
-- **Fast Code Intelligence & Quick Fixes (`⌥↵`)** — Parallel in-memory workspace symbol indexer for instant **`⌘Click` / `⌘B` Go-to-Declaration** (import- and re-export-aware for Python, TypeScript, and Go), **Quick Fix & Auto-Import (`⌥↵`)** (LSP Code Actions + instant index-based auto-imports), **Find Usages (`⇧F12`)**, **File Structure (`⌘F12`)**, **Navigate Back/Forward (`⌘[` / `⌘]`)**, and **Search Everywhere (`Double ⇧`)**.
-- **Smart Refactoring** — **Rename Symbol (`⇧F6`)**, **Extract Function / Method (`⌥⌘M`)** with automatic parameter & return-value inference, **Extract Variable (`⌥⌘V`)**, and **Move Symbol to File (`F6`)** with automatic import insertion.
-- **Built-in Test Runner** — Inline green **`▶`** run/debug gutter buttons next to every `pytest`, `go test`, and `vitest`/`jest` test, plus a dedicated **Tests** bottom panel with live pass/fail tree, durations, filtering, and failure tracebacks.
-- **Visual Debugger (Go, Python, TypeScript/JS)** — Click the editor gutter to set red breakpoints, step through **Go** (`dlv` via DAP), **Python** (`debugpy` via DAP), and **TypeScript/JavaScript** (native Node.js V8 Inspector CDP with `--experimental-strip-types` — zero extra adapter install!) apps & tests (`F8` Step Over, `F7` Step Into, `⇧F8` Step Out, `F9` Continue), inspect Call Stack frames, expand Local Variables, and evaluate expressions live in the **Debug** panel.
-- **Project-Wide Code Error Checker (Go, Python, TypeScript)** — One-click full-workspace error scan in the **Problems** panel (`▶ Check Project Errors`, or targeted `Go` / `Py` / `TS` checks) running `go vet ./...`, Python `ruff` / `pyright` / stdlib `ast.parse`, and TypeScript `tsc --noEmit`, feeding diagnostics directly into the **Problems** list and inline editor squiggles.
-- **Built-in CPU & Memory Profiler (Go, Python, TypeScript/JS)** — Profile the active file or test right from the **Profiler** bottom panel or editor context menu using Go `pprof` (`-cpuprofile` / `-memprofile`), Python stdlib `cProfile` & `tracemalloc`, and Node.js V8 `--cpu-prof` & `--heap-prof`, complete with Self/Total heat bars, `My Code` filtering, sorting, and one-click `file:line` jump to hotspots.
-- **Rich Diagrams, Markdown & Media Preview** — Integrated **`Code | Split | Preview`** live view for **PlantUML** (`.puml`, `.plantuml`, `.iuml` via local `plantuml`+Graphviz with native Dark/Light mode, Pan/Zoom, and SVG/PNG export + automatic server fallback), **Mermaid** (`.mmd`, `.mermaid`), **Markdown** (`.md` with full GFM, relative images, clickable workspace links, and embedded live PlantUML/Mermaid code blocks), **SVG**, plus a native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with Pan/Zoom & transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
-- **Split Editor (`⌘\`) & Multi-Row File Tabs** — Live content sync when the same file is open in both panes; optional multi-row tab bar so open files never disappear off-screen.
-- **Global Search & Replace (`⇧⌘F`)** — Regex, case-sensitive, and glob-filtered search/replace across local and remote projects.
-- **Automatic Background Autosave** — Silent background save on native app focus-loss/minimize, tab/project switch, before Git operations, and on typing idle (all configurable in Settings).
-- **Interactive StatusBar** — Clickable Git branch, Problems counter, LSP status, `Ln/Col` (`Go to Line`), Indentation cycler (`Spaces: 2/4`, `Tabs: 4`), `Wrap` toggle, background task progress bar, and live RAM meter.
+### GitHub Pull Requests Panel
+- Dedicated **Pull Requests** tool window for GitHub repositories (`origin` remote), supporting `GITHUB_TOKEN`, `GH_TOKEN`, `gh` CLI auth, or a Scarp-stored token (`0600`).
+- Filter PRs (**Open**, **Mine**, **Review Requested**, **Closed**), inspect full Markdown descriptions, live CI check runs, reviews, conversation & inline comments, and per-file unified diff patches.
+- **Checkout PR locally** (including fork PRs), post comments, **Create Pull Request** (including Draft PRs) directly from your current branch, and **Merge PR** (`squash`, `merge`, or `rebase`).
 
-### Built-in Languages & Tools Manager
-- Manage language servers and formatters directly from **`Settings → Languages & Tools`** (or click `LSP: ...` in the StatusBar):
-  - **LSP:** Python (`pyright`), Go (`gopls`), TypeScript/JS (`typescript-language-server`), Svelte (`svelteserver`), Rust (`rust-analyzer`).
-  - **Formatters (`⌥⌘L`):** Python (`ruff`), Prettier (`prettier`), Go Imports (`goimports`).
-  - **Visual Debuggers:** Go (`dlv` / Delve), Python (`debugpy`), TypeScript/JavaScript (built-in Node.js V8 Inspector).
-- Installs into Scarp's isolated directory (`~/Library/Application Support/scarp/tools/`) without modifying global system binaries, automatically activates on open tabs, and falls back to workspace symbol + current-file completion when no LSP is running.
+### Built-in Database Tool (PostgreSQL, MySQL/MariaDB, SQLite)
+- Saved connections per user with passwords isolated in `db-secrets.json` (`0600`, never sent back to the WebView), **Test Connection**, SSL/TLS mode configuration, and **Read-Only** safety mode.
+- **Schema Browser** listing schemas, tables, views, columns, data types, nullability, and primary keys.
+- **CodeMirror 6 SQL Console** with dialect-aware syntax highlighting & schema-powered table/column autocomplete (`⌘↵` run current statement, `⇧⌘↵` run all), query cancellation, row limits, live result filtering, and **CSV / JSON export**.
 
-### Multi-Project Tabs & Remote SSH Development
-- **Multi-Project Tabs** — Open multiple local and remote repositories in equal-width project tabs with isolated open files, Git state, search state, and terminals.
-- **Remote SSH Config & Full Remote Projects** — Manage `~/.ssh/config` visually or edit it raw; connect using detached OpenSSH `ControlMaster` connection multiplexing (zero remote agent installation required!).
-- Open any remote folder as a **full project tab** with remote file tree, folder picker with remembered directories, Quick Open (`⌘P`), remote search (`⇧⌘F`), remote Git status/diff/commit/push/pull, and an SSH terminal pre-opened in the project directory.
+### Built-in HTTP Client (`.http` / `.rest`)
+- Edit and execute requests directly inside `.http` and `.rest` files via inline gutter **`▶`** buttons or **`⌘↵`**, with custom syntax highlighting and a live side-by-side **HTTP Client** response panel.
+- Full support for file variables (`@var = value`), environment files (`http-client.env.json`, `http-client.private.env.json`, `$shared`), `.env` integration, request body file inclusion, and dynamic variables (`{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$processEnv}}`, `{{$dotenv}}`).
+- Inspect formatted/raw response body, status & timing, redirect chain, headers, sent request details, **Copy as cURL**, and cancel in-flight requests.
 
-### Split Terminal & Docker Services
-- **Per-Project Split Terminal (`⌘\``)** — Integrated `xterm.js` PTY shells isolated per open project (background project shells stay alive when switching projects and terminate cleanly on project close), with recursive **Split Right** & **Split Down**, draggable resizers, SSH shells, and Docker `exec` shells.
-- **2-Column Docker Services Panel** — Automatically synced to your local Docker daemon or active Remote SSH server:
-  - Left column: Compose-grouped container tree (start/restart/stop per stack or container) + Images & Volumes sections.
-  - Right column: live streaming container logs (with filter & pause), Properties & Ports, Mounts, searchable Env inspector, `>_ Exec` terminal, and full Images/Volumes tables.
+### Code Editor, Refactoring & Code Intelligence
+- **CodeMirror 6 Editor** — Syntax highlighting for Go, Python, TypeScript/JS, JSX/TSX, Svelte, Rust, SQL, HTTP, HTML, CSS, JSON, YAML, Markdown, plus DevOps & config files (**Shell**, **Dockerfile**, **TOML**, **Nginx**, **`.env`/INI**, **Makefile**, **XML/SVG/plist**, **Diff/Patch**).
+- **Ergonomic Editing & `.editorconfig`** — Automatic `.editorconfig` indentation/EOL/trimming rules, vertical **Indent Guides**, `⌥Click` multicursor, `⌘D` duplicate line, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌘R` Find & Replace, `⌃G` select next occurrence, `⇧⌘U` toggle case, smart `⌘/` comments, Split Editor (`⌘\`) with live sync, optional **Multi-Row File Tabs**, and automatic background **Autosave** on focus loss, minimize, tab switch, before Git, and idle.
+- **Fast Code Intelligence & Refactoring** — Compact parallel workspace symbol indexer (with automatic idle index eviction) powering instant **`⌘Click` / `⌘B` Go-to-Declaration**, **Quick Fix & Auto-Import (`⌥↵`)**, **Find Usages (`⇧F12`)**, **File Structure (`⌘F12`)**, **Navigate Back/Forward (`⌘[` / `⌘]`)**, **Search Everywhere (`Double ⇧`)**, **Rename Symbol (`⇧F6`)**, **Extract Function (`⌥⌘M`)**, **Extract Variable (`⌥⌘V`)**, and **Move Symbol to File (`F6`)**.
+- **Code Formatting (`⌥⌘L`) & TODO Scanner** — Built-in JSON formatter plus `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt`; project-wide **TODO Panel** scanning `TODO`, `FIXME`, `HACK`, `XXX`, `BUG`, and `NOTE` across local and remote workspaces with tag filters and jump-to-line.
 
-### Memory & Storage Diagnostics
-- Live clickable RAM indicator in the bottom-right StatusBar opens **`Settings → Memory & Storage`**:
-  - Real-time process-tree RSS breakdown (Main process, WebView, LSP servers, Terminals, Go heap & goroutines).
-  - Per-project breakdown: LSP RAM, Symbol Index RAM (`Drop Index`), Editor Buffers, and Local History disk usage.
-  - On-disk storage inspection & cleanup for Local History, Managed Language Tools, App Settings, and WebKit Cache, plus manual `Run GC`.
+### Visual Debugger, Test Runner, Error Checker & Profiler
+- **Visual Debugger (Go, Python, TypeScript/JS)** — Click/hover the slim editor gutter to set breakpoints, debug **Go** (`dlv` via DAP), **Python** (`debugpy` via DAP), and **TypeScript/JavaScript** (native Node.js V8 Inspector CDP with `--experimental-strip-types`), step (`F8` / `F7` / `⇧F8` / `F9`), inspect Call Stack & Local Variables, and evaluate expressions live.
+- **Built-in Test Runner** — Inline green **`▶`** run/debug gutter buttons next to `pytest`, `go test`, and `vitest`/`jest` tests with a live pass/fail **Tests** tree, durations, filters, and failure tracebacks.
+- **Project-Wide Error Checker** — One-click workspace diagnostics in **Problems** (`go vet ./...`, Python `ruff`/`pyright`/`ast.parse`, TypeScript `tsc --noEmit`) with inline editor squiggles.
+- **Built-in CPU & Memory Profiler** — Profile files or tests via Go `pprof`, Python `cProfile` & `tracemalloc`, and Node.js V8 `--cpu-prof` / `--heap-prof` with Self/Total heat bars, `My Code` filtering, and one-click `file:line` jump.
+
+### Run Configurations, Pro Split Terminal & Process Lifecycle
+- **Run Configurations** — Define named launch commands in `<project>/.scarp/run.json` (committable by your team) with working directory, custom environment variables, and `.env` file loading.
+- **Pro Per-Project Split Terminal (`⌘\``)** — Isolated `xterm.js` PTY shells per project with recursive **Split Right** / **Split Down**, login-shell `PATH` loading at startup, batched high-throughput PTY output, clickable **`file:line`** error links, and **Smart Output Highlighting** (automatically colors plain log levels, timestamps, URLs, `[process]` prefixes, `key=value` pairs, and `PASS/FAIL` markers without touching ANSI-colored tools or full-screen apps like `vim`/`htop`).
+- **Clean Project Process Lifecycle** — Tracks child processes spawned inside each project's terminals and gracefully stops (or prompts via **Stop Processes** dialog) when closing a project tab or quitting Scarp.
+
+### Rich Diagrams, Markdown & Media Preview
+- Integrated **`Code | Split | Preview`** live view with Fullscreen (`⤢` / `Esc`), smooth GPU-composited Pan/Zoom, hue-preserving Dark/Light mode, and SVG/PNG export for:
+  - **PlantUML** (`.puml`, `.plantuml`, `.iuml` via local `plantuml` + Graphviz with automatic server fallback) and **Graphviz** (`@startdot`, `.dot`, `.gv` via local `dot` + Kroki fallback)
+  - **Mermaid** (`.mmd`, `.mermaid`)
+  - **Markdown** (`.md` with GFM, sanitized HTML/SVG, relative images, clickable workspace links, and live embedded PlantUML/Mermaid blocks)
+  - **SVG**, native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
+
+### Remote SSH, Docker Services & Isolated Tools Manager
+- **Multi-Project Tabs & Remote SSH** — Manage `~/.ssh/config`, connect via detached OpenSSH `ControlMaster` multiplexing (zero remote agent installed), and open remote folders as full project tabs (remote file tree, remembered folder picker, Quick Open, global search, remote Git, and remote SSH terminal).
+- **2-Column Docker Services Panel** — Synced automatically to local Docker or the active Remote SSH server: Compose-grouped container tree (start/restart/stop stack or container), live streaming logs, Properties & Ports, Mounts, searchable Env inspector, `>_ Exec` terminal, and Images/Volumes tables.
+- **Built-in Languages & Tools Manager** — Install and manage LSP servers (`pyright`, `gopls`, `typescript-language-server`, `svelteserver`, `rust-analyzer`), formatters (`ruff`, `prettier`, `goimports`), and debuggers (`dlv`, `debugpy`) inside Scarp's isolated tools directory without touching global system binaries.
+
+### Themes, Flexible Layout, Security & Diagnostics
+- **Theme Engine & Appearance** — **Dark / Light / System** modes with **16 built-in WCAG AA verified theme presets** (Default Dark/Light, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro / One Light, Tokyo Night / Day, Solarized Dark/Light, Vesper), custom background/foreground/accent overrides, font settings, and UI scaling (`⌘+` / `⌘-` / `⌘0`).
+- **4-Stripe Tool Windows & Draggable Dialogs** — Drag-and-drop tool window buttons across four stripes (left top/bottom, right top/bottom) so left and right panes can be open simultaneously; unified dialog styling with title-bar dragging.
+- **Workspace Trust & Security Hardening** — Newly opened folders start in **Restricted Mode** (blocking automatic execution of project-local binaries like `node_modules/.bin` or `.venv/bin`) until explicitly trusted (with parent-directory trust inheritance); strict HTML/SVG sanitization for previews and PR comments; atomic file writes; and HTTPS host/redirect/identity/SHA-256 verification on self-updates.
+- **Memory & Storage Diagnostics (`Settings → Memory & Storage`)** — Live clickable StatusBar RAM meter with total footprint breakdown (Go backend, WebKit helper processes, LSP servers, terminal shells — accurately excluding user programs running inside terminals), 15-minute memory history chart & peaks, Go heap breakdown (symbol indexes, live heap, stacks, runtime, free held), actionable memory-freeing hints (`Run GC`, `Drop Inactive Indexes`), disk storage cleanup, and opt-in `SCARP_PPROF=127.0.0.1:6060` runtime profiling.
 
 ---
 
@@ -123,7 +139,10 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | | Push Commits | `⇧⌘K` |
 | | Update Project (`Rebase` / `Merge`) | `⌘T` |
 | | Git Log | `⌘9` |
+| | Multi-Select Commits in Git Log | `⌘Click` / `⇧Click` |
 | | Next / Prev Conflict in 3-Way Merge | `F7` / `⇧F7` |
+| **Database & HTTP** | Run SQL Statement / Send HTTP Request | `⌘↵` |
+| | Run All SQL Statements in Console | `⇧⌘↵` |
 | **Debugging** | Step Over / Step Into / Step Out | `F8` / `F7` / `⇧F8` |
 | | Resume / Stop Debugger | `F9` / `⌘F2` |
 | **Panels & App** | Project View | `⌘1` |
@@ -138,24 +157,42 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 ```text
 scarp/
 ├── main.go                    # Wails v3 entrypoint, native menus, focus hooks & System Tray
+├── memtune.go                 # Go soft memory limit (GOMEMLIMIT) & opt-in loopback pprof server
 ├── internal/
-│   ├── workspace/             # Multi-workspace manager, file I/O, fsnotify watcher, search, settings & formatter
-│   ├── git/                   # Git status, log, branches, rebase, 3-way conflict stages, diff, blame & push
-│   ├── lsp/                   # JSON-RPC LSP client + parallel in-memory workspace symbol indexer
-│   ├── tools/                 # Isolated Languages & Tools manager (LSPs & formatters + macOS PATH discovery)
+│   ├── workspace/             # Multi-workspace manager, file I/O, fsnotify, search, .editorconfig, settings & formatters
+│   ├── git/                   # Git status, log, segmented graph, rebase, 3-way merge, reflog, remotes, CI & GitHub PRs
+│   ├── database/              # PostgreSQL, MySQL/MariaDB & SQLite connection pools, schema browser & SQL runner
+│   ├── httpclient/            # .http/.rest parser, env & dynamic variable resolver, HTTP executor
+│   ├── lsp/                   # JSON-RPC LSP client, project error checker, code actions, refactor & compact symbol index
+│   ├── debug/                 # Visual DAP (Go dlv, Python debugpy) & Node.js V8 CDP debugger
+│   ├── testrunner/            # pytest, go test & vitest/jest discovery and runner
+│   ├── profiler/              # CPU & memory profiler (Go pprof, Python cProfile/tracemalloc, Node V8)
+│   ├── preview/               # PlantUML, Graphviz dot, Mermaid, Markdown & local media server
+│   ├── runconfig/             # Project Run Configurations (.scarp/run.json) & .env loader
 │   ├── remote/                # ~/.ssh/config parser, ControlMaster pool, remote FS/Git & Local/Remote Docker
-│   ├── terminal/              # Cross-platform PTY sessions (local shell, SSH, Docker exec)
+│   ├── terminal/              # Cross-platform PTY sessions (local shell, SSH, Docker exec) & process tree tracking
+│   ├── lifecycle/             # Per-project background process stop & shutdown coordinator
+│   ├── trust/                 # Workspace Trust (Restricted Mode) persistence & path inheritance
 │   ├── history/               # Local History snapshot store
-│   └── diag/                  # Real-time process-tree RSS & disk storage diagnostics
+│   ├── tools/                 # Isolated Languages & Tools manager (LSPs, formatters & debuggers)
+│   ├── diag/                  # Real-time footprint (app + WebKit + LSP + terminals), history chart, heap & storage diagnostics
+│   ├── updater/               # GitHub Releases auto-updater with rate-limit fallback, SHA-256 & identity verification
+│   ├── shellenv/              # Login-shell PATH & environment loader at startup
+│   └── fsutil/                # Atomic file write helpers
 ├── frontend/
 │   ├── src/
-│   │   ├── App.svelte         # Main IDE layout, global keybindings & modal orchestration
+│   │   ├── App.svelte         # Main IDE layout, 4-stripe tool windows, keybindings & modal orchestration
 │   │   └── lib/
-│   │       ├── state/         # Svelte 5 runes IDE store (per-project isolated sessions)
-│   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, 3-way diff & Merge window
-│   │       └── components/    # Git Log, Commit, Rebase, Push, Terminal splits, Docker, Remote SSH, Settings
+│   │       ├── state/         # Svelte 5 runes IDE store (per-project isolated sessions & tool layout)
+│   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, HTTP Client, 3-Way Merge & Previews
+│   │       ├── database/      # SQL statement splitter & CSV/JSON exporters
+│   │       ├── terminal/      # ANSI renderer, clickable file:line links & smart log highlighter
+│   │       ├── theme/         # 16 WCAG AA verified light/dark presets & color mixing engine
+│   │       ├── security/      # HTML/SVG & URL sanitization
+│   │       ├── ui/            # Unified draggable Dialog primitive
+│   │       └── components/    # Git Log, PRs, Database, Commit, Rebase, Reflog, Remotes, Docker, SSH, Debug, Profiler, TODO & Settings
 │   └── bindings/              # Auto-generated Wails v3 TypeScript bindings
-└── build/                     # macOS / Linux / Windows packaging, app icon & tray icon
+└── build/                     # macOS / Linux / Windows packaging, DMG assets, app icon & tray icon
 ```
 
 ---
@@ -174,7 +211,7 @@ scarp/
    xattr -cr /Applications/Scarp.app
    ```
 5. Open **Scarp** from `/Applications` or Spotlight (`⌘Space → Scarp`).
-   - All **future updates** arrive automatically inside Scarp via one-click **`Update & Restart`** (with SHA-256 verification and automatic quarantine cleanup).
+   - All **future updates** arrive automatically inside Scarp via one-click **`Update & Restart`** (with HTTPS host validation, SHA-256 checksum verification, bundle identity verification, and automatic quarantine cleanup).
 6. *(Optional)* Add the `scarp` CLI command to open any project from your terminal (`scarp .`):
    ```bash
    mkdir -p ~/.local/bin
@@ -258,38 +295,41 @@ task build      # Build native binary for current OS
 task package    # Create platform package
 ```
 
-### Run Tests & Type Checks
+### Run Tests, Linters & Type Checks
 
 ```bash
 go vet ./...
 go test -race -count=1 ./internal/...
+golangci-lint run ./...
 npm --prefix frontend run check
+npm --prefix frontend run lint
+npm --prefix frontend run format:check
 ```
 
-### Publishing a Release (Auto-Update & `.dmg` Installers)
+### Publishing a Release (Auto-Update, macOS `.dmg` & Linux Packages)
 
-Installed copies of Scarp automatically check GitHub Releases for newer versions and offer one-click **Update & Restart** (with SHA-256 checksum verification):
+Installed copies of Scarp automatically check GitHub Releases for newer versions (with a rate-limit-free fallback if the GitHub REST API returns HTTP 403/429) and offer one-click **Update & Restart**:
 
 ```bash
-task release V=1.0.1    # or: task release:patch / task release:minor
+task release V=1.0.7    # or: task release:patch / task release:minor
 ```
 
-This runs all tests, bumps `VERSION` and `Info.plist`, tags `v1.0.1`, and pushes to GitHub where `.github/workflows/release.yml` automatically builds:
-- `Scarp-darwin-arm64.dmg` & `Scarp-darwin-amd64.dmg` (styled drag-to-Applications macOS installers)
-- `Scarp-darwin-arm64.zip` & `Scarp-darwin-amd64.zip` (in-app auto-updater archives)
-- `checksums.txt` (SHA-256 checksums for every artifact)
+This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.0.7`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), and `checksums.txt`.
 
 ---
 
 ## Data & Privacy
 
-Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts. On macOS, all application state is stored under:
+Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts. On macOS, application state lives under `~/Library/Application Support/scarp/` (on Linux: `~/.config/scarp/`):
 
 | Data | Location |
 | --- | --- |
-| Settings, open projects & remote folders | `~/Library/Application Support/scarp/` |
-| Local History snapshots | `~/Library/Application Support/scarp/local-history/` |
-| Managed LSP servers & formatters | `~/Library/Application Support/scarp/tools/` |
+| Settings, open projects & remote folders | `<ConfigDir>/scarp/` |
+| Trusted workspace roots | `<ConfigDir>/scarp/trusted-projects.json` (`0600`) |
+| Database connections & isolated secrets | `<ConfigDir>/scarp/db-connections.json` & `db-secrets.json` (`0600`) |
+| Project Run Configurations | `<project>/.scarp/run.json` |
+| Local History snapshots | `<ConfigDir>/scarp/local-history/` |
+| Managed LSP servers, formatters & debuggers | `<ConfigDir>/scarp/tools/` |
 | SSH ControlMaster sockets (temporary) | `$TMPDIR/scarp-ssh-ctl/` |
 
 Every cache can be inspected and cleared directly inside **`Settings → Memory & Storage`**.
@@ -298,7 +338,7 @@ Every cache can be inspected and cleared directly inside **`Settings → Memory 
 
 ## Contributing
 
-Contributions, bug reports, and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and how to regenerate Wails bindings.
+Contributions, bug reports, and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, Wails binding regeneration, linters, formatters, and Lefthook git hooks.
 
 ## License
 
