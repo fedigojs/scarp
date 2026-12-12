@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ide, type ProjectSession } from "../state/ide.svelte";
+  import { projectAvatar } from "../ui/projectAvatar";
 
   function tabTitle(project: ProjectSession): string {
     const activeFile = project.tabs.find((t) => t.id === project.activeTabId);
@@ -17,6 +18,7 @@
       {#each ide.projects as project, idx (project.info.root)}
         {@const active = project.info.root === ide.activeProjectRoot}
         {@const dirty = ide.hasDirtyTabs(project.info.root)}
+        {@const av = projectAvatar(project.info.name)}
         {@const prevActive = idx > 0 && ide.projects[idx - 1]?.info.root === ide.activeProjectRoot}
         {#if idx > 0 && !active && !prevActive}
           <span class="tab-sep" aria-hidden="true"></span>
@@ -56,6 +58,9 @@
           </button>
 
           <span class="tab-center">
+            <span class="avatar" style:background={av.bg} style:color={av.fg} aria-hidden="true">
+              {av.initials}
+            </span>
             {#if project.remoteHost}
               <span
                 class="ssh-badge"
@@ -145,11 +150,52 @@
     color: var(--text-primary);
   }
 
+  /* The open project must stand out at a glance: raised background, bright
+     bold title, full-color badge and an accent bar along the bottom edge.
+     Inactive tabs are muted. Only theme variables, so every theme follows. */
+  .project-tab {
+    position: relative;
+    color: var(--text-muted);
+  }
+
   .project-tab.active {
-    background: var(--bg-hover);
+    background: var(--bg-active);
     border-color: var(--border-strong);
-    color: var(--blue);
-    box-shadow: 0 1px 2px var(--shadow-color);
+    color: var(--text-primary);
+    box-shadow: 0 1px 3px var(--shadow-color);
+  }
+
+  .project-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent-fill, var(--accent));
+  }
+
+  .project-tab.active .title {
+    font-weight: 600;
+  }
+
+  .avatar {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .project-tab:not(.active) .avatar {
+    filter: grayscale(0.7);
+    opacity: 0.55;
   }
 
   .tab-center {
