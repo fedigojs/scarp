@@ -27,6 +27,7 @@
         <div
           class="project-tab"
           class:active
+          style:--pc={av.fg}
           role="tab"
           aria-selected={active}
           tabindex="0"
@@ -150,30 +151,17 @@
     color: var(--text-primary);
   }
 
-  /* The open project must stand out at a glance: raised background, bright
-     bold title, full-color badge and an accent bar along the bottom edge.
-     Inactive tabs are muted. Only theme variables, so every theme follows. */
+  /* The open project stands out in its own color (the badge color): a tinted
+     fill, a colored border and a colored bold title. Inactive tabs are muted.
+     The title mixes in the theme's text color so it stays readable in light themes. */
   .project-tab {
-    position: relative;
     color: var(--text-muted);
   }
 
   .project-tab.active {
-    background: var(--bg-active);
-    border-color: var(--border-strong);
-    color: var(--text-primary);
-    box-shadow: 0 1px 3px var(--shadow-color);
-  }
-
-  .project-tab.active::after {
-    content: "";
-    position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: -1px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--accent-fill, var(--accent));
+    background: color-mix(in srgb, var(--pc) 16%, transparent);
+    border-color: color-mix(in srgb, var(--pc) 50%, transparent);
+    color: color-mix(in srgb, var(--pc) 55%, var(--text-primary));
   }
 
   .project-tab.active .title {
