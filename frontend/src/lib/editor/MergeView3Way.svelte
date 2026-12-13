@@ -20,6 +20,7 @@
   import { scarpTheme } from "./theme";
   import { getLanguageExtension } from "./languages";
   import { createScrollSync } from "./scrollSync";
+  import { conflictCounter, overviewMarks } from "./mergeOverview";
   import {
     buildThreeWayPlan,
     mergeSimpleConflict,
@@ -154,6 +155,52 @@
     ),
   );
   let totalUnresolved = $derived(unresolvedConflicts.length + unresolvedNonConflicts.length);
+
+  // Overview strip next to the Result: where every change is, and what is visible.
+  let overviewHunks = $derived(
+    hunks.map((h) => ({
+      id: h.id,
+      kind: h.region.kind,
+      cStart: h.cStart,
+      cEnd: h.cEnd,
+      resolved: isHunkResolved(h),
+    })),
+  );
+  let resultLineCount = $derived(resultText.split("\n").length);
+  let marks = $derived(overviewMarks(overviewHunks, resultLineCount));
+  let counter = $derived(conflictCounter(overviewHunks, activeHunkId));
+  let resultViewport = $state({ top: 0, height: 1 });
+
+  function updateResultViewport() {
+    const dom = resultView?.scrollDOM;
+    if (!dom || dom.scrollHeight <= 0) return;
+    resultViewport = {
+      top: dom.scrollTop / dom.scrollHeight,
+      height: Math.min(1, dom.clientHeight / dom.scrollHeight),
+    };
+  }
+
+  function onOverviewClick(e: MouseEvent) {
+    const dom = resultView?.scrollDOM;
+    if (!dom) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const frac = (e.clientY - rect.top) / Math.max(1, rect.height);
+    // A user-like scroll: the other panes follow it when Sync is on.
+    dom.scrollTop = frac * dom.scrollHeight - dom.clientHeight / 2;
+  }
+
+  let conflictIds = $derived(hunks.filter((h) => h.region.kind === "conflict").map((h) => h.id));
+
+  const markTitle = (m: (typeof marks)[number]) => {
+    const what =
+      m.kind === "conflict"
+        ? `Conflict ${conflictIds.indexOf(m.id) + 1} of ${conflictIds.length}`
+        : m.kind === "leftOnly"
+          ? "Change from left"
+          : "Change from right";
+    const lines = m.toLine > m.fromLine ? `lines ${m.fromLine}–${m.toLine}` : `line ${m.fromLine}`;
+    return `${what} · ${lines}${m.resolved ? " · resolved" : ""}`;
+  };
 
   let simpleConflicts = $derived(unresolvedConflicts.filter((h) => h.simpleMerge));
   let hasLeftMarkers = $derived(/^<<<<<<<(?: |$)/m.test(resultText));
@@ -554,6 +601,7 @@
     if (!oursView || !resultView || !theirsView) return;
     const hPx = leftGutterEl?.clientHeight || resultView.scrollDOM.clientHeight || 500;
     gutterHeight = hPx;
+    updateResultViewport();
 
     const nextLeft: ConnectorGeom[] = [];
     const nextRight: ConnectorGeom[] = [];
@@ -1037,10 +1085,17 @@
 
         <span class="tb-sep"></span>
 
-        {#if unresolvedConflicts.length > 0}
-          <span class="stat-pill red">
-            {unresolvedConflicts.length} conflict{unresolvedConflicts.length === 1 ? "" : "s"}
-          </span>
+        {#if counter.unresolved > 0}
+          <button
+            type="button"
+            class="stat-pill red pill-btn"
+            title="{counter.unresolved} unresolved of {counter.total} · click for the next one"
+            onclick={() => counter.nextId !== null && scrollToHunk(counter.nextId)}
+          >
+            {counter.label}
+          </button>
+        {:else if counter.total > 0 && totalUnresolved > 0}
+          <span class="stat-pill green">{counter.label}</span>
         {/if}
         {#if unresolvedNonConflicts.length > 0}
           <span class="stat-pill blue">
@@ -1160,6 +1215,7 @@
         <span class="ph-title">Result</span>
         <span class="ph-sub">Editable · final merged file</span>
       </div>
+      <div class="ph-ov" aria-hidden="true"></div>
       <div class="ph-gutter" aria-hidden="true">←</div>
       <div class="ph right-ph">
         <span class="ph-dot right"></span>
@@ -1243,6 +1299,30 @@
       </div>
 
       <div class="pane-host center-host" bind:this={resultHost}></div>
+
+      <!-- Overview of the whole Result: click a mark to jump to that change -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="overview" onclick={onOverviewClick}>
+        <div
+          class="ov-viewport"
+          style="top: {resultViewport.top * 100}%; height: {resultViewport.height * 100}%"
+        ></div>
+        {#each marks as m (m.id)}
+          <button
+            type="button"
+            class="ov-mark {m.kind}"
+            class:resolved={m.resolved}
+            class:active={m.id === activeHunkId}
+            style="top: {m.top * 100}%; height: max(4px, {m.height * 100}%)"
+            title={markTitle(m)}
+            aria-label={markTitle(m)}
+            onclick={(e) => {
+              e.stopPropagation();
+              scrollToHunk(m.id);
+            }}
+          ></button>
+        {/each}
+      </div>
 
       <!-- Center <-> Right Interactive SVG Connector Gutter -->
       <div class="svg-gutter right-gutter" bind:this={rightGutterEl}>
@@ -1618,6 +1698,69 @@
     color: var(--green);
   }
 
+  .pill-btn {
+    border: none;
+    cursor: pointer;
+  }
+
+  .pill-btn:hover {
+    filter: brightness(1.2);
+  }
+
+  /* Overview strip next to the Result */
+  .overview {
+    position: relative;
+    min-height: 0;
+    background: var(--bg-surface);
+    border-left: 1px solid var(--border-strong);
+    cursor: pointer;
+  }
+
+  .ov-viewport {
+    position: absolute;
+    left: 0;
+    right: 0;
+    background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+    pointer-events: none;
+  }
+
+  .ov-mark {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    padding: 0;
+    border: none;
+    border-radius: 1px;
+    cursor: pointer;
+  }
+
+  .ov-mark.conflict {
+    background: var(--red);
+  }
+
+  .ov-mark.leftOnly {
+    background: var(--accent);
+  }
+
+  .ov-mark.rightOnly {
+    background: var(--green);
+  }
+
+  .ov-mark.resolved {
+    background: var(--text-muted);
+    opacity: 0.35;
+  }
+
+  .ov-mark.active {
+    outline: 1px solid var(--text-bright);
+  }
+
+  .ov-mark:hover {
+    filter: brightness(1.3);
+  }
+
   .sync-chk {
     display: inline-flex;
     align-items: center;
@@ -1659,7 +1802,7 @@
   .pane-headers {
     height: 26px;
     display: grid;
-    grid-template-columns: 1fr 48px 1.15fr 48px 1fr;
+    grid-template-columns: 1fr 48px 1.15fr 12px 48px 1fr;
     background: var(--bg-elevated);
     border-bottom: 1px solid var(--border-strong);
     flex-shrink: 0;
@@ -1708,6 +1851,11 @@
     white-space: nowrap;
   }
 
+  .ph-ov {
+    background: var(--bg-surface);
+    border-left: 1px solid var(--border-strong);
+  }
+
   .ph-gutter {
     display: flex;
     align-items: center;
@@ -1724,7 +1872,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 48px 1.15fr 48px 1fr;
+    grid-template-columns: 1fr 48px 1.15fr 12px 48px 1fr;
     overflow: hidden;
     background: var(--bg-editor);
   }
