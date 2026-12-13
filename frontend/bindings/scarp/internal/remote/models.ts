@@ -89,6 +89,43 @@ export interface DockerVolume {
 }
 
 /**
+ * HelperStatus describes the live state of scarp-server on one SSH host.
+ */
+export interface HelperStatus {
+    "host": string;
+
+    /**
+     * not_installed | installing | running | outdated | failed | unsupported
+     */
+    "state": string;
+
+    /**
+     * ask | auto | never
+     */
+    "policy": string;
+    "platform": string;
+    "version": string;
+    "expectedVersion": string;
+    "installedVersion": string;
+    "progress": number;
+    "progressText": string;
+    "error": string;
+    "uptimeSeconds": number;
+    "memoryBytes": number;
+    "indexedFiles": number;
+    "trigramFiles": number;
+    "trigramDropped": boolean;
+    "watchedDirs": number;
+
+    /**
+     * inotify | polling | off
+     */
+    "watchMode": string;
+    "watchHint": string;
+    "activeLsps": number;
+}
+
+/**
  * HostConnectionInfo summarizes a live SSH connection probe.
  */
 export interface HostConnectionInfo {
@@ -111,6 +148,32 @@ export interface RemoteDirListing {
 }
 
 /**
+ * RemoteFSChangeEvent carries a debounced batch of live remote file changes for one workspace.
+ */
+export interface RemoteFSChangeEvent {
+    "host": string;
+    "root": string;
+    "watchMode": string;
+    "watchHint": string;
+    "events": RemoteFSChangeItem[] | null;
+}
+
+/**
+ * RemoteFSChangeItem is one remote filesystem change pushed from scarp-server.
+ */
+export interface RemoteFSChangeItem {
+    "path": string;
+    "sshPath": string;
+    "relPath": string;
+
+    /**
+     * created | changed | deleted | renamed
+     */
+    "kind": string;
+    "isDir": boolean;
+}
+
+/**
  * RemoteFileContent holds a file fetched from a remote SSH host.
  */
 export interface RemoteFileContent {
@@ -120,6 +183,8 @@ export interface RemoteFileContent {
     "content": string;
     "isBinary": boolean;
     "size": number;
+    "contentSha"?: string;
+    "warning"?: string;
 }
 
 /**
@@ -149,11 +214,16 @@ export interface RemoteProjectInfo {
 }
 
 /**
- * RemoteState persists remembered remote folders per SSH host and open remote project tabs.
+ * RemoteState persists remembered remote folders, per-host helper choices and open remote project tabs.
  */
 export interface RemoteState {
     "recentByHost": { [_ in string]?: string[] | null } | null;
     "openProjects": SavedRemoteProject[] | null;
+
+    /**
+     * "ask" | "auto" | "never"
+     */
+    "helperPolicyByHost": { [_ in string]?: string } | null;
 }
 
 /**

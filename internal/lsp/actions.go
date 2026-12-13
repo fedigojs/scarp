@@ -60,7 +60,7 @@ func (s *Service) GetCodeActions(
 		})
 		cancel()
 		if err == nil && len(raw) > 0 && string(raw) != "null" {
-			for _, act := range parseCodeActions(raw) {
+			for _, act := range parseCodeActions(workspaceRoot, raw) {
 				if len(act.Edits) == 0 {
 					continue
 				}
@@ -115,7 +115,7 @@ func (s *Service) ApplyCodeActionEdits(edits []FileTextEdit) ([]string, error) {
 	return modified, nil
 }
 
-func parseCodeActions(raw json.RawMessage) []CodeActionItem {
+func parseCodeActions(workspaceRoot string, raw json.RawMessage) []CodeActionItem {
 	type lspPos struct {
 		Line      int `json:"line"`
 		Character int `json:"character"`
@@ -157,7 +157,7 @@ func parseCodeActions(raw json.RawMessage) []CodeActionItem {
 		}
 		var edits []FileTextEdit
 		for uri, teList := range a.Edit.Changes {
-			fp := uriToPath(uri)
+			fp := uriToPathInWorkspace(workspaceRoot, uri)
 			for _, te := range teList {
 				edits = append(edits, FileTextEdit{
 					FilePath:  fp,
@@ -173,7 +173,7 @@ func parseCodeActions(raw json.RawMessage) []CodeActionItem {
 			if dc.TextDocument.URI == "" {
 				continue
 			}
-			fp := uriToPath(dc.TextDocument.URI)
+			fp := uriToPathInWorkspace(workspaceRoot, dc.TextDocument.URI)
 			for _, te := range dc.Edits {
 				edits = append(edits, FileTextEdit{
 					FilePath:  fp,

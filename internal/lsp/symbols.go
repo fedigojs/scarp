@@ -90,7 +90,7 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 			})
 			cancel()
 			if err == nil && len(raw) > 0 && string(raw) != "null" {
-				if def := parseDefinitionResponse(raw); def != nil && def.FilePath != "" {
+				if def := parseDefinitionResponse(workspaceRoot, raw); def != nil && def.FilePath != "" {
 					sameSpot := sameCleanPath(def.FilePath, filePath) && def.Line == line1
 					if !sameSpot {
 						rel := def.FilePath

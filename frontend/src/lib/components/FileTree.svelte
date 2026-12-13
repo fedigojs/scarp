@@ -6,6 +6,7 @@
   import GitCommitPanel from "./GitCommitPanel.svelte";
   import SearchPanel from "./SearchPanel.svelte";
   import RemoteSSHPanel from "./RemoteSSHPanel.svelte";
+  import RemoteHelperChip from "./RemoteHelperChip.svelte";
 
   interface Props {
     /** The tool window this side pane shows. */
@@ -44,6 +45,13 @@
       </span>
       {#if ide.workspace}
         <div class="tools">
+          {#if ide.activeProject?.remoteHost}
+            <RemoteHelperChip
+              host={ide.activeProject.remoteHost}
+              remoteRoot={ide.activeProject.remoteRoot || ""}
+              mode="chip"
+            />
+          {/if}
           {#if ide.activeProject?.remoteHost && ide.activeProject.remoteRoot}
             <button
               type="button"
@@ -151,6 +159,13 @@
         {/if}
       </div>
     {:else}
+      {#if ide.activeProject?.remoteHost}
+        <RemoteHelperChip
+          host={ide.activeProject.remoteHost}
+          remoteRoot={ide.activeProject.remoteRoot || ""}
+          mode="banner"
+        />
+      {/if}
       <div class="tree-scroll" role="tree">
         {#if showRootInlineCreate}
           <div class="root-inline">

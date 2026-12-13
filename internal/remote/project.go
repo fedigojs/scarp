@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"scarp/internal/remotehelper/protocol"
 	"scarp/internal/workspace"
 )
 
@@ -70,8 +71,30 @@ if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/n
 // QuickOpenRemoteFiles lists up to limit project files under remoteRoot on alias for Cmd+P / Double Shift.
 // Entry paths are returned in canonical "ssh://<alias><absPath>" form so ide.openFile opens them seamlessly.
 func (s *Service) QuickOpenRemoteFiles(alias string, remoteRoot string, limit int) ([]workspace.QuickOpenEntry, error) {
+	return s.QuickOpenRemoteFilesQuery(alias, remoteRoot, "", limit)
+}
+
+// QuickOpenRemoteFilesQuery performs fast server-side fuzzy Go to File via scarp-server when running,
+// falling back seamlessly to plain SSH listing when the helper is absent.
+func (s *Service) QuickOpenRemoteFilesQuery(alias string, remoteRoot string, query string, limit int) ([]workspace.QuickOpenEntry, error) {
 	if limit <= 0 || limit > 8000 {
 		limit = 3000
+	}
+	if cli, wsID := s.helperForWorkspace(alias, remoteRoot); cli != nil && wsID != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		res, err := cli.IndexFiles(ctx, wsID, query, limit)
+		cancel()
+		if err == nil && res != nil {
+			entries := make([]workspace.QuickOpenEntry, 0, len(res.Files))
+			for _, f := range res.Files {
+				entries = append(entries, workspace.QuickOpenEntry{
+					Name:    f.Name,
+					Path:    fmt.Sprintf("ssh://%s%s", alias, f.Path),
+					RelPath: f.RelPath,
+				})
+			}
+			return entries, nil
+		}
 	}
 	script := fmt.Sprintf(`
 cd -- %s 2>/dev/null || exit 1
@@ -123,6 +146,45 @@ func (s *Service) SearchRemoteInProject(
 	}
 	if maxResults <= 0 || maxResults > 1000 {
 		maxResults = 300
+	}
+
+	if cli, wsID := s.helperForWorkspace(alias, remoteRoot); cli != nil && wsID != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		res, err := cli.SearchText(ctx, protocol.SearchTextParams{
+			WorkspaceID:   wsID,
+			Query:         query,
+			Regex:         isRegex,
+			CaseSensitive: caseSensitive,
+			Include:       includeGlob,
+			MaxResults:    maxResults,
+		})
+		cancel()
+		if err == nil && res != nil {
+			out := &workspace.SearchResponse{
+				Files:        make([]workspace.SearchFileResult, 0, len(res.Files)),
+				TotalMatches: res.TotalMatches,
+				Truncated:    res.Truncated,
+			}
+			for _, f := range res.Files {
+				matches := make([]workspace.SearchMatch, 0, len(f.Matches))
+				for _, m := range f.Matches {
+					matches = append(matches, workspace.SearchMatch{
+						Line:       m.Line,
+						Col:        m.Col,
+						LineText:   m.LineText,
+						MatchStart: m.MatchStart,
+						MatchEnd:   m.MatchEnd,
+					})
+				}
+				out.Files = append(out.Files, workspace.SearchFileResult{
+					Path:    fmt.Sprintf("ssh://%s%s", alias, f.Path),
+					RelPath: f.RelPath,
+					Name:    f.Name,
+					Matches: matches,
+				})
+			}
+			return out, nil
+		}
 	}
 
 	var rgFlags []string

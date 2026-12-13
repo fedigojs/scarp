@@ -3,5 +3,6 @@ bin/
 .idea/
 frontend/dist/
 frontend/node_modules/
+internal/remotehelper/bundle/assets/
 .DS_Store
 *.app/

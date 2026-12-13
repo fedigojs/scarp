@@ -107,6 +107,31 @@ tasks:
     cmds:
       - wails3 generate bindings -clean=true -ts -i
 
+  helpers:build:
+    summary: Cross-compiles static Linux amd64/arm64 scarp-server helpers and generates bundled checksums
+    cmds:
+      - |
+        set -euo pipefail
+        VER="${VERSION:-$(cat VERSION 2>/dev/null | tr -d '[:space:]' || echo 'dev')}"
+        OUT_ASSETS="internal/remotehelper/bundle/assets"
+        OUT_BIN="bin/helpers"
+        mkdir -p "$OUT_ASSETS" "$OUT_BIN"
+        for ARCH in amd64 arm64; do
+          echo "==> Building scarp-server linux/$ARCH ($VER)..."
+          CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build \
+            -trimpath \
+            -buildvcs=false \
+            -ldflags="-w -s -X main.Version=${VER}" \
+            -o "$OUT_BIN/scarp-server-linux-$ARCH" \
+            ./cmd/scarp-server
+          gzip -n -9 -c "$OUT_BIN/scarp-server-linux-$ARCH" > "$OUT_ASSETS/scarp-server-linux-$ARCH.gz"
+        done
+        SHA_AMD64="$(shasum -a 256 "$OUT_BIN/scarp-server-linux-amd64" | awk '{print $1}')"
+        SHA_ARM64="$(shasum -a 256 "$OUT_BIN/scarp-server-linux-arm64" | awk '{print $1}')"
+        printf '{\n  "version": "%s",\n  "sha256": {\n    "linux/amd64": "%s",\n    "linux/arm64": "%s"\n  }\n}\n' \
+          "$VER" "$SHA_AMD64" "$SHA_ARM64" > "$OUT_ASSETS/checksums.json"
+        echo "Built Linux helpers in $OUT_ASSETS/ (amd64=$SHA_AMD64 arm64=$SHA_ARM64)"
+
   check:
     summary: Runs svelte-check and Go tests
     cmds:

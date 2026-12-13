@@ -39,6 +39,23 @@ jobs:
           npm run check
           npm run build
 
+      - name: Build bundled Linux remote helpers (amd64 & arm64)
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p internal/remotehelper/bundle/assets bin/helpers
+          for ARCH in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build \
+              -trimpath -buildvcs=false \
+              -ldflags="-w -s -X main.Version=${VER}" \
+              -o "bin/helpers/scarp-server-linux-${ARCH}" \
+              ./cmd/scarp-server
+            gzip -n -9 -c "bin/helpers/scarp-server-linux-${ARCH}" > "internal/remotehelper/bundle/assets/scarp-server-linux-${ARCH}.gz"
+          done
+          SHA_AMD64="$(shasum -a 256 bin/helpers/scarp-server-linux-amd64 | awk '{print $1}')"
+          SHA_ARM64="$(shasum -a 256 bin/helpers/scarp-server-linux-arm64 | awk '{print $1}')"
+          printf '{"version":"%s","sha256":{"linux/amd64":"%s","linux/arm64":"%s"}}\n' "$VER" "$SHA_AMD64" "$SHA_ARM64" > internal/remotehelper/bundle/assets/checksums.json
+
       - name: Build & bundle Scarp.app (${{ matrix.arch }})
         env:
           GOOS: darwin
@@ -52,7 +69,7 @@ jobs:
           mkdir -p bin
           wails3 tool prepare-macos-output --dir bin
           go build \
-            -tags production \
+            -tags "production,bundle_helpers" \
             -trimpath \
             -buildvcs=false \
             -ldflags="-w -s -X scarp/internal/updater.Version=${VERSION}" \
@@ -122,6 +139,23 @@ jobs:
           npm run check
           npm run build
 
+      - name: Build bundled Linux remote helpers (amd64 & arm64)
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p internal/remotehelper/bundle/assets bin/helpers
+          for ARCH in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build \
+              -trimpath -buildvcs=false \
+              -ldflags="-w -s -X main.Version=${VER}" \
+              -o "bin/helpers/scarp-server-linux-${ARCH}" \
+              ./cmd/scarp-server
+            gzip -n -9 -c "bin/helpers/scarp-server-linux-${ARCH}" > "internal/remotehelper/bundle/assets/scarp-server-linux-${ARCH}.gz"
+          done
+          SHA_AMD64="$(sha256sum bin/helpers/scarp-server-linux-amd64 | awk '{print $1}')"
+          SHA_ARM64="$(sha256sum bin/helpers/scarp-server-linux-arm64 | awk '{print $1}')"
+          printf '{"version":"%s","sha256":{"linux/amd64":"%s","linux/arm64":"%s"}}\n' "$VER" "$SHA_AMD64" "$SHA_ARM64" > internal/remotehelper/bundle/assets/checksums.json
+
       - name: Build & package Scarp for Linux (amd64)
         env:
           GOOS: linux
@@ -133,7 +167,7 @@ jobs:
           mkdir -p bin dist
 
           go build \
-            -tags production \
+            -tags "production,bundle_helpers" \
             -trimpath \
             -buildvcs=false \
             -ldflags="-w -s -X scarp/internal/updater.Version=${VERSION}" \

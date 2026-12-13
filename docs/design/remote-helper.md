@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Planned, not started. Design only. |
+| **Status** | Implemented (Stages 1–3). |
 | **Area** | Remote SSH |
 | **Platforms (server side)** | Linux `amd64`, Linux `arm64`. FreeBSD later, not in the first version. |
 | **Related** | [Roadmap](../ROADMAP.md) · [Feature Guide, Remote SSH](../FEATURES.md#9-remote-ssh--docker-services) |

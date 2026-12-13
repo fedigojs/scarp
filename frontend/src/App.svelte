@@ -55,7 +55,11 @@
     IndexProgressEvent,
     ServerStatusEvent,
   } from "../bindings/scarp/internal/lsp/models";
-  import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
+  import type {
+    DockerLogEvent,
+    HelperStatus,
+    RemoteFSChangeEvent,
+  } from "../bindings/scarp/internal/remote/models";
   import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
   import type { ProgressEvent as GitProgressEvent } from "../bindings/scarp/internal/git/models";
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
@@ -893,6 +897,22 @@
       Events.On("git:progress", (ev: { data?: GitProgressEvent }) => {
         if (ev?.data) {
           ide.handleGitProgress(ev.data);
+        }
+      }),
+    );
+
+    unsubs.push(
+      Events.On("remote:helper-status", (ev: { data?: HelperStatus }) => {
+        if (ev?.data) {
+          ide.handleHelperStatus(ev.data);
+        }
+      }),
+    );
+
+    unsubs.push(
+      Events.On("remote:fs-change", (ev: { data?: RemoteFSChangeEvent }) => {
+        if (ev?.data) {
+          void ide.handleRemoteFSChange(ev.data);
         }
       }),
     );

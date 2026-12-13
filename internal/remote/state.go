@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"scarp/internal/fsutil"
 )
 
 const maxRecentRemoteFoldersPerHost = 10
@@ -16,10 +18,11 @@ type SavedRemoteProject struct {
 	Name string `json:"name"`
 }
 
-// RemoteState persists remembered remote folders per SSH host and open remote project tabs.
+// RemoteState persists remembered remote folders, per-host helper choices and open remote project tabs.
 type RemoteState struct {
-	RecentByHost map[string][]string  `json:"recentByHost"`
-	OpenProjects []SavedRemoteProject `json:"openProjects"`
+	RecentByHost       map[string][]string  `json:"recentByHost"`
+	OpenProjects       []SavedRemoteProject `json:"openProjects"`
+	HelperPolicyByHost map[string]string    `json:"helperPolicyByHost"` // "ask" | "auto" | "never"
 }
 
 func (s *Service) remoteStatePath() string {
@@ -32,8 +35,9 @@ func (s *Service) remoteStatePath() string {
 
 func (s *Service) loadRemoteStateLocked() *RemoteState {
 	st := &RemoteState{
-		RecentByHost: make(map[string][]string),
-		OpenProjects: []SavedRemoteProject{},
+		RecentByHost:       make(map[string][]string),
+		OpenProjects:       []SavedRemoteProject{},
+		HelperPolicyByHost: make(map[string]string),
 	}
 	data, err := os.ReadFile(s.remoteStatePath())
 	if err != nil {
@@ -41,8 +45,9 @@ func (s *Service) loadRemoteStateLocked() *RemoteState {
 	}
 	if err := json.Unmarshal(data, st); err != nil {
 		return &RemoteState{
-			RecentByHost: make(map[string][]string),
-			OpenProjects: []SavedRemoteProject{},
+			RecentByHost:       make(map[string][]string),
+			OpenProjects:       []SavedRemoteProject{},
+			HelperPolicyByHost: make(map[string]string),
 		}
 	}
 	if st.RecentByHost == nil {
@@ -51,19 +56,22 @@ func (s *Service) loadRemoteStateLocked() *RemoteState {
 	if st.OpenProjects == nil {
 		st.OpenProjects = []SavedRemoteProject{}
 	}
+	if st.HelperPolicyByHost == nil {
+		st.HelperPolicyByHost = make(map[string]string)
+	}
 	return st
 }
 
 func (s *Service) saveRemoteStateLocked(st *RemoteState) error {
 	p := s.remoteStatePath()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p, raw, 0o644)
+	return fsutil.WriteFileAtomic(p, raw, 0o600)
 }
 
 // GetRemoteState loads remembered remote project folders and saved open remote tabs.

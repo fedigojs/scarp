@@ -42,13 +42,17 @@ type HostConnectionInfo struct {
 
 // Service manages ~/.ssh/config hosts, multiplexed SSH connections, remote files, and local/remote Docker.
 type Service struct {
-	mu         sync.Mutex
-	sshConfig  string // optional override for tests; defaults to ~/.ssh/config
-	ctlDir     string
-	ctlMu      sync.Mutex
-	connected  map[string]*HostConnectionInfo
-	logStreams map[string]context.CancelFunc
-	logEmit    func(DockerLogEvent)
+	mu           sync.Mutex
+	sshConfig    string // optional override for tests; defaults to ~/.ssh/config
+	ctlDir       string
+	ctlMu        sync.Mutex
+	connected    map[string]*HostConnectionInfo
+	logStreams   map[string]context.CancelFunc
+	logEmit      func(DockerLogEvent)
+	helperMu     sync.Mutex
+	helpers      map[string]*hostHelper
+	helperEmit   func(HelperStatus)
+	fsChangeEmit func(RemoteFSChangeEvent)
 }
 
 // NewService constructs a Remote Service.
@@ -59,6 +63,7 @@ func NewService() *Service {
 		ctlDir:     ctlDir,
 		connected:  make(map[string]*HostConnectionInfo),
 		logStreams: make(map[string]context.CancelFunc),
+		helpers:    make(map[string]*hostHelper),
 	}
 }
 
@@ -531,11 +536,12 @@ func (s *Service) ConnectHost(alias string) (*HostConnectionInfo, error) {
 	return info, nil
 }
 
-// DisconnectHost closes the ControlMaster socket for alias.
+// DisconnectHost closes the ControlMaster socket (and stops any running helper) for alias.
 func (s *Service) DisconnectHost(alias string) error {
 	if !isValidHostAlias(alias) {
 		return nil
 	}
+	s.stopHostHelper(alias)
 	s.mu.Lock()
 	delete(s.connected, alias)
 	s.mu.Unlock()
@@ -547,8 +553,9 @@ func (s *Service) DisconnectHost(alias string) error {
 	return nil
 }
 
-// CloseAll cleans up active Docker log streams and SSH ControlMaster sockets on shutdown.
+// CloseAll cleans up active Docker log streams, remote helpers, and SSH ControlMaster sockets on shutdown.
 func (s *Service) CloseAll() {
+	s.closeAllHelpers()
 	s.mu.Lock()
 	for id, cancel := range s.logStreams {
 		cancel()

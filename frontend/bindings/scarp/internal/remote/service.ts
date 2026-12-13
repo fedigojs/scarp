@@ -15,6 +15,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as git$0 from "../git/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as protocol$0 from "../remotehelper/protocol/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -22,10 +25,17 @@ import * as workspace$0 from "../workspace/models.js";
 import * as $models from "./models.js";
 
 /**
- * CloseAll cleans up active Docker log streams and SSH ControlMaster sockets on shutdown.
+ * CloseAll cleans up active Docker log streams, remote helpers, and SSH ControlMaster sockets on shutdown.
  */
 export function CloseAll(): $CancellablePromise<void> {
     return $Call.ByID(2915295519);
+}
+
+/**
+ * CloseRemoteWorkspace unregisters a remote folder from the helper and drops its index from memory.
+ */
+export function CloseRemoteWorkspace(alias: string, remoteRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(3797523971, alias, remoteRoot);
 }
 
 /**
@@ -71,10 +81,24 @@ export function DeleteSSHHost(alias: string): $CancellablePromise<void> {
 }
 
 /**
- * DisconnectHost closes the ControlMaster socket for alias.
+ * DetectRemoteTools reports monorepo sub-projects and available language servers on the remote host.
+ */
+export function DetectRemoteTools(alias: string, remoteRoot: string): $CancellablePromise<protocol$0.ToolsDetectResult | null> {
+    return $Call.ByID(1975077780, alias, remoteRoot);
+}
+
+/**
+ * DisconnectHost closes the ControlMaster socket (and stops any running helper) for alias.
  */
 export function DisconnectHost(alias: string): $CancellablePromise<void> {
     return $Call.ByID(1743869636, alias);
+}
+
+/**
+ * GetHelperStatus returns live status and metrics for scarp-server on alias.
+ */
+export function GetHelperStatus(alias: string): $CancellablePromise<$models.HelperStatus | null> {
+    return $Call.ByID(635414718, alias);
 }
 
 /**
@@ -99,6 +123,14 @@ export function InspectContainer(hostAlias: string, container: string): $Cancell
 }
 
 /**
+ * InstallHelper uploads, verifies (SHA-256), activates, and starts scarp-server on alias,
+ * remembering "auto" for this server.
+ */
+export function InstallHelper(alias: string): $CancellablePromise<$models.HelperStatus | null> {
+    return $Call.ByID(1032270903, alias);
+}
+
+/**
  * ListDockerResources returns all containers, images, and volumes from local Docker or an SSH host.
  */
 export function ListDockerResources(hostAlias: string): $CancellablePromise<$models.DockerResources | null> {
@@ -107,8 +139,7 @@ export function ListDockerResources(hostAlias: string): $CancellablePromise<$mod
 
 /**
  * ListRemoteDir lists files in dirPath on the SSH host (directories first, then files).
- * Always runs inside POSIX `sh -c` (safe even when the remote user's login shell is zsh/fish)
- * and uses `stat` instead of `wc -c` so large dumps/archives never block directory listing.
+ * Uses the running scarp-server helper when available, falling back seamlessly to plain SSH.
  */
 export function ListRemoteDir(alias: string, dirPath: string): $CancellablePromise<$models.RemoteDirListing | null> {
     return $Call.ByID(2749180437, alias, dirPath);
@@ -122,6 +153,23 @@ export function ListSSHHosts(): $CancellablePromise<$models.SSHHost[] | null> {
 }
 
 /**
+ * OpenRemoteWorkspace registers a remote folder with the host's helper (if running) so indexing
+ * and live file watching start immediately.
+ */
+export function OpenRemoteWorkspace(alias: string, remoteRoot: string, trusted: boolean): $CancellablePromise<$models.HelperStatus | null> {
+    return $Call.ByID(3845601647, alias, remoteRoot, trusted);
+}
+
+/**
+ * ProbeHelper checks the remote OS/arch and existing scarp-server installation.
+ * If policy is "auto", installs/updates and starts automatically.
+ * If already installed & matching and policy != "never", starts it automatically.
+ */
+export function ProbeHelper(alias: string): $CancellablePromise<$models.HelperStatus | null> {
+    return $Call.ByID(1258283422, alias);
+}
+
+/**
  * QuickOpenRemoteFiles lists up to limit project files under remoteRoot on alias for Cmd+P / Double Shift.
  * Entry paths are returned in canonical "ssh://<alias><absPath>" form so ide.openFile opens them seamlessly.
  */
@@ -130,7 +178,16 @@ export function QuickOpenRemoteFiles(alias: string, remoteRoot: string, limit: n
 }
 
 /**
+ * QuickOpenRemoteFilesQuery performs fast server-side fuzzy Go to File via scarp-server when running,
+ * falling back seamlessly to plain SSH listing when the helper is absent.
+ */
+export function QuickOpenRemoteFilesQuery(alias: string, remoteRoot: string, query: string, limit: number): $CancellablePromise<workspace$0.QuickOpenEntry[] | null> {
+    return $Call.ByID(2078518920, alias, remoteRoot, query, limit);
+}
+
+/**
  * ReadRemoteFile reads a remote text file over SSH (up to 2 MiB, detects binary files safely).
+ * Uses scarp-server when running and falls back transparently to plain SSH.
  */
 export function ReadRemoteFile(alias: string, remotePath: string): $CancellablePromise<$models.RemoteFileContent | null> {
     return $Call.ByID(202403444, alias, remotePath);
@@ -141,6 +198,13 @@ export function ReadRemoteFile(alias: string, remotePath: string): $CancellableP
  */
 export function ReadSSHConfig(): $CancellablePromise<string> {
     return $Call.ByID(979044136);
+}
+
+/**
+ * ReindexRemoteWorkspace triggers a fresh file walk and trigram rebuild on the server.
+ */
+export function ReindexRemoteWorkspace(alias: string, remoteRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(2171059118, alias, remoteRoot);
 }
 
 /**
@@ -243,6 +307,13 @@ export function RemoveDockerVolume(hostAlias: string, name: string): $Cancellabl
 }
 
 /**
+ * RemoveHelper stops scarp-server, deletes ~/.scarp-server on the server, and sets policy to "never".
+ */
+export function RemoveHelper(alias: string): $CancellablePromise<void> {
+    return $Call.ByID(1983192216, alias);
+}
+
+/**
  * RemoveRememberedRemoteFolder forgets a saved folder from an SSH host's recent list.
  */
 export function RemoveRememberedRemoteFolder(alias: string, remotePath: string): $CancellablePromise<$models.RemoteState | null> {
@@ -261,6 +332,13 @@ export function RenameRemoteEntry(alias: string, oldPath: string, newPath: strin
  */
 export function ResolveRemoteProject(alias: string, remotePath: string): $CancellablePromise<$models.RemoteProjectInfo | null> {
     return $Call.ByID(4003854587, alias, remotePath);
+}
+
+/**
+ * RestartHelper resets the crash counter and starts a fresh scarp-server instance.
+ */
+export function RestartHelper(alias: string): $CancellablePromise<$models.HelperStatus | null> {
+    return $Call.ByID(2213829119, alias);
 }
 
 /**
@@ -286,10 +364,24 @@ export function SearchRemoteInProject(alias: string, remoteRoot: string, query: 
 }
 
 /**
+ * SetHelperPolicy updates the per-server preference ("ask" | "auto" | "never").
+ */
+export function SetHelperPolicy(alias: string, policy: string): $CancellablePromise<$models.HelperStatus | null> {
+    return $Call.ByID(1788472458, alias, policy);
+}
+
+/**
  * StartContainerLogs streams `docker logs -f --tail <N> --timestamps <container>` via EventDockerLog.
  */
 export function StartContainerLogs(hostAlias: string, container: string, tailLines: number): $CancellablePromise<string> {
     return $Call.ByID(3648651264, hostAlias, container, tailLines);
+}
+
+/**
+ * StartHelper launches scarp-server --stdio over the existing SSH ControlMaster connection.
+ */
+export function StartHelper(alias: string): $CancellablePromise<$models.HelperStatus | null> {
+    return $Call.ByID(2426322324, alias);
 }
 
 /**
@@ -300,10 +392,18 @@ export function StopContainerLogs(streamID: string): $CancellablePromise<void> {
 }
 
 /**
- * WriteRemoteFile writes content to remotePath via SSH stdin (content never touches argv/shell).
+ * WriteRemoteFile writes content to remotePath atomically (via scarp-server when running, or plain SSH).
  */
 export function WriteRemoteFile(alias: string, remotePath: string, content: string): $CancellablePromise<$models.RemoteFileContent | null> {
     return $Call.ByID(2301175803, alias, remotePath, content);
+}
+
+/**
+ * WriteRemoteFileChecked writes content atomically and, when the helper is running and expectedHash
+ * is provided, rejects the save with a conflict error if the file changed on the server.
+ */
+export function WriteRemoteFileChecked(alias: string, remotePath: string, content: string, expectedHash: string): $CancellablePromise<$models.RemoteFileContent | null> {
+    return $Call.ByID(3699108852, alias, remotePath, content, expectedHash);
 }
 
 /**

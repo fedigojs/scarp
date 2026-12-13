@@ -52,10 +52,13 @@ import type {
   ContainerInspect,
   DockerLogEvent,
   DockerResources,
+  HelperStatus,
   HostConnectionInfo,
   RemoteFileEntry,
+  RemoteFSChangeEvent,
   SSHHost,
 } from "../../../bindings/scarp/internal/remote/models";
+import type { ToolsDetectResult } from "../../../bindings/scarp/internal/remotehelper/protocol/models";
 import type {
   AppSettings,
   FileChangeEvent,
@@ -157,6 +160,7 @@ export interface OpenTab {
   size: number;
   remoteHost?: string; // SSH host alias, or "__ssh_config__" for ~/.ssh/config
   remotePath?: string; // absolute path on the remote host
+  remoteContentSha?: string; // last loaded/saved SHA-256 on the remote host (conflict check)
   pinned?: boolean; // pinned tabs stay first and survive "Close Other Tabs"
   diffTab?: ActiveDiffTab; // when set, renders as a dedicated Git/Local Diff tab in the TabBar
 }
@@ -976,6 +980,19 @@ class IDEStore {
   sshHosts = $state<SSHHost[]>([]);
   sshConnectedInfo = $state<Record<string, HostConnectionInfo>>({});
   remoteRecentByHost = $state<Record<string, string[]>>({});
+  helperStatuses = $state<Record<string, HelperStatus>>({});
+  helperPolicyByHost = $state<Record<string, string>>({});
+  private applyHelperPolicies(raw: Record<string, string | undefined> | null | undefined) {
+    const out: Record<string, string> = {};
+    if (raw) {
+      for (const [k, v] of Object.entries(raw)) {
+        if (v) out[k] = v;
+      }
+    }
+    this.helperPolicyByHost = out;
+  }
+  helperPromptDismissed = $state<Record<string, boolean>>({});
+  remoteToolsByRoot = $state<Record<string, ToolsDetectResult>>({});
   remoteFolderPicker = $state<{ alias: string; initialPath: string; replaceRoot?: string } | null>(
     null,
   );
@@ -1795,6 +1812,7 @@ class IDEStore {
       }
       if (remState) {
         this.remoteRecentByHost = normalizeRecentMap(remState.recentByHost);
+        this.applyHelperPolicies(remState.helperPolicyByHost);
       }
       if (snap) await this.syncSnapshot(snap);
       if (remState?.openProjects?.length) {
@@ -2631,6 +2649,7 @@ class IDEStore {
           size: fc.size,
           remoteHost: project.remoteHost,
           remotePath: fc.path,
+          remoteContentSha: fc.contentSha || "",
         };
         project.tabs = [...project.tabs, newTab];
         project.activeTabId = newTab.id;
@@ -2641,6 +2660,9 @@ class IDEStore {
           relPath: newTab.relPath,
         });
         this.log("fs", `[ssh:${project.remoteHost}] Opened ${newTab.relPath}`);
+        if (this.helperStatuses[project.remoteHost]?.state === "running") {
+          void this.syncLSPForTab(project, newTab);
+        }
       } catch (err) {
         this.notify(`Cannot open remote file: ${this.cleanErr(err)}`);
         this.log("error", `ReadRemoteFile(${remotePath}): ${this.cleanErr(err)}`);
@@ -3228,19 +3250,65 @@ class IDEStore {
       if (tab.remoteHost && tab.remotePath) {
         const host = tab.remoteHost;
         const rpath = tab.remotePath;
-        const saved = await this.runBackgroundTask(
-          `Uploading ${tab.name} to ${host}...`,
-          () => RemoteService.WriteRemoteFile(host, rpath, toWrite),
-          rpath,
-        );
-        if (!saved) return;
-        tab.savedContent = saved.content;
-        tab.dirty = tab.content !== tab.savedContent;
-        tab.externalChange = false;
-        tab.size = saved.size;
-        if (!silent) {
-          this.log("save", `[ssh:${host}] Saved ${rpath}`);
-          this.notify(`Saved [${host}] ${tab.name}`);
+        try {
+          const saved = await this.runBackgroundTask(
+            `Uploading ${tab.name} to ${host}...`,
+            () =>
+              RemoteService.WriteRemoteFileChecked(
+                host,
+                rpath,
+                toWrite,
+                tab.remoteContentSha || "",
+              ),
+            rpath,
+          );
+          if (!saved) return;
+          tab.savedContent = saved.content;
+          tab.remoteContentSha = saved.contentSha || "";
+          tab.dirty = tab.content !== tab.savedContent;
+          tab.externalChange = false;
+          tab.size = saved.size;
+          if (saved.warning) {
+            this.pushNotification({
+              type: "warning",
+              title: `Saved ${tab.name} (in place)`,
+              body: saved.warning,
+              group: "Remote SSH",
+            });
+          } else if (!silent) {
+            this.log("save", `[ssh:${host}] Saved ${rpath}`);
+            this.notify(`Saved [${host}] ${tab.name}`);
+          }
+          if (this.helperStatuses[host]?.state === "running") {
+            void LSPService.DidSave(project.info.root, tab.language, tab.id);
+          }
+        } catch (saveErr) {
+          const msg = this.cleanErr(saveErr);
+          if (msg.toLowerCase().includes("conflict")) {
+            tab.externalChange = true;
+            this.pushNotification({
+              type: "warning",
+              title: `File Changed on ${host}`,
+              body: `${tab.name} was modified on the server since you opened it. Reload or overwrite?`,
+              group: "Remote SSH",
+              sticky: true,
+              actions: [
+                {
+                  label: "Reload from Server",
+                  run: () => void this.reloadTab(tab.id),
+                },
+                {
+                  label: "Overwrite Server File",
+                  run: () => {
+                    tab.remoteContentSha = "";
+                    void this.saveTab(project, tab.id);
+                  },
+                },
+              ],
+            });
+            return;
+          }
+          throw saveErr;
         }
         return;
       }
@@ -3298,6 +3366,7 @@ class IDEStore {
         if (!fc) return;
         tab.content = fc.content;
         tab.savedContent = fc.content;
+        tab.remoteContentSha = fc.contentSha || "";
         tab.dirty = false;
         tab.externalChange = false;
         tab.size = fc.size;
@@ -8061,6 +8130,7 @@ class IDEStore {
       this.sshHosts = hosts ?? [];
       if (st) {
         this.remoteRecentByHost = normalizeRecentMap(st.recentByHost);
+        this.applyHelperPolicies(st.helperPolicyByHost);
       }
     } catch (err) {
       this.log("error", `ListSSHHosts: ${this.cleanErr(err)}`);
@@ -8094,6 +8164,7 @@ class IDEStore {
       const st = await RemoteService.RemoveRememberedRemoteFolder(alias, remotePath);
       if (st) {
         this.remoteRecentByHost = normalizeRecentMap(st.recentByHost);
+        this.applyHelperPolicies(st.helperPolicyByHost);
       }
     } catch (err) {
       this.log("error", `RemoveRememberedRemoteFolder: ${this.cleanErr(err)}`);
@@ -8455,6 +8526,7 @@ class IDEStore {
       if (!liveSession) return; // user closed the tab while connecting
       liveSession.remoteStatus = "connected";
       liveSession.remoteError = "";
+      void this.probeRemoteHelper(alias);
 
       const savedDir = this.remoteRecentByHost[alias]?.[0];
       if (savedDir) {
@@ -8560,6 +8632,7 @@ class IDEStore {
         this.refreshGitFor(reactiveSession),
         this.refreshSSHHosts(),
       ]);
+      void this.probeRemoteHelper(alias, projInfo.root);
 
       this.pushNotification({
         type: "success",
@@ -8576,6 +8649,224 @@ class IDEStore {
       });
     } finally {
       this.remoteBusy = false;
+    }
+  }
+
+  // ===================== Remote Helper (scarp-server) =====================
+
+  handleHelperStatus(st: HelperStatus) {
+    if (!st?.host) return;
+    const prev = this.helperStatuses[st.host];
+    this.helperStatuses = { ...this.helperStatuses, [st.host]: st };
+    if (st.policy) {
+      this.helperPolicyByHost = { ...this.helperPolicyByHost, [st.host]: st.policy };
+    }
+    if (st.state === "running" && prev?.state !== "running") {
+      for (const proj of this.projects) {
+        if (proj.remoteHost === st.host && proj.remoteRoot) {
+          const trusted = !!this.trustByRoot[proj.info.root];
+          void RemoteService.OpenRemoteWorkspace(st.host, proj.remoteRoot, trusted)
+            .then(() => this.detectRemoteTools(st.host, proj.remoteRoot!))
+            .catch(() => {});
+          for (const tab of proj.tabs) {
+            if (!tab.isBinary && tab.language) {
+              void this.syncLSPForTab(proj, tab);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  async handleRemoteFSChange(ev: RemoteFSChangeEvent) {
+    if (!ev?.host || !ev.events?.length) return;
+    const rootId = `ssh://${ev.host}${ev.root}`;
+    const project = this.projects.find((p) => p.info.root === rootId);
+    if (!project) return;
+
+    const dirsToRefresh: Record<string, true> = {};
+    for (const item of ev.events) {
+      const parentIdx = item.sshPath.lastIndexOf("/");
+      const parentDir = parentIdx > 0 ? item.sshPath.slice(0, parentIdx) : rootId;
+      if (parentDir === rootId || project.expandedDirs[parentDir]) {
+        dirsToRefresh[parentDir] = true;
+      }
+
+      if (!item.isDir) {
+        const openTab = project.tabs.find((t) => t.id === item.sshPath);
+        if (openTab) {
+          if (item.kind === "deleted" || openTab.dirty) {
+            openTab.externalChange = true;
+          } else {
+            try {
+              const fc = await RemoteService.ReadRemoteFile(ev.host, item.path);
+              if (fc && !openTab.dirty) {
+                openTab.content = fc.content;
+                openTab.savedContent = fc.content;
+                openTab.remoteContentSha = fc.contentSha || "";
+                openTab.size = fc.size;
+                openTab.version++;
+                openTab.externalChange = false;
+              }
+            } catch {
+              // ignore transient read races during atomic renames
+            }
+          }
+        }
+      }
+    }
+
+    for (const dir of Object.keys(dirsToRefresh)) {
+      void this.loadDirFor(project, dir);
+    }
+  }
+
+  async probeRemoteHelper(alias: string, remoteRoot?: string) {
+    if (!alias) return;
+    try {
+      const st = await RemoteService.ProbeHelper(alias);
+      if (st) {
+        this.handleHelperStatus(st);
+        if (st.state === "running" && remoteRoot) {
+          const rootId = `ssh://${alias}${remoteRoot}`;
+          await RemoteService.OpenRemoteWorkspace(alias, remoteRoot, !!this.trustByRoot[rootId]);
+          void this.detectRemoteTools(alias, remoteRoot);
+        }
+      }
+    } catch {
+      // Plain SSH stays active if probing fails.
+    }
+  }
+
+  async refreshHelperStatus(alias: string) {
+    try {
+      const st = await RemoteService.GetHelperStatus(alias);
+      if (st) this.helperStatuses = { ...this.helperStatuses, [alias]: st };
+    } catch {
+      // ignore
+    }
+  }
+
+  async installRemoteHelper(alias: string) {
+    if (!alias) return;
+    try {
+      const st = await this.runBackgroundTask(
+        `Installing Scarp helper on ${alias}…`,
+        () => RemoteService.InstallHelper(alias),
+        "~/.scarp-server",
+      );
+      if (st) {
+        this.handleHelperStatus(st);
+        if (st.state === "running") {
+          this.pushNotification({
+            type: "success",
+            title: `Scarp Helper Ready on ${alias}`,
+            body: `scarp-server ${st.version} running (fast search, live watching & remote LSP enabled).`,
+            group: "Remote SSH",
+          });
+        }
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Helper Install Failed (${alias})`,
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  dismissHelperPrompt(alias: string) {
+    this.helperPromptDismissed = { ...this.helperPromptDismissed, [alias]: true };
+  }
+
+  async setRemoteHelperPolicy(alias: string, policy: "ask" | "auto" | "never") {
+    if (!alias) return;
+    try {
+      const st = await RemoteService.SetHelperPolicy(alias, policy);
+      this.helperPolicyByHost = { ...this.helperPolicyByHost, [alias]: policy };
+      if (st) this.helperStatuses = { ...this.helperStatuses, [alias]: st };
+    } catch (err) {
+      this.notify(`Could not update helper setting: ${this.cleanErr(err)}`);
+    }
+  }
+
+  async restartRemoteHelper(alias: string) {
+    if (!alias) return;
+    try {
+      const st = await this.runBackgroundTask(
+        `Restarting helper on ${alias}…`,
+        () => RemoteService.RestartHelper(alias),
+        alias,
+      );
+      if (st) this.handleHelperStatus(st);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Helper Restart Failed (${alias})`,
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+    }
+  }
+
+  async reindexRemoteWorkspace(alias: string, remoteRoot: string) {
+    if (!alias || !remoteRoot) return;
+    try {
+      await this.runBackgroundTask(
+        `Reindexing ${alias}:${remoteRoot}…`,
+        () => RemoteService.ReindexRemoteWorkspace(alias, remoteRoot),
+        alias,
+      );
+      await this.refreshHelperStatus(alias);
+      this.notify(`Reindexed ${alias}:${remoteRoot}`);
+    } catch (err) {
+      this.notify(`Reindex failed: ${this.cleanErr(err)}`);
+    }
+  }
+
+  async detectRemoteTools(alias: string, remoteRoot: string) {
+    if (!alias || !remoteRoot) return;
+    try {
+      const res = await RemoteService.DetectRemoteTools(alias, remoteRoot);
+      if (res) {
+        const key = `ssh://${alias}${remoteRoot}`;
+        this.remoteToolsByRoot = { ...this.remoteToolsByRoot, [key]: res };
+      }
+    } catch {
+      // ignore when helper not running
+    }
+  }
+
+  async removeRemoteHelper(alias: string) {
+    if (!alias) return;
+    const ok = await confirmDelete({
+      title: `Remove the Scarp helper from ${alias}?`,
+      message:
+        "Deletes ~/.scarp-server on the server (binary, index and logs). Your project files are not touched.",
+      confirmLabel: "Remove Helper",
+    });
+    if (!ok) return;
+    try {
+      await this.runBackgroundTask(
+        `Removing Scarp helper from ${alias}…`,
+        () => RemoteService.RemoveHelper(alias),
+        "~/.scarp-server",
+      );
+      this.helperPolicyByHost = { ...this.helperPolicyByHost, [alias]: "never" };
+      this.pushNotification({
+        type: "info",
+        title: `Removed Scarp Helper from ${alias}`,
+        body: "Deleted ~/.scarp-server and switched this server to plain SSH.",
+        group: "Remote SSH",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Remove Helper Failed (${alias})`,
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
     }
   }
 

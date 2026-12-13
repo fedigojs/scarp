@@ -18,9 +18,9 @@ An optional small helper that Scarp copies to a Linux server and runs over the e
 
 Design: [docs/design/remote-helper.md](design/remote-helper.md)
 
-- [ ] **Stage 1:** helper, install/update/remove, fast Go to File and project search on the server.
-- [ ] **Stage 2:** live file watching and atomic saves.
-- [ ] **Stage 3:** language servers on the server (code navigation, ⌘-click, diagnostics on remote projects, monorepos included).
+- [x] **Stage 1:** helper, install/update/remove, fast Go to File and project search on the server.
+- [x] **Stage 2:** live file watching and atomic saves.
+- [x] **Stage 3:** language servers on the server (code navigation, ⌘-click, diagnostics on remote projects, monorepos included).
 - [ ] **Later:** FreeBSD servers, remote run configurations and debugging.
 
 ## Pull requests

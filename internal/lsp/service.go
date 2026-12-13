@@ -116,6 +116,8 @@ type client struct {
 	serverRoot    string // folder the server was started for; inside workspaceRoot
 	serverID      string
 	serverName    string
+	remoteCommand string
+	onClose       func()
 	languages     []string
 	initOptions   any
 	settings      any
@@ -336,10 +338,23 @@ func (c *client) initialize(ctx context.Context) error {
 	return nil
 }
 
+func (c *client) commandPath() string {
+	if c.remoteCommand != "" {
+		return c.remoteCommand
+	}
+	if c.cmd != nil {
+		return c.cmd.Path
+	}
+	return c.serverName
+}
+
 func (c *client) close() {
 	c.closed.Store(true)
 	_ = c.notify("exit", nil)
 	_ = c.stdin.Close()
+	if c.onClose != nil {
+		c.onClose()
+	}
 	if c.cmd != nil && c.cmd.Process != nil {
 		_ = c.cmd.Process.Kill()
 	}
@@ -352,10 +367,11 @@ type Service struct {
 	indexes  map[string]*workspaceIndex // key: cleaned workspaceRoot
 	emitDiag func(DiagnosticsEvent)
 
-	config   *configStore
-	crashes  map[string][]time.Time // client key -> recent unexpected exits
-	lastErr  map[string]string      // client key -> why it last stopped
-	emitStat func(ServerStatusEvent)
+	config          *configStore
+	crashes         map[string][]time.Time // client key -> recent unexpected exits
+	lastErr         map[string]string      // client key -> why it last stopped
+	emitStat        func(ServerStatusEvent)
+	remoteTransport RemoteTransport
 
 	janitorOnce sync.Once
 }
@@ -380,6 +396,9 @@ func (s *Service) setDiagEmitter(fn func(DiagnosticsEvent)) {
 // EnsureServer starts (or reuses) the LSP server that handles filePath (of language) in
 // workspaceRoot and returns its status. filePath may be "" (the server for the whole project).
 func (s *Service) EnsureServer(workspaceRoot string, language string, filePath string) *ServerStatus {
+	if alias, remoteRoot, ok := parseSSHPath(workspaceRoot); ok {
+		return s.ensureRemoteServer(workspaceRoot, alias, remoteRoot, language, filePath)
+	}
 	srv, ok := s.config.serverForLanguage(workspaceRoot, language)
 	if !ok {
 		return &ServerStatus{Language: language, Installed: false}
@@ -409,7 +428,7 @@ func (s *Service) EnsureServer(workspaceRoot string, language string, filePath s
 	s.mu.Unlock()
 	if existing != nil {
 		st.ServerName = existing.serverName
-		st.Command = existing.cmd.Path
+		st.Command = existing.commandPath()
 		st.Running, st.Installed = true, true
 		return st
 	}
@@ -599,7 +618,7 @@ func (s *Service) Definition(workspaceRoot string, language string, filePath str
 	if err != nil || len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
-	return parseDefinitionResponse(raw), nil
+	return parseDefinitionResponse(workspaceRoot, raw), nil
 }
 
 // StopLanguageServers shuts down any running LSP clients matching any of the given language IDs
@@ -730,6 +749,9 @@ func augmentedEnv() []string {
 }
 
 func pathToURI(filePath string) string {
+	if u, ok := sshPathToFileURI(filePath); ok {
+		return u
+	}
 	abs, err := filepath.Abs(filePath)
 	if err != nil {
 		abs = filePath
@@ -798,7 +820,7 @@ func parseDiagnosticsNotification(wsRoot string, raw json.RawMessage) (Diagnosti
 
 	return DiagnosticsEvent{
 		WorkspaceRoot: wsRoot,
-		FilePath:      uriToPath(payload.URI),
+		FilePath:      uriToPathInWorkspace(wsRoot, payload.URI),
 		Diagnostics:   diags,
 	}, true
 }
@@ -902,7 +924,7 @@ func parseHoverResponse(raw json.RawMessage) string {
 	return ""
 }
 
-func parseDefinitionResponse(raw json.RawMessage) *DefinitionLocation {
+func parseDefinitionResponse(workspaceRoot string, raw json.RawMessage) *DefinitionLocation {
 	type loc struct {
 		URI   string `json:"uri"`
 		Range struct {
@@ -915,7 +937,7 @@ func parseDefinitionResponse(raw json.RawMessage) *DefinitionLocation {
 	var single loc
 	if json.Unmarshal(raw, &single) == nil && single.URI != "" {
 		return &DefinitionLocation{
-			FilePath: uriToPath(single.URI),
+			FilePath: uriToPathInWorkspace(workspaceRoot, single.URI),
 			Line:     single.Range.Start.Line + 1,
 			Col:      single.Range.Start.Character + 1,
 		}
@@ -923,7 +945,7 @@ func parseDefinitionResponse(raw json.RawMessage) *DefinitionLocation {
 	var many []loc
 	if json.Unmarshal(raw, &many) == nil && len(many) > 0 && many[0].URI != "" {
 		return &DefinitionLocation{
-			FilePath: uriToPath(many[0].URI),
+			FilePath: uriToPathInWorkspace(workspaceRoot, many[0].URI),
 			Line:     many[0].Range.Start.Line + 1,
 			Col:      many[0].Range.Start.Character + 1,
 		}

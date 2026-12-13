@@ -16,6 +16,7 @@
   let fIdentityFile = $state("");
   let fProxyJump = $state("");
   let fForwardAgent = $state(false);
+  let fHelperPolicy = $state<"ask" | "auto" | "never">("ask");
   let savingHost = $state(false);
 
   let ctxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
@@ -54,6 +55,7 @@
     fIdentityFile = "~/.ssh/id_ed25519";
     fProxyJump = "";
     fForwardAgent = false;
+    fHelperPolicy = "ask";
     formOpen = true;
   }
 
@@ -66,6 +68,8 @@
     fIdentityFile = h.identityFile || "";
     fProxyJump = h.proxyJump || "";
     fForwardAgent = !!h.forwardAgent;
+    const pol = ide.helperPolicyByHost[h.alias];
+    fHelperPolicy = pol === "auto" || pol === "never" ? pol : "ask";
     formOpen = true;
   }
 
@@ -86,6 +90,7 @@
         },
         editingAlias,
       );
+      await ide.setRemoteHelperPolicy(fAlias.trim(), fHelperPolicy);
       formOpen = false;
     } finally {
       savingHost = false;
@@ -114,6 +119,24 @@
       {
         label: "Quick Browse Files in Sidebar",
         action: () => void ide.connectSSHHost(h.alias),
+      },
+      { divider: true },
+      {
+        label:
+          ide.helperStatuses[h.alias]?.state === "running"
+            ? "Helper: Restart"
+            : ide.helperStatuses[h.alias]?.state === "outdated"
+              ? "Helper: Update…"
+              : "Helper: Install now",
+        action: () =>
+          ide.helperStatuses[h.alias]?.state === "running"
+            ? void ide.restartRemoteHelper(h.alias)
+            : void ide.installRemoteHelper(h.alias),
+      },
+      {
+        label: "Helper: Remove from server…",
+        danger: true,
+        action: () => void ide.removeRemoteHelper(h.alias),
       },
       { divider: true },
       ...(h.connected
@@ -280,6 +303,14 @@
       <label class="field">
         <span>ProxyJump (optional)</span>
         <input bind:value={fProxyJump} placeholder="bastion" />
+      </label>
+      <label class="field">
+        <span>Scarp Helper (<code>~/.scarp-server</code>)</span>
+        <select bind:value={fHelperPolicy}>
+          <option value="ask">Ask on first connection</option>
+          <option value="auto">Install automatically</option>
+          <option value="never">Don't install (plain SSH)</option>
+        </select>
       </label>
       <label class="chk-row">
         <input type="checkbox" bind:checked={fForwardAgent} />

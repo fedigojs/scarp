@@ -54,6 +54,16 @@ export const MenuCommand = "menu:command";
 export const RemoteDockerLog = "remote:docker-log";
 
 /**
+ * Name of the custom event "remote:fs-change".
+ */
+export const RemoteFsChange = "remote:fs-change";
+
+/**
+ * Name of the custom event "remote:helper-status".
+ */
+export const RemoteHelperStatus = "remote:helper-status";
+
+/**
  * Name of the custom event "terminal:data".
  */
 export const TerminalData = "terminal:data";

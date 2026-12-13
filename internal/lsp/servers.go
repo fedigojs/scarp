@@ -276,7 +276,7 @@ func (s *Service) watchExit(key string, cl *client, done chan<- struct{}) {
 	cl.closed.Store(true)
 
 	st := ServerStatus{
-		ServerID: cl.serverID, ServerName: cl.serverName, Command: cl.cmd.Path,
+		ServerID: cl.serverID, ServerName: cl.serverName, Command: cl.commandPath(),
 		Installed: true, Error: msg, Crashed: loop,
 	}
 	ev := ServerStatusEvent{WorkspaceRoot: cl.workspaceRoot, ServerID: cl.serverID, Languages: cl.languages, Status: st}
@@ -349,7 +349,7 @@ func (s *Service) ListServers(workspaceRoot string) *ServerList {
 		for _, cl := range s.clients {
 			if cl.workspaceRoot == workspaceRoot && cl.serverID == srv.ID {
 				e.Runtime.Running = true
-				e.Runtime.ResolvedCommand = cl.cmd.Path
+				e.Runtime.ResolvedCommand = cl.commandPath()
 				e.Runtime.Roots = append(e.Runtime.Roots, cl.serverRoot)
 			}
 		}

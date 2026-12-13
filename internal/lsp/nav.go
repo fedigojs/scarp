@@ -76,7 +76,7 @@ func (s *Service) FindReferences(workspaceRoot string, language string, filePath
 
 				result := make([]ReferenceLocation, 0, len(locs))
 				for _, l := range locs {
-					fp := uriToPath(l.URI)
+					fp := uriToPathInWorkspace(workspaceRoot, l.URI)
 					rel := fp
 					if r, rErr := filepath.Rel(workspaceRoot, fp); rErr == nil {
 						rel = filepath.ToSlash(r)
@@ -157,12 +157,12 @@ func (s *Service) RenameSymbol(workspaceRoot string, language string, filePath s
 
 	editsByPath := make(map[string][]textEdit)
 	for uri, edits := range editPayload.Changes {
-		fp := uriToPath(uri)
+		fp := uriToPathInWorkspace(workspaceRoot, uri)
 		editsByPath[fp] = append(editsByPath[fp], edits...)
 	}
 	for _, dc := range editPayload.DocumentChanges {
 		if dc.TextDocument.URI != "" && len(dc.Edits) > 0 {
-			fp := uriToPath(dc.TextDocument.URI)
+			fp := uriToPathInWorkspace(workspaceRoot, dc.TextDocument.URI)
 			editsByPath[fp] = append(editsByPath[fp], dc.Edits...)
 		}
 	}

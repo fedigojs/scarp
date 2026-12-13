@@ -45,6 +45,8 @@ declare module "@wailsio/runtime" {
             "lsp:status": lsp$0.ServerStatusEvent;
             "menu:command": string;
             "remote:docker-log": remote$0.DockerLogEvent;
+            "remote:fs-change": remote$0.RemoteFSChangeEvent;
+            "remote:helper-status": remote$0.HelperStatus;
             "terminal:data": terminal$0.DataEvent;
             "terminal:exit": terminal$0.ExitEvent;
             "testrunner:event": testrunner$0.TestEvent;

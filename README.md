@@ -109,7 +109,8 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
   - **SVG**, native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
 
 ### Remote SSH, Docker Services & Isolated Tools Manager
-- **Multi-Project Tabs & Remote SSH** — Manage `~/.ssh/config`, connect via detached OpenSSH `ControlMaster` multiplexing (zero remote agent installed), and open remote folders as full project tabs (remote file tree, remembered folder picker, Quick Open, global search, remote Git, and remote SSH terminal).
+- **Multi-Project Tabs & Remote SSH** — Manage `~/.ssh/config`, connect via detached OpenSSH `ControlMaster` multiplexing (works over plain SSH with zero install by default), and open remote folders as full project tabs (remote file tree, remembered folder picker, Quick Open, global search, remote Git, and remote SSH terminal).
+- **Optional Remote Helper (`scarp-server`)** — Bundled, SHA-256-verified static Linux (`amd64`/`arm64`) helper running strictly over existing SSH stdio (no root, no open ports, exits on disconnect): unlocks fast server-side fuzzy Go to File & trigram search, live `inotify` file watching (with polling fallback), conflict-checked atomic saves, and remote LSP language servers (`⌘Click`, hover, completion, diagnostics across monorepos) with per-server **Ask / Auto / Never** control and seamless fallback to plain SSH.
 - **2-Column Docker Services Panel** — Synced automatically to local Docker or the active Remote SSH server: Compose-grouped container tree (start/restart/stop stack or container), live streaming logs, Properties & Ports, Mounts, searchable Env inspector, `>_ Exec` terminal, and Images/Volumes tables.
 - **Language Servers (`Settings → Language Servers`)** — Add any stdio LSP server (command, args, env, initializationOptions, settings, file extensions, highlighting), override or turn off the built-in ones, share per-project servers in `.scarp/lsp.json` (trusted projects only), and work in monorepos: each sub-project gets its own server and Python virtualenv. Clear not-found / crash status, Restart Language Servers and Reindex Project from the StatusBar.
 - **Project Tools (`Settings → Project Tools`)** — Scarp detects the languages of the project and its sub-projects, lists every language server, formatter and debugger they need with its status, and offers **Install All** in one notification when some are missing (or **Not for This Project**).
@@ -182,6 +183,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 scarp/
 ├── main.go                    # Wails v3 entrypoint, native menus, focus hooks & System Tray
 ├── memtune.go                 # Go soft memory limit (GOMEMLIMIT) & opt-in loopback pprof server
+├── cmd/scarp-server/          # Optional static Linux remote helper binary (JSON-RPC over SSH stdio)
 ├── internal/
 │   ├── workspace/             # Multi-workspace manager, file I/O, fsnotify, search, .editorconfig, settings & formatters
 │   ├── git/                   # Git status, log, segmented graph, rebase, 3-way merge, reflog, remotes, CI & GitHub PRs
@@ -194,7 +196,8 @@ scarp/
 │   ├── profiler/              # CPU & memory profiler (Go pprof, Python cProfile/tracemalloc, Node V8)
 │   ├── preview/               # PlantUML, Graphviz dot, Mermaid, Markdown & local media server
 │   ├── runconfig/             # Project Run Configurations (.scarp/run.json) & .env loader
-│   ├── remote/                # ~/.ssh/config parser, ControlMaster pool, remote FS/Git & Local/Remote Docker
+│   ├── remote/                # ~/.ssh/config parser, ControlMaster pool, remote FS/Git, helper lifecycle & Docker
+│   ├── remotehelper/          # Shared JSON-RPC protocol, scarp-server handlers (fs, trigram index, watch, LSP proxy), client & bundle
 │   ├── terminal/              # Cross-platform PTY sessions (local shell, SSH, Docker exec) & process tree tracking
 │   ├── lifecycle/             # Per-project background process stop & shutdown coordinator
 │   ├── trust/                 # Workspace Trust (Restricted Mode) persistence & path inheritance
