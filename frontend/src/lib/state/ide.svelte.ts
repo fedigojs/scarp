@@ -7076,11 +7076,14 @@ class IDEStore {
     targetBranch = "",
     forceWithLease = false,
     pushTags = "",
+    /** Force push that replaces exactly this remote commit (the one the user was shown). */
+    expectedRemoteSha = "",
   ) {
     const project = this.activeProject;
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
     const dest = targetBranch || branch;
+    if (expectedRemoteSha) forceWithLease = true;
     const commitCount = this.pushDialog?.commits?.length ?? 0;
     // The push runs in the background: its progress and result live in the notification
     // balloon, so the dialog closes right away (a pre-push hook can take minutes).
@@ -7090,7 +7093,23 @@ class IDEStore {
       const msg = await this.runGitNetworkTask(
         `${forceWithLease ? "Force-pushing" : "Pushing"} '${branch}' to ${remote}/${dest}...`,
         () =>
-          GitService.PushBranch(project.info.root, branch, remote, dest, forceWithLease, pushTags),
+          expectedRemoteSha
+            ? GitService.ForcePushWithLease(
+                project.info.root,
+                branch,
+                remote,
+                dest,
+                expectedRemoteSha,
+                pushTags,
+              )
+            : GitService.PushBranch(
+                project.info.root,
+                branch,
+                remote,
+                dest,
+                forceWithLease,
+                pushTags,
+              ),
         project,
         ["push"],
       );
@@ -7135,7 +7154,7 @@ class IDEStore {
       label: "Push...",
       run: () => void this.openPushDialog(branch),
     };
-    let r: Awaited<ReturnType<typeof GitService.ExplainPushRejection>> = null;
+    let r: Awaited<ReturnType<typeof GitService.ExplainPushRejection>>;
     try {
       r = await GitService.ExplainPushRejection(project.info.root, branch, remote, dest, message);
     } catch {
@@ -7143,48 +7162,72 @@ class IDEStore {
     }
     await this.refreshGitFor(project);
     const isCurrent = project.gitStatus?.branch === branch;
+    const remoteOnly = (r?.remoteCommits ?? []).map(
+      (c) => `${c.shortHash}  ${c.subject}  (${c.author}, ${c.relDate})`,
+    );
+    const more =
+      r && r.incoming > remoteOnly.length ? `\n…and ${r.incoming - remoteOnly.length} more` : "";
+    const listText = remoteOnly.length
+      ? `\n\nOnly on ${target}:\n${remoteOnly.join("\n")}${more}`
+      : "";
     switch (r?.kind) {
-      case "behind":
+      case "behind": {
+        const rr = r;
+        const actions: NotificationAction[] = isCurrent
+          ? [
+              {
+                label: "Update & Push",
+                run: () => void this.updateThenPush(branch, remote, dest, pushTags),
+              },
+            ]
+          : [retry];
+        if (rr.remoteSha) {
+          actions.push({
+            label: "Overwrite Remote...",
+            run: () => void this.forcePushWithLease(rr, pushTags, remoteOnly, false),
+          });
+        }
+        actions.push(this.actOpenGitLog());
         this.pushNotification({
           type: "warning",
           title: "Push Rejected: Remote Has New Commits",
           body:
-            (r.incoming > 0
-              ? `${target} has ${plural(r.incoming, "commit")} you don't have yet (someone else pushed). `
+            (rr.incoming > 0
+              ? `${target} has ${plural(rr.incoming, "commit")} you don't have yet (someone else pushed). `
               : `${target} has commits you don't have yet. `) +
             (isCurrent
               ? "Update your branch with them, then push again."
-              : `Check out '${branch}', update it, then push again.`),
-          actions: isCurrent
-            ? [
-                {
-                  label: "Update & Push",
-                  run: () => void this.updateThenPush(branch, remote, dest, pushTags),
-                },
-                this.actOpenGitLog(),
-              ]
-            : [this.actOpenGitLog(), retry],
+              : `Check out '${branch}', update it, then push again.`) +
+            listText,
+          sticky: true,
+          actions,
         });
         return;
-      case "rewritten":
+      }
+      case "rewritten": {
+        const rr = r;
         this.pushNotification({
           type: "warning",
           title: "Push Rejected: Branch Was Rewritten",
-          body: `You changed commits that were already pushed (rebase, amend or squash). ${target} still has the old ${r.incoming === 1 ? "version" : "versions"} of your own work. A force push (with lease) replaces ${r.incoming === 1 ? "it" : "them"} with yours.`,
+          body:
+            `You changed commits that were already pushed (rebase, amend or squash). ${target} still has the old ${rr.incoming === 1 ? "version" : "versions"} of your own work. A force push (with lease) replaces ${rr.incoming === 1 ? "it" : "them"} with yours.` +
+            listText,
+          sticky: true,
           actions: [
             {
               label: "Force Push...",
-              run: () => void this.forcePushWithLease(branch, remote, dest, pushTags, r!.shared),
+              run: () => void this.forcePushWithLease(rr, pushTags, remoteOnly, true),
             },
             this.actOpenGitLog(),
           ],
         });
         return;
+      }
       case "stale-lease":
         this.pushNotification({
           type: "warning",
           title: "Force Push Refused",
-          body: `Someone pushed to ${target} after your last fetch, so forcing would delete their work. Fetch, look at their commits, then update your branch.`,
+          body: `Someone pushed to ${target} after your last look, so forcing would delete their work. Fetch, look at their commits, then update your branch.`,
           actions: [{ label: "Fetch", run: () => void this.fetchRepo() }, this.actOpenGitLog()],
         });
         return;
@@ -7228,26 +7271,41 @@ class IDEStore {
     await this.executePush(branch, remote, dest, false, pushTags);
   }
 
-  /** Force push with lease after an explicit confirmation. Plain --force is never used. */
+  /**
+   * Force push after an explicit confirmation that lists the remote commits it removes. The
+   * lease is pinned to the remote commit the user was shown, so anything pushed after that
+   * makes it fail. Plain --force is never used.
+   */
   private async forcePushWithLease(
-    branch: string,
-    remote: string,
-    dest: string,
+    r: {
+      branch: string;
+      remote: string;
+      targetBranch: string;
+      remoteSha: string;
+      shared: boolean;
+      incoming: number;
+    },
     pushTags: string,
-    shared: boolean,
+    remoteOnly: string[],
+    ownCommits: boolean,
   ) {
+    const target = `${r.remote}/${r.targetBranch}`;
     if (
       !(await confirmDelete({
-        title: "Force Push",
-        message: `Replace ${remote}/${dest} with your local '${branch}'? The old versions of your commits on the remote are replaced.`,
-        detail: shared
-          ? `'${dest}' is a shared branch: everyone who already pulled it will have to reset their copy. Scarp still refuses if someone pushed in the meantime.`
-          : "Scarp refuses the push if someone else pushed to it in the meantime.",
-        confirmLabel: "Force Push",
+        title: ownCommits ? "Force Push" : "Overwrite Remote Branch",
+        message: ownCommits
+          ? `Replace ${target} with your local '${r.branch}'? These old versions of your commits are removed from ${target}:`
+          : `Replace ${target} with your local '${r.branch}'? These commits are NOT in your branch and will be removed from ${target}:`,
+        items: remoteOnly.length ? remoteOnly : [`${plural(r.incoming, "commit")}`],
+        detail:
+          (r.shared
+            ? `'${r.targetBranch}' is a shared branch: everyone who already pulled it will have to reset their copy. `
+            : "") + "If anyone pushes in the meantime, Scarp refuses the push.",
+        confirmLabel: ownCommits ? "Force Push" : "Overwrite Remote",
       }))
     )
       return;
-    await this.executePush(branch, remote, dest, true, pushTags);
+    await this.executePush(r.branch, r.remote, r.targetBranch, true, pushTags, r.remoteSha);
   }
 
   async openRangeFileDiff(baseRef: string, headRef: string, relPath: string) {

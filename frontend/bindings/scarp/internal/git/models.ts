@@ -1076,6 +1076,18 @@ export interface PushRejection {
      * Message: git's (or the server's) own explanation.
      */
     "message": string;
+
+    /**
+     * RemoteSHA: the remote branch tip that was examined. A force push pins its lease to it,
+     * so it only replaces exactly what the user was shown.
+     */
+    "remoteSha": string;
+
+    /**
+     * RemoteCommits: the commits only the remote has (newest first, at most 20): what a force
+     * push would remove from the remote branch.
+     */
+    "remoteCommits": CommitEntry[] | null;
 }
 
 /**

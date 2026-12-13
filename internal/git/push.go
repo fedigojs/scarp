@@ -2,6 +2,7 @@ package git
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -42,6 +43,12 @@ type PushRejection struct {
 	Shared bool `json:"shared"`
 	// Message: git's (or the server's) own explanation.
 	Message string `json:"message"`
+	// RemoteSHA: the remote branch tip that was examined. A force push pins its lease to it,
+	// so it only replaces exactly what the user was shown.
+	RemoteSHA string `json:"remoteSha"`
+	// RemoteCommits: the commits only the remote has (newest first, at most 20): what a force
+	// push would remove from the remote branch.
+	RemoteCommits []CommitEntry `json:"remoteCommits"`
 }
 
 // classifyPushMessage reads git's push error. It only recognizes what the message alone
@@ -51,6 +58,10 @@ func classifyPushMessage(msg string) string {
 	switch {
 	case strings.Contains(m, "stale info"):
 		return PushStaleLease
+	case strings.Contains(m, "remote ref updated since checkout"):
+		// --force-if-includes: the remote-tracking ref moved (e.g. a fetch) after the local
+		// branch last changed. Look at the remote again, like a non-fast-forward.
+		return PushBehind
 	case strings.Contains(m, "protected branch"), strings.Contains(m, "gh006"),
 		strings.Contains(m, "not allowed to push"), strings.Contains(m, "not allowed to force push"):
 		return PushProtected
@@ -105,16 +116,21 @@ func (s *Service) ExplainPushRejection(repoRoot, branch, remote, targetBranch, m
 		Shared:       sharedBranchNames[strings.ToLower(targetBranch)],
 		Message:      strings.TrimSpace(message),
 	}
-	if r.Kind != PushBehind {
+	if r.Kind != PushBehind && r.Kind != PushStaleLease {
 		return r, nil
 	}
+	r.RemoteCommits = []CommitEntry{}
 
 	// Bring the remote branch in, so we can compare with what is really there now.
 	remoteRef := "refs/remotes/" + remote + "/" + targetBranch
 	if _, err := runGitOK(root, "fetch", "--quiet", remote, "+refs/heads/"+targetBranch+":"+remoteRef); err != nil {
 		return r, nil // keep "behind": updating is still the right first step
 	}
+	if sha, err := runGitOK(root, "rev-parse", "--verify", remoteRef); err == nil {
+		r.RemoteSHA = strings.TrimSpace(sha)
+	}
 	local := "refs/heads/" + branch
+	r.RemoteCommits = parseSimpleCommitLog(root, local+".."+remoteRef, 20)
 	counts, err := runGitOK(root, "rev-list", "--left-right", "--count", local+"..."+remoteRef)
 	if err == nil {
 		if f := strings.Fields(counts); len(f) == 2 {
@@ -122,8 +138,12 @@ func (s *Service) ExplainPushRejection(repoRoot, branch, remote, targetBranch, m
 			r.Incoming, _ = strconv.Atoi(f[1])
 		}
 	}
-	if r.Incoming > 0 && remoteCommitsWereOurs(root, branch, local, remoteRef) {
+	switch {
+	case r.Incoming > 0 && remoteCommitsWereOurs(root, branch, local, remoteRef):
 		r.Kind = PushRewritten
+	case r.Incoming > 0:
+		// A stale lease means someone pushed after our last look: same advice as "behind".
+		r.Kind = PushBehind
 	}
 	return r, nil
 }
@@ -148,6 +168,51 @@ func remoteCommitsWereOurs(root, branch, local, remoteRef string) bool {
 		return false
 	}
 	return strings.TrimSpace(cnt) == "0"
+}
+
+// ForcePushWithLease replaces remote/targetBranch with the local branch, but only if the remote
+// tip is still expectedSHA, the tip the user was shown (ExplainPushRejection.RemoteSHA) together
+// with the commits that get replaced. Pinning the lease to that exact commit keeps it safe
+// without --force-if-includes, which refuses after any fetch of the branch (including the one
+// that looked at the remote) until the local branch changes again. A plain --force is never used.
+func (s *Service) ForcePushWithLease(repoRoot, branch, remote, targetBranch, expectedSHA, pushTags string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	if strings.TrimSpace(remote) == "" {
+		remote = "origin"
+	}
+	if strings.TrimSpace(targetBranch) == "" {
+		targetBranch = branch
+	}
+	if err := rejectOptionLikeArgs(branch, remote, targetBranch); err != nil {
+		return "", err
+	}
+	expectedSHA = strings.TrimSpace(expectedSHA)
+	if len(expectedSHA) < 40 || !isHexString(expectedSHA) {
+		return "", errors.New("force push needs the exact remote commit it replaces")
+	}
+	args := []string{
+		"push", "-u",
+		fmt.Sprintf("--force-with-lease=refs/heads/%s:%s", targetBranch, expectedSHA),
+	}
+	switch pushTags {
+	case "all":
+		args = append(args, "--tags")
+	case "current":
+		args = append(args, "--follow-tags")
+	}
+	args = append(args, remote, fmt.Sprintf("refs/heads/%s:refs/heads/%s", branch, targetBranch))
+	out, errOut, err := runGit(root, "", args...)
+	if err != nil {
+		return "", errors.New(strings.TrimSpace(errOut + "\n" + out))
+	}
+	combined := strings.TrimSpace(out + "\n" + errOut)
+	if combined == "" {
+		combined = fmt.Sprintf("Force-pushed %s to %s/%s", branch, remote, targetBranch)
+	}
+	return combined, nil
 }
 
 // pushForceArgs are the only force options Scarp uses: --force-with-lease refuses to overwrite

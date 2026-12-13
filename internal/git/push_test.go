@@ -50,6 +50,9 @@ func TestPushRejectedBecauseTeammatePushed(t *testing.T) {
 	if r.Kind != PushBehind || r.Incoming != 1 || r.Outgoing != 1 || !r.Shared {
 		t.Fatalf("want behind 1/1 on a shared branch, got %+v", r)
 	}
+	if len(r.RemoteCommits) != 1 || r.RemoteCommits[0].Subject != "teammate work" {
+		t.Fatalf("the teammate's commit must be listed: %+v", r.RemoteCommits)
+	}
 
 	// The explanation fetched the teammate's commit. A force push now must still be refused:
 	// the commit was fetched but never integrated, so forcing would delete it.
@@ -62,27 +65,62 @@ func TestPushRejectedBecauseTeammatePushed(t *testing.T) {
 	}
 }
 
-func TestPushRejectedAfterOwnRebaseOffersForce(t *testing.T) {
+// Igor's case: after a rebase the push is rejected, Scarp fetches the remote branch to explain
+// why, and the force push must then go through. Before the fix the force push used
+// --force-if-includes, which refuses whenever the remote-tracking branch was fetched after the
+// local branch last changed, so there was no way to push at all. The clock is moved between
+// the steps because git compares reflog times in whole seconds (in one second the bug hides).
+func TestForcePushAfterOwnRebaseWorksAfterExplanationFetch(t *testing.T) {
 	repo, _, bare := pushedPair(t)
 	svc := NewService()
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-01T10:00:00Z")
 	// Rewrite the already pushed commit (amend), as after a rebase or squash.
 	writeFile(t, repo, "mine.txt", "v2\n")
 	gitT(t, repo, "commit", "-q", "-a", "--amend", "-m", "mine (reworded)")
+	msg := pushErr(t, svc, repo, false)
 
-	r, err := svc.ExplainPushRejection(repo, "main", "origin", "main", pushErr(t, svc, repo, false))
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-01T10:05:00Z")
+	r, err := svc.ExplainPushRejection(repo, "main", "origin", "main", msg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Kind != PushRewritten || r.Incoming != 1 || r.Outgoing != 1 {
 		t.Fatalf("want rewritten 1/1, got %+v", r)
 	}
+	if len(r.RemoteCommits) != 1 || r.RemoteCommits[0].Subject != "mine" || r.RemoteSHA != r.RemoteCommits[0].Hash {
+		t.Fatalf("the replaced remote commit must be listed: %+v", r.RemoteCommits)
+	}
 
-	// Force with lease goes through and the remote now has the rewritten commit.
-	if _, err := svc.PushBranch(repo, "main", "origin", "main", true, ""); err != nil {
-		t.Fatalf("force with lease: %v", err)
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-01T10:06:00Z")
+	if _, err := svc.ForcePushWithLease(repo, "main", "origin", "main", r.RemoteSHA, ""); err != nil {
+		t.Fatalf("force push after the explanation: %v", err)
 	}
 	if got := gitT(t, bare, "log", "-1", "--format=%s", "main"); got != "mine (reworded)" {
 		t.Fatalf("remote tip %q", got)
+	}
+}
+
+// The lease is pinned to the commit the user saw: if someone pushes after that, the force push
+// is refused and their commit stays.
+func TestForcePushWithLeaseRefusesWhenRemoteMovedSinceExplanation(t *testing.T) {
+	repo, teammate, _ := pushedPair(t)
+	svc := NewService()
+	gitT(t, repo, "commit", "-q", "--amend", "-m", "mine (reworded)")
+	r, err := svc.ExplainPushRejection(repo, "main", "origin", "main", pushErr(t, svc, repo, false))
+	if err != nil || r.RemoteSHA == "" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	commitFile(t, teammate, "theirs.txt", "t\n", "teammate work")
+	gitT(t, teammate, "push", "-q", "origin", "main")
+
+	if _, err := svc.ForcePushWithLease(repo, "main", "origin", "main", r.RemoteSHA, ""); err == nil {
+		t.Fatal("force push must be refused: the remote moved after the user looked")
+	}
+	if got := gitT(t, teammate, "ls-remote", "origin", "refs/heads/main"); !strings.HasPrefix(got, gitT(t, teammate, "rev-parse", "HEAD")) {
+		t.Fatal("the teammate's commit was overwritten on the remote")
+	}
+	if _, err := svc.ForcePushWithLease(repo, "main", "origin", "main", "", ""); err == nil {
+		t.Fatal("a force push without the expected remote commit must be refused")
 	}
 }
 
@@ -104,7 +142,7 @@ func TestPushRewrittenButTeammateAddedIsBehind(t *testing.T) {
 	}
 }
 
-func TestForcePushWithStaleLeaseIsRefused(t *testing.T) {
+func TestForcePushWithStaleLeaseIsExplained(t *testing.T) {
 	repo, teammate, _ := pushedPair(t)
 	svc := NewService()
 	gitT(t, repo, "commit", "-q", "--amend", "-m", "mine (reworded)")
@@ -117,8 +155,9 @@ func TestForcePushWithStaleLeaseIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Kind != PushStaleLease {
-		t.Fatalf("want stale-lease, got %+v (message %q)", r, msg)
+	// Someone pushed after our last look: treat it like "behind" and show their commit.
+	if r.Kind != PushBehind || len(r.RemoteCommits) == 0 || r.RemoteCommits[0].Subject != "teammate work" {
+		t.Fatalf("want behind with the teammate's commit, got %+v (message %q)", r, msg)
 	}
 }
 

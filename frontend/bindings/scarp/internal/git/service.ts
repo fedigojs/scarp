@@ -369,6 +369,17 @@ export function FetchPrune(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
+ * ForcePushWithLease replaces remote/targetBranch with the local branch, but only if the remote
+ * tip is still expectedSHA, the tip the user was shown (ExplainPushRejection.RemoteSHA) together
+ * with the commits that get replaced. Pinning the lease to that exact commit keeps it safe
+ * without --force-if-includes, which refuses after any fetch of the branch (including the one
+ * that looked at the remote) until the local branch changes again. A plain --force is never used.
+ */
+export function ForcePushWithLease(repoRoot: string, branch: string, remote: string, targetBranch: string, expectedSHA: string, pushTags: string): $CancellablePromise<string> {
+    return $Call.ByID(3216267147, repoRoot, branch, remote, targetBranch, expectedSHA, pushTags);
+}
+
+/**
  * GetAuthors returns distinct commit authors sorted by commit count descending (for Git Log User filter).
  */
 export function GetAuthors(repoRoot: string): $CancellablePromise<string[] | null> {
