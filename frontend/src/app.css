@@ -76,6 +76,17 @@
   --radius-md: 4px;
 }
 
+/* Scarp mark (ScarpLogo.svelte): dark ink on light themes so it stays visible. */
+:root[data-theme="light"] {
+  --scarp-logo-top-0: #1f2329;
+  --scarp-logo-top-1: #2b3038;
+  --scarp-logo-mid-0: #8c929d;
+  --scarp-logo-mid-1: #6d737f;
+  --scarp-logo-mid-2: #5a606b;
+  --scarp-logo-bot-0: #272b33;
+  --scarp-logo-bot-1: #353b45;
+}
+
 *,
 *::before,
 *::after {

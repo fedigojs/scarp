@@ -28,8 +28,8 @@
       y2="110"
       gradientUnits="userSpaceOnUse"
     >
-      <stop offset="0%" stop-color="#F6F7F9" />
-      <stop offset="100%" stop-color="#E6E8ED" />
+      <stop offset="0%" style="stop-color: var(--scarp-logo-top-0, #F6F7F9)" />
+      <stop offset="100%" style="stop-color: var(--scarp-logo-top-1, #E6E8ED)" />
     </linearGradient>
     <linearGradient
       id={`${uid}-mid`}
@@ -39,9 +39,9 @@
       y2="116"
       gradientUnits="userSpaceOnUse"
     >
-      <stop offset="0%" stop-color="#6A6F7A" />
-      <stop offset="50%" stop-color="#9197A3" />
-      <stop offset="100%" stop-color="#AEB3BE" />
+      <stop offset="0%" style="stop-color: var(--scarp-logo-mid-0, #6A6F7A)" />
+      <stop offset="50%" style="stop-color: var(--scarp-logo-mid-1, #9197A3)" />
+      <stop offset="100%" style="stop-color: var(--scarp-logo-mid-2, #AEB3BE)" />
     </linearGradient>
     <linearGradient
       id={`${uid}-bot`}
@@ -51,8 +51,8 @@
       y2="180"
       gradientUnits="userSpaceOnUse"
     >
-      <stop offset="0%" stop-color="#EBEDF1" />
-      <stop offset="100%" stop-color="#D7DBE3" />
+      <stop offset="0%" style="stop-color: var(--scarp-logo-bot-0, #EBEDF1)" />
+      <stop offset="100%" style="stop-color: var(--scarp-logo-bot-1, #D7DBE3)" />
     </linearGradient>
   </defs>
   <path d="M 58 107.5 L 115 78.5 L 142 92.5 L 85 121.5 Z" fill={`url(#${uid}-mid)`} />

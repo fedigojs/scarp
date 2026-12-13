@@ -11,7 +11,8 @@
 <div class="welcome">
   <div class="card">
     <div class="logo-row">
-      <img src="/scarp-logo.png" alt="Scarp" class="brand-lockup" draggable="false" />
+      <img src="/scarp-logo.png" alt="Scarp" class="brand-lockup on-dark" draggable="false" />
+      <img src="/scarp-logo-dark.png" alt="Scarp" class="brand-lockup on-light" draggable="false" />
     </div>
 
     {#if !hasWorkspace}
@@ -146,6 +147,19 @@
     user-select: none;
     pointer-events: none;
     opacity: 0.94;
+  }
+
+  /* Light lockup on dark themes, dark lockup on light themes (data-theme is set by lib/theme). */
+  .brand-lockup.on-light {
+    display: none;
+  }
+
+  :global(:root[data-theme="light"]) .brand-lockup.on-dark {
+    display: none;
+  }
+
+  :global(:root[data-theme="light"]) .brand-lockup.on-light {
+    display: block;
   }
 
   .tagline {
