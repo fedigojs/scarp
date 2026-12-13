@@ -227,7 +227,7 @@ Store team-shared launch commands in `<project>/.scarp/run.json` (editable via t
 Variables from `envFile` are loaded first, with explicit `env` keys overriding them.
 
 ### Pro Per-Project Split Terminal (`⌘\``)
-- **Isolated per project:** each open project owns its own terminal tabs and recursive **Split Right / Split Down** pane layout. Switching project tabs keeps background terminals running; closing a project tab or quitting Scarp detects active child processes and stops them cleanly (prompting via **Stop Processes** when needed).
+- **Isolated per project:** each open project owns its own terminal tabs and recursive **Split Right / Split Down** pane layout. Splitting or closing a pane never restarts the other panes: their shell session, scrollback and running processes stay as they are. Switching project tabs keeps background terminals running; closing a project tab or quitting Scarp detects active child processes and stops them cleanly (prompting via **Stop Processes** when needed).
 - **Shell Choice (`Settings → Terminal → Shell`):** new terminals use the system default shell, any shell from `/etc/shells` or Homebrew, or a custom path; an invalid path falls back to the default with a warning.
 - **Login Shell PATH:** loads your login shell environment at startup so GUI launches from `/Applications/Scarp.app` see Homebrew, Go, Node, pyenv, nvm, and Rust binaries automatically.
 - **Smart Output Highlighting:** automatically adds theme-aware ANSI colors to plain, uncolored logs (log levels like `ERROR`/`WARN`/`INFO`/`DEBUG`, timestamps, URLs, `[process]` prefixes with stable per-process colors, `key=value` pairs, and `PASS`/`FAIL` markers) while leaving already-colored output and full-screen apps (`vim`, `htop`, `less`) untouched.

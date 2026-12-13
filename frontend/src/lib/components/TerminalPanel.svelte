@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, setContext, untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
+  import { portal } from "../actions/portal";
   import TerminalPane from "./TerminalPane.svelte";
   import TerminalSplitNode, {
     type SplitDir,
@@ -82,6 +83,11 @@
     return findPane(node.first, paneId) ?? findPane(node.second, paneId);
   }
 
+  function panesOf(node: TermSplitNode): TermPaneSpec[] {
+    if (node.kind === "pane") return [node.pane];
+    return [...panesOf(node.first), ...panesOf(node.second)];
+  }
+
   function firstPaneId(node: TermSplitNode): number {
     return node.kind === "pane" ? node.pane.id : firstPaneId(node.first);
   }
@@ -136,7 +142,9 @@
 
   let tabs = $state<TermTab[]>([]);
   let activeId = $state<number>(0);
-  const paneRefs = new Map<number, ReturnType<typeof TerminalPane>>();
+  const paneRefs: Record<number, ReturnType<typeof TerminalPane> | undefined> = {};
+  // Where each pane's terminal is shown: the slot TerminalSplitNode renders for it.
+  let paneSlots = $state<Record<number, HTMLElement | undefined>>({});
 
   let activeTab = $derived(tabs.find((t) => t.id === activeId));
   let activePane = $derived(activeTab ? findPane(activeTab.root, activeTab.focusedPaneId) : null);
@@ -149,12 +157,15 @@
     }
   });
 
-  function registerPane(paneId: number, ref: ReturnType<typeof TerminalPane> | undefined) {
-    if (ref) {
-      paneRefs.set(paneId, ref);
-    } else {
-      paneRefs.delete(paneId);
-    }
+  function registerSlot(paneId: number, el: HTMLElement | undefined) {
+    // A split or close re-creates the slot of a pane that stays. The old slot may unregister
+    // after the new one registered, so unregistering is ignored: entries are dropped when the
+    // pane itself goes away (closePaneInTab, closeTab).
+    if (el) paneSlots[paneId] = el;
+  }
+
+  function forgetSlots(node: TermSplitNode) {
+    for (const p of panesOf(node)) delete paneSlots[p.id];
   }
 
   $effect(() => {
@@ -211,6 +222,7 @@
       closeTab(tabId);
       return;
     }
+    delete paneSlots[targetPaneId];
     tab.root = updated;
     if (tab.focusedPaneId === targetPaneId) {
       tab.focusedPaneId = firstPaneId(updated);
@@ -236,11 +248,13 @@
       const t = tabs[0];
       if (t) {
         const p = findPane(t.root, t.focusedPaneId);
-        void paneRefs.get(t.focusedPaneId)?.restart(p?.program ? undefined : projectRoot);
+        void paneRefs[t.focusedPaneId]?.restart(p?.program ? undefined : projectRoot);
       }
       return;
     }
     const idx = tabs.findIndex((t) => t.id === id);
+    const closing = tabs[idx];
+    if (closing) forgetSlots(closing.root);
     const next = tabs.filter((t) => t.id !== id);
     tabs = next;
     if (activeId === id) {
@@ -332,7 +346,7 @@
         type="button"
         class="tbtn"
         onclick={() => {
-          if (activeTab) paneRefs.get(activeTab.focusedPaneId)?.clear();
+          if (activeTab) paneRefs[activeTab.focusedPaneId]?.clear();
         }}
       >
         Clear
@@ -342,9 +356,9 @@
         class="tbtn"
         onclick={() => {
           if (activeTab) {
-            void paneRefs
-              .get(activeTab.focusedPaneId)
-              ?.restart(activePane?.program ? undefined : projectRoot);
+            void paneRefs[activeTab.focusedPaneId]?.restart(
+              activePane?.program ? undefined : projectRoot,
+            );
           }
         }}
       >
@@ -365,11 +379,37 @@
           onFocusPane={(paneId) => focusPaneInTab(t.id, paneId)}
           onSplitPane={(paneId, dir) => splitPaneInTab(t.id, paneId, dir)}
           onClosePane={(paneId) => closePaneInTab(t.id, paneId)}
-          onRegisterPane={registerPane}
+          onRegisterSlot={registerSlot}
           onResizeSplit={(splitId, ratio) => resizeSplitInTab(t.id, splitId, ratio)}
         />
       </div>
     {/each}
+
+    <!-- Terminals are rendered flat, keyed by pane id, and moved into their slot in the split
+         tree. Splitting or closing a pane reshapes the tree but never re-creates another pane's
+         terminal, so its shell session, scrollback and running process survive. -->
+    <div class="pane-park" aria-hidden="true">
+      {#each tabs as t (t.id)}
+        {@const isTabActive = t.id === activeId}
+        {#each panesOf(t.root) as p (p.id)}
+          <!-- The outer div stays in the park for Svelte's own bookkeeping; only the inner host moves. -->
+          <div class="pane-anchor">
+            <div class="pane-host" use:portal={paneSlots[p.id]}>
+              <TerminalPane
+                bind:this={paneRefs[p.id]}
+                cwd={p.cwd}
+                active={panelActive && isTabActive}
+                focused={panelActive && isTabActive && t.focusedPaneId === p.id}
+                program={p.program}
+                args={p.args}
+                run={p.run}
+                onFocus={() => focusPaneInTab(t.id, p.id)}
+              />
+            </div>
+          </div>
+        {/each}
+      {/each}
+    </div>
   </div>
 </div>
 
@@ -496,6 +536,7 @@
   }
 
   .panes {
+    position: relative;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -503,6 +544,24 @@
   }
 
   .tab-container {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .pane-park {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .pane-host {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
     width: 100%;
     height: 100%;
     display: flex;

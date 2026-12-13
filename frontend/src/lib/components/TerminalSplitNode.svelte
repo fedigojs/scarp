@@ -1,5 +1,4 @@
 <script lang="ts">
-  import TerminalPane from "./TerminalPane.svelte";
   import Self from "./TerminalSplitNode.svelte";
 
   export type SplitDir = "horizontal" | "vertical";
@@ -32,7 +31,12 @@
     onFocusPane: (paneId: number) => void;
     onSplitPane: (paneId: number, dir: SplitDir) => void;
     onClosePane: (paneId: number) => void;
-    onRegisterPane: (paneId: number, ref: ReturnType<typeof TerminalPane> | undefined) => void;
+    /**
+     * Reports the element a pane's terminal should live in. The terminals themselves are
+     * rendered flat by TerminalPanel and moved into these slots, so reshaping the tree
+     * (split, close) never re-creates a terminal or its shell session.
+     */
+    onRegisterSlot: (paneId: number, el: HTMLElement | undefined) => void;
     onResizeSplit: (splitId: number, nextRatio: number) => void;
   }
 
@@ -44,18 +48,19 @@
     onFocusPane,
     onSplitPane,
     onClosePane,
-    onRegisterPane,
+    onRegisterSlot,
     onResizeSplit,
   }: Props = $props();
 
   let splitContainerEl: HTMLDivElement | undefined = $state();
-  let paneRef: ReturnType<typeof TerminalPane> | undefined = $state();
+  let slotEl: HTMLDivElement | undefined = $state();
 
   $effect(() => {
-    if (node.kind === "pane") {
+    if (node.kind === "pane" && slotEl) {
       const id = node.pane.id;
-      onRegisterPane(id, paneRef);
-      return () => onRegisterPane(id, undefined);
+      const el = slotEl;
+      onRegisterSlot(id, el);
+      return () => onRegisterSlot(id, undefined);
     }
   });
 
@@ -146,18 +151,7 @@
         </div>
       </div>
     {/if}
-    <div class="pane-body">
-      <TerminalPane
-        bind:this={paneRef}
-        cwd={p.cwd}
-        active={tabActive}
-        focused={isFocused}
-        program={p.program}
-        args={p.args}
-        run={p.run}
-        onFocus={() => onFocusPane(p.id)}
-      />
-    </div>
+    <div class="pane-body" bind:this={slotEl}></div>
   </div>
 {:else}
   {@const splitNode = node}
@@ -175,7 +169,7 @@
         {onFocusPane}
         {onSplitPane}
         {onClosePane}
-        {onRegisterPane}
+        {onRegisterSlot}
         {onResizeSplit}
       />
     </div>
@@ -195,7 +189,7 @@
         {onFocusPane}
         {onSplitPane}
         {onClosePane}
-        {onRegisterPane}
+        {onRegisterSlot}
         {onResizeSplit}
       />
     </div>
