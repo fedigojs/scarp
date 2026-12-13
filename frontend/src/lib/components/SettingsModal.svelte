@@ -41,6 +41,11 @@
     { label: "Menlo", value: "Menlo, Monaco, monospace" },
     { label: "JetBrains Mono", value: "JetBrains Mono, SF Mono, Menlo, monospace" },
     { label: "Fira Code", value: "Fira Code, SF Mono, Menlo, monospace" },
+    {
+      label: "JetBrainsMono Nerd Font",
+      value:
+        "JetBrainsMono Nerd Font Mono, JetBrainsMono Nerd Font, JetBrains Mono, Menlo, monospace",
+    },
     { label: "MesloLGS Nerd Font", value: "MesloLGS NF, MesloLGS Nerd Font, Menlo, monospace" },
     { label: "Hack Nerd Font", value: "Hack Nerd Font, Hack, Menlo, monospace" },
   ];
@@ -820,7 +825,8 @@
               <div class="r-info">
                 <div class="r-lbl">Terminal Font</div>
                 <div class="r-desc">
-                  Ligature fonts (Fira Code, JetBrains Mono) and Nerd Fonts are supported.
+                  Ligature fonts (Fira Code, JetBrains Mono) and Nerd Fonts are supported. Nerd Font
+                  icons render with any font.
                 </div>
               </div>
               <select

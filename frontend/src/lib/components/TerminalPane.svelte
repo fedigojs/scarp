@@ -14,6 +14,7 @@
   import { terminalTheme, theme } from "../theme/theme.svelte";
   import { SmartHighlighter } from "../terminal/smartHighlight";
   import { createFileLinkProvider } from "../terminal/fileLinks";
+  import { loadNerdSymbols, withNerdSymbols } from "../terminal/fonts";
   import { isExternalHttpUrl } from "../security/sanitize";
 
   export interface RunSpec {
@@ -87,7 +88,9 @@
   const DEFAULT_FONT = "SF Mono, Menlo, Monaco, Consolas, monospace";
 
   function fontFamily(): string {
-    return ide.settings.terminalFontFamily || ide.settings.editorFontFamily || DEFAULT_FONT;
+    return withNerdSymbols(
+      ide.settings.terminalFontFamily || ide.settings.editorFontFamily || DEFAULT_FONT,
+    );
   }
 
   export function clear() {
@@ -316,6 +319,12 @@
     term.open(hostEl);
     loadWebgl();
     fitAddon.fit();
+    // Glyphs drawn before the bundled Nerd symbols font loaded are cached as boxes: redraw.
+    void loadNerdSymbols().then(() => {
+      if (!term) return;
+      webglAddon?.clearTextureAtlas();
+      term.refresh(0, term.rows - 1);
+    });
 
     // Clickable file paths (src/app.ts:12:5, Python tracebacks) → open in editor
     term.registerLinkProvider(
