@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -904,6 +905,11 @@ fi
 	}
 
 	autostashFailed := autostashGuard(root)
+	unlock, err := lockRepo(context.Background(), root, lockWorktree)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	cmd := exec.Command("git", append(restrictedArgs(root), args...)...)
 	cmd.Env = gitEnv(
 		"GIT_SEQUENCE_EDITOR="+seqScript,

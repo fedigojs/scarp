@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +116,7 @@ func exerciseRepo(t *testing.T, repo string) {
 	_, _ = svc.Commit(repo, "side change", false)
 	_ = svc.CheckoutBranch(repo, "main")
 	_, _ = svc.MergeBranch(repo, "side")
-	_, _ = svc.Fetch(repo)
+	_, _ = svc.Fetch(context.Background(), repo)
 }
 
 func markersIn(t *testing.T, dir string) map[string]bool {

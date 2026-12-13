@@ -1,6 +1,7 @@
 package gitaccounts_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/cgi" //nolint:gosec // G504: local test git server; httpoxy only affects Go < 1.6.3
 	"net/http/httptest"
@@ -79,7 +80,7 @@ func TestUnboundProjectNeverTalksToRemote(t *testing.T) {
 		"PushBranch": func() error { _, err := svc.PushBranch(repo, "main", "origin", "main", false, ""); return err },
 		"Update":     func() error { _, err := svc.UpdateBranch(repo, "", "merge", false); return err },
 		"PullRebase": func() error { _, err := svc.PullRebase(repo, "origin/main"); return err },
-		"Fetch":      func() error { _, err := svc.Fetch(repo); return err },
+		"Fetch":      func() error { _, err := svc.Fetch(context.Background(), repo); return err },
 		"FetchPrune": func() error { _, err := svc.FetchPrune(repo); return err },
 	}
 	for name, op := range ops {
@@ -182,7 +183,7 @@ func TestBoundProjectPushesWithAccountTokenAndAuthor(t *testing.T) {
 	if !hasMain(bare) {
 		t.Fatal("push did not reach the server")
 	}
-	if _, err := svc.Fetch(repo); err != nil {
+	if _, err := svc.Fetch(context.Background(), repo); err != nil {
 		t.Fatalf("fetch with the account token failed: %v", err)
 	}
 	creds := seen()

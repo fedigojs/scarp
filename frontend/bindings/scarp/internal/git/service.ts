@@ -304,6 +304,8 @@ export function ExplainPushRejection(repoRoot: string, branch: string, remote: s
 
 /**
  * Fetch fetches all remotes and prunes stale tracking branches.
+ * ctx is the call's context: the frontend cancels a background fetch when its project closes,
+ * which kills git (and a hung ssh) instead of leaving it running for up to five minutes.
  */
 export function Fetch(repoRoot: string): $CancellablePromise<string> {
     return $Call.ByID(2840987456, repoRoot);

@@ -32,6 +32,13 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 // runGitEnv is runGit with extra environment variables (e.g. GIT_EDITOR=true for
 // `rebase --continue`), which win over the user's own environment.
 func runGitEnv(repoRoot string, stdin string, extraEnv []string, args ...string) (string, string, error) {
+	return runGitCtx(context.Background(), repoRoot, stdin, extraEnv, args...)
+}
+
+// runGitCtx is runGitEnv bound to ctx: when ctx ends (the frontend cancelled the call), git is
+// killed, or the command never starts if it is still waiting for its turn in the repository
+// (see repolock.go).
+func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv []string, args ...string) (string, string, error) {
 	if strings.TrimSpace(repoRoot) == "" {
 		return "", "", errors.New("repository root is empty")
 	}
@@ -47,8 +54,15 @@ func runGitEnv(repoRoot string, stdin string, extraEnv []string, args ...string)
 	// The untrusted-repository options go first so the account's own -c options win.
 	cmdArgs = append(append(restrictedArgs(repoRoot), accArgs...), cmdArgs...)
 	timeout := gitTimeoutFor(args)
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
+	unlock, lockErr := lockRepo(ctx, repoRoot, repoLockFor(args))
+	if lockErr != nil {
+		err := gitCtxError(ctx, args, timeout)
+		recordGitConsole(repoRoot, args, "", err.Error(), err)
+		return "", err.Error(), err
+	}
+	defer unlock()
 	cmd := exec.CommandContext(ctx, "git", cmdArgs...)
 	// If git is killed on timeout, don't wait forever for helpers (ssh, credential managers)
 	// that inherited its stdout/stderr pipes.
@@ -63,12 +77,20 @@ func runGitEnv(repoRoot string, stdin string, extraEnv []string, args ...string)
 	err := cmd.Run()
 	outStr := stdout.String()
 	errStr := stderr.String()
-	if ctx.Err() == context.DeadlineExceeded {
-		err = fmt.Errorf("git %s timed out after %s (network or authentication prompt?)", firstGitSubcommand(args), timeout)
+	if ctx.Err() != nil {
+		err = gitCtxError(ctx, args, timeout)
 		errStr = strings.TrimSpace(errStr + "\n" + err.Error())
 	}
 	recordGitConsole(repoRoot, args, outStr, errStr, err)
 	return outStr, errStr, err
+}
+
+// gitCtxError explains why a git command stopped early: its own timeout or a cancelled call.
+func gitCtxError(ctx context.Context, args []string, timeout time.Duration) error {
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("git %s timed out after %s (network or authentication prompt?)", firstGitSubcommand(args), timeout)
+	}
+	return fmt.Errorf("git %s cancelled: %w", firstGitSubcommand(args), context.Canceled)
 }
 
 func runGitOK(repoRoot string, args ...string) (string, error) {
@@ -578,12 +600,14 @@ func (s *Service) Push(repoRoot string) (string, error) {
 }
 
 // Fetch fetches all remotes and prunes stale tracking branches.
-func (s *Service) Fetch(repoRoot string) (string, error) {
+// ctx is the call's context: the frontend cancels a background fetch when its project closes,
+// which kills git (and a hung ssh) instead of leaving it running for up to five minutes.
+func (s *Service) Fetch(ctx context.Context, repoRoot string) (string, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
-	out, errOut, err := runGit(root, "", "fetch", "--all", "--prune")
+	out, errOut, err := runGitCtx(ctx, root, "", nil, "fetch", "--all", "--prune")
 	if err != nil {
 		return "", errors.New(strings.TrimSpace(errOut + "\n" + out))
 	}
