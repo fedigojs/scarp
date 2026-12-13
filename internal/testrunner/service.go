@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"scarp/internal/pyenv"
 	"scarp/internal/tools"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -357,7 +358,14 @@ func (s *Service) runGoTests(ctx context.Context, runID string, req TestRunReque
 }
 
 func (s *Service) runPytest(ctx context.Context, runID string, req TestRunRequest) (*TestRunSummary, error) {
-	bin, baseArgs := findPytestCommand(req.WorkspaceRoot)
+	startDir := req.WorkspaceRoot
+	if req.FilePath != "" {
+		startDir = filepath.Dir(req.FilePath)
+		if !filepath.IsAbs(startDir) {
+			startDir = filepath.Join(req.WorkspaceRoot, startDir)
+		}
+	}
+	bin, baseArgs := findPytestCommand(req.WorkspaceRoot, startDir)
 	if bin == "" {
 		return nil, errors.New("pytest not found (install pytest in your project's .venv or globally)")
 	}
@@ -555,32 +563,30 @@ func (s *Service) finalizeSummary(
 	return summary
 }
 
-func findPytestCommand(wsRoot string) (string, []string) {
-	localChecks := []string{
-		filepath.Join(wsRoot, ".venv", "bin", "pytest"),
-		filepath.Join(wsRoot, "venv", "bin", "pytest"),
-	}
-	for _, p := range localChecks {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+// findPytestCommand picks pytest for tests in startDir: the nearest virtualenv up to wsRoot
+// (a sub-project's own .venv in a monorepo) first, then pytest / python3 on PATH.
+func findPytestCommand(wsRoot, startDir string) (string, []string) {
+	venv := pyenv.FindVenv(startDir, wsRoot)
+	if venv != "" {
+		if p := filepath.Join(venv, "bin", "pytest"); isFile(p) {
 			return p, nil
 		}
 	}
 	if p := tools.FindBinary("pytest"); p != "" {
 		return p, nil
 	}
-	localPy := []string{
-		filepath.Join(wsRoot, ".venv", "bin", "python"),
-		filepath.Join(wsRoot, "venv", "bin", "python"),
-	}
-	for _, p := range localPy {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p, []string{"-m", "pytest"}
-		}
+	if venv != "" {
+		return pyenv.PythonIn(venv), []string{"-m", "pytest"}
 	}
 	if p := tools.FindBinary("python3"); p != "" {
 		return p, []string{"-m", "pytest"}
 	}
 	return "", nil
+}
+
+func isFile(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 func findJSTestCommand(wsRoot string, filePath string, testName string) (string, string, []string) {

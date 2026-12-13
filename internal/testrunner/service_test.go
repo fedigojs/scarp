@@ -61,3 +61,25 @@ func TestFailCase(t *testing.T) {
 		t.Fatalf("unexpected summary: %+v", summary)
 	}
 }
+
+// In a monorepo, tests of a sub-project must run with that sub-project's .venv, not the
+// root's (which may not exist or lack the sub-project's packages).
+func TestFindPytestUsesSubprojectVenv(t *testing.T) {
+	root := t.TempDir()
+	mk := func(p string) {
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(filepath.Join(root, ".venv", "bin", "python"))
+	mk(filepath.Join(root, ".venv", "bin", "pytest"))
+	mk(filepath.Join(root, "api", ".venv", "bin", "python"))
+	mk(filepath.Join(root, "api", ".venv", "bin", "pytest"))
+	if bin, _ := findPytestCommand(root, filepath.Join(root, "api", "tests")); bin != filepath.Join(root, "api", ".venv", "bin", "pytest") {
+		t.Fatalf("got %q", bin)
+	}
+	if bin, _ := findPytestCommand(root, filepath.Join(root, "web")); bin != filepath.Join(root, ".venv", "bin", "pytest") {
+		t.Fatalf("outside sub-projects: %q", bin)
+	}
+}

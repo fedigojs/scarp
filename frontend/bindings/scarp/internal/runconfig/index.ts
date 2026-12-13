@@ -7,6 +7,9 @@ export {
 };
 
 export type {
+    Hint,
+    Preview,
+    PythonOptions,
     ResolvedRun,
     RunConfig
 } from "./models.js";

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"scarp/internal/pyenv"
 )
 
 // pythonRootMarkers mark the folder a Python server should treat as its project.
@@ -52,20 +54,9 @@ func serverRootFor(workspaceRoot, filePath string, markers []string) string {
 	}
 }
 
-// findVenv returns the virtualenv folder of serverRoot (or of workspaceRoot), "" if none.
+// findVenv returns the nearest virtualenv for serverRoot, walking up to workspaceRoot.
 func findVenv(serverRoot, workspaceRoot string) string {
-	for _, base := range []string{serverRoot, workspaceRoot} {
-		if base == "" {
-			continue
-		}
-		for _, name := range []string{".venv", "venv", "env"} {
-			dir := filepath.Join(base, name)
-			if isExecutable(filepath.Join(dir, "bin", "python")) {
-				return dir
-			}
-		}
-	}
-	return ""
+	return pyenv.FindVenv(serverRoot, workspaceRoot)
 }
 
 func handlesPython(srv resolvedServer) bool {

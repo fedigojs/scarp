@@ -12,7 +12,26 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as pyenv$0 from "../pyenv/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * ConvertToPython returns configuration id rewritten as a Python configuration, unsaved, so
+ * the dialog can show it for review. ok is false when the command is not a plain Python run.
+ */
+export function ConvertToPython(root: string, id: string): $CancellablePromise<[$models.RunConfig | null, boolean]> {
+    return $Call.ByID(3366249707, root, id);
+}
+
+/**
+ * ExplainFailure looks at the end of a failed run's output for a known cause.
+ */
+export function ExplainFailure(root: string, id: string, output: string): $CancellablePromise<$models.Hint | null> {
+    return $Call.ByID(2215365798, root, id, output);
+}
 
 /**
  * List returns the project's Run Configurations (empty when none are defined).
@@ -22,8 +41,32 @@ export function List(root: string): $CancellablePromise<$models.RunConfig[] | nu
 }
 
 /**
- * Resolve prepares configuration id for launching: absolute cwd and merged env (.env file
- * values first, explicit env entries override them).
+ * NewPython returns a Python configuration prefilled from the project: a Django project
+ * (manage.py) or a FastAPI app (main.py / app.py that creates FastAPI()) within a few
+ * levels, nearest first, else an empty script configuration.
+ */
+export function NewPython(root: string): $CancellablePromise<$models.RunConfig> {
+    return $Call.ByID(1173564523, root);
+}
+
+/**
+ * Preview shows what an unsaved configuration would run, for the dialog.
+ */
+export function Preview(root: string, c: $models.RunConfig): $CancellablePromise<$models.Preview> {
+    return $Call.ByID(254744455, root, c);
+}
+
+/**
+ * PythonInterpreters lists interpreters for a configuration running in cwd (relative to
+ * root), nearest virtualenv first.
+ */
+export function PythonInterpreters(root: string, cwd: string): $CancellablePromise<pyenv$0.Interpreter[] | null> {
+    return $Call.ByID(1572504816, root, cwd);
+}
+
+/**
+ * Resolve prepares configuration id for launching: absolute cwd, the command line and merged
+ * env (.env file values first, explicit env entries override them).
  */
 export function Resolve(root: string, id: string): $CancellablePromise<$models.ResolvedRun | null> {
     return $Call.ByID(2329070515, root, id);

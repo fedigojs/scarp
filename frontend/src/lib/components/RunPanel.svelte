@@ -177,29 +177,72 @@
       </div>
     {/if}
 
-    <div class="run-out">
-      {#each ide.runSessions as r (r.key)}
-        {#key r.seq}
-          <div class="pane-slot" class:hidden={r.key !== active?.key}>
-            <TerminalPane
-              bind:this={() => paneRefs[r.key], (ref) => setRef(r.key, ref)}
-              cwd={r.cwd}
-              run={{ command: r.command, env: r.env }}
-              projectKey={r.projectRoot || "__default__"}
-              active={panelActive && r.key === active?.key}
-              onStart={() => {
-                r.running = true;
-                r.exitCode = null;
-              }}
-              onExit={(code) => {
-                r.running = false;
-                r.exitCode = code;
-              }}
-              onRerun={() => ide.rerunSession(r.key)}
+    <div class="run-col">
+      {#if active?.hint && !active.running}
+        {@const hint = active.hint}
+        {@const cfgId = active.configId}
+        <div class="run-hint" role="status">
+          <svg class="hint-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+            <path
+              d="M8 4.6v4.2M8 10.9v.5"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
             />
-          </div>
-        {/key}
-      {/each}
+          </svg>
+          <span class="hint-msg">{hint.message}</span>
+          {#if hint.action === "convert-python"}
+            <button
+              type="button"
+              class="hint-btn primary"
+              onclick={() => void ide.convertRunConfigToPython(cfgId)}
+            >
+              Convert to Python Configuration...
+            </button>
+          {/if}
+          {#if hint.action}
+            <button type="button" class="hint-btn" onclick={() => ide.editRunConfig(cfgId)}>
+              Edit Configuration...
+            </button>
+          {/if}
+          <button
+            type="button"
+            class="hint-close"
+            title="Dismiss"
+            onclick={() => {
+              if (active) active.hint = null;
+            }}
+          >
+            ×
+          </button>
+        </div>
+      {/if}
+      <div class="run-out">
+        {#each ide.runSessions as r (r.key)}
+          {#key r.seq}
+            <div class="pane-slot" class:hidden={r.key !== active?.key}>
+              <TerminalPane
+                bind:this={() => paneRefs[r.key], (ref) => setRef(r.key, ref)}
+                cwd={r.cwd}
+                run={{ command: r.command, env: r.env }}
+                projectKey={r.projectRoot || "__default__"}
+                active={panelActive && r.key === active?.key}
+                onStart={() => {
+                  r.running = true;
+                  r.exitCode = null;
+                }}
+                onExit={(code, output) => {
+                  r.running = false;
+                  r.exitCode = code;
+                  if (code !== 0 && output) void ide.explainRunFailure(r.key, output);
+                }}
+                onRerun={() => ide.rerunSession(r.key)}
+              />
+            </div>
+          {/key}
+        {/each}
+      </div>
     </div>
   </div>
 </div>
@@ -362,6 +405,72 @@
     height: 1px;
     margin: 4px 0;
     background: var(--border-subtle);
+  }
+
+  .run-col {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .run-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--yellow, #d7a23a) 12%, var(--bg-surface));
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .hint-ico {
+    color: var(--yellow, #d7a23a);
+    flex-shrink: 0;
+  }
+
+  .hint-msg {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+  }
+
+  .hint-btn {
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .hint-btn:hover {
+    background: var(--bg-hover);
+  }
+
+  .hint-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-contrast, #fff);
+  }
+
+  .hint-close {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .hint-close:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .run-out {

@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"scarp/internal/pyenv"
 	"scarp/internal/tools"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -468,7 +469,7 @@ func NewService() *Service {
 // CheckAdapters reports installed status of Go (dlv), Python (debugpy), and TypeScript/JS (Node V8) debuggers.
 func (s *Service) CheckAdapters(workspaceRoot string) map[string]AdapterStatus {
 	dlvPath := tools.FindBinary("dlv")
-	pyAdapter := findDebugpyPython(workspaceRoot)
+	pyAdapter := findDebugpyPython(workspaceRoot, workspaceRoot)
 	nodePath := tools.FindBinary("node")
 	return map[string]AdapterStatus{
 		"go": {
@@ -687,11 +688,15 @@ func (s *Service) startGoDelve(req DebugLaunchRequest) (*dapSession, map[string]
 }
 
 func (s *Service) startPythonDebugpy(req DebugLaunchRequest) (*dapSession, map[string]any, error) {
-	adapterPy := findDebugpyPython(req.WorkspaceRoot)
+	startDir := req.WorkspaceRoot
+	if fp := strings.TrimSpace(req.FilePath); fp != "" && !strings.HasPrefix(fp, "-m ") {
+		startDir = filepath.Dir(fp)
+	}
+	adapterPy := findDebugpyPython(req.WorkspaceRoot, startDir)
 	if adapterPy == "" {
 		return nil, nil, errors.New("debugpy is not installed — install Python Debugger in Settings → Languages & Tools")
 	}
-	targetPy := findProjectPython(req.WorkspaceRoot)
+	targetPy := findProjectPython(req.WorkspaceRoot, startDir)
 	if targetPy == "" {
 		targetPy = adapterPy
 	}
@@ -891,30 +896,25 @@ func (s *Service) Evaluate(frameID int, expression string) (*EvalResult, error) 
 	return sess.evaluate(ctx, frameID, expression)
 }
 
-func findProjectPython(wsRoot string) string {
+// findProjectPython returns the interpreter for code in startDir: the nearest virtualenv up to
+// wsRoot (a sub-project's own .venv in a monorepo), else python3 on PATH.
+func findProjectPython(wsRoot, startDir string) string {
 	if wsRoot != "" && !strings.HasPrefix(wsRoot, "ssh://") {
-		for _, p := range []string{
-			filepath.Join(wsRoot, ".venv", "bin", "python"),
-			filepath.Join(wsRoot, ".venv", "bin", "python3"),
-			filepath.Join(wsRoot, "venv", "bin", "python"),
-		} {
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				return p
-			}
+		if py := pyenv.ProjectPython(startDir, wsRoot); py != "" {
+			return py
 		}
 	}
 	return tools.FindBinary("python3")
 }
 
-func findDebugpyPython(wsRoot string) string {
+func findDebugpyPython(wsRoot, startDir string) string {
 	candidates := []string{
 		filepath.Join(tools.PacksDir(), "python-debug", "venv", "bin", "python"),
 	}
 	if wsRoot != "" && !strings.HasPrefix(wsRoot, "ssh://") {
-		candidates = append([]string{
-			filepath.Join(wsRoot, ".venv", "bin", "python"),
-			filepath.Join(wsRoot, "venv", "bin", "python"),
-		}, candidates...)
+		if py := pyenv.ProjectPython(startDir, wsRoot); py != "" {
+			candidates = append([]string{py}, candidates...)
+		}
 	}
 	if py3 := tools.FindBinary("python3"); py3 != "" {
 		candidates = append(candidates, py3)

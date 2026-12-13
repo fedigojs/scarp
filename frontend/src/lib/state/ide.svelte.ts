@@ -20,7 +20,7 @@ import * as PathPickService from "../../../bindings/scarp/internal/pathpick/serv
 import * as GitAccountsService from "../../../bindings/scarp/internal/gitaccounts/service";
 import type { Account as GitAccount } from "../../../bindings/scarp/internal/gitaccounts/models";
 import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/service";
-import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
+import type { Hint, RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
 import type { EditorConfig } from "../../../bindings/scarp/internal/workspace/models";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type {
@@ -380,6 +380,8 @@ export interface RunSession {
   seq: number;
   running: boolean;
   exitCode: number | null;
+  /** Plain-words explanation of the last failure, when Scarp recognized it. */
+  hint: Hint | null;
 }
 
 export interface PendingTerminalCmd {
@@ -952,6 +954,8 @@ class IDEStore {
   runConfigsRoot = $state<string>("");
   selectedRunConfigId = $state<string>("");
   runConfigModalOpen = $state<boolean>(false);
+  /** An unsaved configuration the dialog shows on open (e.g. converted from a failed run). */
+  runConfigDraft = $state<RunConfig | null>(null);
   private termCmdSeq = 1;
   navOverlay = $state<NavOverlayState | null>(null);
   private navHistory = $state<NavLocation[]>([]);
@@ -2629,6 +2633,7 @@ class IDEStore {
           seq: existing.seq + 1,
           running: true,
           exitCode: null,
+          hint: null,
         });
       } else {
         this.runSessions.push({
@@ -2642,6 +2647,7 @@ class IDEStore {
           seq: 1,
           running: true,
           exitCode: null,
+          hint: null,
         });
       }
       this.activeRunKey = key;
@@ -2649,6 +2655,44 @@ class IDEStore {
       this.bottomVisible = true;
     } catch (err) {
       this.notify(`Run failed: ${String(err)}`);
+    }
+  }
+
+  /** Looks at the end of a failed run's output for a cause Scarp knows how to explain. */
+  async explainRunFailure(key: string, output: string) {
+    const r = this.runSessions.find((x) => x.key === key);
+    if (!r) return;
+    const seq = r.seq;
+    try {
+      const hint = await RunConfigService.ExplainFailure(r.projectRoot, r.configId, output);
+      if (r.seq === seq && !r.running) r.hint = hint ?? null;
+    } catch {
+      // A hint is a nicety: never let it get in the way of the output.
+    }
+  }
+
+  editRunConfig(id: string) {
+    this.selectedRunConfigId = id;
+    this.runConfigDraft = null;
+    this.runConfigModalOpen = true;
+  }
+
+  /** Opens configuration id rewritten as a Python configuration, for review before saving. */
+  async convertRunConfigToPython(id: string) {
+    const root = this.activeProject?.info.root;
+    if (!root) return;
+    try {
+      const [converted, ok] = await RunConfigService.ConvertToPython(root, id);
+      this.selectedRunConfigId = id;
+      this.runConfigDraft = ok && converted ? converted : null;
+      if (!ok) {
+        this.notify(
+          "This command does more than start Python. Change it to a Python configuration by hand.",
+        );
+      }
+      this.runConfigModalOpen = true;
+    } catch (err) {
+      this.notify(`Could not convert the configuration: ${String(err)}`);
     }
   }
 

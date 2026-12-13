@@ -13,13 +13,18 @@ import (
 	"strings"
 
 	"scarp/internal/fsutil"
+	"scarp/internal/pyenv"
 )
 
 // RunConfig is one named launch command.
 type RunConfig struct {
-	ID      string            `json:"id"`
-	Name    string            `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Type is "" or "shell" for a free-form Command, "python" for a configuration whose
+	// command line is built from Python (interpreter, script/module, parameters).
+	Type    string            `json:"type,omitempty"`
 	Command string            `json:"command"`
+	Python  *PythonOptions    `json:"python,omitempty"`
 	Cwd     string            `json:"cwd"`     // relative to the project root ("" = root)
 	Env     map[string]string `json:"env"`     // extra environment variables
 	EnvFile string            `json:"envFile"` // optional .env file, relative to the project root
@@ -88,8 +93,30 @@ func (s *Service) Save(root string, configs []RunConfig) error {
 		c.Command = strings.TrimSpace(c.Command)
 		c.Cwd = strings.TrimSpace(c.Cwd)
 		c.EnvFile = strings.TrimSpace(c.EnvFile)
-		if c.Name == "" || c.Command == "" {
-			return fmt.Errorf("configuration #%d needs a name and a command", i+1)
+		switch c.Type {
+		case "", TypeShell:
+			c.Type, c.Python = "", nil
+			if c.Name == "" || c.Command == "" {
+				return fmt.Errorf("configuration #%d needs a name and a command", i+1)
+			}
+		case TypePython:
+			c.Command = ""
+			if c.Name == "" {
+				return fmt.Errorf("configuration #%d needs a name", i+1)
+			}
+			if c.Python != nil {
+				p := *c.Python
+				p.Interpreter = strings.TrimSpace(p.Interpreter)
+				p.Script = strings.TrimSpace(p.Script)
+				p.Module = strings.TrimSpace(p.Module)
+				p.Args = strings.TrimSpace(p.Args)
+				c.Python = &p
+			}
+			if err := validatePython(root, c); err != nil {
+				return fmt.Errorf("%s: %w", c.Name, err)
+			}
+		default:
+			return fmt.Errorf("%s: unknown configuration type %q", c.Name, c.Type)
 		}
 		if c.ID == "" || seen[c.ID] {
 			c.ID = fmt.Sprintf("run-%d", i+1)
@@ -116,41 +143,117 @@ func (s *Service) Save(root string, configs []RunConfig) error {
 	return fsutil.WriteFileAtomic(p, append(data, '\n'), 0o644)
 }
 
-// Resolve prepares configuration id for launching: absolute cwd and merged env (.env file
-// values first, explicit env entries override them).
+// Resolve prepares configuration id for launching: absolute cwd, the command line and merged
+// env (.env file values first, explicit env entries override them).
 func (s *Service) Resolve(root string, id string) (*ResolvedRun, error) {
+	c, err := s.find(root, id)
+	if err != nil {
+		return nil, err
+	}
+	r, _, err := resolve(root, *c)
+	return r, err
+}
+
+func (s *Service) find(root, id string) (*RunConfig, error) {
 	configs, err := s.List(root)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range configs {
-		if c.ID != id {
-			continue
+	for i := range configs {
+		if configs[i].ID == id {
+			return &configs[i], nil
 		}
-		cwd, err := insideRoot(root, c.Cwd)
-		if err != nil {
-			return nil, err
-		}
-		env := map[string]string{}
-		if c.EnvFile != "" {
-			envPath, err := insideRoot(root, c.EnvFile)
-			if err != nil {
-				return nil, fmt.Errorf("env file: %w", err)
-			}
-			fileEnv, err := ParseEnvFile(envPath)
-			if err != nil {
-				return nil, err
-			}
-			for k, v := range fileEnv {
-				env[k] = v
-			}
-		}
-		for k, v := range c.Env {
-			env[k] = v
-		}
-		return &ResolvedRun{Name: c.Name, Command: c.Command, Cwd: cwd, Env: env}, nil
 	}
 	return nil, fmt.Errorf("run configuration %q not found", id)
+}
+
+// resolve builds the run of c. The interpreter is returned for Python configurations.
+func resolve(root string, c RunConfig) (*ResolvedRun, string, error) {
+	cwd, err := insideRoot(root, c.Cwd)
+	if err != nil {
+		return nil, "", err
+	}
+	if fi, err := os.Stat(cwd); err != nil || !fi.IsDir() {
+		return nil, "", fmt.Errorf("working directory not found: %s", c.Cwd)
+	}
+	command, interpreter := c.Command, ""
+	env := map[string]string{}
+	if c.isPython() {
+		var pyEnv map[string]string
+		command, interpreter, pyEnv, err = pythonCommand(root, cwd, c)
+		if err != nil {
+			return nil, interpreter, err
+		}
+		for k, v := range pyEnv {
+			env[k] = v
+		}
+	}
+	if c.EnvFile != "" {
+		envPath, err := insideRoot(root, c.EnvFile)
+		if err != nil {
+			return nil, interpreter, fmt.Errorf("env file: %w", err)
+		}
+		fileEnv, err := ParseEnvFile(envPath)
+		if err != nil {
+			return nil, interpreter, err
+		}
+		for k, v := range fileEnv {
+			env[k] = v
+		}
+	}
+	for k, v := range c.Env {
+		env[k] = v
+	}
+	return &ResolvedRun{Name: c.Name, Command: command, Cwd: cwd, Env: env}, interpreter, nil
+}
+
+// Preview shows what an unsaved configuration would run, for the dialog.
+func (s *Service) Preview(root string, c RunConfig) Preview {
+	if _, err := configPath(root); err != nil {
+		return Preview{Error: err.Error()}
+	}
+	r, interpreter, err := resolve(root, c)
+	if err != nil {
+		return Preview{Interpreter: interpreter, Error: err.Error()}
+	}
+	return Preview{Command: r.Command, Interpreter: interpreter}
+}
+
+// PythonInterpreters lists interpreters for a configuration running in cwd (relative to
+// root), nearest virtualenv first.
+func (s *Service) PythonInterpreters(root string, cwd string) []pyenv.Interpreter {
+	if _, err := configPath(root); err != nil {
+		return []pyenv.Interpreter{}
+	}
+	start, err := insideRoot(root, cwd)
+	if err != nil {
+		start = root
+	}
+	out := pyenv.Detect(start, root)
+	if out == nil {
+		out = []pyenv.Interpreter{}
+	}
+	return out
+}
+
+// ConvertToPython returns configuration id rewritten as a Python configuration, unsaved, so
+// the dialog can show it for review. ok is false when the command is not a plain Python run.
+func (s *Service) ConvertToPython(root string, id string) (*RunConfig, bool, error) {
+	c, err := s.find(root, id)
+	if err != nil {
+		return nil, false, err
+	}
+	out, ok := ToPython(root, *c)
+	return &out, ok, nil
+}
+
+// ExplainFailure looks at the end of a failed run's output for a known cause.
+func (s *Service) ExplainFailure(root string, id string, output string) *Hint {
+	c, err := s.find(root, id)
+	if err != nil {
+		return nil
+	}
+	return Explain(*c, output)
 }
 
 // insideRoot resolves rel against root and refuses paths that escape the project.

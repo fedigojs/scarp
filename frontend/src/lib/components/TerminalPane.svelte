@@ -35,7 +35,8 @@
     onFocus?: () => void;
     /** Called when a process starts and when it exits (with its exit code). */
     onStart?: () => void;
-    onExit?: (code: number) => void;
+    /** output: the last screenful or so of plain text, for explaining failures. */
+    onExit?: (code: number, output?: string) => void;
     /** Replaces the built-in Rerun of a finished run (the Run tool window reruns the config). */
     onRerun?: () => void;
   }
@@ -392,7 +393,7 @@
           trackSession(null);
           const code = ev.data.exitCode ?? 0;
           exited = { code };
-          onExit?.(code);
+          onExit?.(code, run && code !== 0 ? outputTail(120) : "");
           if (run) {
             const color = code === 0 ? "32" : "31";
             term?.writeln(`\r\n\x1b[${color}m■ Process finished with exit code ${code}\x1b[0m`);
@@ -416,6 +417,21 @@
 
     void restart(cwd);
   });
+
+  /** The last `lines` lines of the terminal as plain text (wrapped rows joined back). */
+  function outputTail(lines: number): string {
+    const buf = term?.buffer.active;
+    if (!buf) return "";
+    const out: string[] = [];
+    for (let i = Math.max(0, buf.length - lines * 2); i < buf.length; i++) {
+      const line = buf.getLine(i);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      if (line.isWrapped && out.length > 0) out[out.length - 1] += text;
+      else out.push(text);
+    }
+    return out.slice(-lines).join("\n");
+  }
 
   onDestroy(() => {
     for (const off of unsubs) off();

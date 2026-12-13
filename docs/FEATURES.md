@@ -230,6 +230,28 @@ Store team-shared launch commands in `<project>/.scarp/run.json` (editable via t
 
 Variables from `envFile` are loaded first, with explicit `env` keys overriding them.
 
+**Python configurations:** the **+** button offers **Python** or **Shell Command**. A Python configuration builds the command line itself, so nobody types the interpreter path:
+
+```json
+{
+  "id": "run-2",
+  "name": "Django server",
+  "type": "python",
+  "command": "",
+  "python": { "interpreter": "", "mode": "django", "script": "src/manage.py", "module": "", "args": "runserver" },
+  "cwd": "src",
+  "envFile": ".env",
+  "env": {}
+}
+```
+
+- **Run:** Script (`python main.py …`), Module (`python -m pkg …`), Django (`manage.py` + a command, `runserver` by default) or FastAPI (`python -m uvicorn main:app`, `--reload` by default). A new Python configuration is prefilled from the project: the nearest `manage.py`, or a `main.py`/`app.py` that creates `FastAPI()`.
+- **Interpreter:** Auto picks the nearest virtualenv (`.venv`, `venv`, `env`) from the working directory up to the project root, so in a monorepo each sub-project runs with its own; then a Poetry environment kept outside the project, then the pyenv version from `.python-version`, then `python3` on `PATH`. The dropdown lists every interpreter found, or **Other...** for any path. A pinned interpreter that disappears stops the run with a clear error instead of silently using another Python.
+- The virtualenv is activated for the process (`VIRTUAL_ENV`, its `bin` first on `PATH`), and a **Will run** line shows the exact command.
+- The debugger and the pytest runner use the same lookup, starting from the file being debugged or tested.
+
+**Failure hints:** when a run fails with an error Scarp recognizes, a bar above the output explains it and offers a fix: `uv run` on a `pyproject.toml` without a `[project]` table (**Convert to Python Configuration**, which opens the converted configuration for review), a missing Python module, a script that is not there, a command that is not installed, or a port that is already in use.
+
 ### Pro Per-Project Split Terminal (`⌘\``)
 - **Isolated per project:** each open project owns its own terminal tabs and recursive **Split Right / Split Down** pane layout. Splitting or closing a pane never restarts the other panes: their shell session, scrollback and running processes stay as they are. Switching project tabs keeps background terminals running; closing a project tab or quitting Scarp detects active child processes and stops them cleanly (prompting via **Stop Processes** when needed).
 - **Shell Choice (`Settings → Terminal → Shell`):** new terminals use the system default shell, any shell from `/etc/shells` or Homebrew, or a custom path; an invalid path falls back to the default with a warning.

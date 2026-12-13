@@ -214,3 +214,16 @@ func TestNodeCDPTypeScriptEndToEnd(t *testing.T) {
 		t.Fatalf("Evaluate(doubled + 5) = %+v, err=%v", ev, err)
 	}
 }
+
+// In a monorepo, a file of a sub-project must be debugged with that sub-project's .venv.
+func TestFindProjectPythonSubprojectVenv(t *testing.T) {
+	root := t.TempDir()
+	py := filepath.Join(root, "worker", ".venv", "bin", "python")
+	_ = os.MkdirAll(filepath.Dir(py), 0o755)
+	if err := os.WriteFile(py, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := findProjectPython(root, filepath.Join(root, "worker", "jobs")); got != py {
+		t.Fatalf("got %q", got)
+	}
+}
