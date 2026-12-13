@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"scarp/internal/gitaccounts"
 )
 
 // Creating and editing pull requests: templates, people, labels, milestones, draft state.
@@ -361,13 +363,18 @@ func findBranchPullRequest(ctx context.Context, gh *ghSession, branch, state str
 }
 
 // GetBranchPullRequest returns the PR of a branch of origin (open first, else the newest one),
-// or nil. It powers the PR badge of the current branch.
+// or nil. It powers the PR badge of the current branch, which is refreshed in the background: a
+// project whose account is not chosen yet (or can't call the API) simply has no badge. Returning
+// an error there would be logged on every git status refresh, and nothing would ask the user.
 func (s *Service) GetBranchPullRequest(repoRoot, branch string) (*PullRequestSummary, error) {
 	branch = strings.TrimSpace(branch)
 	if branch == "" || branch == "HEAD" {
 		return nil, nil
 	}
 	gh, err := s.github(repoRoot)
+	if errors.Is(err, gitaccounts.ErrNoAccount) || errors.Is(err, gitaccounts.ErrAccountHasNoToken) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

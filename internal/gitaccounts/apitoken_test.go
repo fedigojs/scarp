@@ -2,6 +2,8 @@ package gitaccounts
 
 import (
 	"errors"
+	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
@@ -64,5 +66,60 @@ func TestAPITokenUsesOnlyTheProjectAccount(t *testing.T) {
 	}
 	if tok, _, use, err := s.apiToken(repo, "github.com"); tok != "" || use || err != nil {
 		t.Fatalf("system binding must let the caller use system tokens: %q %v %v", tok, use, err)
+	}
+}
+
+// A linked worktree is the same repository as its main checkout: switching to it must keep the
+// main checkout's account (it used to be "no account chosen", and the PR badge flooded the log
+// with ErrNoAccount on every status refresh). An account chosen for the worktree itself wins.
+func TestWorktreeUsesMainCheckoutAccount(t *testing.T) {
+	isolateGit(t)
+	s, _ := newTestService(t)
+	SetEnforced(true)
+	t.Cleanup(func() { SetEnforced(false) })
+	repo := gitInit(t, "https://github.com/acme/app.git")
+	wt := filepath.Join(t.TempDir(), "app-feature")
+	for _, args := range [][]string{
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"},
+		{"worktree", "add", "-q", "-b", "feature", wt},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+
+	work, err := s.st.upsert(Account{Label: "work", Provider: ProviderGitHub, Host: "github.com", HasToken: true}, "work-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.st.upsert(Account{Label: "other", Provider: ProviderGitHub, Host: "github.com", HasToken: true}, "other-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.setBinding(repo, work.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if tok, _, _, err := s.apiToken(wt, "github.com"); tok != "work-token" || err != nil {
+		t.Fatalf("worktree API token: got %q %v, want the main checkout's account", tok, err)
+	}
+	if _, _, err := s.gitOptions(wt, true); err != nil {
+		t.Fatalf("worktree network git: %v", err)
+	}
+	if plan := s.PrepareNetwork(wt); plan.NeedsChoice {
+		t.Fatal("worktree must not ask for an account when its repository has one")
+	}
+	if pa := s.GetProjectAccount(wt); pa.Account == nil || pa.Account.ID != work.ID {
+		t.Fatalf("worktree project account: %+v", pa)
+	}
+
+	if err := s.st.setBinding(wt, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if tok, _, _, _ := s.apiToken(wt, "github.com"); tok != "other-token" {
+		t.Fatalf("the worktree's own account must win, got %q", tok)
+	}
+	if tok, _, _, _ := s.apiToken(repo, "github.com"); tok != "work-token" {
+		t.Fatalf("the main checkout keeps its account, got %q", tok)
 	}
 }

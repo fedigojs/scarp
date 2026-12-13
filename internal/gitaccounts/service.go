@@ -206,7 +206,7 @@ func (s *Service) GetProjectAccount(root string) ProjectAccount {
 	if top == "" {
 		return ProjectAccount{}
 	}
-	pa := ProjectAccount{IsRepo: true, Root: top, Binding: s.st.binding(top)}
+	pa := ProjectAccount{IsRepo: true, Root: top, Binding: s.bindingFor(top)}
 	if pa.Binding != "" && pa.Binding != SystemBinding {
 		if acc, ok := s.st.get(pa.Binding); ok {
 			pa.Account = &acc
@@ -280,7 +280,7 @@ func (s *Service) PrepareNetwork(root string) NetworkPlan {
 
 // bound reports whether the repository at top has a usable binding (an account or "system").
 func (s *Service) bound(top string) bool {
-	b := s.st.binding(top)
+	b := s.bindingFor(top)
 	if b == SystemBinding {
 		return true
 	}
@@ -419,7 +419,7 @@ func (s *Service) gitOptions(root string, network bool) (args []string, env []st
 	if top == "" {
 		return nil, nil, nil // not a repository yet (clone, init)
 	}
-	id := s.st.binding(top)
+	id := s.bindingFor(top)
 	if id == SystemBinding {
 		return nil, nil, nil
 	}
@@ -447,10 +447,44 @@ func (s *Service) gitOptions(root string, network bool) (args []string, env []st
 	return append(args, credArgs...), credEnv, nil
 }
 
+// bindingFor is the binding of the work tree at top. A linked worktree (git worktree add) is the
+// same repository as its main work tree, so without a binding of its own it uses the main work
+// tree's: switching to a worktree must not turn into "no account chosen". A binding chosen for
+// the worktree itself wins.
+func (s *Service) bindingFor(top string) string {
+	if b := s.st.binding(top); b != "" {
+		return b
+	}
+	if main := cachedMainWorktree(top); main != "" && normalizeRoot(main) != normalizeRoot(top) {
+		return s.st.binding(main)
+	}
+	return ""
+}
+
 var (
 	topMu    sync.Mutex
 	topCache = map[string]string{}
+
+	mainMu    sync.Mutex
+	mainCache = map[string]string{}
 )
+
+// cachedMainWorktree is mainWorktree memoized per work tree (it is asked on every git call).
+func cachedMainWorktree(top string) string {
+	mainMu.Lock()
+	main, ok := mainCache[top]
+	mainMu.Unlock()
+	if ok {
+		return main
+	}
+	main = mainWorktree(top)
+	if main != "" {
+		mainMu.Lock()
+		mainCache[top] = main
+		mainMu.Unlock()
+	}
+	return main
+}
 
 // cachedTopLevel is repoTopLevel memoized per directory (git status polling calls this often).
 // Only hits are cached, so a folder that becomes a repository later is picked up.
@@ -513,7 +547,7 @@ func (s *Service) apiToken(root, host string) (string, string, bool, error) {
 	if top == "" {
 		return "", "", false, nil
 	}
-	id := s.st.binding(top)
+	id := s.bindingFor(top)
 	if id == SystemBinding {
 		return "", "", false, nil
 	}

@@ -334,3 +334,24 @@ func TestNewPullRequestInfoDetectsUnpushedCommits(t *testing.T) {
 		t.Fatalf("pushed branch: %+v %v", info, err)
 	}
 }
+
+// The PR badge is refreshed in the background on every git status change. Without a chosen
+// account it must quietly show nothing: an error here was logged as "Binding call failed" every
+// few seconds after switching to a worktree, and no request may go out with another token.
+func TestBranchPullRequestWithoutAccountIsQuiet(t *testing.T) {
+	repo := githubRepoFixture(t)
+	calls := fakeAPI(t, map[string]func(http.ResponseWriter, *http.Request, map[string]any){
+		"GET /repos/acme/app/pulls": reply(200, []any{}),
+	})
+	s := NewService()
+	for _, accErr := range []error{gitaccounts.ErrNoAccount, gitaccounts.ErrAccountHasNoToken} {
+		useProjectToken(t, func(string, string) (string, string, bool, error) { return "", "", true, accErr })
+		pr, err := s.GetBranchPullRequest(repo, "feature")
+		if pr != nil || err != nil {
+			t.Fatalf("%v: got %+v %v, want no badge and no error", accErr, pr, err)
+		}
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("nothing may reach GitHub without the project's account, got %+v", *calls)
+	}
+}

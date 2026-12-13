@@ -54,3 +54,22 @@ export function labelColors(hex: string): { bg: string; fg: string } {
   const light = (r * 299 + g * 587 + b * 114) / 1000 > 150;
   return { bg: `#${h}`, fg: light ? "#1a1a1a" : "#ffffff" };
 }
+
+/** How long the current branch's PR badge is trusted before it is looked up again. */
+export const BRANCH_PR_RECHECK_MS = 2 * 60_000;
+
+/**
+ * Whether the PR badge of `root` + `branch` must be looked up now. `last` is the previous lookup,
+ * whatever its outcome: a lookup that failed (offline, no Git account chosen) counts too, so a
+ * failing project is not asked again on every git status refresh.
+ */
+export function branchPrCheckDue(
+  last: { root: string; branch: string; at: number } | null,
+  root: string,
+  branch: string,
+  now: number,
+  force = false,
+): boolean {
+  if (force || !last || last.root !== root || last.branch !== branch) return true;
+  return now - last.at >= BRANCH_PR_RECHECK_MS;
+}

@@ -8,6 +8,7 @@ import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/se
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import { confirmDelete, confirmDeleteWithOption, plural } from "./confirm.svelte";
 import { openProjectRootFor, samePath, worktreeName } from "../git/worktreeView";
+import { branchPrCheckDue } from "../git/pullRequests";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
@@ -829,11 +830,11 @@ class IDEStore {
       return;
     }
     const root = project.info.root;
+    const now = Date.now();
+    if (!branchPrCheckDue(this.branchPrChecked, root, branch, now, force)) return;
     const cur = this.branchPullRequest;
-    const same = cur?.root === root && cur.branch === branch;
-    if (!force && same && Date.now() - this.branchPrCheckedAt < 2 * 60_000) return;
-    if (!same) this.branchPullRequest = null;
-    this.branchPrCheckedAt = Date.now();
+    if (cur?.root !== root || cur.branch !== branch) this.branchPullRequest = null;
+    this.branchPrChecked = { root, branch, at: now };
     try {
       const pr = await GitService.GetBranchPullRequest(root, branch);
       if (this.activeProject?.info.root === root && this.gitStatus?.branch === branch) {
@@ -948,7 +949,8 @@ class IDEStore {
     branch: string;
     pr: PullRequestSummary | null;
   } | null>(null);
-  private branchPrCheckedAt = 0;
+  /** The last PR badge lookup, failed ones included (see branchPrCheckDue). */
+  private branchPrChecked: { root: string; branch: string; at: number } | null = null;
   /** Asks the PR panel to show a PR or the "New pull request" form. */
   pullRequestFocus = $state<{ number?: number; create?: boolean } | null>(null);
   trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(

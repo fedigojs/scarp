@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -101,6 +102,17 @@ func repoTopLevel(dir string) string {
 		return ""
 	}
 	return top
+}
+
+// mainWorktree returns the main work tree of the repository whose work tree is top: top itself
+// for an ordinary checkout, the original checkout for a linked worktree, "" when it can't be told
+// (a bare repository, or not a repository).
+func mainWorktree(top string) string {
+	common, err := gitQuick(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil || common == "" || filepath.Base(common) != ".git" {
+		return ""
+	}
+	return filepath.Dir(common)
 }
 
 // repoRemotes lists the repository's remotes, "origin" first.
