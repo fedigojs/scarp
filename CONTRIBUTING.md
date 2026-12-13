@@ -23,8 +23,10 @@ Thank you for your interest in contributing to **Scarp**!
 Whenever you add or modify exported methods or types on any Go service in `internal/*`, regenerate bindings before building:
 
 ```bash
-wails3 generate bindings -ts -d frontend/bindings
+task bindings    # wails3 generate bindings -clean=true -ts -i
 ```
+
+Commit only the binding files that belong to your change.
 
 ## Quality Checks
 
@@ -44,11 +46,13 @@ npm --prefix frontend run format:check
 
 - Go: [golangci-lint](https://golangci-lint.run) v2 (`.golangci.yml`) lints and formats with `gofumpt` + `goimports` (`golangci-lint fmt ./...`).
 - Frontend: ESLint (`frontend/eslint.config.js`), Prettier (`frontend/.prettierrc.json`) and `svelte-check`. Use `npm run lint`, `npm run lint:fix`, `npm run format`.
-- Existing ESLint violations are recorded in `frontend/eslint-suppressions.json`; after fixing some, run `npx eslint . --prune-suppressions` in `frontend/`.
+- Existing ESLint violations are recorded in `frontend/eslint-suppressions.json`; after fixing some, run `npx eslint . --prune-suppressions` in `frontend/`. A stale entry fails both the pre-commit hook (for the staged file) and CI.
 - Hooks are managed by [lefthook](https://lefthook.dev) (`lefthook.yml`). Install once with `brew install lefthook golangci-lint && lefthook install`. Pre-commit formats and lints the staged files (Go lint reports only new issues); pre-push runs `svelte-check` and `go test`. Hook commands go through `scripts/hooks/with-tool.sh`, which adds common install dirs to `PATH` for GUI git clients and names a missing tool. Skip hooks once with `LEFTHOOK=0 git ...`.
 
 ### Test Isolation Note
 Any Go test that initializes `workspace.NewService`, `history.NewService`, `remote.NewService`, or `tools.NewService` must isolate `HOME` using `t.Setenv("HOME", t.TempDir())` so tests never touch the developer's local `Application Support/scarp` state.
+
+The macOS part of the updater install tests (`internal/updater/install_mac_test.go`: signed bundle and bundle identifier checks) runs only on macOS, which CI does not cover; run `go test ./internal/updater/` on a Mac when you change the updater.
 
 ### Live Database Tests
 Postgres and MySQL tests in `internal/database` skip unless `SCARP_TEST_PG` / `SCARP_TEST_MYSQL` point at a disposable server (they create and drop databases). CI runs them in the `Database Live Tests` job and fails if any of them skip. Locally:

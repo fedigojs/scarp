@@ -105,6 +105,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Multi-Project Tabs & Remote SSH** — Manage `~/.ssh/config`, connect via detached OpenSSH `ControlMaster` multiplexing (zero remote agent installed), and open remote folders as full project tabs (remote file tree, remembered folder picker, Quick Open, global search, remote Git, and remote SSH terminal).
 - **2-Column Docker Services Panel** — Synced automatically to local Docker or the active Remote SSH server: Compose-grouped container tree (start/restart/stop stack or container), live streaming logs, Properties & Ports, Mounts, searchable Env inspector, `>_ Exec` terminal, and Images/Volumes tables.
 - **Language Servers (`Settings → Language Servers`)** — Add any stdio LSP server (command, args, env, initializationOptions, settings, file extensions, highlighting), override or turn off the built-in ones, share per-project servers in `.scarp/lsp.json` (trusted projects only), and work in monorepos: each sub-project gets its own server and Python virtualenv. Clear not-found / crash status, Restart Language Servers and Reindex Project from the StatusBar.
+- **Project Tools (`Settings → Project Tools`)** — Scarp detects the languages of the project and its sub-projects, lists every language server, formatter and debugger they need with its status, and offers **Install All** in one notification when some are missing (or **Not for This Project**).
 - **Built-in Languages & Tools Manager** — Install and manage LSP servers (`pyright`, `gopls`, `typescript-language-server`, `svelteserver`, `rust-analyzer`), formatters (`ruff`, `prettier`, `goimports`), and debuggers (`dlv`, `debugpy`) inside Scarp's isolated tools directory without touching global system binaries.
 
 ### Themes, Flexible Layout, Security & Diagnostics
@@ -202,9 +203,10 @@ scarp/
 │   │   ├── App.svelte         # Main IDE layout, 4-stripe & dockable tool windows, keybindings & modal orchestration
 │   │   └── lib/
 │   │       ├── state/         # Svelte 5 runes IDE store (per-project isolated sessions & tool layout)
-│   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, HTTP Client, 3-Way Merge & Previews
-│   │       ├── database/      # SQL statement splitter & CSV/JSON exporters
-│   │       ├── terminal/      # ANSI renderer, clickable file:line links & smart log highlighter
+│   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, HTTP Client, diff block patches, 3-Way Merge & Previews
+│   │       ├── database/      # Database store, SQL statement splitter, table filters & environment colors
+│   │       ├── git/           # Branch tree view helpers (ages, accents, sorting)
+│   │       ├── terminal/      # ANSI renderer, clickable file:line links, smart log highlighter & Nerd Font fallback
 │   │       ├── theme/         # 16 WCAG AA verified light/dark presets & color mixing engine
 │   │       ├── security/      # HTML/SVG & URL sanitization
 │   │       ├── ui/            # Unified draggable Dialog primitive & PathInput (native picker)
@@ -327,15 +329,17 @@ npm --prefix frontend run lint
 npm --prefix frontend run format:check
 ```
 
+Postgres and MySQL tests run only against disposable servers; see [Live Database Tests](CONTRIBUTING.md#live-database-tests).
+
 ### Publishing a Release (Auto-Update, macOS `.dmg` & Linux Packages)
 
 Installed copies of Scarp automatically check GitHub Releases for newer versions (with a rate-limit-free fallback if the GitHub REST API returns HTTP 403/429) and offer one-click **Update & Restart**:
 
 ```bash
-task release V=1.2.0    # or: task release:patch / task release:minor
+task release V=1.3.0    # or: task release:patch / task release:minor
 ```
 
-This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.2.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), and `checksums.txt`.
+This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.3.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), and `checksums.txt`.
 
 ---
 
