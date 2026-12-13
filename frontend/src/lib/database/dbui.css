@@ -1,0 +1,107 @@
+/* Toolbars of the database tool window, consoles and table tabs. */
+
+.dbt-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--text-primary);
+  flex: none;
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+.dbt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-width: 24px;
+  justify-content: center;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dbt-btn:hover:not(:disabled) {
+  background: var(--bg-hover, rgba(127, 127, 127, 0.14));
+  color: var(--text-bright, var(--text-primary));
+}
+
+.dbt-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dbt-btn.on {
+  background: var(--accent-fill, rgba(88, 148, 246, 0.2));
+  color: var(--text-bright, var(--text-primary));
+}
+
+.dbt-btn.green {
+  color: var(--green);
+}
+
+.dbt-btn.red {
+  color: var(--red);
+}
+
+.dbt-btn.labeled {
+  padding: 0 7px;
+}
+
+.dbt-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border-subtle);
+}
+
+.dbt-spacer {
+  flex: 1;
+}
+
+.dbt-select,
+.dbt-input {
+  height: 24px;
+  background: var(--bg-editor);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  font: inherit;
+  padding: 0 6px;
+}
+
+.dbt-input {
+  font-family: var(--font-mono);
+}
+
+.dbt-muted {
+  color: var(--text-muted);
+}
+
+.dbt-badge {
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+  line-height: 15px;
+}
+
+.dbt-env {
+  flex: none;
+  padding: 1px 10px;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #fff;
+}

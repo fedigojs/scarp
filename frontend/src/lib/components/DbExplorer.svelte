@@ -1,22 +1,3 @@
-<script lang="ts" module>
-  import type { Connection as Conn } from "../../../bindings/scarp/internal/database/models";
-
-  export interface ConsoleRequest {
-    conn: Conn;
-    database: string;
-    schema: string;
-    sql?: string;
-  }
-  export interface OpenTableRequest {
-    conn: Conn;
-    database: string;
-    schema: string;
-    table: string;
-    kind: string;
-    keyColumns: string[];
-  }
-</script>
-
 <script lang="ts">
   // Database explorer tree: connection → databases → schemas →
   // tables / views / routines / … → columns, keys, indexes, foreign keys, triggers.
@@ -26,6 +7,12 @@
   import { SvelteSet } from "svelte/reactivity";
   import { ide } from "../state/ide.svelte";
   import { confirmDelete, confirmDeleteWithOption } from "../state/confirm.svelte";
+  import DbIcon from "./DbIcon.svelte";
+  import type {
+    OpenConsoleRequest as ConsoleRequest,
+    OpenTableRequest,
+  } from "../database/dbStore.svelte";
+  import "../database/dbui.css";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type {
     Connection,
@@ -790,6 +777,18 @@
     }
   }
 
+  const activeConn = $derived(connections.find((c) => c.id === activeId) ?? null);
+
+  function newConsole(c: Connection) {
+    onconsole({ conn: c, database: "", schema: "", newTab: true });
+  }
+
+  function disconnect(c: Connection) {
+    void DatabaseService.Disconnect(c.id);
+    refreshConnection(c);
+    expanded.delete(k("c", c.id));
+  }
+
   function consoleFor(r: Row, sql?: string) {
     if (!r.conn) return;
     onconsole({
@@ -924,6 +923,7 @@
     if (r.kind === "conn" && c) {
       items = [
         { label: "Open Console", action: () => consoleFor(r) },
+        { label: "New Console", action: () => newConsole(c) },
         { label: "Refresh", action: () => refreshConnection(c) },
         ...(c.driver === "sqlite"
           ? []
@@ -939,14 +939,7 @@
         { divider: true },
         { label: "Edit Connection…", action: () => onedit(c) },
         { label: "Duplicate", action: () => onduplicate(c) },
-        {
-          label: "Disconnect",
-          action: () => {
-            void DatabaseService.Disconnect(c.id);
-            refreshConnection(c);
-            expanded.delete(k("c", c.id));
-          },
-        },
+        { label: "Disconnect", action: () => disconnect(c) },
         { divider: true },
         { label: "Delete Connection…", danger: true, action: () => ondelete(c) },
       ];
@@ -1010,19 +1003,69 @@
 </script>
 
 <div class="explorer">
-  <div class="bar">
-    <span class="title">Connections</span>
+  <div class="dbt-bar">
+    <button type="button" class="dbt-btn" title="New connection" onclick={onnew}>
+      <DbIcon name="plus" />
+    </button>
+    <button
+      type="button"
+      class="dbt-btn"
+      title="Refresh the selected connection"
+      disabled={!activeConn}
+      onclick={() => activeConn && refreshConnection(activeConn)}
+    >
+      <DbIcon name="refresh" />
+    </button>
+    <button
+      type="button"
+      class="dbt-btn"
+      title="New query console for the selected connection"
+      disabled={!activeConn}
+      onclick={() => activeConn && newConsole(activeConn)}
+    >
+      <DbIcon name="new-console" />
+    </button>
+    <button
+      type="button"
+      class="dbt-btn"
+      title="Choose which databases the tree shows"
+      disabled={!activeConn || activeConn.driver === "sqlite"}
+      onclick={() => activeConn && openChooser(activeConn)}
+    >
+      <DbIcon name="databases" />
+    </button>
+    <button
+      type="button"
+      class="dbt-btn"
+      title="Edit the selected connection"
+      disabled={!activeConn}
+      onclick={() => activeConn && onedit(activeConn)}
+    >
+      <DbIcon name="edit" />
+    </button>
+    <button
+      type="button"
+      class="dbt-btn"
+      title="Disconnect the selected connection"
+      disabled={!activeConn}
+      onclick={() => activeConn && disconnect(activeConn)}
+    >
+      <DbIcon name="disconnect" />
+    </button>
+    <span class="dbt-spacer"></span>
     {#if foundCount > 0}
       <button
         type="button"
-        class="icon found"
+        class="dbt-btn labeled found"
         title="Database settings found in this project"
         onclick={() => onshowfound?.()}
       >
         ⤓ {foundCount}
       </button>
     {/if}
-    <button type="button" class="icon" title="New connection" onclick={onnew}>＋</button>
+    <button type="button" class="dbt-btn" title="Collapse all" onclick={() => expanded.clear()}>
+      <DbIcon name="collapse" />
+    </button>
   </div>
   {#if connections.length > 0}
     <div class="search">
@@ -1333,27 +1376,7 @@
     height: 100%;
     min-height: 0;
   }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 8px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .title {
-    flex: 1;
-    font-weight: 600;
-    color: var(--text-secondary);
-  }
-  .icon {
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    font-size: 14px;
-    padding: 0 6px;
-  }
-  .icon.found {
+  .found {
     font-size: 11px;
     color: var(--accent);
   }

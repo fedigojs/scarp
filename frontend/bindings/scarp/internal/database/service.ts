@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ApplyTableChanges runs a change set in the tab's session, all or nothing. In auto-commit
+ * mode it is committed at once; in manual mode it joins the open transaction.
+ */
+export function ApplyTableChanges(sid: string, cs: $models.ChangeSet): $CancellablePromise<$models.ApplyResult | null> {
+    return $Call.ByID(3157971526, sid, cs);
+}
+
+/**
  * BuildConnectionURL renders the dialog fields as a URL. The password is only included when
  * the caller passes the one typed in the dialog; saved passwords never leave the keychain.
  */
@@ -34,6 +42,13 @@ export function CancelQuery(queryID: string): $CancellablePromise<void> {
  */
 export function CloseAll(): $CancellablePromise<void> {
     return $Call.ByID(2659931618);
+}
+
+/**
+ * CloseSession rolls back an open transaction and returns the connection.
+ */
+export function CloseSession(sid: string): $CancellablePromise<void> {
+    return $Call.ByID(3006007345, sid);
 }
 
 /**
@@ -83,6 +98,13 @@ export function DuplicateConnection(id: string): $CancellablePromise<$models.Con
 }
 
 /**
+ * EndTransaction commits or rolls back the session's manual transaction.
+ */
+export function EndTransaction(sid: string, commit: boolean): $CancellablePromise<$models.SessionInfo | null> {
+    return $Call.ByID(4274948154, sid, commit);
+}
+
+/**
  * GenerateDDL returns the CREATE statement of an object. ref is DbObject.Ref (a Postgres
  * routine's argument types).
  */
@@ -103,6 +125,13 @@ export function GetSchema(id: string): $CancellablePromise<$models.SchemaTable[]
  */
 export function GetSchemaIn(id: string, database: string): $CancellablePromise<$models.SchemaTable[] | null> {
     return $Call.ByID(2284804371, id, database);
+}
+
+/**
+ * GetSession returns the state of a session.
+ */
+export function GetSession(sid: string): $CancellablePromise<$models.SessionInfo | null> {
+    return $Call.ByID(1188730837, sid);
 }
 
 /**
@@ -157,12 +186,27 @@ export function MoveConnection(id: string, group: string): $CancellablePromise<v
 }
 
 /**
+ * OpenSession creates a session on a database of a connection ("" = its own). It connects
+ * on the first statement.
+ */
+export function OpenSession(id: string, database: string): $CancellablePromise<$models.SessionInfo | null> {
+    return $Call.ByID(297810759, id, database);
+}
+
+/**
  * ParseConnectionURL reads a connection URL into dialog fields. It understands
  * postgres://, postgresql://, mysql://, mariadb://, sqlite:// and file: URLs, the same
  * with a jdbc: prefix, and Go MySQL DSNs (user:pass@tcp(host:3306)/db).
  */
 export function ParseConnectionURL(raw: string): $CancellablePromise<$models.ParsedConnection | null> {
     return $Call.ByID(3315056905, raw);
+}
+
+/**
+ * PreviewTableChanges returns the statements a submit would run, with the values written in.
+ */
+export function PreviewTableChanges(sid: string, cs: $models.ChangeSet): $CancellablePromise<string[] | null> {
+    return $Call.ByID(4025949002, sid, cs);
 }
 
 /**
@@ -204,10 +248,33 @@ export function SecretStorage(): $CancellablePromise<string> {
 }
 
 /**
+ * SessionRun runs one statement in a session, with schema first on search_path (Postgres).
+ */
+export function SessionRun(sid: string, schema: string, queryID: string, statement: string, maxRows: number): $CancellablePromise<$models.SessionResult | null> {
+    return $Call.ByID(3858607980, sid, schema, queryID, statement, maxRows);
+}
+
+/**
+ * SessionTableData reads a page of a table in a session, so a manual transaction's own
+ * changes show up before they are committed.
+ */
+export function SessionTableData(sid: string, req: $models.TableDataRequest): $CancellablePromise<$models.TableData | null> {
+    return $Call.ByID(1506868301, sid, req);
+}
+
+/**
  * SetDatabaseFilter chooses which databases the tree shows: all of them, or the listed ones.
  */
 export function SetDatabaseFilter(id: string, all: boolean, names: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3292510116, id, all, names);
+}
+
+/**
+ * SetSessionManual switches between auto-commit and manual transactions. Leaving manual
+ * mode with an open transaction is refused: commit or roll it back first.
+ */
+export function SetSessionManual(sid: string, manual: boolean): $CancellablePromise<$models.SessionInfo | null> {
+    return $Call.ByID(81483047, sid, manual);
 }
 
 /**

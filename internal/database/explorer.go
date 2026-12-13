@@ -522,6 +522,22 @@ func (s *Service) GetTableData(id string, req TableDataRequest) (*TableData, err
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeoutOf(c))
+	defer cancel()
+	var out *TableData
+	err = withSession(ctx, db, c, "", func(q queryer) error {
+		var err error
+		out, err = readTablePage(ctx, q, c, req)
+		return err
+	})
+	if err != nil {
+		return nil, queryError(ctx, err, queryTimeoutOf(c))
+	}
+	return out, nil
+}
+
+// readTablePage builds and runs the page query of GetTableData on one session.
+func readTablePage(ctx context.Context, q queryer, c Connection, req TableDataRequest) (*TableData, error) {
 	if req.Limit <= 0 {
 		req.Limit = defaultMaxRows
 	}
@@ -548,26 +564,16 @@ func (s *Service) GetTableData(id string, req TableDataRequest) (*TableData, err
 	// One extra row tells whether there is a next page.
 	stmt += fmt.Sprintf(" LIMIT %d OFFSET %d", req.Limit+1, req.Offset)
 
-	ctx, cancel := context.WithTimeout(context.Background(), queryTimeoutOf(c))
-	defer cancel()
-	out := &TableData{Total: -1}
-	err = withSession(ctx, db, c, "", func(q queryer) error {
-		res, err := runStatement(ctx, q, stmt, req.Limit, c.ReadOnly)
-		if err != nil {
-			return err
-		}
-		out.QueryResult = *res
-		if req.Count {
-			if err := q.QueryRowContext(ctx, "SELECT count(*) FROM "+from+cond).Scan(&out.Total); err != nil {
-				out.Total = -1
-			}
-		}
-		return nil
-	})
+	res, err := runStatement(ctx, q, stmt, req.Limit, c.ReadOnly)
 	if err != nil {
-		return nil, queryError(ctx, err, queryTimeoutOf(c))
+		return nil, err
 	}
-	out.Statement = stmt
+	out := &TableData{QueryResult: *res, Total: -1, Statement: stmt}
+	if req.Count {
+		if err := q.QueryRowContext(ctx, "SELECT count(*) FROM "+from+cond).Scan(&out.Total); err != nil {
+			out.Total = -1
+		}
+	}
 	return out, nil
 }
 

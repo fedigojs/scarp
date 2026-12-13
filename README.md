@@ -67,10 +67,10 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Environment colors** (Dev / Test / Staging / Production), connection groups, Duplicate, **Read-Only** mode and confirmation before `DROP`, `TRUNCATE` and `UPDATE`/`DELETE` without `WHERE`.
 - Detailed **Test Connection** (each step, server version, round trip, TLS) with hints, and import of connections found in the project's `.env` and Docker Compose files.
 - **Database Explorer:** databases → schemas → tables, views, materialized views, functions, sequences and types; columns, keys, indexes, foreign keys and triggers per table; lazy loading, counts, sizes, search and **Choose Databases…**.
-- **Table data view** (double-click a table): sortable grid, `WHERE` filter, paging with total count, CSV/JSON copy. Context menu: Open Console, Generate `SELECT` / `INSERT` / DDL, Copy Name, Drop (confirmed).
+- **Table data editor** in an editor tab: sortable grid, `WHERE` filter, paging with total count; edit cells, add / duplicate / delete rows, Set NULL / DEFAULT, paste ranges from a spreadsheet, Value Editor, Preview SQL and **Submit** in one transaction; **Tx: Auto / Manual** with Commit / Rollback. Tree context menu: Open Console, Generate `SELECT` / `INSERT` / DDL, Copy Name, Drop (confirmed).
 - **Drop databases** one at a time or in bulk (multi-select or wildcard filter), with confirmation, optional `WITH (FORCE)` and a per-database report.
 - Console **database and schema pickers**; project `.env` / Compose import also searches subfolders (e.g. `backend/.env`).
-- **CodeMirror 6 SQL Console** with dialect-aware syntax highlighting & schema-powered table/column autocomplete (`⌘↵` run current statement, `⇧⌘↵` run all), query cancellation, row limits, live result filtering, and **CSV / JSON export**.
+- **SQL consoles as editor tabs** (several per connection, each with its own session): CodeMirror 6 with dialect-aware highlighting and schema autocomplete (`⌘↵` run current statement, `⇧⌘↵` run all), a Result tab per query plus an Output log, cancellation, row limits, result filtering and **CSV / JSON export**.
 
 ### Built-in HTTP Client (`.http` / `.rest`)
 - Edit and execute requests directly inside `.http` and `.rest` files via inline gutter **`▶`** buttons or **`⌘↵`**, with custom syntax highlighting and a live side-by-side **HTTP Client** response panel.

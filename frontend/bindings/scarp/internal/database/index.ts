@@ -7,6 +7,9 @@ export {
 };
 
 export type {
+    ApplyResult,
+    CellValue,
+    ChangeSet,
     ColumnInfo,
     Connection,
     DatabaseInfo,
@@ -18,11 +21,15 @@ export type {
     ParsedConnection,
     QueryResult,
     QueryTarget,
+    RowInsert,
+    RowUpdate,
     SSHTunnel,
     SaveConnectionInput,
     SchemaColumn,
     SchemaInfo,
     SchemaTable,
+    SessionInfo,
+    SessionResult,
     TableData,
     TableDataRequest,
     TableDetails,

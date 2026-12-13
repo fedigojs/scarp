@@ -53,6 +53,9 @@ type QueryResult struct {
 	Truncated    bool        `json:"truncated"`    // more rows than maxRows
 	DurationMs   int64       `json:"durationMs"`
 	ReadOnly     bool        `json:"readOnly"`
+	// Clipped lists cells (row*len(columns)+column) shown shortened or as hex: they must
+	// not be edited, since writing them back would lose data.
+	Clipped []int `json:"clipped"`
 }
 
 // TestStep is one stage of a connection test.
@@ -80,6 +83,7 @@ type Service struct {
 	mu       sync.Mutex
 	pools    map[string]*handle
 	inflight map[string]context.CancelFunc
+	sessions map[string]*session
 	// asked keeps passwords of "ask every time" connections for this app session only.
 	asked map[string]string
 	// keysDir is where Scarp's own known_hosts lives; "" = the config dir.
@@ -88,7 +92,12 @@ type Service struct {
 
 // NewService creates the database tool service.
 func NewService() *Service {
-	return &Service{pools: map[string]*handle{}, inflight: map[string]context.CancelFunc{}, asked: map[string]string{}}
+	return &Service{
+		pools:    map[string]*handle{},
+		inflight: map[string]context.CancelFunc{},
+		sessions: map[string]*session{},
+		asked:    map[string]string{},
+	}
 }
 
 func (s *Service) hostKeys() *hostKeys {
@@ -472,7 +481,14 @@ func (s *Service) CloseAll() {
 	cancels := s.inflight
 	s.inflight = map[string]context.CancelFunc{}
 	s.asked = map[string]string{}
+	sessions := s.sessions
+	s.sessions = map[string]*session{}
 	s.mu.Unlock()
+	for _, ss := range sessions {
+		ss.mu.Lock()
+		ss.drop()
+		ss.mu.Unlock()
+	}
 	for _, cancel := range cancels {
 		cancel()
 	}
@@ -507,6 +523,7 @@ func poolKey(id, database string) string { return id + "\x00" + database }
 
 // closePool closes every pool of a connection.
 func (s *Service) closePool(id string) {
+	s.closeSessionsOn(id, "\x00")
 	s.mu.Lock()
 	var closing []*handle
 	for k, h := range s.pools {
@@ -896,7 +913,7 @@ func withSession(ctx context.Context, db *sql.DB, c Connection, schema string, f
 
 func runStatement(ctx context.Context, q queryer, statement string, maxRows int, readOnly bool) (*QueryResult, error) {
 	start := time.Now()
-	res := &QueryResult{Columns: []string{}, ColumnTypes: []string{}, Rows: [][]*string{}, RowsAffected: -1, ReadOnly: readOnly}
+	res := &QueryResult{Columns: []string{}, ColumnTypes: []string{}, Rows: [][]*string{}, RowsAffected: -1, ReadOnly: readOnly, Clipped: []int{}}
 	if !returnsRows(statement) {
 		r, err := q.ExecContext(ctx, statement)
 		if err != nil {
@@ -940,7 +957,11 @@ func runStatement(ctx context.Context, q queryer, statement string, maxRows int,
 		}
 		row := make([]*string, len(cols))
 		for i, v := range vals {
-			row[i] = formatValue(v)
+			var clipped bool
+			row[i], clipped = formatValue(v)
+			if clipped {
+				res.Clipped = append(res.Clipped, len(res.Rows)*len(cols)+i)
+			}
 		}
 		res.Rows = append(res.Rows, row)
 	}
@@ -961,15 +982,18 @@ func queryError(ctx context.Context, err error, timeout time.Duration) error {
 	return err
 }
 
-func formatValue(v any) *string {
+// formatValue renders a scanned value as text; clipped is true when the text is not the
+// whole value (binary shown as hex, or cut at maxCellChars).
+func formatValue(v any) (out *string, clipped bool) {
 	var s string
 	switch t := v.(type) {
 	case nil:
-		return nil
+		return nil, false
 	case []byte:
 		if utf8.Valid(t) {
 			s = string(t)
 		} else {
+			clipped = true
 			b := t
 			suffix := ""
 			if len(b) > 64 {
@@ -987,6 +1011,7 @@ func formatValue(v any) *string {
 	if utf8.RuneCountInString(s) > maxCellChars {
 		r := []rune(s)
 		s = string(r[:maxCellChars]) + "…"
+		clipped = true
 	}
-	return &s
+	return &s, clipped
 }

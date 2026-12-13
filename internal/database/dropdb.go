@@ -88,6 +88,7 @@ func (s *Service) DropDatabases(id string, names []string, force bool) ([]DropRe
 }
 
 func (s *Service) dropOne(db *sql.DB, c Connection, name string, force bool, version int) error {
+	s.closeSessionsOn(c.ID, name)
 	s.closeDatabasePool(c.ID, name)
 	ctx, cancel := context.WithTimeout(context.Background(), dropTimeout)
 	defer cancel()

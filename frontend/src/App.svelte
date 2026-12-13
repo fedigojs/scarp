@@ -41,6 +41,7 @@
   import NotificationCenter from "./lib/components/NotificationCenter.svelte";
   import CodeEditor, { type CursorInfo } from "./lib/editor/CodeEditor.svelte";
   import DiffView from "./lib/editor/DiffView.svelte";
+  import DbTabsHost from "./lib/components/DbTabsHost.svelte";
   import MergeView3Way from "./lib/editor/MergeView3Way.svelte";
   import DiagramPreview from "./lib/editor/DiagramPreview.svelte";
   import MarkdownPreview from "./lib/editor/MarkdownPreview.svelte";
@@ -946,8 +947,11 @@
         <div class="editor-area">
           <TabBar />
 
+          <DbTabsHost />
           {#if ide.activeDiff}
             <DiffView activeDiff={ide.activeDiff} />
+          {:else if ide.activeTab?.dbTab}
+            <!-- shown by DbTabsHost -->
           {:else if ide.activeTab}
             {#if ide.activeTab.isBinary}
               <MediaViewer
