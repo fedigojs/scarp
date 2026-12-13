@@ -29,7 +29,7 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 	if strings.TrimSpace(repoRoot) == "" {
 		return "", "", errors.New("repository root is empty")
 	}
-	cmdArgs := append([]string{"-C", repoRoot}, args...)
+	cmdArgs := append([]string{"-C", repoRoot}, withNoExtDiff(args)...)
 	// A project bound to a Git account commits as its author and authenticates with its token
 	// only (see internal/gitaccounts). The options go into cmdArgs only, so the Git console
 	// never shows them.
@@ -38,7 +38,8 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 		recordGitConsole(repoRoot, args, "", accErr.Error(), accErr)
 		return "", accErr.Error(), accErr
 	}
-	cmdArgs = append(append(accArgs, restrictedArgs(repoRoot)...), cmdArgs...)
+	// The untrusted-repository options go first so the account's own -c options win.
+	cmdArgs = append(append(restrictedArgs(repoRoot), accArgs...), cmdArgs...)
 	timeout := gitTimeoutFor(args)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

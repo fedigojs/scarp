@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"scarp/internal/gitsafe"
 )
 
 // remoteInfo is a parsed remote URL.
@@ -64,7 +66,10 @@ func gitEnv(extra ...string) []string {
 }
 
 func runGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	// gitsafe options first: an untrusted repository's config must not name the programs this
+	// git runs (ssh command, upload-pack, ext:: remotes), and the account's -c options win.
+	full := append(gitsafe.Args(dir), "-C", dir)
+	cmd := exec.CommandContext(ctx, "git", append(full, args...)...)
 	cmd.WaitDelay = 3 * time.Second
 	cmd.Env = gitEnv(env...)
 	var out, errb bytes.Buffer

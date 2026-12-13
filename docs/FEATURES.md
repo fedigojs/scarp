@@ -283,7 +283,7 @@ Scarp never mutates your global system binaries and automatically falls back to 
 
 ## 11. Workspace Trust & Security Hardening
 
-- **Workspace Trust (Restricted Mode):** opening a repository for the first time starts it in **Restricted Mode**. In Restricted Mode, Scarp never automatically launches project-local binaries (`node_modules/.bin`, `.venv/bin`, etc.) for LSPs or formatters, and prompts via the **Trust Prompt** modal before executing explicit Run, Test, Debug, or Profile commands.
+- **Workspace Trust (Restricted Mode):** opening a repository for the first time starts it in **Restricted Mode**. In Restricted Mode, Scarp never automatically launches project-local binaries (`node_modules/.bin`, `.venv/bin`, etc.) for LSPs or formatters, and prompts via the **Trust Prompt** modal before executing explicit Run, Test, Debug, or Profile commands. Git in a restricted project ignores every program the repository names in its own `.git/config` or `.git/hooks` (fsmonitor, filters, textconv, merge drivers, hooks, credential helpers, upload-pack, `ext::` remotes); your global Git settings keep working. External diff tools are never used inside Scarp, since it reads Git's own diff format.
 - **Parent Inheritance:** trusting a parent directory (e.g. `~/dev`) automatically trusts projects inside it; trusted roots are stored in `<ConfigDir>/scarp/trusted-projects.json` (`0600`).
 - **Sanitization & Atomic Writes:** Markdown previews, PR descriptions/comments, and SVG renders pass through strict HTML/SVG/URL sanitization (`sanitize.ts`). Settings, run configs, trust lists, and database secrets are written atomically via temp-file rename (`fsutil.WriteFileAtomic`).
 

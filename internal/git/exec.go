@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"scarp/internal/trust"
+	"scarp/internal/gitsafe"
 )
 
 const (
@@ -85,13 +85,45 @@ func gitEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
-// restrictedArgs are git options for repositories the user has not trusted. Scarp runs git
-// status on its own as soon as a project opens; a repository's .git/config can name a program
-// in core.fsmonitor that every status then runs (a downloaded or shared folder brings its .git
-// along). Until the project is trusted that setting is switched off.
+// restrictedArgs are git options for repositories the user has not trusted: settings in the
+// repository's own config that would run a program (fsmonitor, filters, hooks, ...) are
+// switched off until the project is trusted. See internal/gitsafe.
 func restrictedArgs(repoRoot string) []string {
-	if trust.Shared().IsTrusted(repoRoot) {
-		return nil
+	return gitsafe.Args(repoRoot)
+}
+
+// extDiffSubcommands produce diffs that honor diff.external and diff.<driver>.command.
+var extDiffSubcommands = map[string]bool{
+	"diff": true, "log": true, "show": true, "format-patch": true, "whatchanged": true,
+}
+
+// withNoExtDiff adds --no-ext-diff right after the subcommand of diff-producing commands. Scarp
+// parses git's own diff format, so a user's external diff tool (diff.external) must not replace
+// it, and in an untrusted repository diff.<driver>.command must not run.
+func withNoExtDiff(args []string) []string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "-c" || a == "-C" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		at := -1
+		switch {
+		case extDiffSubcommands[a]:
+			at = i + 1
+		case a == "stash" && i+1 < len(args) && args[i+1] == "show":
+			at = i + 2
+		}
+		if at < 0 {
+			return args
+		}
+		out := make([]string, 0, len(args)+1)
+		out = append(out, args[:at]...)
+		out = append(out, "--no-ext-diff")
+		return append(out, args[at:]...)
 	}
-	return []string{"-c", "core.fsmonitor=false"}
+	return args
 }
