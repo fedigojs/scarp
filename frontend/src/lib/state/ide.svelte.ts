@@ -104,6 +104,7 @@ import type {
 import { setCustomLanguages } from "../editor/languages";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { stripAnsi } from "../terminal/ansi";
+import { BusyCounts, LatestCall } from "./busy";
 import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
@@ -1083,7 +1084,8 @@ class IDEStore {
     toolWindowDocks: {},
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
-  private autoFetchInFlight = new Set<string>();
+  /** Background fetches by project root; the value is the running call once it started. */
+  private autoFetchInFlight = new Map<string, { cancel?: () => unknown } | null>();
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Navigation jump trigger for CodeEditor
@@ -1092,7 +1094,18 @@ class IDEStore {
   httpSendRequest = $state<{ tabId: string; line: number; nonce: number } | null>(null);
   private jumpSeq = 1;
 
-  gitBusy = $state<boolean>(false);
+  private projectSearchCall = new LatestCall();
+  private quickSearchCall = new LatestCall();
+  /** Running git operations per project root (see BusyCounts). */
+  private gitBusyCounts = $state<Record<string, number>>({});
+  private gitBusyTracker = new BusyCounts(this.gitBusyCounts);
+  /** A git operation is running in the active project. */
+  get gitBusy(): boolean {
+    return this.gitBusyTracker.busy(this.activeProject?.info.root);
+  }
+  isGitBusy(p: { info: { root: string } } | null | undefined): boolean {
+    return this.gitBusyTracker.busy(p?.info.root);
+  }
   searchBusy = $state<boolean>(false);
 
   // Status, notifications & background tasks
@@ -1557,7 +1570,7 @@ class IDEStore {
       this.gitSyncTimer = setInterval(() => {
         if (typeof document !== "undefined" && document.hidden) return;
         const p = this.activeProject;
-        if (!p || p.remoteHost || this.gitBusy || (!p.info.isGitRepo && !p.gitStatus?.isRepo))
+        if (!p || p.remoteHost || this.isGitBusy(p) || (!p.info.isGitRepo && !p.gitStatus?.isRepo))
           return;
         void this.refreshGitStatusFor(p);
       }, 8_000);
@@ -1666,15 +1679,22 @@ class IDEStore {
     if (minutes > 0) {
       this.autoFetchTimer = setInterval(
         () => {
-          if (this.gitBusy) return;
           for (const p of this.projects) {
             const root = p.info.root;
             // Never stack fetches: a slow or stuck remote must not spawn a new git process every tick.
-            if (!p.gitStatus?.isRepo || this.autoFetchInFlight.has(root)) continue;
-            this.autoFetchInFlight.add(root);
+            // A project busy with its own git operation is skipped; other projects still fetch.
+            if (!p.gitStatus?.isRepo || this.isGitBusy(p) || this.autoFetchInFlight.has(root))
+              continue;
+            this.autoFetchInFlight.set(root, null);
             // Background fetch never asks: a project without a chosen Git account is skipped.
             void GitAccountsService.GetProjectAccount(root)
-              .then((pa) => (pa.binding ? GitService.Fetch(root) : Promise.reject()))
+              .then((pa) => {
+                if (!pa.binding || !this.autoFetchInFlight.has(root)) return Promise.reject();
+                const call = GitService.Fetch(root);
+                // Closing the project cancels the call, which kills git (see cancelAutoFetch).
+                this.autoFetchInFlight.set(root, call);
+                return call;
+              })
               .then(() => this.refreshGitFor(p))
               .catch(() => {})
               .finally(() => this.autoFetchInFlight.delete(root));
@@ -1682,6 +1702,17 @@ class IDEStore {
         },
         minutes * 60 * 1000,
       );
+    }
+  }
+
+  /** Stops a background fetch of a closing project (kills git and a hung ssh). */
+  private cancelAutoFetch(root: string) {
+    const call = this.autoFetchInFlight.get(root);
+    this.autoFetchInFlight.delete(root);
+    try {
+      call?.cancel?.();
+    } catch {
+      // already finished
     }
   }
 
@@ -2163,6 +2194,7 @@ class IDEStore {
 
   async closeProject(root: string) {
     if (!(await this.stopProjectProcesses(root))) return;
+    this.cancelAutoFetch(root);
     const proj = this.projects.find((p) => p.info.root === root);
     if (proj?.remoteHost || root === "__remote__") {
       const idx = this.projects.findIndex((p) => p.info.root === root);
@@ -3276,11 +3308,16 @@ class IDEStore {
     }>
   > {
     const project = this.activeProject;
-    if (!project || query.trim().length < 2) return [];
+    if (!project || query.trim().length < 2) {
+      this.quickSearchCall.cancel();
+      return [];
+    }
     try {
-      const res =
+      // Each keystroke cancels the previous search (the backend stops scanning) and a slower,
+      // older answer is dropped.
+      const run = await this.quickSearchCall.run(() =>
         project.remoteHost && project.remoteRoot
-          ? await RemoteService.SearchRemoteInProject(
+          ? RemoteService.SearchRemoteInProject(
               project.remoteHost,
               project.remoteRoot,
               query.trim(),
@@ -3289,14 +3326,17 @@ class IDEStore {
               "",
               60,
             )
-          : await WorkspaceService.SearchInWorkspace(
+          : WorkspaceService.SearchInWorkspace(
               project.info.root,
               query.trim(),
               false,
               false,
               "",
               60,
-            );
+            ),
+      );
+      if (run.stale) return [];
+      const res = run.value;
       if (!res || !res.files) return [];
       const out: Array<{
         filePath: string;
@@ -3329,14 +3369,17 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     if (!project.searchQuery.trim()) {
+      this.projectSearchCall.cancel();
+      this.searchBusy = false;
       project.searchResults = null;
       return;
     }
     this.searchBusy = true;
     try {
-      const resp =
+      // A newer search cancels this one; its late answer must not replace the newer results.
+      const run = await this.projectSearchCall.run(() =>
         project.remoteHost && project.remoteRoot
-          ? await RemoteService.SearchRemoteInProject(
+          ? RemoteService.SearchRemoteInProject(
               project.remoteHost,
               project.remoteRoot,
               project.searchQuery,
@@ -3345,19 +3388,21 @@ class IDEStore {
               project.searchGlob,
               500,
             )
-          : await WorkspaceService.SearchInWorkspace(
+          : WorkspaceService.SearchInWorkspace(
               project.info.root,
               project.searchQuery,
               project.searchRegex,
               project.searchCase,
               project.searchGlob,
               1500,
-            );
-      project.searchResults = resp;
+            ),
+      );
+      if (run.stale) return;
+      project.searchResults = run.value;
+      this.searchBusy = false;
     } catch (err) {
       this.notify(`Search error: ${String(err)}`);
       project.searchResults = null;
-    } finally {
       this.searchBusy = false;
     }
   }
@@ -4230,7 +4275,7 @@ class IDEStore {
   async resolveConflict(relPath: string, resolvedContent: string, stageAfter = true) {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await GitService.ResolveConflict(project.info.root, relPath, resolvedContent, stageAfter);
       project.activeConflict = null;
@@ -4258,7 +4303,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4279,7 +4324,7 @@ class IDEStore {
       }))
     )
       return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await GitService.AcceptConflictSide(project.info.root, relPath, side);
       if (project.activeConflict?.relPath === relPath) {
@@ -4302,7 +4347,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4319,7 +4364,7 @@ class IDEStore {
     if (!project) return;
     await this.ensureSavedBeforeGit();
     const cur = project.gitStatus?.branch || "HEAD";
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Merging '${targetBranch}' into '${cur}'...`,
@@ -4355,7 +4400,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4378,7 +4423,7 @@ class IDEStore {
       }))
     )
       return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         `Aborting ${state}...`,
@@ -4405,7 +4450,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4416,7 +4461,7 @@ class IDEStore {
   async completeMerge() {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         "Completing merge commit...",
@@ -4442,7 +4487,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4454,7 +4499,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const short = hash.slice(0, 7);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Cherry-picking ${short}...`,
@@ -4489,7 +4534,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4497,7 +4542,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const short = hash.slice(0, 7);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Reverting ${short}...`,
@@ -4532,7 +4577,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4556,7 +4601,7 @@ class IDEStore {
       if (!ok) return;
     }
     const short = hash.slice(0, 7);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Resetting (${mode}) to ${short}...`,
@@ -4581,7 +4626,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4620,7 +4665,7 @@ class IDEStore {
   async executeInteractiveRebase(ontoHash: string, items: RebaseTodoItem[]) {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Rebasing ${items.length} commit(s)...`,
@@ -4660,7 +4705,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4673,7 +4718,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const op = this.operationLabel(project.gitStatus?.state);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Continuing ${op.toLowerCase()}...`,
@@ -4690,7 +4735,7 @@ class IDEStore {
       });
       await this.refreshGitFor(project);
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -4699,7 +4744,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const op = this.operationLabel(project.gitStatus?.state);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         "Skipping commit...",
@@ -4716,7 +4761,7 @@ class IDEStore {
       });
       await this.refreshGitFor(project);
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5052,7 +5097,7 @@ class IDEStore {
       (c) => !c.conflicted && (c.staged === "full" || c.staged === "partial"),
     ).length;
 
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.ensureSavedBeforeGit();
       await this.runBackgroundTask(
@@ -5087,7 +5132,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5096,7 +5141,7 @@ class IDEStore {
     if (!project) return;
     if (!(await this.confirmLeaveDetached(project))) return;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Checking out '${name}'...`,
@@ -5136,14 +5181,14 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
   async createBranch(name: string, checkout = true, startPoint = "") {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Creating branch '${name}'...`,
@@ -5173,14 +5218,14 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
   async renameBranch(oldName: string, newName: string) {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Renaming '${oldName}' → '${newName}'...`,
@@ -5200,7 +5245,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5209,7 +5254,7 @@ class IDEStore {
     if (!project) return;
     if (!(await this.confirmLeaveDetached(project))) return;
     const short = hash.slice(0, 7);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Checking out ${short}...`,
@@ -5232,7 +5277,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5241,7 +5286,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const stashMsg = await this.runBackgroundTask(
         `Stashing changes and switching to '${name}'...`,
@@ -5267,7 +5312,7 @@ class IDEStore {
         actions: [this.actShowStashes(), this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5363,7 +5408,7 @@ class IDEStore {
       }))
     )
       return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         `Undoing ${op.name.toLowerCase()}...`,
@@ -5390,7 +5435,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5468,7 +5513,7 @@ class IDEStore {
   async undoLastCommit() {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         "Undoing last commit...",
@@ -5488,7 +5533,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5506,7 +5551,7 @@ class IDEStore {
     )
       return;
     const short = hash.slice(0, 7);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Dropping commit ${short}...`,
@@ -5544,7 +5589,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5552,7 +5597,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     const short = hash.slice(0, 7);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Rewording ${short}...`,
@@ -5573,14 +5618,14 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
   async createTag(tagName: string, hash: string) {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Creating tag '${tagName}'...`,
@@ -5601,7 +5646,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5618,7 +5663,7 @@ class IDEStore {
     )
       return;
     if (!(await this.ensureGitAccount(project))) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         `Deleting remote branch '${remoteBranchName}'...`,
@@ -5642,7 +5687,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5650,7 +5695,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         "Fetching & pruning remotes...",
@@ -5671,7 +5716,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5680,7 +5725,7 @@ class IDEStore {
     if (!project) return;
     if (!(await this.confirmLeaveDetached(project))) return;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Checking out tag '${tagName}'...`,
@@ -5702,7 +5747,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5710,7 +5755,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         `Pushing tag '${tagName}'...`,
@@ -5731,7 +5776,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5746,7 +5791,7 @@ class IDEStore {
       }))
     )
       return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await GitService.DeleteLocalTag(project.info.root, tagName);
       if (project.gitLogBranchFilter === tagName) {
@@ -5765,7 +5810,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5781,7 +5826,7 @@ class IDEStore {
     )
       return;
     if (!(await this.ensureGitAccount(project))) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         `Deleting remote tag '${tagName}'...`,
@@ -5802,7 +5847,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5818,7 +5863,7 @@ class IDEStore {
     )
       return;
     if (!(await this.ensureGitAccount(project))) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Deleting tag '${tagName}' locally & on remote...`,
@@ -5848,7 +5893,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5865,7 +5910,7 @@ class IDEStore {
       }))
     )
       return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await GitService.CheckoutFileFromCommit(project.info.root, ref, relPath);
       await this.refreshGitFor(project);
@@ -5882,7 +5927,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5890,7 +5935,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || hashes.length === 0) return;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Cherry-picking ${hashes.length} commit(s)...`,
@@ -5926,7 +5971,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5943,7 +5988,7 @@ class IDEStore {
     )
       return;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Dropping ${hashes.length} commit(s)...`,
@@ -5981,7 +6026,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -5989,7 +6034,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || hashes.length < 2) return;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Squashing ${hashes.length} commits...`,
@@ -6027,7 +6072,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6328,7 +6373,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return false;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Creating branch ${branch} from ${ref}...`,
@@ -6353,7 +6398,7 @@ class IDEStore {
       });
       return false;
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6369,7 +6414,7 @@ class IDEStore {
     const fileCount = (this.gitStatus?.changes ?? []).filter(
       (c) => includeUntracked || !c.untracked,
     ).length;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await GitService.StashSaveOptions(
         project.info.root,
@@ -6405,7 +6450,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6442,7 +6487,7 @@ class IDEStore {
   async applyPatch(patchContent: string, checkOnly = false): Promise<boolean> {
     const project = this.activeProject;
     if (!project) return false;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await GitService.ApplyPatchContent(project.info.root, patchContent, checkOnly);
       if (!checkOnly) {
@@ -6465,7 +6510,7 @@ class IDEStore {
       });
       return false;
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6528,7 +6573,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || !project.gitStatus?.isRepo) return;
     if (project.remoteHost && project.remoteRoot) {
-      this.gitBusy = true;
+      this.gitBusyTracker.begin(project?.info.root);
       try {
         const res = await this.runBackgroundTask(
           `Pushing ${project.info.name} (${project.remoteHost})...`,
@@ -6548,7 +6593,7 @@ class IDEStore {
           body: this.cleanErr(err),
         });
       } finally {
-        this.gitBusy = false;
+        this.gitBusyTracker.end(project?.info.root);
       }
       return;
     }
@@ -6590,7 +6635,7 @@ class IDEStore {
     // The push runs in the background: its progress and result live in the notification
     // balloon, so the dialog closes right away (a pre-push hook can take minutes).
     this.pushDialog = null;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         `${forceWithLease ? "Force-pushing" : "Pushing"} '${branch}' to ${remote}/${dest}...`,
@@ -6621,7 +6666,7 @@ class IDEStore {
     } catch (err) {
       await this.explainPushRejection(project, branch, remote, dest, pushTags, this.cleanErr(err));
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6780,7 +6825,7 @@ class IDEStore {
     if (!(await this.ensureGitAccount(project))) return;
     const branch = project.gitStatus?.branch || "";
     const short = hash.slice(0, 7);
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const msg = await this.runBackgroundTask(
         `Pushing '${branch}' up to ${short}...`,
@@ -6811,7 +6856,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6873,7 +6918,7 @@ class IDEStore {
       }))
     )
       return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Deleting branch '${name}'...`,
@@ -6894,7 +6939,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6902,7 +6947,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         "Fetching remotes...",
@@ -6943,7 +6988,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -6959,7 +7004,7 @@ class IDEStore {
     const strategy = strategyOverride || this.settings.gitUpdateStrategy || "rebase";
     const autoStash = this.settings.gitAutoStash;
     const label = branchName || project.gitStatus?.branch || "HEAD";
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Updating '${label}' (${strategy})...`,
@@ -7012,7 +7057,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -7026,7 +7071,7 @@ class IDEStore {
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
     const cur = project.gitStatus?.branch || "HEAD";
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         remoteBranch
@@ -7075,7 +7120,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -7084,7 +7129,7 @@ class IDEStore {
     if (!project) return;
     await this.ensureSavedBeforeGit();
     const cur = project.gitStatus?.branch || "HEAD";
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Rebasing '${cur}' onto '${target}'...`,
@@ -7129,7 +7174,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -7137,7 +7182,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     await this.ensureSavedBeforeGit();
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Checkout '${branch}' & rebase onto '${onto}'...`,
@@ -7183,7 +7228,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -7192,7 +7237,7 @@ class IDEStore {
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
     const cur = project.gitStatus?.branch || "HEAD";
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
         `Pushing '${cur}'...`,
@@ -7222,7 +7267,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -7292,7 +7337,7 @@ class IDEStore {
   async stashApply(ref: string) {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Applying ${ref}...`,
@@ -7315,14 +7360,14 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
   async stashPop(ref: string) {
     const project = this.activeProject;
     if (!project) return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Restoring ${ref}...`,
@@ -7345,7 +7390,7 @@ class IDEStore {
         actions: [this.actOpenGitConsole()],
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
@@ -7361,7 +7406,7 @@ class IDEStore {
       }))
     )
       return;
-    this.gitBusy = true;
+    this.gitBusyTracker.begin(project?.info.root);
     try {
       await this.runBackgroundTask(
         `Dropping ${ref}...`,
@@ -7381,7 +7426,7 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     } finally {
-      this.gitBusy = false;
+      this.gitBusyTracker.end(project?.info.root);
     }
   }
 
