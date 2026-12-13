@@ -36,11 +36,11 @@ export function ListTools(): $CancellablePromise<$models.ToolInfo[] | null> {
 }
 
 /**
- * ProjectRecommendations lists language servers and formatters for the
- * project's languages that are not installed (managed or on PATH).
+ * ProjectTools lists the language servers, formatters and debuggers for the
+ * project's languages, installed (managed or on PATH) or not.
  */
-export function ProjectRecommendations(root: string): $CancellablePromise<$models.Recommendation[] | null> {
-    return $Call.ByID(3970850846, root);
+export function ProjectTools(root: string): $CancellablePromise<$models.ProjectTool[] | null> {
+    return $Call.ByID(4244110313, root);
 }
 
 /**

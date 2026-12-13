@@ -29,11 +29,11 @@ type ToolProgressEvent struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// ToolInfo describes one managed or system-detected language tool (LSP or formatter).
+// ToolInfo describes one managed or system-detected language tool (LSP, formatter or debugger).
 type ToolInfo struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
-	Category     string   `json:"category"` // "lsp" | "formatter"
+	Category     string   `json:"category"` // "lsp" | "formatter" | "debugger"
 	Languages    []string `json:"languages"`
 	Description  string   `json:"description"`
 	Binary       string   `json:"binary"`

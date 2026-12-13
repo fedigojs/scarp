@@ -41,19 +41,25 @@ func TestDetectProjectLanguagesInMonorepo(t *testing.T) {
 	}
 
 	installed := map[string]bool{"go-lsp": true}
-	recs := recommend(DetectProjectLanguages(root), func(sp toolSpec) ToolInfo {
+	tools := projectTools(DetectProjectLanguages(root), func(sp toolSpec) ToolInfo {
 		return ToolInfo{ID: sp.id, Installed: installed[sp.id]}
 	})
-	ids := []string{}
-	for _, r := range recs {
-		ids = append(ids, r.Tool.ID)
+	status := map[string]bool{}
+	for _, pt := range tools {
+		status[pt.Tool.ID] = pt.Tool.Installed
 	}
-	for _, want := range []string{"python-lsp", "ts-lsp", "python-format", "prettier", "go-format"} {
-		if !slices.Contains(ids, want) {
-			t.Fatalf("missing %s in %v", want, ids)
+	for _, want := range []string{
+		"go-lsp", "go-format", "go-debug", "python-lsp", "python-format", "python-debug",
+		"ts-lsp", "prettier",
+	} {
+		if _, ok := status[want]; !ok {
+			t.Fatalf("missing %s in %v", want, status)
 		}
 	}
-	if slices.Contains(ids, "go-lsp") || slices.Contains(ids, "go-debug") || slices.Contains(ids, "rust-lsp") {
-		t.Fatalf("unexpected recommendation in %v", ids)
+	if !status["go-lsp"] || status["ts-lsp"] {
+		t.Fatalf("wrong install status in %v", status)
+	}
+	if _, ok := status["rust-lsp"]; ok {
+		t.Fatalf("rust-lsp listed for a project without Rust: %v", status)
 	}
 }

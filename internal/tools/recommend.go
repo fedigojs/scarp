@@ -1,7 +1,8 @@
 package tools
 
-// Recommended tools: which languages a project (and its sub-projects, for
-// monorepos) uses, and which managed tools for them are not installed yet.
+// Project tools: which languages a project (and its sub-projects, for
+// monorepos) uses, and which language servers, formatters and debuggers serve
+// them, installed or not.
 
 import (
 	"os"
@@ -17,8 +18,9 @@ type ProjectLanguage struct {
 	Folders  []string `json:"folders"` // relative to the project root; "." = the root
 }
 
-// Recommendation is a tool the project would benefit from that is not installed.
-type Recommendation struct {
+// ProjectTool is a tool for one or more of the project's languages, with its
+// install status in Tool.
+type ProjectTool struct {
 	Tool      ToolInfo `json:"tool"`
 	Languages []string `json:"languages"` // project languages the tool serves
 	Folders   []string `json:"folders"`   // where those languages were found
@@ -94,46 +96,39 @@ func DetectProjectLanguages(root string) []ProjectLanguage {
 	return out
 }
 
-// ProjectRecommendations lists language servers and formatters for the
-// project's languages that are not installed (managed or on PATH).
-func (s *Service) ProjectRecommendations(root string) []Recommendation {
+// ProjectTools lists the language servers, formatters and debuggers for the
+// project's languages, installed (managed or on PATH) or not.
+func (s *Service) ProjectTools(root string) []ProjectTool {
 	if root == "" || strings.HasPrefix(root, "ssh://") {
-		return []Recommendation{}
+		return []ProjectTool{}
 	}
-	return recommend(DetectProjectLanguages(root), s.inspectTool)
+	return projectTools(DetectProjectLanguages(root), s.inspectTool)
 }
 
-func recommend(langs []ProjectLanguage, inspect func(toolSpec) ToolInfo) []Recommendation {
+func projectTools(langs []ProjectLanguage, inspect func(toolSpec) ToolInfo) []ProjectTool {
 	byLang := map[string]ProjectLanguage{}
 	for _, l := range langs {
 		byLang[l.Language] = l
 	}
-	out := []Recommendation{}
+	out := []ProjectTool{}
 	for _, sp := range catalog {
-		if sp.category != "lsp" && sp.category != "formatter" {
-			continue
-		}
-		var rec Recommendation
+		var pt ProjectTool
 		for _, l := range sp.languages {
 			if pl, ok := byLang[l]; ok {
-				rec.Languages = append(rec.Languages, l)
+				pt.Languages = append(pt.Languages, l)
 				for _, f := range pl.Folders {
-					if !slices.Contains(rec.Folders, f) {
-						rec.Folders = append(rec.Folders, f)
+					if !slices.Contains(pt.Folders, f) {
+						pt.Folders = append(pt.Folders, f)
 					}
 				}
 			}
 		}
-		if len(rec.Languages) == 0 {
+		if len(pt.Languages) == 0 {
 			continue
 		}
-		info := inspect(sp)
-		if info.Installed || info.Installing {
-			continue
-		}
-		sort.Strings(rec.Folders)
-		rec.Tool = info
-		out = append(out, rec)
+		sort.Strings(pt.Folders)
+		pt.Tool = inspect(sp)
+		out = append(out, pt)
 	}
 	return out
 }

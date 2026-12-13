@@ -21,7 +21,7 @@ import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/model
 import type { EditorConfig } from "../../../bindings/scarp/internal/workspace/models";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type {
-  Recommendation,
+  ProjectTool,
   ToolInfo,
   ToolProgressEvent,
 } from "../../../bindings/scarp/internal/tools/models";
@@ -393,6 +393,7 @@ export type SettingsSection =
   | "editor"
   | "interface"
   | "terminal"
+  | "projectTools"
   | "tools"
   | "languageServers"
   | "privacy"
@@ -932,8 +933,10 @@ class IDEStore {
   private lspNoServer = new Map<string, Set<string>>();
   private customLanguageIds = new Set<string>();
   private lspMissingNotified = new Set<string>();
-  /** Per project root: tools its languages need that are not installed (Settings shows them). */
-  toolRecommendations = $state<Record<string, Recommendation[]>>({});
+  /** Per project root: the tools its languages use, with install status (Settings → Project Tools). */
+  projectTools = $state<Record<string, ProjectTool[]>>({});
+  /** Bumped when a project's "Not for This Project" choice changes, so views re-read it. */
+  dismissedToolsRev = $state(0);
   private recommendationsNotified = new Set<string>();
   private updatePollTimer: ReturnType<typeof setInterval> | null = null;
   private gitSyncTimer: ReturnType<typeof setInterval> | null = null;
@@ -1622,7 +1625,7 @@ class IDEStore {
     this.settingsOpen = true;
     if (this.settingsSection === "usage") {
       void this.refreshResourceUsage();
-    } else if (this.settingsSection === "tools") {
+    } else if (this.settingsSection === "tools" || this.settingsSection === "projectTools") {
       void this.refreshTools();
     }
   }
@@ -1793,7 +1796,7 @@ class IDEStore {
     ]);
     // Background symbol indexing so Cmd+Click and Double Shift are instant (< 2ms).
     void this.indexProjectSymbols(project);
-    void this.checkRecommendedTools(project);
+    void this.loadProjectTools(project);
   }
 
   async indexProjectSymbols(project?: ProjectSession | null, quiet = false) {
@@ -3348,7 +3351,7 @@ class IDEStore {
     if (this.lspMissingNotified.has(key)) return;
     this.lspMissingNotified.add(key);
     // Already offered (or turned down) in the project's recommended tools.
-    const covered = (this.toolRecommendations[project.info.root] ?? []).some((r) =>
+    const covered = this.missingProjectTools(project.info.root).some((r) =>
       (r.tool.languages ?? []).includes(status.language),
     );
     if (covered) return;
@@ -7920,6 +7923,7 @@ class IDEStore {
   }
 
   dismissedTools(root: string): string[] {
+    void this.dismissedToolsRev;
     try {
       const v = JSON.parse(localStorage.getItem(this.dismissedToolsKey(root)) ?? "[]");
       return Array.isArray(v) ? v : [];
@@ -7928,52 +7932,60 @@ class IDEStore {
     }
   }
 
+  /** Turns the "missing tools" notification for a project off (the given tools) or back on (none). */
+  setDismissedTools(root: string, ids: string[]) {
+    if (ids.length === 0) localStorage.removeItem(this.dismissedToolsKey(root));
+    else localStorage.setItem(this.dismissedToolsKey(root), JSON.stringify(ids));
+    this.dismissedToolsRev++;
+  }
+
+  /** Language servers and formatters the project's languages need that are not installed. */
+  missingProjectTools(root: string): ProjectTool[] {
+    return (this.projectTools[root] ?? []).filter(
+      (r) => r.tool.category !== "debugger" && !r.tool.installed && !r.tool.installing,
+    );
+  }
+
   /**
-   * Finds tools the project's languages need (sub-projects of a monorepo included) that are
-   * not installed, and offers them once per session in one notification.
+   * Finds the tools the project's languages use (sub-projects of a monorepo included), and offers
+   * the missing language servers and formatters once per session in one notification.
    */
-  async checkRecommendedTools(project: ProjectSession, notify = true) {
+  async loadProjectTools(project: ProjectSession, notify = true) {
     if (project.remoteHost) return;
     const root = project.info.root;
-    const recs: Recommendation[] | null = await ToolsService.ProjectRecommendations(root).catch(
-      () => null,
-    );
-    if (!recs) return;
-    this.toolRecommendations = { ...this.toolRecommendations, [root]: recs };
+    const tools: ProjectTool[] | null = await ToolsService.ProjectTools(root).catch(() => null);
+    if (!tools) return;
+    this.projectTools = { ...this.projectTools, [root]: tools };
     if (!notify || this.recommendationsNotified.has(root)) return;
     const dismissed = new Set(this.dismissedTools(root));
-    const offer = recs.filter((r) => !dismissed.has(r.tool.id));
+    const offer = this.missingProjectTools(root).filter((r) => !dismissed.has(r.tool.id));
     if (offer.length === 0) return;
     this.recommendationsNotified.add(root);
-    const where = (r: Recommendation) =>
-      (r.folders ?? []).some((f) => f !== ".")
-        ? ` (${(r.folders ?? []).map((f) => (f === "." ? "root" : f)).join(", ")})`
-        : "";
     this.pushNotification({
       type: "info",
       title: `Recommended tools for ${project.info.name}`,
-      body: `For full language support: ${offer.map((r) => `${r.tool.name}${where(r)}`).join(", ")}.`,
+      body: `For full language support: ${offer.map((r) => r.tool.name).join(", ")}.`,
       group: "Tools",
       sticky: true,
       actions: [
         {
           label: offer.length > 1 ? "Install All" : "Install",
-          run: () => void this.installRecommended(project, offer),
+          run: () => void this.installProjectTools(project, offer),
         },
-        { label: "Review…", run: () => this.openSettings("tools") },
+        { label: "Show List", run: () => this.openSettings("projectTools") },
         {
           label: "Not for This Project",
-          run: () => {
-            const ids = new Set([...dismissed, ...offer.map((r) => r.tool.id)]);
-            localStorage.setItem(this.dismissedToolsKey(root), JSON.stringify([...ids]));
-          },
+          run: () =>
+            this.setDismissedTools(root, [
+              ...new Set([...dismissed, ...offer.map((r) => r.tool.id)]),
+            ]),
         },
       ],
     });
   }
 
-  private async installRecommended(project: ProjectSession, recs: Recommendation[]) {
-    for (const r of recs) {
+  async installProjectTools(project: ProjectSession, tools: ProjectTool[]) {
+    for (const r of tools) {
       if (!r.tool.prereqReady) {
         this.pushNotification({
           type: "warning",
@@ -7985,7 +7997,7 @@ class IDEStore {
       }
       await this.installTool(r.tool.id);
     }
-    await this.checkRecommendedTools(project, false);
+    await this.loadProjectTools(project, false);
   }
 
   async refreshTools(silent = false) {
@@ -8031,7 +8043,7 @@ class IDEStore {
         try {
           const updated = await ToolsService.InstallTool(id);
           await this.refreshTools(true);
-          if (this.activeProject) void this.checkRecommendedTools(this.activeProject, false);
+          if (this.activeProject) void this.loadProjectTools(this.activeProject, false);
           if (updated && updated.category === "lsp") {
             await this.refreshLSPForLanguages(updated.languages ?? [], true);
           }
@@ -8067,6 +8079,7 @@ class IDEStore {
     try {
       const updated = await ToolsService.UninstallTool(id);
       await this.refreshTools(true);
+      if (this.activeProject) void this.loadProjectTools(this.activeProject, false);
       if (updated && updated.category === "debugger") {
         void this.refreshDebugAdapters();
       }

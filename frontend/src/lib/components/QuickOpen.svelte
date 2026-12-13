@@ -183,6 +183,13 @@
         },
       },
       {
+        id: "act:project-tools",
+        kind: "action",
+        title: "Project Tools (What This Project Needs)",
+        subtitle: "Language servers, formatters and debuggers for this project, installed or not",
+        run: () => ide.openSettings("projectTools"),
+      },
+      {
         id: "act:language-tools",
         kind: "action",
         title: "Languages & Tools (Manage LSP & Formatters)",

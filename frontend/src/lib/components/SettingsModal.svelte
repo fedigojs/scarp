@@ -15,7 +15,9 @@
     if (!ide.settingsOpen) return;
     if (ide.settingsSection === "tools") {
       void ide.refreshTools();
-      if (ide.activeProject) void ide.checkRecommendedTools(ide.activeProject, false);
+    } else if (ide.settingsSection === "projectTools") {
+      void ide.refreshTools();
+      if (ide.activeProject) void ide.loadProjectTools(ide.activeProject, false);
     }
   });
 
@@ -109,12 +111,38 @@
   }
 
   let lspMap = $derived(ide.activeProject?.lspStatuses ?? {});
-  let projectRecs = $derived(
-    ide.activeProject ? (ide.toolRecommendations[ide.activeProject.info.root] ?? []) : [],
+  // Project Tools: the project's tools, their status taken live from the tools list.
+  let projectTools = $derived(
+    (ide.activeProject ? (ide.projectTools[ide.activeProject.info.root] ?? []) : []).map((r) => ({
+      ...r,
+      tool: ide.toolsList.find((t) => t.id === r.tool.id) ?? r.tool,
+    })),
   );
-  let dismissedRecs = $derived(
-    ide.activeProject && ide.settingsOpen ? ide.dismissedTools(ide.activeProject.info.root) : [],
+  let projectToolGroups = $derived(
+    [
+      {
+        category: "lsp",
+        title: "Language Servers",
+        purpose: "Completion, errors, Go to Definition",
+      },
+      { category: "formatter", title: "Formatters", purpose: "Code formatting (⌥⌘L)" },
+      { category: "debugger", title: "Debugging", purpose: "Breakpoints, stepping, variables" },
+    ]
+      .map((g) => ({ ...g, tools: projectTools.filter((r) => r.tool.category === g.category) }))
+      .filter((g) => g.tools.length > 0),
   );
+  let projectToolsMissing = $derived(
+    projectTools.filter((r) => !r.tool.installed && !r.tool.installing),
+  );
+  let projectSuggestionsOff = $derived(
+    ide.activeProject ? ide.dismissedTools(ide.activeProject.info.root).length > 0 : false,
+  );
+
+  function folderLabel(folders: string[] | null | undefined): string {
+    const list = folders ?? [];
+    if (list.length === 0) return "";
+    return list.map((f) => (f === "." ? "project root" : f)).join(", ");
+  }
   let lspTools = $derived(ide.toolsList.filter((t) => t.category === "lsp"));
   let formatterTools = $derived(ide.toolsList.filter((t) => t.category === "formatter"));
   let debuggerTools = $derived(ide.toolsList.filter((t) => t.category === "debugger"));
@@ -168,6 +196,17 @@
 
       <div class="body">
         <nav class="nav" aria-label="Settings sections">
+          <button
+            type="button"
+            class="nav-item"
+            class:active={ide.settingsSection === "projectTools"}
+            onclick={() => setSection("projectTools")}
+          >
+            Project Tools
+            {#if projectToolsMissing.length > 0}
+              <span class="nav-count">{projectToolsMissing.length}</span>
+            {/if}
+          </button>
           <button
             type="button"
             class="nav-item"
@@ -1006,6 +1045,153 @@
                 </div>
               {/each}
             {/if}
+          {:else if ide.settingsSection === "projectTools"}
+            <div class="usage-hdr">
+              <div class="sec-title" style="margin-bottom:0">
+                Tools for {ide.activeProject?.info.name ?? "This Project"}
+              </div>
+              {#if ide.activeProject && !ide.activeProject.remoteHost}
+                <div class="usage-tools">
+                  {#if projectTools.length > 0}
+                    <span class="tools-summary">
+                      {projectTools.length - projectToolsMissing.length}/{projectTools.length} installed
+                    </span>
+                  {/if}
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    onclick={() => {
+                      void ide.refreshTools();
+                      if (ide.activeProject) void ide.loadProjectTools(ide.activeProject, false);
+                    }}
+                  >
+                    ↻ Refresh
+                  </button>
+                </div>
+              {/if}
+            </div>
+
+            {#if !ide.activeProject}
+              <div class="tools-note">Open a project to see the tools it needs.</div>
+            {:else if ide.activeProject.remoteHost}
+              <div class="tools-note">
+                Tools for remote projects are not checked: they run on the remote host.
+              </div>
+            {:else if projectTools.length === 0}
+              <div class="tools-note">
+                No language this project uses needs extra tools. Scarp looks for project files such
+                as <code>go.mod</code>, <code>package.json</code>, <code>tsconfig.json</code> or
+                <code>pyproject.toml</code> in the root and up to two folders deep.
+              </div>
+            {:else}
+              <div class="tools-note">
+                What this project needs, found by its project files (sub-projects included).
+                {#if projectToolsMissing.length === 0}
+                  Everything is installed.
+                {:else}
+                  {projectToolsMissing.length} not installed yet.
+                {/if}
+              </div>
+
+              {#each projectToolGroups as g (g.category)}
+                <div class="sub-hdr">{g.title} <span class="sub-hdr-dim">— {g.purpose}</span></div>
+                <div class="tool-list">
+                  {#each g.tools as r (r.tool.id)}
+                    {@const t = r.tool}
+                    {@const prog = ide.toolProgressById[t.id]}
+                    <div class="tool-card" class:installing={t.installing}>
+                      <div class="tool-left">
+                        <div class="tool-head">
+                          <span class="tool-name">{t.name}</span>
+                          {#if t.installing}
+                            <span class="tool-badge managed">Installing…</span>
+                          {:else if t.installed}
+                            <span class="tool-badge running">✓ Installed</span>
+                          {:else}
+                            <span class="tool-badge missing">Not installed</span>
+                          {/if}
+                        </div>
+                        <div class="tool-desc">{t.description}</div>
+                        <div class="tool-meta">
+                          <span class="tm-dim">
+                            {r.languages?.join(", ")} · {folderLabel(r.folders)}
+                          </span>
+                          {#if t.installed && t.version}
+                            <span class="tm-chip" title={t.path}>{t.version}</span>
+                          {/if}
+                          {#if t.installed}
+                            <span class="tm-dim" title={t.path}>
+                              {t.source === "managed" ? "Installed by Scarp" : "From the system"}
+                            </span>
+                          {:else if !t.prereqReady}
+                            <span class="tm-warn">Requires {t.requires} — {t.prereqHint}</span>
+                          {/if}
+                        </div>
+                        {#if prog && (t.installing || prog.stage === "error")}
+                          <div class="tool-prog" class:err={prog.stage === "error"}>
+                            {prog.message}
+                          </div>
+                        {/if}
+                      </div>
+                      <div class="tool-actions">
+                        {#if t.installing}
+                          <span class="tool-busy">Installing…</span>
+                        {:else if !t.installed}
+                          <button
+                            type="button"
+                            class="install-btn"
+                            disabled={!t.prereqReady}
+                            title={!t.prereqReady ? t.prereqHint : `Install ${t.name}`}
+                            onclick={() => void ide.installTool(t.id)}
+                          >
+                            Install
+                          </button>
+                        {/if}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/each}
+
+              <div class="term-tools-row" style="margin-top:12px">
+                {#if projectSuggestionsOff || projectToolsMissing.length > 0}
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    onclick={() => {
+                      const root = ide.activeProject?.info.root;
+                      if (!root) return;
+                      ide.setDismissedTools(
+                        root,
+                        projectSuggestionsOff
+                          ? []
+                          : projectTools.filter((r) => !r.tool.installed).map((r) => r.tool.id),
+                      );
+                    }}
+                    title={projectSuggestionsOff
+                      ? "Show the notification about missing tools when this project opens"
+                      : "Stop the notification about missing tools for this project"}
+                  >
+                    {projectSuggestionsOff ? "Suggest Missing Tools Again" : "Not for This Project"}
+                  </button>
+                {:else}
+                  <span></span>
+                {/if}
+                {#if projectToolsMissing.length > 0}
+                  <button
+                    type="button"
+                    class="install-btn"
+                    disabled={projectToolsMissing.every((r) => !r.tool.prereqReady)}
+                    onclick={() => {
+                      if (ide.activeProject)
+                        void ide.installProjectTools(ide.activeProject, projectToolsMissing);
+                    }}
+                  >
+                    Install All Missing ({projectToolsMissing.length})
+                  </button>
+                {/if}
+              </div>
+            {/if}
           {:else if ide.settingsSection === "tools"}
             <div class="usage-hdr">
               <div class="sec-title" style="margin-bottom:0">Languages &amp; Tools</div>
@@ -1037,52 +1223,6 @@
             {#if ide.toolsLoading && ide.toolsList.length === 0}
               <div class="usage-loading">Checking installed language servers and formatters...</div>
             {:else}
-              {#if projectRecs.length > 0}
-                <div class="sub-hdr" style="margin-top:10px">
-                  Missing for {ide.activeProject?.info.name}
-                </div>
-                <div class="tools-note">
-                  Found by the project files of this project and its sub-projects. Install them for
-                  completion, Go to Definition, diagnostics and formatting.
-                </div>
-                <div class="tool-list">
-                  {#each projectRecs as r (r.tool.id)}
-                    <div class="tool-card" class:installing={r.tool.installing}>
-                      <div class="tool-left">
-                        <div class="tool-head">
-                          <span class="tool-name">{r.tool.name}</span>
-                          {#if dismissedRecs.includes(r.tool.id)}
-                            <span class="tool-badge none">Not suggested</span>
-                          {/if}
-                        </div>
-                        <div class="tool-desc">
-                          {r.languages?.join(", ")} in {(r.folders ?? [])
-                            .map((f) => (f === "." ? "project root" : f))
-                            .join(", ")}
-                        </div>
-                        {#if !r.tool.prereqReady}
-                          <div class="tool-meta">
-                            <span class="tm-warn">
-                              Requires {r.tool.requires} — {r.tool.prereqHint}
-                            </span>
-                          </div>
-                        {/if}
-                      </div>
-                      <div class="tool-actions">
-                        <button
-                          type="button"
-                          class="install-btn"
-                          disabled={!r.tool.prereqReady ||
-                            !!ide.toolsList.find((t) => t.id === r.tool.id)?.installing}
-                          onclick={() => void ide.installTool(r.tool.id)}
-                        >
-                          Install
-                        </button>
-                      </div>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
               <div class="sub-hdr" style="margin-top:10px">
                 Language Servers (LSP — Autocomplete, Types &amp; Problems)
               </div>
@@ -1764,6 +1904,28 @@
   .tool-badge.system {
     background: color-mix(in srgb, var(--text-primary) 14%, transparent);
     color: var(--text-secondary);
+  }
+
+  .tool-badge.missing {
+    background: color-mix(in srgb, var(--orange) 16%, transparent);
+    color: var(--orange);
+  }
+
+  .sub-hdr-dim {
+    font-weight: 400;
+    color: var(--text-muted);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .nav-count {
+    margin-left: 6px;
+    font-size: 10px;
+    padding: 0 5px;
+    line-height: 15px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--orange) 18%, transparent);
+    color: var(--orange);
   }
 
   .tool-badge.none {
