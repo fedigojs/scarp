@@ -35,17 +35,17 @@
   </svg>
 {:else if id === "commit"}
   <svg
-    viewBox="0 0 16 16"
+    viewBox="0 0 24 24"
     width="15"
     height="15"
     fill="none"
     stroke="currentColor"
-    stroke-width="1.4"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
   >
-    <circle cx="4.5" cy="3.5" r="1.6" />
-    <circle cx="4.5" cy="12.5" r="1.6" />
-    <circle cx="11.5" cy="6.5" r="1.6" />
-    <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
+    <path d="M12 2v6.5M12 15.5V22" />
+    <circle cx="12" cy="12" r="3.5" />
   </svg>
 {:else if id === "remote"}
   <svg
