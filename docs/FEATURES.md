@@ -29,6 +29,9 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 - **Ergonomic shortcuts:** `⌥Click` multicursor, `⌘D` duplicate line/selection, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌃G` select next occurrence, `⇧⌘U` toggle case, `⌘/` smart comments, `⌘F`/`⌘R` Find & Replace, vertical indent guides, and full editor context menu.
 - **Split Editor (`⌘\`) & Multi-Row Tabs:** edit the same file in two synchronized panes; enable multi-row tabs in Settings so open files wrap across rows instead of scrolling off-screen.
 - **Reorder & Pin Tabs:** drag file tabs and project tabs to reorder them (Escape cancels a drag). Pin a file tab or a whole project from its context menu: pinned tabs stay first, show a pin instead of the close button, and are not closed by `⌘W` / `⌘⇧W`, middle click or "Close Other" — close them from their menu. Order and pins survive restarts.
+
+  <img src="images/tabs-pinned.png" alt="Project tabs with a pinned project on the left and colored worktree tabs" width="720" />
+
 - **Code Formatting (`⌥⌘L`):** built-in JSON formatter plus automatic detection of `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt`.
 - **Silent Background Autosave:** configurable save on app focus loss/minimize, tab/project switch, before Git operations, and after typing idle.
 
@@ -53,6 +56,8 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 
 ## 2. Git & Version Control
 
+<p align="center"><img src="images/overview-dark.png" alt="Scarp with the Git window open: branch tree, commit graph with worktree labels, changed files" width="900" /></p>
+
 ### 3-Pane Git Log (`⌘9`)
 - **Pane 1 — Branch Tree, Tags & Stashes:**
   - Collapsible `/` prefix folder tree for Local and Remote branches (`origin/feat/...`, `origin/dependabot/...`) with a **`Tree / Flat`** toggle and instant branch search filter.
@@ -60,7 +65,7 @@ This guide documents every major feature and workflow built into **Scarp**, incl
   - The current branch is listed first with a warm tint and a bar on the left; the `HEAD` row shows its name and push/pull counts. Each branch shows the age of its last commit (green dot = under 24 hours); merged and month-old branches are dimmed. Collapsed folders sum up what is inside (`◆`, `↗N`, `↙N`). Remote branches show new commits not yet pulled into the local branch that tracks them. Hover a branch for a plain-language summary.
   - Drag the right edge of the branches column (or the left edge of the details column) to resize it; the width is remembered, double-click the edge to reset.
   - **Click** a branch to jump to its last commit in the log; **double-click** (or `Enter`) shows only that branch in the log (marked with a funnel), double-click again to show all. Checkout is in the context menu and on the left toolbar.
-  - **Worktrees section** (shown when the repository has more than one working tree, for example one another tool works in): folder name, branch or detached commit, uncommitted change count (`●N`), `rebasing`/`merging`, `locked` (with its reason) and `missing` (folder deleted) badges; the one this project is opened in is marked `here`. Click shows its commit in the log, double-click opens it as a project. Context menu: Open as Project, Reveal in Finder, Show in Log, Copy Path, **Remove Worktree…** (confirmation; says how many uncommitted changes would be lost; the branch stays; locked ones are refused) and **Prune Missing Worktrees…**. Each worktree has its own color everywhere: the Git window header shows a **Trees** strip next to Log / Console / File History (the current tree highlighted, others with their changes and state; click switches to that tree's project tab), the title bar shows a **working tree chip** (name and count) next to the branch, whose menu lists every tree with its branch and state and switches to its project tab, opening it if needed; worktree project tabs carry a colored square and underline; the log puts a colored `▣ name ●N` label on the commit each tree is on (click opens that tree). **New Worktree…** (Trees strip `+`, Worktrees section, Git Log → More, branch menu) creates a second folder of the repository on a new or existing branch (folder suggested next to the main one, never into a non-empty folder) and opens it as a tab. Trees with work you don't have yet show `↗N`. **Bring into This Tree…** previews what would come from another tree: its commits and files, a dry-run conflict check (`git merge-tree`), and warnings (its uncommitted changes won't come, it is locked or mid-rebase, your own uncommitted changes); then **Merge** (conflicts open the resolve window) or **Squash into one commit** (refused if conflicts are predicted or files are staged). It runs only in this tree, never touches the other one, and offers Undo and **Remove Worktree…** afterwards, which deletes the tree's folder and, if ticked, its branch. **Compare with This Tree** diffs the two branches. A local branch checked out in another worktree gets a folder mark, and its menu offers **Open Worktree** instead of Checkout (Delete is disabled, since Git refuses it).
+  - **Worktrees section** (shown when the repository has more than one working tree): every tree with its branch, uncommitted changes and state; see [Worktrees](#worktrees) below for the whole workflow. A local branch checked out in another worktree gets a folder mark, and its menu offers **Open Worktree** instead of Checkout (Delete is disabled, since Git refuses it).
   - **Local branch context menu:** Checkout, Show Only This Branch in Log, New Branch, Rebase onto, Checkout & Rebase, Merge into current, Compare with current, Show Diff with Working Tree, Update, Push, Create PR on Web, Set/Change/Unset Upstream, Reset Hard to upstream, Rename (`F2`), Delete, Force Delete (`-D`), Copy Branch Name.
   - **Remote branch context menu:** Checkout, Show Only This Branch in Log, New Branch, Rebase onto, Pull using Rebase, Merge into current, Compare with current, Show Diff with Working Tree, Reset current Hard to remote, **Delete Remote Branch** (`git push <remote> --delete <branch>` with confirmation), Copy Branch Name.
   - **Tags context menu:** Checkout Tag (detached HEAD), New Branch from Tag, Show Diff with Working Tree, Push Tag to remote, Copy Tag Name, Delete Local Tag, Delete Remote Tag, and **Delete Local & Remote Tag** (with confirmation).
@@ -74,23 +79,84 @@ This guide documents every major feature and workflow built into **Scarp**, incl
   - Compressed directory tree or flat file list; clicking a file opens a real **Editor Diff Tab (`⇄ file`)** alongside editable code tabs.
   - Right-click any file in a commit to **Open Diff**, **Open Current File**, **Checkout File from This Revision**, **Revert File to Parent (`hash^`)**, or **Copy File Path**.
 
+### Worktrees
+
+A worktree is a second folder of the same repository with its own branch checked out. You (or an agent) can work there in parallel without touching the files of your main checkout, then bring the finished work back. Scarp shows every tree of the repository, gives each one its own color, and handles the whole loop: create, switch, bring the work in, remove.
+
+<p align="center"><img src="images/worktrees-git-window.png" alt="Trees strip in the Git window header with a worktree's context menu" width="900" /></p>
+
+- **Where you see them:**
+  - The **Trees** strip in the Git window header, next to Log / Console / File History / Pull Requests: the current tree is highlighted, the others show their uncommitted changes (`●N`), work you don't have yet (`↗N`) and their state (`merging`, `rebasing`, `locked`, `missing`). Click switches to that tree's project tab, right-click opens its menu.
+  - The **working tree chip** in the title bar, next to the branch: its menu lists every tree with its branch and state and switches to its project tab, opening it if needed.
+  - The **Worktrees** section of the branch tree (folder name, branch or detached commit, badges; the tree this project is opened in is marked `here`). Click shows its commit in the log, double-click opens it as a project.
+  - The log puts a colored `▣ name ●N` label on the commit each tree is on (click opens that tree), and worktree project tabs carry the same colored square and underline. A worktree's tab opens right after its repository's tabs.
+
+<p align="center"><img src="images/worktrees-switcher.png" alt="Working tree chip menu in the title bar" width="380" /></p>
+
+- **New Worktree…** (Trees strip `+`, Worktrees section, Git Log → More, branch menu): a new or existing branch, the branch to start from, and the folder (suggested next to the main one, never a non-empty folder). Scarp creates it and opens it as a tab.
+
+<p align="center"><img src="images/worktrees-new.png" alt="New Worktree dialog" width="300" /></p>
+
+- **Bring into This Tree…** previews what would come from another tree before anything changes: its commits and files, a dry-run conflict check (`git merge-tree`), and warnings (its uncommitted changes won't come, it is locked or mid-rebase, you have uncommitted changes here). Then **Merge** (conflicts open the resolve window) or **Squash into one commit** (refused if conflicts are predicted or files are staged). It runs only in this tree and never touches the other one; Undo is offered afterwards.
+
+<p align="center"><img src="images/worktrees-bring-in.png" alt="Bring Work into This Tree dialog with commits, files and a clean merge check" width="340" /></p>
+
+- **Remove Worktree…** deletes the tree's folder after a confirmation that says how many uncommitted changes would be lost, and, if ticked, its branch too (Scarp tells you when the branch's work is already in yours). The tree's open project tab is closed first. Locked trees are refused; **Prune Missing Worktrees…** cleans up trees whose folder is gone.
+
+<p align="center"><img src="images/worktrees-remove.png" alt="Remove Worktree confirmation with the option to delete the branch" width="260" /></p>
+
+- **Compare with This Tree** diffs the two branches. The tree's menu also has **Open as Project** and **Reveal in Finder**; in the branch tree section, **Show in Log** and **Copy Path** too.
+- **Git account:** a linked worktree without an account of its own uses the account of the repository's main checkout, so commits and pushes from an agent's tree go out as the same person. Binding the worktree to another account overrides it.
+
+### Push, Pull & Fetch Progress
+
+Push, pull, fetch and Update run in the background and show their real progress in a notification balloon (and in the status bar), so the dialog closes at once and you keep working.
+
+- The bar follows Git's own phases (enumerating, counting, compressing, writing or receiving objects, resolving deltas, updating files), including what the remote reports, with the percentage of each phase.
+- A repository's **pre-push hook** (tests, linters) is its own phase: the last line it printed is shown, and after a few pushes Scarp estimates how long it takes (median of the last 5 runs) and shows the time left.
+- Progress lines never end up in the result message or the Git Console output.
+
+<p align="center">
+  <img src="images/git-progress-hook.png" alt="Push balloon while the pre-push hook runs, with time left" width="388" />
+  <img src="images/git-progress-transfer.png" alt="Push balloon while objects are written" width="388" />
+</p>
+
 ### 3-Way Merge, Interactive Rebase, Commit, Stash, Patch, Reflog & Remotes
 - **Maximizable 3-Way Merge Window:** floating or fullscreen (`⤢`) **Left / Result / Right** diff & merge tool with Myers 3-way alignment (no raw conflict markers), SVG Bezier ribbons, gutter arrows (`»`, `«`, `×`, `+»`, `«+`), `F7`/`⇧F7` conflict navigation, live editing + undo/redo, and safe **Abort & Rollback** guard during rebase, merge, cherry-pick, or revert. While one of these is in progress the Commit panel shows a banner with **Resolve…**, **Continue** (or **Commit Merge**), **Skip** (rebase, cherry-pick, revert) and **Abort**; Continue keeps the original commit message, says so when a commit has no changes left after resolving (offers **Skip Commit**), and shows Git's real reason when it stops for anything other than a conflict. Update and Pull always use the chosen strategy (merge or rebase) regardless of `pull.rebase` / `pull.ff` in your Git config, and if your uncommitted changes clash with the update after it finished, Scarp says so and points to the conflicts and to the copy kept in Stashes. Accepting the side of a modify/delete conflict that deleted the file asks first.
 - **When Git says no:** a rejected push explains why and offers the fitting next step: **Update & Push** when someone else pushed, **Force Push…** (always `--force-with-lease --force-if-includes`, never a plain force, with a confirmation and a warning on shared branches like `main`) when you rewrote already pushed commits, and plain-language messages for protected branches, files over the server's size limit and server-side checks. A checkout blocked by uncommitted changes offers **Stash & Switch** (changes go to Stashes under a name that says where they came from; if the switch still fails they are put back). A detached HEAD shows a yellow "Not on a branch" banner with **Create Branch Here**, and switching away from commits that are on no branch asks first. A leftover `.git/index.lock` gets a **Remove Lock File…** action (refused while the lock is fresh). **Undo Last Operation** (Git Log → More, and the **Undo** button on the result) moves the branch back to before the last rebase, merge, pull, reset, cherry-pick, revert, drop or squash, keeping uncommitted changes; it refuses once new commits were made (Reflog still has them), and the undo can be undone. **Remember Conflict Resolutions** (Git Log → More; offered once when conflicts come back) lets Git reapply your earlier fix to the same conflict.
+
+<p align="center">
+  <img src="images/git-push-rejected.png" alt="Push rejected notification offering Update and Push" width="388" />
+  <img src="images/git-stash-switch.png" alt="Checkout blocked by changes, offering Stash and Switch" width="388" />
+</p>
+<p align="center">
+  <img src="images/git-detached-banner.png" alt="Not on a branch banner with Create Branch Here" width="430" />
+  <img src="images/git-more-menu.png" alt="Git Log More menu with Undo Last Operation and Remember Conflict Resolutions" width="410" />
+</p>
+
   - Non-conflicting changes are **applied as soon as the window opens** (Settings → Git & Version Control → *Apply Non-Conflicting Changes Automatically*, on by default; undo with `⌘Z`), so only real conflicts are left. With the setting off, use **`«» Apply Non-Conflicting`**.
   - **Resolve Simple** merges conflicts word by word when both sides changed the same lines but different words.
   - **Apply** stays disabled until every change has been taken or ignored; a green *All changes processed* bar says when you are done.
   - An **overview strip** next to the Result shows where every conflict (red) and change (blue/green) is in the whole file, greys out what is resolved and frames the visible part; click a mark to jump to it, or anywhere on the strip to scroll there. The toolbar counter says *Conflict 2 of 3* and jumps to the next unresolved one.
+
+<p align="center"><img src="images/merge-3way.png" alt="3-way merge window with Local, Result and Incoming panes, the conflict counter and the overview strip" width="900" /></p>
+
 - **Side-by-Side Diff Block Actions:** each changed block has controls in the gap between the panes. In a working-tree diff `»` reverts just that block (after confirmation) and `+` stages it; in a staged diff `»` unstages it. Only the highlighted lines change, neighbouring changes stay, and the scroll position is kept.
 - **Interactive Rebase (*Interactively Rebase from Here*):** 2-pane modal supporting `pick`, `reword`, `squash`, `fixup`, `drop`, multi-squash, and commit reordering.
 - **Compare Branches Modal:** compares any two branches/refs with two commit columns (`Only in Target` with one-click `Pick`, `Only in Current`), `⇄ Swap`, and `Changed Files` opening side-by-side diffs.
 - **Commit Panel (`⌘K`) & Push Dialog (`⇧⌘K`):** directory-grouped staged/unstaged/unversioned trees, partial hunk staging, Amend, Commit & Push, 2-pane Push Preview with Push Tags and Force Push, and **Git Console** with full ANSI color output. Pressing **Push** closes the dialog at once: the push (including slow pre-push hooks) runs in the background, and a notification shows its progress and result.
+
+<p align="center"><img src="images/git-push-dialog.png" alt="Push Commits dialog with the commits and changed files" width="600" /></p>
+
 - **Stashes Tab (Commit panel → Changes | Stashes):** lists every stash with its name, branch, age and file count; expand a stash to see its files and open their diffs. **Restore** (pop) is the main action; the row menu has Apply (keep in list), New Branch from Stash, Show in Git Log and Drop (with confirmation). An empty list explains what stash is for.
 - **Stash Changes Dialog:** custom message, include untracked files, keep staged changes, or stash a single/selected file from the Commit panel; options are explained in plain language (git flags in tooltips). Stash Changes is disabled with a reason when the working tree is clean; afterwards the notification offers Restore and Show Stashes.
 - **Patches (Commit panel `⋯` menu):** **Copy Changes as Patch**, **Save Changes as Patch File** (native Save dialog), and **Apply Patch**, which checks the patch (`git apply --check`) as you paste or load it and enables Apply only when it fits.
 - **Git Reflog Modal:** searchable history of `HEAD@{...}` movements with action badges (`commit`, `rebase`, `reset`, `checkout`) and one-click `Checkout`, `Branch`, `Reset` (mixed), and `Hard` recovery.
 - **Manage Remotes Modal:** list, add, edit URL, rename, remove remotes, and run `Fetch & Prune`.
-- **Git Accounts (Settings → Git & Version Control):** add GitHub, GitLab, Bitbucket, Gitea/Forgejo or any other Git server account with a personal access token (kept in the system keychain, never in Scarp's files), author name and e-mail. Accounts are global; each project uses the one you choose. Scarp controls the sender: before the first commit, push, pull or fetch in a project it always asks which account to use (or offers to add one) and pins the choice, and network commands of a project without a choice are refused (background auto-fetch skips it). A bound project commits with the account's author (passed explicitly and written to its `.git/config`) and its HTTPS remotes get only the account's token: the global `~/.gitconfig` identity and your credential helpers (e.g. `osxkeychain`) are switched off for it. *System Git* can still be chosen explicitly per project. **Check access** shows the token's login, scopes and expiry, your permission on the repository, and runs `git ls-remote`.
+- **Git Accounts (Settings → Git & Version Control):** add GitHub, GitLab, Bitbucket, Gitea/Forgejo or any other Git server account with a personal access token (kept in the system keychain, never in Scarp's files), author name and e-mail. Accounts are global; each project uses the one you choose. Scarp controls the sender: before the first commit, push, pull or fetch in a project it always asks which account to use (or offers to add one) and pins the choice, and network commands of a project without a choice are refused (background auto-fetch skips it). A bound project commits with the account's author (passed explicitly and written to its `.git/config`) and its HTTPS remotes get only the account's token: the global `~/.gitconfig` identity and your credential helpers (e.g. `osxkeychain`) are switched off for it. *System Git* can still be chosen explicitly per project. A linked worktree uses the account of its repository's main checkout unless it has its own. **Check access** shows the token's login, scopes and expiry, your permission on the repository, and runs `git ls-remote`.
+
+<p align="center"><img src="images/settings-git-accounts.png" alt="Settings, Git accounts with the account used by this project" width="520" /></p>
+
 - **Inline Blame, Gutter Hunks & Local History:** click gutter bars to preview/revert individual hunks, annotate lines with Git Blame, and browse/diff/restore **Local History** snapshots independent of Git.
 
 ---
@@ -98,6 +164,8 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 ## 3. GitHub Pull Requests
 
 Open the **Pull Requests** panel in any local repository whose `origin` remote points to `github.com`.
+
+<p align="center"><img src="images/pr-overview.png" alt="Pull request with the merge readiness card, checks, reviews, reviewers and labels" width="900" /></p>
 
 - **Authentication:** a project bound to a Git account (Settings → Git & Version Control → Accounts) talks to GitHub only as that account: pull requests, comments and merges are never sent with another token. A project without an account is asked to pick one first, like before a push. Projects set to the system Git setup detect tokens in order: `GITHUB_TOKEN` / `GH_TOKEN` env vars → Scarp-saved token (stored with `0600` permissions) → a `github.com` account → `gh auth token`; a token can also be pasted inside the panel.
 - **Filters:** `Open`, `Mine`, `Review` (review requested), and `Closed`.
@@ -107,10 +175,16 @@ Open the **Pull Requests** panel in any local repository whose `origin` remote p
   - **Threaded Replies & Resolve:** reply inline (`⌘↵`) to any review thread from the **Files** or **Conversation** tab, toggle **Resolve conversation / Unresolve** (resolved threads collapse cleanly and can be hidden/shown across the diff), and click `path:line` to jump straight to that line in the editor.
   - **Submit Review (`Review changes`):** batch queued inline comments with a summary body and submit as **Comment**, **Approve**, or **Request changes** (with self-approval guard on your own PRs).
   - **Apply Suggestions:** ```` ```suggestion ```` blocks render as suggested-change cards with one-click **Apply suggestion** to write the change atomically into the local working tree (confined inside the repository root, preserving LF/CRLF, reloading open tabs, and refreshing Git status).
+
+<p align="center"><img src="images/pr-review-threads.png" alt="Files tab of a pull request with an inline review thread and reply box" width="900" /></p>
+
 - **Actions:**
   - **Checkout PR** locally (automatically fetches and checks out PR branches, including fork PRs).
   - **Comment** on the PR conversation.
   - **Create Pull Request** from the current branch: pick the branch to merge into, see the commits and changed files, title and description suggested from the commits, the repository's PR template (`.github/`, root or `docs/`, including `PULL_REQUEST_TEMPLATE/` with several templates), Write/Preview, "Insert commit list", reviewers, assignees ("assign yourself"), labels, milestone and Draft. Unpushed commits are pushed first ("Push and create"); a branch that already has an open PR links to it instead. If reviewers or assignees can't be set, the PR is still created and the problem is shown.
+
+<p align="center"><img src="images/pr-create.png" alt="New pull request form filled from the repository's PR template" width="900" /></p>
+
   - **Edit** title, description (refuses to overwrite a description someone else changed on GitHub meanwhile, keeping your text), the branch to merge into, reviewers, assignees, labels and milestone; only the names you changed are sent, so others' edits are kept.
   - **Ready for review / Convert to draft**, **Close** and **Reopen**.
   - **Status bar badges:** `PR #N` for the current branch (open, draft, merged or closed) and `Review (N)` whenever open pull requests are waiting for your review; clicking either jumps straight to the Pull Requests panel.
@@ -126,6 +200,8 @@ Open the **Pull Requests** panel in any local repository whose `origin` remote p
 ## 4. Database Tool (PostgreSQL, MySQL, SQLite)
 
 Open the **Database** panel to manage connections, browse schemas, and run SQL queries without leaving Scarp.
+
+<p align="center"><img src="images/db-table-editor.png" alt="Database tool window: connection tree with environments and the editable table data grid" width="900" /></p>
 
 - **Supported Drivers:**
   - **PostgreSQL** (`pgx`), SSL modes `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`
@@ -151,6 +227,9 @@ Open the **Database** panel to manage connections, browse schemas, and run SQL q
 - **Context menu:** Open Console (on a database: a console already on it, or a new one there), Open Data, Copy Name / Qualified Name, Generate `SELECT` / `INSERT` / DDL into the console, Refresh, and Drop (always confirmed; disabled on read-only connections).
 - **Drop databases:** "Drop Database…" on a database, ⌘/⇧-click several and "Drop N Databases…" (or Delete), or "Drop Databases…" on a connection: a checklist with a wildcard filter (`test_*`) and "Select All Matching". The confirmation lists every name with its size; on Postgres an option terminates other sessions first (`WITH (FORCE)`, or `pg_terminate_backend` before 13). Production connections ask you to type the database name (or the count). Databases are dropped one by one with a report, failures do not stop the rest, and Scarp closes its own sessions to them. System databases, the connection's own database and read-only connections are protected.
 - **Query consoles:** New Console on a connection opens another console tab (each keeps its text between sessions). The toolbar has Run (⌘↵, statement under the cursor or the selection), Run All (⇧⌘↵), Cancel, the transaction mode, the database and (Postgres) schema the statements run in, and the row limit. Every statement that returns rows gets its own **Result** tab with filtering and CSV/JSON copy; everything else is logged with timing in the **Output** tab. Autocomplete follows the chosen database.
+
+<p align="center"><img src="images/db-console.png" alt="SQL console with a query and its Result tab" width="900" /></p>
+
 - **Safety:** Read-only connections run every statement in a read-only transaction; with "Confirm destructive statements" the console asks before `DROP`, `TRUNCATE`, `ALTER TABLE … DROP` and `UPDATE`/`DELETE` without `WHERE`. A colored bar above the console names the environment.
 
 ---
@@ -258,6 +337,8 @@ Variables from `envFile` are loaded first, with explicit `env` keys overriding t
 }
 ```
 
+<p align="center"><img src="images/run-python-config.png" alt="Run Configurations dialog with a FastAPI configuration using the sub-project's virtualenv" width="560" /></p>
+
 - **Run:** Script (`python main.py …`), Module (`python -m pkg …`), Django (`manage.py` + a command, `runserver` by default) or FastAPI (`python -m uvicorn main:app`, `--reload` by default). A new Python configuration is prefilled from the project: the nearest `manage.py`, or a `main.py`/`app.py` that creates `FastAPI()`.
 - **Interpreter:** Auto picks the nearest virtualenv (`.venv`, `venv`, `env`) from the working directory up to the project root, so in a monorepo each sub-project runs with its own; then a Poetry environment kept outside the project, then the pyenv version from `.python-version`, then `python3` on `PATH`. The dropdown lists every interpreter found, or **Other...** for any path. A pinned interpreter that disappears stops the run with a clear error instead of silently using another Python.
 - The virtualenv is activated for the process (`VIRTUAL_ENV`, its `bin` first on `PATH`), and a **Will run** line shows the exact command.
@@ -313,6 +394,8 @@ Scarp never mutates your global system binaries and automatically falls back to 
 
 **Project Tools:** when a project opens, Scarp looks at its project files and those of sub-projects two levels down (`pyproject.toml`, `requirements.txt`, `setup.py`, `Pipfile`, `go.mod`, `package.json`, `tsconfig.json`, `svelte.config.js`, `Cargo.toml`; `node_modules`, `vendor`, virtualenvs and build output are skipped) and, if language servers or formatters for those languages are missing, shows one notification with **Install All**, **Show List** and **Not for This Project** (remembered per project). `Settings → Project Tools` (also in Find Action) lists every language server, formatter and debugger the project uses, grouped by kind, each with what it does, which folders need it, and its status: Installed (with version, installed by Scarp or from the system), Not installed with an **Install** button, or the missing prerequisite (Node.js, Go, Python). **Install All Missing** installs the rest; the missing count shows next to the section name.
 
+<p align="center"><img src="images/settings-project-tools.png" alt="Settings, Project Tools listing language servers and formatters with their status" width="520" /></p>
+
 ### Language Servers
 
 **`Settings → Language Servers`** lists every language server Scarp can start, built-in and your own, with its live state for the open project (running, where its binary was found, not found with the install command, or the last lines it printed before it crashed).
@@ -323,6 +406,8 @@ Scarp never mutates your global system binaries and automatically falls back to 
 - **Monorepos:** a server with root markers runs once per sub-project, in the nearest folder holding a marker (`pyproject.toml`/`.venv` for Python, `go.mod`, `package.json`/`tsconfig.json`, `Cargo.toml`). Python servers get the sub-project's virtualenv (`VIRTUAL_ENV`, venv `bin` first on `PATH`, `python.pythonPath`), so Go to Definition opens library code from that venv. Custom servers take a **Sub-project markers** list.
 - **Errors you can act on:** a missing server shows one notification with its install command; a crash shows the server's stderr. After 3 crashes in a minute Scarp stops restarting it until you press **Restart**.
 - **Restart & reindex:** click `LSP: ...` in the StatusBar (or use Find Action) for **Restart Language Servers** and **Reindex Project** (restarts servers and rebuilds the symbol index); the same menu opens **Language Servers…** and **Install Tools…**. The StatusBar shows `(off)` or `(crashed)` next to a server that is not running.
+
+<p align="center"><img src="images/settings-language-servers.png" alt="Settings, Language Servers" width="520" /></p>
 
 ---
 
@@ -342,7 +427,10 @@ Scarp never mutates your global system binaries and automatically falls back to 
   - Customize background, foreground, and accent overrides, editor/terminal font family & size, and UI zoom (`⌘+` / `⌘-` / `⌘0`).
   - Light themes switch the Scarp logo (Welcome screen, title bar, status bar) to a dark version so it stays readable.
   - **Custom color themes:** JSON files in `<ConfigDir>/scarp/themes` appear in Color Theme next to the built-ins (light, dark or both variants; `extends` a built-in theme to change only a few colors). Saved changes apply right away; a broken file is skipped and its problem (file, line, field) is shown in Settings and as a notification. **Open Themes Folder** opens it. Format: [THEMES.md](THEMES.md).
-  - **Icon packs:** **Line** (default), **Tiles**, **Bubble** and **Bauhaus** redraw the tool window, title bar and file tree icons. Each color theme brings its own pack (**Match Theme**); picking a pack in Settings uses it with every theme. Custom packs are folders with `manifest.json` + SVGs in `<ConfigDir>/scarp/icons`; missing icons fall back to Line, and every SVG is sanitized (no scripts, styles or external references).
+  - **Icon packs:** **Line** (default), **Tiles**, **Bubble** and **Bauhaus** redraw the tool window, title bar and file tree icons. Each color theme brings its own pack (**Match Theme**); picking a pack in Settings uses it with every theme. Custom packs are folders with `manifest.json` + SVGs in `<ConfigDir>/scarp/icons`; missing icons fall back to Line, and every SVG is sanitized (no scripts, styles or external references). The Docker tool window is a whale carrying containers in every pack.
+
+<p align="center"><img src="images/settings-appearance.png" alt="Settings, Appearance with color theme and icon pack" width="520" />&nbsp;<img src="images/overview-light.png" alt="Scarp in the default light theme" width="520" /></p>
+
 - **4-Stripe Drag-and-Drop Tool Windows:** tool window buttons sit on four stripes (**left top**, **left bottom**, **right top**, **right bottom**) and can be dragged freely between stripes or moved via context menu. Left and right side panes can be open simultaneously; layout persists in `settings.json`.
 - **Bottom Tool Windows:** the bottom panel shows one tool at a time with only its own tabs: **Terminal** (⌘\`), **Run** (run configuration output, Tests, Profiler; ⌘4), **Debug** (⌘5), **Problems** (Problems, TODO; ⌘6), **Database** (⌘7), **Docker** (⌘8), **Git** (Log, Console, File History, Pull Requests; ⌘9). The Activity Log opens from the Notifications drawer or View → Activity Log. Reopening a tool returns to the tab it showed last; hiding the panel keeps terminals and running configurations alive.
 - **Run Tool Window:** each launched run configuration gets its own output tab with a status dot, Rerun, Stop, Scroll to End and Clear; launching the same configuration again restarts it in its tab.

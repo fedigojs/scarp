@@ -27,6 +27,23 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
+<p align="center">
+  <img src="docs/images/overview-dark.png" alt="Scarp: project tree, editor and the Git window with worktrees, branch graph and changed files" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/merge-3way.png" alt="3-way merge window" /><br /><sub><b>3-way merge</b>: non-conflicting changes applied on open, word-level Resolve Simple, conflict overview strip</sub></td>
+    <td width="50%"><img src="docs/images/db-table-editor.png" alt="Database tool" /><br /><sub><b>Database tool</b>: PostgreSQL, MySQL and SQLite with an editable grid, environments and transactions</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/pr-overview.png" alt="Pull requests" /><br /><sub><b>Pull requests</b>: why merging is blocked, checks, reviews, inline threads, create and edit from the editor</sub></td>
+    <td width="50%"><img src="docs/images/overview-light.png" alt="Light theme" /><br /><sub><b>Themes and icon packs</b>: 16 built-in themes, your own JSON themes and SVG icon packs</sub></td>
+  </tr>
+</table>
+
+<p align="center"><a href="docs/FEATURES.md">More screenshots in the Feature Guide</a></p>
+
 ---
 
 ## Why Scarp?
@@ -51,12 +68,13 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 
 ### First-Class Git & Version Control
 - **3-Pane Git Log (`⌘9`)** — Prefix-grouped **Branch Tree** (`Tree / Flat` toggle for `origin/...`, `feat/...`, etc.), segmented high-contrast branch graph colors (`HEAD` bullseye, unpushed teal, pushed indigo, incoming sky blue, distinct side-branch colors, chronological `--date-order`, and current-branch row tint), green outgoing (`↗N`) / blue incoming (`↙N`) / diverged (`↗N ↙M`) tracking badges, branch ages with fresh-commit dots, click a branch to jump to it and double-click to show only it, **Worktrees** (create a tree, see every tree's branch and changes, bring its work in with a conflict preview, then remove it), live **GitHub Actions CI status column** (`✓` / `!` / `●`), changed files tree, and real Editor Diff Tabs (`⇄ file`).
+- **Worktrees for Parallel Work** — Work (or let an agent work) in a second folder of the same repository on its own branch: a **Trees** strip in the Git window, a tree switcher in the title bar, colored tabs and log labels, **New Worktree**, **Bring into This Tree** with a commit/file/conflict preview (merge or squash, only in your tree), and **Remove Worktree** with its branch. [How it works](docs/FEATURES.md#worktrees).
 - **Multi-Commit & Branch Power Tools** — `⌘Click` / `⇧Click` multi-select commits for combined file diffs, batch **Cherry-Pick**, **Squash**, and **Drop**; **Compare Branches** modal (`Only in Target`, `Only in Current`, `Changed Files` + `⇄ Swap`); **Checkout / Revert File** from any commit; **Delete Remote Branch** & **Fetch & Prune**; full **Tags** context menu (checkout, branch from tag, push, delete local/remote/both); **Git Reflog** recovery modal; **Manage Remotes**; and **Copy Commit / Branch / Open on Web / Create PR**.
 - **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers), smooth **SVG Bezier connector ribbons**, gutter arrows (`»`, `«`, `×`, `+»`, `«+`), non-conflicting changes **applied automatically on open** (or one click on **`«» Apply Non-Conflicting`**), word-level **Resolve Simple** for conflicts that touch different words, a clickable **conflict overview strip** beside the Result, **Apply** enabled only once every change is taken or ignored, live editing + undo/redo, and conflict file switcher.
 - **Side-by-Side Diff Block Actions** — Each changed block in the diff view has controls in the gap between the panes: `»` reverts just that block (with confirmation) and `+` stages it; in a staged diff `»` unstages it.
 - **Interactive Rebase & Conflict Safety Gate** — 2-pane *Interactively Rebase from Here* modal (`pick`, `reword`, `squash`, `fixup`, `drop`, multi-squash, drag/reorder) with mid-resolution **Abort & Rollback** guard and **Continue / Skip / Abort** across rebase, merge, cherry-pick, and revert. Rejected pushes explain themselves (**Update & Push** or **Force Push** with lease), **Stash & Switch** for blocked checkouts, **Undo Last Operation**, detached HEAD guard, stale lock removal, and remembered conflict resolutions.
-- **Commit, Push, Stash & Patch (`⌘K`, `⇧⌘K`)** — Commit panel with **Changes | Stashes** tabs: directory-grouped Commit tree with Unversioned Files and partial hunk staging; a **Stashes** list with one-click **Restore** plus Apply, New Branch from Stash and Drop; **Stash Changes** dialog in plain language (include untracked, keep staged, stash single/selected files); patch actions in the panel's `⋯` menu (**Copy / Save Changes as Patch**, **Apply Patch** checked as you paste); **Git Console** with full ANSI color rendering; and 2-pane **Push Commits** dialog (Push Tags, Force Push) that closes at once while the push **runs in the background** and reports its result in a notification.
-- **Git Accounts** — Global GitHub / GitLab / Bitbucket / Gitea / any-server accounts in Settings with tokens in the **system keychain**. Scarp decides who commits and pushes: before the first commit, push, pull or fetch it asks which account the project uses and pins it; the account's author and token are used for that repository only (global identity and credential helpers are switched off), and unbound projects are never pushed or fetched behind your back. *System Git* stays available as an explicit choice.
+- **Commit, Push, Stash & Patch (`⌘K`, `⇧⌘K`)** — Commit panel with **Changes | Stashes** tabs: directory-grouped Commit tree with Unversioned Files and partial hunk staging; a **Stashes** list with one-click **Restore** plus Apply, New Branch from Stash and Drop; **Stash Changes** dialog in plain language (include untracked, keep staged, stash single/selected files); patch actions in the panel's `⋯` menu (**Copy / Save Changes as Patch**, **Apply Patch** checked as you paste); **Git Console** with full ANSI color rendering; and 2-pane **Push Commits** dialog (Push Tags, Force Push) that closes at once while the push **runs in the background**. Push, pull and fetch show **live progress** in a balloon: Git's transfer phases and a pre-push hook phase with the time left, estimated from your last pushes.
+- **Git Accounts** — Global GitHub / GitLab / Bitbucket / Gitea / any-server accounts in Settings with tokens in the **system keychain**. Scarp decides who commits and pushes: before the first commit, push, pull or fetch it asks which account the project uses and pins it; the account's author and token are used for that repository only (global identity and credential helpers are switched off), and unbound projects are never pushed or fetched behind your back. *System Git* stays available as an explicit choice. A linked worktree uses its repository's account unless it has its own.
 - **Inline Git Blame, Gutter Hunks & Local History** — Clickable gutter bars to preview/revert individual hunks, clickable blame annotations to jump into Git Log, and independent **Local History** snapshots on save with named labels and diff rollback.
 
 ### GitHub Pull Requests Panel
