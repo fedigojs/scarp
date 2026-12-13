@@ -167,6 +167,14 @@ export interface AppSettings {
     "toolbarOrders": { [_ in string]?: string[] | null } | null;
 
     /**
+     * Project tab bar: the order the user dragged the tabs into and the pinned
+     * projects, by project root (ssh://host/path for remote projects). Projects
+     * not listed go after the listed ones.
+     */
+    "projectTabOrder": string[] | null;
+    "pinnedProjects": string[] | null;
+
+    /**
      * Where each bottom tool window is shown (bottom, left, right or a
      * floating window) and its sizes, keyed by tool id.
      */

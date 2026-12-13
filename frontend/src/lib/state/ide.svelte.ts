@@ -107,6 +107,7 @@ import { setCustomLanguages } from "../editor/languages";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { stripAnsi } from "../terminal/ansi";
 import { BusyCounts, LatestCall } from "./busy";
+import { applyTabOrder, moveTab, projectsToClose } from "./tabOrder";
 import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
@@ -1091,6 +1092,8 @@ class IDEStore {
     toolWindowLayout: { ...DEFAULT_TOOL_LAYOUT },
     toolbarOrders: {},
     toolWindowDocks: {},
+    projectTabOrder: [],
+    pinnedProjects: [],
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   /** Background fetches by project root; the value is the running call once it started. */
@@ -2042,17 +2045,72 @@ class IDEStore {
     }
   }
 
+  /** Open projects in tab bar order: pinned first, then the order the user dragged them into. */
+  get orderedProjects(): ProjectSession[] {
+    return applyTabOrder(
+      this.projects,
+      (p) => p.info.root,
+      this.settings.projectTabOrder ?? [],
+      this.settings.pinnedProjects ?? [],
+    );
+  }
+
+  isProjectPinned(root: string): boolean {
+    return (this.settings.pinnedProjects ?? []).includes(root);
+  }
+
+  /** Pins or unpins a project tab. A pinned project sits first and is not closed by accident. */
+  togglePinProject(root: string) {
+    const pinned = this.settings.pinnedProjects ?? [];
+    const nextPinned = pinned.includes(root) ? pinned.filter((r) => r !== root) : [...pinned, root];
+    // Keep the current visual order as the saved one, so only the pin changes.
+    const order = this.orderedProjects.map((p) => p.info.root);
+    void this.saveSettings({ pinnedProjects: nextPinned, projectTabOrder: order });
+  }
+
+  /** Moves a project tab to `slot` (an index among the other tabs), within its pinned/unpinned group. */
+  moveProjectTab(root: string, slot: number) {
+    const ids = this.orderedProjects.map((p) => p.info.root);
+    const next = moveTab(ids, root, slot, (r) => this.isProjectPinned(r));
+    if (next.join("\n") === ids.join("\n")) return;
+    void this.saveSettings({ projectTabOrder: next });
+  }
+
+  /** Closes every unpinned project except `keepRoot` (when given), one at a time. */
+  async closeUnpinnedProjects(keepRoot?: string) {
+    const roots = projectsToClose(
+      this.orderedProjects.map((p) => p.info.root),
+      this.settings.pinnedProjects ?? [],
+      keepRoot,
+    );
+    for (const root of roots) await this.closeProject(root);
+  }
+
+  /** Drops a closed project from the saved tab order and pins. */
+  private forgetProjectTab(root: string) {
+    if (this.projects.some((p) => p.info.root === root)) return; // close was cancelled or failed
+    const order = this.settings.projectTabOrder ?? [];
+    const pinned = this.settings.pinnedProjects ?? [];
+    if (!order.includes(root) && !pinned.includes(root)) return;
+    void this.saveSettings({
+      projectTabOrder: order.filter((r) => r !== root),
+      pinnedProjects: pinned.filter((r) => r !== root),
+    });
+  }
+
   nextProject() {
-    if (this.projects.length <= 1 || !this.activeProjectRoot) return;
-    const idx = this.projects.findIndex((p) => p.info.root === this.activeProjectRoot);
-    const next = this.projects[(idx + 1) % this.projects.length];
+    const list = this.orderedProjects;
+    if (list.length <= 1 || !this.activeProjectRoot) return;
+    const idx = list.findIndex((p) => p.info.root === this.activeProjectRoot);
+    const next = list[(idx + 1) % list.length];
     if (next) void this.switchProject(next.info.root);
   }
 
   prevProject() {
-    if (this.projects.length <= 1 || !this.activeProjectRoot) return;
-    const idx = this.projects.findIndex((p) => p.info.root === this.activeProjectRoot);
-    const prev = this.projects[(idx - 1 + this.projects.length) % this.projects.length];
+    const list = this.orderedProjects;
+    if (list.length <= 1 || !this.activeProjectRoot) return;
+    const idx = list.findIndex((p) => p.info.root === this.activeProjectRoot);
+    const prev = list[(idx - 1 + list.length) % list.length];
     if (prev) void this.switchProject(prev.info.root);
   }
 
@@ -2207,14 +2265,16 @@ class IDEStore {
     this.cancelAutoFetch(root);
     const proj = this.projects.find((p) => p.info.root === root);
     if (proj?.remoteHost || root === "__remote__") {
-      const idx = this.projects.findIndex((p) => p.info.root === root);
-      const next = this.projects.filter((p) => p.info.root !== root);
-      this.projects = next;
+      const ordered = this.orderedProjects;
+      const idx = ordered.findIndex((p) => p.info.root === root);
+      this.projects = this.projects.filter((p) => p.info.root !== root);
       if (this.activeProjectRoot === root) {
-        const fallback = next[Math.max(0, idx - 1)] ?? next[0] ?? null;
+        const rest = ordered.filter((p) => p.info.root !== root);
+        const fallback = rest[Math.max(0, idx - 1)] ?? rest[0] ?? null;
         this.activeProjectRoot = fallback?.info.root ?? null;
       }
       this.persistOpenRemoteProjects();
+      this.forgetProjectTab(root);
       return;
     }
     if (this.settings.autoSaveOnFocusChange) {
@@ -2232,10 +2292,18 @@ class IDEStore {
     } catch (err) {
       this.log("error", `CloseWorkspace: ${String(err)}`);
     }
+    this.forgetProjectTab(root);
   }
 
+  /** ⌘⇧W. A pinned project is only closed from its tab menu. */
   closeActiveProject() {
-    if (this.activeProjectRoot) void this.closeProject(this.activeProjectRoot);
+    const root = this.activeProjectRoot;
+    if (!root) return;
+    if (this.isProjectPinned(root)) {
+      this.notify("This project is pinned. Unpin it or use Close Project in its tab menu.");
+      return;
+    }
+    void this.closeProject(root);
   }
 
   async loadDir(dirPath: string) {
@@ -3113,6 +3181,19 @@ class IDEStore {
     this.persistTabsFor(project);
   }
 
+  /** Moves a file tab to `slot` (an index among the other tabs), within its pinned/unpinned group. */
+  moveTab(tabId: string, slot: number) {
+    const project = this.activeProject;
+    if (!project) return;
+    const pinned = new Set(project.tabs.filter((t) => t.pinned).map((t) => t.id));
+    const ids = project.tabs.map((t) => t.id);
+    const next = moveTab(ids, tabId, slot, (id) => pinned.has(id));
+    if (next.join("\n") === ids.join("\n")) return;
+    const byId = new Map(project.tabs.map((t) => [t.id, t]));
+    project.tabs = next.map((id) => byId.get(id)!);
+    this.persistTabsFor(project);
+  }
+
   /** Closes every unpinned tab except `keepTabId` (when given). */
   closeUnpinnedTabs(keepTabId?: string) {
     const project = this.activeProject;
@@ -3133,9 +3214,12 @@ class IDEStore {
       project.activeDiff = null;
       return;
     }
-    if (project.activeTabId) {
-      this.closeTabFor(project, project.activeTabId);
+    const active = project.tabs.find((t) => t.id === project.activeTabId);
+    if (active?.pinned) {
+      this.notify("This tab is pinned. Unpin it or use Close Tab in its menu.");
+      return;
     }
+    if (active) this.closeTabFor(project, active.id);
   }
 
   startInlineCreate(kind: "file" | "dir", parentDir?: string) {

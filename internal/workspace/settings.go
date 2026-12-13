@@ -73,6 +73,12 @@ type AppSettings struct {
 	// toolbar id (e.g. "gitLogRail"). Ids not listed keep their default place.
 	ToolbarOrders map[string][]string `json:"toolbarOrders"`
 
+	// Project tab bar: the order the user dragged the tabs into and the pinned
+	// projects, by project root (ssh://host/path for remote projects). Projects
+	// not listed go after the listed ones.
+	ProjectTabOrder []string `json:"projectTabOrder"`
+	PinnedProjects  []string `json:"pinnedProjects"`
+
 	// Where each bottom tool window is shown (bottom, left, right or a
 	// floating window) and its sizes, keyed by tool id.
 	ToolWindowDocks map[string]ToolWindowDock `json:"toolWindowDocks"`
@@ -213,6 +219,8 @@ func DefaultSettings() AppSettings {
 		ToolWindowLayout: defaultToolWindowLayout(),
 		ToolbarOrders:    map[string][]string{},
 		ToolWindowDocks:  map[string]ToolWindowDock{},
+		ProjectTabOrder:  []string{},
+		PinnedProjects:   []string{},
 	}
 }
 
@@ -275,6 +283,32 @@ func (cfg *AppSettings) normalize() {
 	cfg.ToolWindowLayout.normalize()
 	cfg.ToolbarOrders = normalizeToolbarOrders(cfg.ToolbarOrders)
 	cfg.ToolWindowDocks = normalizeToolWindowDocks(cfg.ToolWindowDocks)
+	cfg.ProjectTabOrder = normalizeProjectRoots(cfg.ProjectTabOrder)
+	cfg.PinnedProjects = normalizeProjectRoots(cfg.PinnedProjects)
+}
+
+// Limits for the stored project tab order and pins.
+const (
+	maxProjectTabs    = 200
+	maxProjectRootLen = 4096
+)
+
+// normalizeProjectRoots drops empty, oversized and repeated roots. The result
+// is never nil, so the UI always gets a list.
+func normalizeProjectRoots(in []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, r := range in {
+		if len(out) >= maxProjectTabs {
+			break
+		}
+		if r == "" || len(r) > maxProjectRootLen || strings.ContainsAny(r, "\x00\r\n") || seen[r] {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+	}
+	return out
 }
 
 // maxShellPathLen caps the stored terminal shell path.

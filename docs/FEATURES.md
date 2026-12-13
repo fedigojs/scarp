@@ -28,6 +28,7 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 - **`.editorconfig` support:** automatically reads `.editorconfig` rules up the directory tree (`indent_style`, `indent_size`, `tab_width`, `end_of_line`, `trim_trailing_whitespace`, `insert_final_newline`) and applies them per file.
 - **Ergonomic shortcuts:** `⌥Click` multicursor, `⌘D` duplicate line/selection, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌃G` select next occurrence, `⇧⌘U` toggle case, `⌘/` smart comments, `⌘F`/`⌘R` Find & Replace, vertical indent guides, and full editor context menu.
 - **Split Editor (`⌘\`) & Multi-Row Tabs:** edit the same file in two synchronized panes; enable multi-row tabs in Settings so open files wrap across rows instead of scrolling off-screen.
+- **Reorder & Pin Tabs:** drag file tabs and project tabs to reorder them (Escape cancels a drag). Pin a file tab or a whole project from its context menu: pinned tabs stay first, show a pin instead of the close button, and are not closed by `⌘W` / `⌘⇧W`, middle click or "Close Other" — close them from their menu. Order and pins survive restarts.
 - **Code Formatting (`⌥⌘L`):** built-in JSON formatter plus automatic detection of `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt`.
 - **Silent Background Autosave:** configurable save on app focus loss/minimize, tab/project switch, before Git operations, and after typing idle.
 

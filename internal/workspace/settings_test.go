@@ -158,3 +158,46 @@ func TestToolWindowDocksNormalize(t *testing.T) {
 		t.Fatalf("unexpected dock: %+v", d)
 	}
 }
+
+// The project tab order and pins come back exactly as dragged (not sorted),
+// remote roots included, and settings saved before the feature existed still
+// give lists, never null.
+func TestProjectTabOrderAndPinsPersist(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "projects.json")
+	svc := newServiceWithStatePath(statePath)
+	defer svc.Close()
+
+	cfg, err := svc.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings failed: %v", err)
+	}
+	if cfg.ProjectTabOrder == nil || cfg.PinnedProjects == nil {
+		t.Fatalf("defaults must be empty lists, got %#v / %#v", cfg.ProjectTabOrder, cfg.PinnedProjects)
+	}
+
+	cfg.ProjectTabOrder = []string{"/dev/zeta", "ssh://box/srv/app", "", "/dev/alpha", "/dev/zeta"}
+	cfg.PinnedProjects = []string{"ssh://box/srv/app", "bad\nroot"}
+	if _, err := svc.SaveSettings(*cfg); err != nil {
+		t.Fatalf("SaveSettings failed: %v", err)
+	}
+
+	svc2 := newServiceWithStatePath(statePath)
+	defer svc2.Close()
+	loaded, err := svc2.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings reload failed: %v", err)
+	}
+	wantOrder := []string{"/dev/zeta", "ssh://box/srv/app", "/dev/alpha"}
+	if len(loaded.ProjectTabOrder) != len(wantOrder) {
+		t.Fatalf("order = %v, want %v", loaded.ProjectTabOrder, wantOrder)
+	}
+	for i := range wantOrder {
+		if loaded.ProjectTabOrder[i] != wantOrder[i] {
+			t.Fatalf("order = %v, want %v", loaded.ProjectTabOrder, wantOrder)
+		}
+	}
+	if len(loaded.PinnedProjects) != 1 || loaded.PinnedProjects[0] != "ssh://box/srv/app" {
+		t.Fatalf("pinned = %v", loaded.PinnedProjects)
+	}
+}

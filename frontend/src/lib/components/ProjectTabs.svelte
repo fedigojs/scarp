@@ -2,6 +2,43 @@
   import { ide, type ProjectSession } from "../state/ide.svelte";
   import { projectAvatar } from "../ui/projectAvatar";
   import { worktreeColor, worktreeName } from "../git/worktreeView";
+  import { sortableTabs } from "../actions/sortableTabs";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+
+  let tabCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
+  let projects = $derived(ide.orderedProjects);
+
+  function openTabMenu(e: MouseEvent, root: string) {
+    e.preventDefault();
+    const pinned = ide.isProjectPinned(root);
+    const others = projects.filter((p) => p.info.root !== root);
+    tabCtx = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        {
+          label: pinned ? "Unpin Project" : "Pin Project",
+          action: () => ide.togglePinProject(root),
+        },
+        { divider: true },
+        {
+          label: "Close Project",
+          shortcut: pinned ? undefined : "⌘⇧W",
+          action: () => void ide.closeProject(root),
+        },
+        {
+          label: "Close Other Projects",
+          disabled: !others.some((p) => !ide.isProjectPinned(p.info.root)),
+          action: () => void ide.closeUnpinnedProjects(root),
+        },
+        {
+          label: "Close Unpinned Projects",
+          disabled: !projects.some((p) => !ide.isProjectPinned(p.info.root)),
+          action: () => void ide.closeUnpinnedProjects(),
+        },
+      ],
+    };
+  }
 
   /** Which working tree of its repository a project is, when the repository has several. */
   function treeOf(project: ProjectSession) {
@@ -30,13 +67,20 @@
 {#if ide.projects.length > 1}
   <!-- With a single project the bar only repeats the title bar; it appears once a second project opens. -->
   <div class="project-bar" role="tablist" aria-label="Open Projects">
-    <div class="project-tabs">
-      {#each ide.projects as project, idx (project.info.root)}
+    <div
+      class="project-tabs"
+      use:sortableTabs={{
+        isPinned: (root) => ide.isProjectPinned(root),
+        onMove: (root, slot) => ide.moveProjectTab(root, slot),
+      }}
+    >
+      {#each projects as project, idx (project.info.root)}
         {@const active = project.info.root === ide.activeProjectRoot}
         {@const dirty = ide.hasDirtyTabs(project.info.root)}
         {@const av = projectAvatar(project.info.name)}
         {@const tree = treeOf(project)}
-        {@const prevActive = idx > 0 && ide.projects[idx - 1]?.info.root === ide.activeProjectRoot}
+        {@const pinned = ide.isProjectPinned(project.info.root)}
+        {@const prevActive = idx > 0 && projects[idx - 1]?.info.root === ide.activeProjectRoot}
         {#if idx > 0 && !active && !prevActive}
           <span class="tab-sep" aria-hidden="true"></span>
         {/if}
@@ -45,6 +89,8 @@
           class="project-tab"
           class:active
           class:worktree={!!tree}
+          class:pinned
+          data-sort-id={project.info.root}
           style:--pc={av.fg}
           style:--wtc={tree?.color}
           role="tab"
@@ -54,10 +100,12 @@
             ? `${project.info.root}\n${tree.isMain ? "Main working tree" : `Worktree of ${tree.mainName}`}${tree.branch ? ` · ${tree.branch}` : ""}`
             : project.info.root}
           onclick={() => void ide.switchProject(project.info.root)}
+          oncontextmenu={(e) => openTabMenu(e, project.info.root)}
           onauxclick={(e) => {
+            // Middle click closes, except a pinned project (closed only from its menu).
             if (e.button === 1) {
               e.preventDefault();
-              void ide.closeProject(project.info.root);
+              if (!pinned) void ide.closeProject(project.info.root);
             }
           }}
           onkeydown={(e) => {
@@ -67,17 +115,41 @@
             }
           }}
         >
-          <button
-            type="button"
-            class="close-btn"
-            title="Close Project Tab (Cmd+Shift+W)"
-            onclick={(e) => {
-              e.stopPropagation();
-              void ide.closeProject(project.info.root);
-            }}
-          >
-            ×
-          </button>
+          {#if pinned}
+            <button
+              type="button"
+              class="pin-btn"
+              title="Unpin Project"
+              onclick={(e) => {
+                e.stopPropagation();
+                ide.togglePinProject(project.info.root);
+              }}
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="11"
+                height="11"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  d="M9.8 1.6a.6.6 0 0 1 .85 0l3.75 3.75a.6.6 0 0 1 0 .85l-.5.5a1.6 1.6 0 0 1-1.6.4l-2 2.3.3 2.4a.6.6 0 0 1-.17.5l-.6.6a.6.6 0 0 1-.85 0L6.5 10.4l-3.4 3.4a.5.5 0 0 1-.7-.7l3.4-3.4-2.5-2.5a.6.6 0 0 1 0-.85l.6-.6a.6.6 0 0 1 .5-.17l2.4.3 2.3-2a1.6 1.6 0 0 1 .4-1.6l.5-.5Z"
+                />
+              </svg>
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="close-btn"
+              title="Close Project Tab (Cmd+Shift+W)"
+              onclick={(e) => {
+                e.stopPropagation();
+                void ide.closeProject(project.info.root);
+              }}
+            >
+              ×
+            </button>
+          {/if}
 
           <span class="tab-center">
             <span class="avatar" style:background={av.bg} style:color={av.fg} aria-hidden="true">
@@ -114,6 +186,10 @@
       +
     </button>
   </div>
+{/if}
+
+{#if tabCtx}
+  <ContextMenu x={tabCtx.x} y={tabCtx.y} items={tabCtx.items} onClose={() => (tabCtx = null)} />
 {/if}
 
 <style>
@@ -245,6 +321,53 @@
     border-radius: 50%;
     background: var(--dirty);
     flex-shrink: 0;
+  }
+
+  /* Drag to reorder: the dragged tab fades, a bar shows where it lands. */
+  .project-tab {
+    position: relative;
+    user-select: none;
+  }
+  .project-tab:global(.sort-dragging) {
+    opacity: 0.45;
+  }
+  .project-tab:global(.drop-before)::before,
+  .project-tab:global(.drop-after)::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent-fill);
+  }
+  .project-tab:global(.drop-before)::before {
+    left: -3px;
+  }
+  .project-tab:global(.drop-after)::after {
+    right: -3px;
+  }
+  .project-tabs:global(.sorting) {
+    cursor: grabbing;
+  }
+
+  /* A pinned project keeps its pin in place of the close button, always visible. */
+  .pin-btn {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+  }
+  .project-tab.active .pin-btn {
+    color: inherit;
+  }
+  .pin-btn:hover {
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    color: var(--text-primary);
   }
 
   .close-btn,

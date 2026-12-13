@@ -2,6 +2,7 @@
   import { ide } from "../state/ide.svelte";
   import FileIcon from "./FileIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+  import { sortableTabs } from "../actions/sortableTabs";
 
   let breadcrumbs = $derived(ide.activeTab ? ide.activeTab.relPath.split("/") : []);
   let showingEditor = $derived(!!ide.activeTab && !ide.activeDiff && !ide.activeConflict);
@@ -51,7 +52,7 @@
         { divider: true },
         {
           label: "Close Tab",
-          shortcut: "⌘W",
+          shortcut: pinned ? undefined : "⌘W",
           action: () => ide.closeTab(tabId),
         },
         {
@@ -70,7 +71,15 @@
 
 {#if ide.tabs.length > 0}
   <div class="tabbar-wrap">
-    <div class="tabs" class:multi-row={ide.settings.multiRowTabs !== false} role="tablist">
+    <div
+      class="tabs"
+      class:multi-row={ide.settings.multiRowTabs !== false}
+      role="tablist"
+      use:sortableTabs={{
+        isPinned: (id) => !!ide.tabs.find((t) => t.id === id)?.pinned,
+        onMove: (id, slot) => ide.moveTab(id, slot),
+      }}
+    >
       {#each ide.tabs as tab (tab.id)}
         {@const active = !ide.activeConflict && tab.id === ide.activeTabId}
         <div
@@ -78,6 +87,7 @@
           class:active
           class:pinned={tab.pinned}
           class:diff-tab={!!tab.diffTab}
+          data-sort-id={tab.id}
           role="tab"
           aria-selected={active}
           tabindex="0"
@@ -95,9 +105,10 @@
           }}
           oncontextmenu={(e) => openTabMenu(e, tab.id, tab.relPath, !!tab.pinned, !!tab.diffTab)}
           onauxclick={(e) => {
+            // Middle click closes, except a pinned tab (closed only from its menu).
             if (e.button === 1) {
               e.preventDefault();
-              ide.closeTab(tab.id);
+              if (!tab.pinned) ide.closeTab(tab.id);
             }
           }}
           onkeydown={(e) => {
@@ -282,6 +293,39 @@
     transition:
       background 0.1s,
       color 0.1s;
+  }
+
+  .tab {
+    user-select: none;
+  }
+
+  /* Drag to reorder: the dragged tab fades, a bar shows where it lands. */
+  .tab:global(.sort-dragging) {
+    opacity: 0.45;
+  }
+
+  .tab:global(.drop-before)::before,
+  .tab:global(.drop-after)::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent-fill);
+    z-index: 1;
+  }
+
+  .tab:global(.drop-before)::before {
+    left: -1px;
+  }
+
+  .tab:global(.drop-after)::before {
+    right: -1px;
+  }
+
+  .tabs:global(.sorting) {
+    cursor: grabbing;
   }
 
   .tabs.multi-row .tab {
