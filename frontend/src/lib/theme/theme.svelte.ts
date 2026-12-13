@@ -2,7 +2,8 @@
 // properties every component reads, and keeps them in step with the system
 // appearance when the mode is "system".
 
-import { findPreset, type ThemeKind, type ThemePreset, type ThemeSyntax } from "./presets";
+import type { ThemeKind, ThemePreset, ThemeSyntax } from "./presets";
+import { themes } from "./registry.svelte";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -319,8 +320,8 @@ class ThemeState {
 
   current = $derived<ResolvedTheme>(
     this.kind === "dark"
-      ? resolveTheme(findPreset(this.config.darkTheme, "dark"), this.config.darkColors)
-      : resolveTheme(findPreset(this.config.lightTheme, "light"), this.config.lightColors),
+      ? resolveTheme(themes.find(this.config.darkTheme, "dark"), this.config.darkColors)
+      : resolveTheme(themes.find(this.config.lightTheme, "light"), this.config.lightColors),
   );
 
   constructor() {

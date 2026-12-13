@@ -830,6 +830,13 @@
       }),
     );
 
+    void ide.loadAppearance();
+    unsubs.push(
+      Events.On("appearance:changed", () => {
+        void ide.loadAppearance();
+      }),
+    );
+
     unsubs.push(
       Events.On("workspace:fs-change", (ev: { data?: FileChangeEvent }) => {
         if (ev?.data) {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"scarp/internal/appearance"
 	"scarp/internal/database"
 	"scarp/internal/debug"
 	"scarp/internal/diag"
@@ -111,6 +112,7 @@ func main() {
 	lifecycleService := lifecycle.NewService(termService)
 	databaseService := database.NewService()
 	pathPickService := pathpick.NewService()
+	appearanceService := appearance.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -162,6 +164,7 @@ func main() {
 			application.NewService(lifecycleService),
 			application.NewService(databaseService),
 			application.NewService(pathPickService),
+			application.NewService(appearanceService),
 		},
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {

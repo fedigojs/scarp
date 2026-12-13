@@ -151,6 +151,11 @@ export interface AppSettings {
     "darkThemeColors": ThemeColors;
 
     /**
+     * icon pack id; "" = the color theme's own pack
+     */
+    "iconPack": string;
+
+    /**
      * Tool window stripes: which button sits on which stripe, in order
      */
     "toolWindowLayout": ToolWindowLayout;

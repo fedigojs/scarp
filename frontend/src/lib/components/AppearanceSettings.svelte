@@ -1,13 +1,12 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
   import { confirmDelete } from "../state/confirm.svelte";
-  import {
-    DARK_PRESETS,
-    LIGHT_PRESETS,
-    THEME_FAMILIES,
-    findPreset,
-    type ThemeKind,
-  } from "../theme/presets";
+  import type { ThemeKind } from "../theme/presets";
+  import { themes, CUSTOM_THEME_PREFIX } from "../theme/registry.svelte";
+  import { icons } from "../icons/icons.svelte";
+  import { ICON_IDS } from "../icons/ids";
+  import Icon from "../icons/Icon.svelte";
+  import * as AppearanceService from "../../../bindings/scarp/internal/appearance/service";
   import { isHexColor, resolveTheme, theme, type ThemeMode } from "../theme/theme.svelte";
   import type { ThemeColors } from "../../../bindings/scarp/internal/workspace/models";
 
@@ -40,7 +39,7 @@
   }
 
   function resolved(kind: ThemeKind) {
-    return resolveTheme(findPreset(presetId(kind), kind), overrides(kind));
+    return resolveTheme(themes.find(presetId(kind), kind), overrides(kind));
   }
 
   function setPreset(kind: ThemeKind, id: string) {
@@ -51,7 +50,7 @@
   }
 
   function setColor(kind: ThemeKind, key: ColorKey, value: string) {
-    const preset = findPreset(presetId(kind), kind);
+    const preset = themes.find(presetId(kind), kind);
     const v = value.toLowerCase();
     const next = { ...overrides(kind), [key]: v === preset[key] ? "" : v };
     if (kind === "dark") void ide.saveSettings({ darkThemeColors: next });
@@ -73,16 +72,18 @@
 
   /** The family both variants belong to, or "" when they are mixed. */
   let currentFamily = $derived.by(() => {
-    const l = findPreset(s.lightTheme, "light");
-    const d = findPreset(s.darkTheme, "dark");
+    const l = themes.find(s.lightTheme, "light");
+    const d = themes.find(s.darkTheme, "dark");
     if (l.family === d.family) return l.family;
-    // A dark-only family keeps the default light variant.
-    const fam = THEME_FAMILIES.find((f) => f.id === d.family);
-    return fam && !fam.light && l.id === "default-light" ? d.family : "";
+    // A one-variant family keeps the default of the other kind.
+    const famD = themes.families.find((f) => f.id === d.family);
+    if (famD && !famD.light && l.id === "default-light") return d.family;
+    const famL = themes.families.find((f) => f.id === l.family);
+    return famL && !famL.dark && d.id === "default-dark" ? l.family : "";
   });
 
   function setFamily(id: string) {
-    const fam = THEME_FAMILIES.find((f) => f.id === id);
+    const fam = themes.families.find((f) => f.id === id);
     if (!fam) return;
     void ide.saveSettings({
       darkTheme: fam.dark?.id ?? "default-dark",
@@ -106,6 +107,19 @@
     if (!ok) return;
     setPreset(kind, presetId(kind));
   }
+
+  let iconPackValue = $derived(icons.resolve(s.iconPack ?? "") ? (s.iconPack ?? "") : "");
+
+  function openFolder(which: "themes" | "icons") {
+    const call =
+      which === "themes" ? AppearanceService.OpenThemesFolder : AppearanceService.OpenIconsFolder;
+    call().catch((err: unknown) => ide.notify(`Could not open the folder: ${String(err)}`));
+  }
+
+  let problems = $derived([...themes.errors, ...icons.errors]);
+  let customThemeCount = $derived(
+    themes.families.filter((f) => f.id.startsWith(CUSTOM_THEME_PREFIX)).length,
+  );
 
   const PREVIEW_LINES = [
     [["comment", "// Scarp theme preview"]],
@@ -196,11 +210,88 @@
     onchange={(e) => setFamily((e.currentTarget as HTMLSelectElement).value)}
   >
     {#if !currentFamily}<option value="">Custom</option>{/if}
-    {#each THEME_FAMILIES as f (f.id)}
-      <option value={f.id}>{f.name}{f.light ? "" : " (dark only)"}</option>
+    {#each themes.families as f (f.id)}
+      <option value={f.id}>
+        {f.name}{f.light ? (f.dark ? "" : " (light only)") : " (dark only)"}{f.id.startsWith(
+          CUSTOM_THEME_PREFIX,
+        )
+          ? " — custom"
+          : ""}
+      </option>
     {/each}
   </select>
 </div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Icon Pack</div>
+    <div class="r-desc">
+      Each color theme brings its own icons. Pick a pack here to use it with every theme.
+    </div>
+  </div>
+  <select
+    class="family-select"
+    value={iconPackValue}
+    onchange={(e) =>
+      void ide.saveSettings({ iconPack: (e.currentTarget as HTMLSelectElement).value })}
+  >
+    <option value="">Match Theme ({icons.themeDefault.name})</option>
+    {#each icons.packs as p (p.id)}
+      <option value={p.id}>{p.name}{p.builtIn ? "" : " — custom"}</option>
+    {/each}
+  </select>
+</div>
+
+<div class="icon-strip" aria-label="Icons of the {icons.active.name} pack">
+  {#each ICON_IDS as id (id)}
+    <span class="icon-cell" class:fallback={!icons.has(icons.active, id)} title={id}>
+      <Icon name={id} size={16} />
+    </span>
+  {/each}
+</div>
+
+<div class="sub-title">Custom Themes &amp; Icons</div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Themes Folder</div>
+    <div class="r-desc">
+      {customThemeCount === 0
+        ? "Add a .json theme file here; it appears in Color Theme right away."
+        : `${customThemeCount} custom theme${customThemeCount === 1 ? "" : "s"} loaded.`}
+      {#if themes.dir}<span class="path">{themes.dir}</span>{/if}
+    </div>
+  </div>
+  <button type="button" class="folder-btn" onclick={() => openFolder("themes")}>
+    Open Themes Folder
+  </button>
+</div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Icons Folder</div>
+    <div class="r-desc">
+      {icons.userPacks.length === 0
+        ? "Add a folder with manifest.json and SVG files; it appears in Icon Pack right away."
+        : `${icons.userPacks.length} custom icon pack${icons.userPacks.length === 1 ? "" : "s"} loaded.`}
+      {#if icons.dir}<span class="path">{icons.dir}</span>{/if}
+    </div>
+  </div>
+  <button type="button" class="folder-btn" onclick={() => openFolder("icons")}>
+    Open Icons Folder
+  </button>
+</div>
+
+{#if problems.length > 0}
+  <div class="problems" role="alert">
+    <div class="p-title">
+      {problems.length === 1 ? "1 file was not loaded" : `${problems.length} problems found`}
+    </div>
+    {#each problems as p, i (i)}
+      <div class="p-row"><span class="p-file">{p.file}</span> {p.message}</div>
+    {/each}
+  </div>
+{/if}
 
 <div class="sub-title">Interface</div>
 
@@ -245,7 +336,7 @@
 
 {#each ["light", "dark"] as const as kind (kind)}
   {@const t = resolved(kind)}
-  {@const presets = kind === "dark" ? DARK_PRESETS : LIGHT_PRESETS}
+  {@const presets = themes.presets(kind)}
   <div class="group-hdr">
     <span>{kind === "dark" ? "Dark Theme" : "Light Theme"}</span>
     {#if theme.kind === kind}<span class="in-use">In use</span>{/if}
@@ -436,6 +527,78 @@
     border-radius: 8px;
     background: var(--accent-soft);
     color: var(--accent-text);
+  }
+
+  .icon-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px 0 14px;
+    color: var(--text-secondary);
+  }
+
+  .icon-cell {
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    background: var(--bg-hover);
+  }
+
+  /* Drawn by the Line pack because the selected pack has no such icon. */
+  .icon-cell.fallback {
+    opacity: 0.45;
+  }
+
+  .path {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--editor-font-family);
+    font-size: 11px;
+    word-break: break-all;
+  }
+
+  .folder-btn {
+    flex-shrink: 0;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-bar);
+    color: var(--text-primary);
+    font-size: 12px;
+  }
+
+  .folder-btn:hover {
+    background: var(--bg-hover);
+  }
+
+  .problems {
+    margin: 4px 0 12px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--red);
+    background: color-mix(in srgb, var(--red) 10%, transparent);
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .p-title {
+    font-weight: 600;
+    color: var(--red);
+    margin-bottom: 4px;
+  }
+
+  .p-row {
+    margin-top: 2px;
+    word-break: break-word;
+  }
+
+  .p-file {
+    font-family: var(--editor-font-family);
+    font-weight: 600;
   }
 
   .reset {

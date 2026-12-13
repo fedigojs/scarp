@@ -1,4 +1,7 @@
 import * as WorkspaceService from "../../../bindings/scarp/internal/workspace/service";
+import * as AppearanceService from "../../../bindings/scarp/internal/appearance/service";
+import { themes, type ThemeFile } from "../theme/registry.svelte";
+import { icons } from "../icons/icons.svelte";
 import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
@@ -1030,6 +1033,7 @@ class IDEStore {
     darkTheme: "default-dark",
     lightThemeColors: { background: "", foreground: "", accent: "" },
     darkThemeColors: { background: "", foreground: "", accent: "" },
+    iconPack: "",
     toolWindowLayout: { ...DEFAULT_TOOL_LAYOUT },
     toolbarOrders: {},
     toolWindowDocks: {},
@@ -1564,6 +1568,7 @@ class IDEStore {
       root.setProperty("--titlebar-h", `${Math.round(36 * scale)}px`);
       root.setProperty("--statusbar-h", `${Math.round(25 * scale)}px`);
       root.setProperty("--rail-w", `${Math.round(38 * scale)}px`);
+      icons.selected = cfg.iconPack ?? "";
       theme.setConfig({
         mode: (cfg.themeMode as ThemeMode) || "dark",
         lightTheme: cfg.lightTheme || "default-light",
@@ -1615,6 +1620,52 @@ class IDEStore {
         },
         minutes * 60 * 1000,
       );
+    }
+  }
+
+  private appearanceProblems = new Set<string>();
+
+  /** Loads custom themes and icon packs; called at startup and whenever
+   *  their folders change. New problems are reported once each. */
+  async loadAppearance() {
+    let themeList: Awaited<ReturnType<typeof AppearanceService.Themes>>;
+    let packList: Awaited<ReturnType<typeof AppearanceService.IconPacks>>;
+    try {
+      [themeList, packList] = await Promise.all([
+        AppearanceService.Themes(),
+        AppearanceService.IconPacks(),
+      ]);
+    } catch (err) {
+      this.log("error", `Loading themes and icon packs failed: ${String(err)}`);
+      return;
+    }
+    themes.setFiles({
+      themes: (themeList.themes ?? []) as unknown as ThemeFile[],
+      errors: themeList.errors ?? [],
+      dir: themeList.dir,
+    });
+    icons.setUserPacks({
+      packs: (packList.packs ?? []).map((p) => ({
+        ...p,
+        icons: (p.icons ?? {}) as Record<string, string>,
+      })),
+      errors: packList.errors ?? [],
+      dir: packList.dir,
+    });
+    theme.apply();
+    const problems = [...themes.errors, ...icons.errors].map((e) => `${e.file}: ${e.message}`);
+    const fresh = problems.filter((p) => !this.appearanceProblems.has(p));
+    this.appearanceProblems = new Set(problems);
+    if (fresh.length > 0) {
+      this.pushNotification({
+        type: "warning",
+        title: fresh.length === 1 ? "A theme file has a problem" : "Theme files have problems",
+        body:
+          fresh.slice(0, 3).join("\n") +
+          (fresh.length > 3 ? `\n…and ${fresh.length - 3} more` : ""),
+        group: "Appearance",
+        actions: [{ label: "Show in Settings", run: () => this.openSettings("appearance") }],
+      });
     }
   }
 

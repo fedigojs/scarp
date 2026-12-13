@@ -63,9 +63,13 @@ export interface ThemePreset {
   tokens?: Record<string, string>;
   hues: ThemeHues;
   syntax: ThemeSyntax;
+  /** Icon pack used with this theme unless the user picked one. */
+  iconPack?: string;
+  /** Loaded from the user's themes folder. */
+  custom?: boolean;
 }
 
-function syntaxFrom(
+export function syntaxFrom(
   h: ThemeHues,
   comment: string,
   fg: string,
@@ -691,7 +695,26 @@ const FAMILY_NAMES: Record<string, string> = {
   vesper: "Vesper",
 };
 
-/** Themes as the user picks them: one entry per family, with its variants. */
+/** Each built-in family's own icon pack, applied while the user has not
+ *  picked one in Settings. */
+export const FAMILY_ICON_PACKS: Record<string, string> = {
+  default: "line",
+  catppuccin: "bubble",
+  dracula: "tiles",
+  everforest: "bubble",
+  gruvbox: "bauhaus",
+  monokai: "tiles",
+  nord: "line",
+  one: "line",
+  "tokyo-night": "tiles",
+  solarized: "bauhaus",
+  vesper: "line",
+};
+
+for (const p of ALL_PRESETS) p.iconPack = FAMILY_ICON_PACKS[p.family];
+
+/** Built-in themes as the user picks them: one entry per family, with its
+ *  variants. Custom themes are added by the theme registry. */
 export const THEME_FAMILIES: ThemeFamily[] = Object.keys(FAMILY_NAMES).map((id) => ({
   id,
   name: FAMILY_NAMES[id],
@@ -699,6 +722,8 @@ export const THEME_FAMILIES: ThemeFamily[] = Object.keys(FAMILY_NAMES).map((id) 
   light: LIGHT_PRESETS.find((p) => p.family === id),
 }));
 
+/** Built-in preset by id; the default of that kind when unknown. Use the
+ *  theme registry's `find` to include custom themes. */
 export function findPreset(id: string, kind: ThemeKind): ThemePreset {
   const list = kind === "dark" ? DARK_PRESETS : LIGHT_PRESETS;
   return list.find((p) => p.id === id) ?? list[0];

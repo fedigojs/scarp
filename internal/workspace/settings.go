@@ -64,6 +64,7 @@ type AppSettings struct {
 	DarkTheme        string      `json:"darkTheme"`        // preset id used in dark mode
 	LightThemeColors ThemeColors `json:"lightThemeColors"` // per-color overrides on top of LightTheme
 	DarkThemeColors  ThemeColors `json:"darkThemeColors"`  // per-color overrides on top of DarkTheme
+	IconPack         string      `json:"iconPack"`         // icon pack id; "" = the color theme's own pack
 
 	// Tool window stripes: which button sits on which stripe, in order
 	ToolWindowLayout ToolWindowLayout `json:"toolWindowLayout"`

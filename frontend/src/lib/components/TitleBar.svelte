@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "../icons/Icon.svelte";
   import { ide } from "../state/ide.svelte";
   import BranchPopup from "./BranchPopup.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
@@ -143,19 +144,7 @@
         }}
         title="Git Branches & Actions"
       >
-        <svg
-          viewBox="0 0 16 16"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.4"
-        >
-          <circle cx="4.5" cy="3.5" r="1.6" />
-          <circle cx="4.5" cy="12.5" r="1.6" />
-          <circle cx="11.5" cy="6.5" r="1.6" />
-          <path d="M4.5 5.1v5.8M4.5 5.5c0 2 7 0 7 2.5" />
-        </svg>
+        <Icon name="branch" size={14} />
         <span class="branch-name">{ide.gitStatus.branch || "HEAD"}</span>
         {#if ide.gitStatus.ahead > 0 && ide.gitStatus.behind > 0}
           <span
@@ -203,16 +192,7 @@
           onclick={() => void ide.navigateBack()}
           title="Navigate Back (⌘[)"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path d="M10.5 3.5 6 8l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+          <Icon name="back" size={15} />
         </button>
         <button
           data-rid="forward"
@@ -222,16 +202,7 @@
           onclick={() => void ide.navigateForward()}
           title="Navigate Forward (⌘])"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path d="M5.5 3.5 10 8l-4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+          <Icon name="forward" size={15} />
         </button>
         <span data-rid="sep" class="tb-sep" aria-hidden="true"></span>
         <button
@@ -245,17 +216,7 @@
           }}
           title="Commit... (⌘K)"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.45"
-          >
-            <circle cx="8" cy="8" r="2.75" />
-            <path d="M1.5 8h3.75M10.75 8h3.75" stroke-linecap="round" />
-          </svg>
+          <Icon name="commit" size={15} />
         </button>
         <button
           data-rid="fetch"
@@ -265,20 +226,7 @@
           onclick={() => void ide.fetchRepo()}
           title="Fetch All Remotes (download remote changes without modifying local branch)"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.45"
-          >
-            <path
-              d="M13 8a5 5 0 1 1-1.35-3.42M13 3v2.7h-2.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <Icon name="fetch" size={15} />
         </button>
         <button
           data-rid="update"
@@ -288,20 +236,7 @@
           onclick={() => void ide.updateBranch("")}
           title={`Update Project — Fetch + ${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"} (⌘T)`}
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.45"
-          >
-            <path
-              d="M8 2.5v9M4.75 8.5 8 11.75 11.25 8.5M3 13.5h10"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <Icon name="pull" size={15} />
         </button>
         <button
           data-rid="push"
@@ -311,20 +246,7 @@
           onclick={() => void ide.openPushDialog()}
           title="Push Commits... (⇧⌘K)"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.45"
-          >
-            <path
-              d="M8 12.5v-9M4.75 6.5 8 3.25 11.25 6.5M3 13.5h10"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <Icon name="push" size={15} />
         </button>
       </div>
     {:else if ide.workspace}
@@ -336,16 +258,7 @@
           onclick={() => void ide.navigateBack()}
           title="Navigate Back (⌘[)"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path d="M10.5 3.5 6 8l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+          <Icon name="back" size={15} />
         </button>
         <button
           type="button"
@@ -354,16 +267,7 @@
           onclick={() => void ide.navigateForward()}
           title="Navigate Forward (⌘])"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path d="M5.5 3.5 10 8l-4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+          <Icon name="forward" size={15} />
         </button>
       </div>
     {/if}
@@ -377,17 +281,7 @@
       onclick={() => ide.openQuickOpen()}
       title="Quick Open File (Cmd+P)"
     >
-      <svg
-        viewBox="0 0 16 16"
-        width="12"
-        height="12"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-      >
-        <circle cx="7" cy="7" r="4.5" />
-        <path d="m10.5 10.5 3.2 3.2" stroke-linecap="round" />
-      </svg>
+      <Icon name="search" size={13} />
       <span class="search-label">
         {ide.workspace ? `${ide.workspace.name} — Jump to file...` : "Open a project..."}
       </span>
@@ -431,11 +325,7 @@
           onclick={() => void ide.runConfiguration()}
           title={ide.runConfigs.length > 0 ? "Run (⌃R)" : "Add Run Configuration..."}
         >
-          <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
-            <path
-              d="M4.5 2.8v10.4a.6.6 0 0 0 .92.5l8.1-5.2a.6.6 0 0 0 0-1L5.42 2.3a.6.6 0 0 0-.92.5Z"
-            />
-          </svg>
+          <Icon name="run" size={14} />
         </button>
         <button
           type="button"
@@ -443,16 +333,7 @@
           onclick={() => (ide.runConfigModalOpen = true)}
           title="Edit Run Configurations..."
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="13"
-            height="13"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.4"
-          >
-            <path d="M3 4h10M3 8h6M3 12h8" stroke-linecap="round" />
-          </svg>
+          <Icon name="run-configs" size={14} />
         </button>
         <span class="tb-sep" aria-hidden="true"></span>
       </div>
@@ -465,20 +346,7 @@
       onclick={() => ide.toggleNotificationsDrawer()}
       title="Notifications"
     >
-      <svg
-        viewBox="0 0 16 16"
-        width="13"
-        height="13"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.35"
-      >
-        <path
-          d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6v2.3c0 .8-.3 1.5-.9 2.1l-.3.3h9.6l-.3-.3c-.6-.6-.9-1.3-.9-2.1V5.8A3.6 3.6 0 0 0 8 2.2Z"
-          stroke-linejoin="round"
-        />
-        <path d="M6.4 12.2a1.7 1.7 0 0 0 3.2 0" stroke-linecap="round" />
-      </svg>
+      <Icon name="notifications" size={14} />
       {#if ide.unreadNotificationCount > 0}
         <span class="notif-dot" class:err={ide.hasUnreadError}></span>
       {/if}
@@ -491,21 +359,7 @@
       onclick={() => ide.openSettings()}
       title="Settings (Cmd+,)"
     >
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.9"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path
-          d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"
-        />
-        <circle cx="12" cy="12" r="3" />
-      </svg>
+      <Icon name="settings" size={15} />
     </button>
   </div>
 </header>

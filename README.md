@@ -112,7 +112,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Built-in Languages & Tools Manager** — Install and manage LSP servers (`pyright`, `gopls`, `typescript-language-server`, `svelteserver`, `rust-analyzer`), formatters (`ruff`, `prettier`, `goimports`), and debuggers (`dlv`, `debugpy`) inside Scarp's isolated tools directory without touching global system binaries.
 
 ### Themes, Flexible Layout, Security & Diagnostics
-- **Theme Engine & Appearance** — **Dark / Light / System** modes with **16 built-in WCAG AA verified theme presets** (Default Dark/Light, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro / One Light, Tokyo Night / Day, Solarized Dark/Light, Vesper), custom background/foreground/accent overrides, font settings, and UI scaling (`⌘+` / `⌘-` / `⌘0`).
+- **Theme Engine & Appearance** — **Dark / Light / System** modes with **16 built-in WCAG AA verified theme presets** (Default Dark/Light, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro / One Light, Tokyo Night / Day, Solarized Dark/Light, Vesper), custom background/foreground/accent overrides, **your own color themes (JSON) and icon packs (SVG)** reloaded live, four built-in icon packs, font settings, and UI scaling (`⌘+` / `⌘-` / `⌘0`).
 - **Tool Windows: 4 Stripes, Dock & Float** — Drag-and-drop tool window buttons across four stripes (left top/bottom, right top/bottom) so left and right panes can be open simultaneously. Bottom tools (**Terminal**, **Run**, **Debug**, **Problems**, **Database**, **Docker**, **Git**) each show only their own tabs and can be **docked bottom, left or right, or floated** by dragging the header; placement, sizes and the drag-to-reorder order of toolbar buttons are remembered. The **Activity Log** opens from Notifications or **View → Activity Log**.
 - **Project Tabs, Dialogs & Path Fields** — The open project tab is tinted with the project's color; dialogs share one look and move by their title bar; every file or folder path field has a button for the **native picker**; and **every delete, discard and reset asks for confirmation** in one consistent dialog.
 - **Workspace Trust & Security Hardening** — Newly opened folders start in **Restricted Mode** (blocking automatic execution of project-local binaries like `node_modules/.bin` or `.venv/bin`, and every program a repository names in its own `.git/config` or hooks) until explicitly trusted (with parent-directory trust inheritance); strict HTML/SVG sanitization for previews and PR comments; atomic file writes; and HTTPS host/redirect/identity/SHA-256 verification on self-updates.
@@ -201,6 +201,7 @@ scarp/
 │   ├── updater/               # GitHub Releases auto-updater with rate-limit fallback, SHA-256 & identity verification
 │   ├── shellenv/              # Login-shell PATH & environment loader at startup
 │   ├── pathpick/              # Native file/folder open & save dialogs for path fields
+│   ├── appearance/            # Custom color themes & icon packs from the config folder, validation & live reload
 │   └── fsutil/                # Atomic file write helpers
 ├── frontend/
 │   ├── src/
@@ -211,7 +212,8 @@ scarp/
 │   │       ├── database/      # Database store, SQL statement splitter, table filters & environment colors
 │   │       ├── git/           # Branch tree view helpers (ages, accents, sorting)
 │   │       ├── terminal/      # ANSI renderer, clickable file:line links, smart log highlighter & Nerd Font fallback
-│   │       ├── theme/         # 16 WCAG AA verified light/dark presets & color mixing engine
+│   │       ├── theme/         # 16 WCAG AA verified light/dark presets, custom themes & color mixing engine
+│   │       ├── icons/         # icon registry and built-in icon packs (packs/<id>/manifest.json + SVGs)
 │   │       ├── security/      # HTML/SVG & URL sanitization
 │   │       ├── ui/            # Unified draggable Dialog primitive & PathInput (native picker)
 │   │       ├── actions/       # Drag-to-reorder toolbars, portals for docked/floating tool windows
@@ -363,6 +365,8 @@ Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts.
 | Local History snapshots | `<ConfigDir>/scarp/local-history/` |
 | Managed LSP servers, formatters & debuggers | `<ConfigDir>/scarp/tools/` |
 | Your language servers (Settings → Language Servers) | `<ConfigDir>/scarp/language-servers.json` |
+| Your color themes ([format](docs/THEMES.md)) | `<ConfigDir>/scarp/themes/*.json` |
+| Your icon packs ([format](docs/THEMES.md)) | `<ConfigDir>/scarp/icons/<pack>/` |
 | Project language servers (trusted projects only) | `<project>/.scarp/lsp.json` |
 | SSH ControlMaster sockets (temporary) | `$TMPDIR/scarp-ssh-ctl/` |
 

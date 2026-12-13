@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "../icons/Icon.svelte";
   import { tick } from "svelte";
   import { ide, type SidebarTool } from "../state/ide.svelte";
   import FileTreeNode from "./FileTreeNode.svelte";
@@ -80,17 +81,7 @@
             title="New File (Cmd+N)"
             onclick={() => ide.startInlineCreate("file")}
           >
-            <svg
-              viewBox="0 0 16 16"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.4"
-            >
-              <path d="M4 2h5.2L12.5 5.3V14H4V2Z" />
-              <path d="M8 7v4M6 9h4" stroke-linecap="round" />
-            </svg>
+            <Icon name="new-file" size={14} />
           </button>
           <button
             type="button"
@@ -98,19 +89,7 @@
             title="New Folder"
             onclick={() => ide.startInlineCreate("dir")}
           >
-            <svg
-              viewBox="0 0 16 16"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.4"
-            >
-              <path
-                d="M1.75 4.25A1 1 0 0 1 2.75 3.25h2.7l1.25 1.4h6.55a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-7.5Z"
-              />
-              <path d="M8 6.75v3.5M6.25 8.5h3.5" stroke-linecap="round" />
-            </svg>
+            <Icon name="new-folder" size={14} />
           </button>
           <button
             type="button"
@@ -118,20 +97,7 @@
             title="Refresh Tree"
             onclick={() => ide.refreshTree()}
           >
-            <svg
-              viewBox="0 0 16 16"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.4"
-            >
-              <path
-                d="M13 8a5 5 0 1 1-1.35-3.42M13 3v2.5h-2.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
+            <Icon name="refresh" size={14} />
           </button>
           <button
             type="button"
@@ -139,20 +105,7 @@
             title="Collapse All"
             onclick={() => ide.collapseAll()}
           >
-            <svg
-              viewBox="0 0 16 16"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.4"
-            >
-              <path
-                d="M4.5 5.5 8 2.75 11.5 5.5M4.5 10.5 8 13.25l3.5-2.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
+            <Icon name="collapse-all" size={14} />
           </button>
         </div>
       {/if}

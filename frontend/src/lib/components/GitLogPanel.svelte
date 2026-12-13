@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "../icons/Icon.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import PathInput from "../ui/PathInput.svelte";
   import { tick } from "svelte";
@@ -1177,20 +1178,7 @@
         title="Expand All Sections"
         onclick={expandAllSections}
       >
-        <svg
-          viewBox="0 0 16 16"
-          width="12"
-          height="12"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.4"
-        >
-          <path
-            d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="expand-all" size={13} />
       </button>
 
       <button
@@ -1200,20 +1188,7 @@
         title="Collapse All Sections"
         onclick={collapseAllSections}
       >
-        <svg
-          viewBox="0 0 16 16"
-          width="12"
-          height="12"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.4"
-        >
-          <path
-            d="M4.5 3.5 8 7l3.5-3.5M4.5 12.5 8 9l3.5 3.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="collapse-all" size={13} />
       </button>
     </div>
 

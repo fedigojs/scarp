@@ -1,0 +1,30 @@
+{
+  "name": "Bauhaus",
+  "id": "bauhaus",
+  "grid": 24,
+  "icons": {
+    "branch": "branch.svg",
+    "changes": "changes.svg",
+    "collapse-all": "collapse-all.svg",
+    "commit": "commit.svg",
+    "database": "database.svg",
+    "debug": "debug.svg",
+    "docker": "docker.svg",
+    "expand-all": "expand-all.svg",
+    "fetch": "fetch.svg",
+    "git": "git.svg",
+    "new-file": "new-file.svg",
+    "new-folder": "new-folder.svg",
+    "notifications": "notifications.svg",
+    "problems": "problems.svg",
+    "project": "project.svg",
+    "pull": "pull.svg",
+    "push": "push.svg",
+    "refresh": "refresh.svg",
+    "remote": "remote.svg",
+    "run": "run.svg",
+    "search": "search.svg",
+    "settings": "settings.svg",
+    "terminal": "terminal.svg"
+  }
+}

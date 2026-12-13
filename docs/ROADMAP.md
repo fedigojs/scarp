@@ -9,7 +9,7 @@ Accepted items on GitHub carry the `roadmap` label and, where there are several 
 Tracked in [#4](https://github.com/fedigojs/scarp/issues/4) and the **Plugins** milestone.
 
 - [x] **Stage 1: custom language servers.** Add any language server in Settings → Language Servers (global or per project in `.scarp/lsp.json`, trusted projects only), with per-sub-project servers in monorepos.
-- [ ] **Stage 2: themes and icon themes.** Color themes and file/tool icon sets loaded from files.
+- [x] **Stage 2: themes and icon packs.** Color themes (JSON) and icon packs (SVG folders) from the config folder, reloaded live, plus four built-in icon packs. Format: [THEMES.md](THEMES.md).
 - [ ] **Stage 3: plugin API with permissions.** Status bar items, commands and panels from plugins. Plugins declare what they need; anything that runs commands works only in trusted projects and asks first.
 
 ## Remote helper (`scarp-server`)
@@ -25,4 +25,5 @@ Design: [docs/design/remote-helper.md](design/remote-helper.md)
 
 ## User interface
 
-- [ ] **Icon set redesign.** One consistent icon set for tool windows and actions; candidate sets are being compared.
+- [x] **Icon set redesign.** Four built-in icon packs (Line, Tiles, Bubble, Bauhaus); each color theme brings one.
+- [ ] **Pixel icon pack** and file type icons in packs.
