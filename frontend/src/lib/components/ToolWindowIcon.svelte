@@ -144,17 +144,17 @@
   </svg>
 {:else if id === "gitLog"}
   <svg
-    viewBox="0 0 16 16"
+    viewBox="0 0 24 24"
     width="15"
     height="15"
     fill="none"
     stroke="currentColor"
-    stroke-width="1.4"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
   >
-    <circle cx="4.5" cy="4" r="1.5" />
-    <circle cx="4.5" cy="12" r="1.5" />
-    <circle cx="11.5" cy="8" r="1.5" />
-    <path d="M4.5 5.5v5M5.8 4.8 10.2 7.2M10.2 8.8 5.8 11.2" />
+    <path d="M4 8h13M13 4l4 4-4 4" />
+    <path d="M20 16H7M11 12l-4 4 4 4" />
   </svg>
 {:else if id === "activity"}
   <svg
