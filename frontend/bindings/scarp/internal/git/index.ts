@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    ApplySuggestionOptions,
     BlameLine,
     BranchCompareResult,
     BranchInfo,
@@ -26,6 +27,7 @@ export type {
     CreatePullRequestResult,
     DiffHunk,
     DraftCommit,
+    DraftReviewComment,
     FileChange,
     FileDiff,
     GitHubAuthStatus,
@@ -43,8 +45,10 @@ export type {
     PullRequestFile,
     PullRequestMeta,
     PullRequestReview,
+    PullRequestReviewThread,
     PullRequestSummary,
     PullRequestTemplate,
+    PullRequestThreadComment,
     PullRequestUpdate,
     PushPreview,
     PushRejection,
@@ -55,6 +59,7 @@ export type {
     RepoCIStatus,
     RepoStatus,
     StashEntry,
+    SubmitReviewOptions,
     TagInfo,
     WebURLs,
     WorktreeInfo

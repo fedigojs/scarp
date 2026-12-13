@@ -84,22 +84,23 @@ type PullRequestComment struct {
 // PullRequestDetail is everything the PR view shows.
 type PullRequestDetail struct {
 	PullRequestSummary
-	Body               string               `json:"body"`
-	HeadSHA            string               `json:"headSha"`
-	HeadRepo           string               `json:"headRepo"` // "owner/repo" of the head branch
-	IsFork             bool                 `json:"isFork"`
-	Mergeable          *bool                `json:"mergeable"`
-	MergeableState     string               `json:"mergeableState"`
-	Additions          int                  `json:"additions"`
-	Deletions          int                  `json:"deletions"`
-	ChangedFiles       int                  `json:"changedFiles"`
-	Commits            int                  `json:"commits"`
-	RequestedReviewers []string             `json:"requestedReviewers"`
-	Assignees          []string             `json:"assignees"`
-	Milestone          *GitHubMilestone     `json:"milestone"`
-	Checks             []PullRequestCheck   `json:"checks"`
-	Reviews            []PullRequestReview  `json:"reviews"`
-	Comments           []PullRequestComment `json:"commentList"`
+	Body               string                    `json:"body"`
+	HeadSHA            string                    `json:"headSha"`
+	HeadRepo           string                    `json:"headRepo"` // "owner/repo" of the head branch
+	IsFork             bool                      `json:"isFork"`
+	Mergeable          *bool                     `json:"mergeable"`
+	MergeableState     string                    `json:"mergeableState"`
+	Additions          int                       `json:"additions"`
+	Deletions          int                       `json:"deletions"`
+	ChangedFiles       int                       `json:"changedFiles"`
+	Commits            int                       `json:"commits"`
+	RequestedReviewers []string                  `json:"requestedReviewers"`
+	Assignees          []string                  `json:"assignees"`
+	Milestone          *GitHubMilestone          `json:"milestone"`
+	Checks             []PullRequestCheck        `json:"checks"`
+	Reviews            []PullRequestReview       `json:"reviews"`
+	Comments           []PullRequestComment      `json:"commentList"`
+	Threads            []PullRequestReviewThread `json:"threads"`
 }
 
 // PullRequestFile is one changed file with its unified diff hunk text.
@@ -463,6 +464,7 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 		Checks:             []PullRequestCheck{},
 		Reviews:            []PullRequestReview{},
 		Comments:           []PullRequestComment{},
+		Threads:            []PullRequestReviewThread{},
 	}
 	if p.Body != nil {
 		d.Body = *p.Body
@@ -559,6 +561,9 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 		}
 	}
 	sort.SliceStable(d.Comments, func(i, j int) bool { return d.Comments[i].CreatedAt < d.Comments[j].CreatedAt })
+	if threads, err := fetchPullRequestThreads(ctx, owner, repo, number); err == nil && threads != nil {
+		d.Threads = threads
+	}
 	return d, nil
 }
 

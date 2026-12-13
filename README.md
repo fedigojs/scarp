@@ -61,7 +61,8 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 
 ### GitHub Pull Requests Panel
 - Dedicated **Pull Requests** tool window for GitHub repositories (`origin` remote). Uses the project's Git account; projects on the system Git setup can use `GITHUB_TOKEN`, `GH_TOKEN`, `gh` CLI auth, or a Scarp-stored token (`0600`).
-- Filter PRs (**Open**, **Mine**, **Review Requested**, **Closed**), inspect full Markdown descriptions, live CI check runs, reviews, conversation & inline comments, and per-file unified diff patches.
+- Filter PRs (**Open**, **Mine**, **Review Requested**, **Closed**), inspect full Markdown descriptions, live CI check runs, submitted reviews, grouped review threads, and interactive line-numbered per-file diffs.
+- **Code Review & Suggestions** — Click `+` on any diff line (or **Shift+Click** for multi-line ranges) to post inline comments or insert ```` ```suggestion ```` blocks; reply inline (`⌘↵`), **Resolve / Unresolve** conversations, queue pending comments and submit a full review (**Comment**, **Approve**, **Request changes**), and apply ```` ```suggestion ```` changes locally in one click (atomic write confined to the repo, live tab reload).
 - **Create Pull Request** from the current branch with the repository's PR template, reviewers, assignees, labels, milestone and Draft; unpushed commits are pushed first.
 - **Edit** title, description, base branch, reviewers, assignees, labels and milestone; **Ready for review / Convert to draft**, **Close / Reopen**; `PR #N` badge for the current branch in the status bar.
 - **Checkout PR locally** (including fork PRs), post comments, and **Merge PR** (`squash`, `merge`, or `rebase`).
@@ -212,7 +213,7 @@ scarp/
 │   │       ├── state/         # Svelte 5 runes IDE store (per-project isolated sessions & tool layout)
 │   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, HTTP Client, diff block patches, 3-Way Merge & Previews
 │   │       ├── database/      # Database store, SQL statement splitter, table filters & environment colors
-│   │       ├── git/           # Branch tree view helpers (ages, accents, sorting)
+│   │       ├── git/           # Branch tree view, PR Markdown & unified diff/suggestion helpers
 │   │       ├── terminal/      # ANSI renderer, clickable file:line links, smart log highlighter & Nerd Font fallback
 │   │       ├── theme/         # 16 WCAG AA verified light/dark presets, custom themes & color mixing engine
 │   │       ├── icons/         # icon registry and built-in icon packs (packs/<id>/manifest.json + SVGs)

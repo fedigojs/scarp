@@ -3,16 +3,20 @@
   import { ide } from "../state/ide.svelte";
   import * as GitService from "../../../bindings/scarp/internal/git/service";
   import type {
+    DraftReviewComment,
     GitHubAuthStatus,
     PullRequestDetail,
     PullRequestFile,
     PullRequestMeta,
+    PullRequestReviewThread,
     PullRequestSummary,
   } from "../../../bindings/scarp/internal/git/models";
   import { isExternalHttpUrl } from "../security/sanitize";
   import { diffSelection, errText, loadPullRequestMeta, prMarkdown } from "../git/pullRequests";
   import PrPicker from "./PrPicker.svelte";
   import PullRequestCreate from "./PullRequestCreate.svelte";
+  import PrFileDiff from "./PrFileDiff.svelte";
+  import PrThreadCard from "./PrThreadCard.svelte";
 
   type Filter = "open" | "mine" | "review" | "closed";
   type DetailTab = "overview" | "files" | "comments";
@@ -43,6 +47,73 @@
   let editBodyFrom = ""; // the description the edit started from (lost-update check)
   let editBodyConflict = $state(false);
   let editBase = $state<string | null>(null);
+
+  // Stage 2: inline review comments, thread resolution & review submission.
+  let draftComments = $state<DraftReviewComment[]>([]);
+  let reviewOpen = $state(false);
+  let reviewEvent = $state<"COMMENT" | "APPROVE" | "REQUEST_CHANGES">("COMMENT");
+  let reviewBody = $state("");
+  let showResolvedThreads = $state(false);
+
+  const threads = $derived<PullRequestReviewThread[]>(detail?.threads ?? []);
+  const unresolvedThreads = $derived(threads.filter((t) => !t.isResolved));
+  const resolvedThreads = $derived(threads.filter((t) => t.isResolved));
+  const visibleConversationThreads = $derived(showResolvedThreads ? threads : unresolvedThreads);
+  // Top-level conversation entries (omit inline comments already represented as interactive threads).
+  const topLevelComments = $derived(
+    threads.length > 0
+      ? (detail?.commentList ?? []).filter((c) => !c.path)
+      : (detail?.commentList ?? []),
+  );
+  const isOwnPR = $derived(
+    !!auth?.login && !!detail?.author && auth.login.toLowerCase() === detail.author.toLowerCase(),
+  );
+
+  function threadsForFile(filename: string): PullRequestReviewThread[] {
+    return threads.filter((t) => t.path === filename);
+  }
+
+  function draftsForFile(filename: string): DraftReviewComment[] {
+    return draftComments.filter((d) => d.path === filename);
+  }
+
+  function addDraftComment(c: DraftReviewComment) {
+    draftComments = [...draftComments, c];
+  }
+
+  function removeDraftComment(target: DraftReviewComment) {
+    draftComments = draftComments.filter((d) => d !== target);
+  }
+
+  async function submitReview() {
+    if (!detail || actionBusy) return;
+    actionBusy = "review";
+    try {
+      await GitService.SubmitPullRequestReview(root, detail.number, {
+        event: reviewEvent,
+        body: reviewBody,
+        commitId: detail.headSha || "",
+        comments: draftComments,
+      });
+      const label =
+        reviewEvent === "APPROVE"
+          ? "Approved"
+          : reviewEvent === "REQUEST_CHANGES"
+            ? "Requested changes on"
+            : "Commented on";
+      ide.notify(`${label} PR #${detail.number}`);
+      draftComments = [];
+      reviewBody = "";
+      reviewEvent = "COMMENT";
+      reviewOpen = false;
+      await loadDetail();
+      void loadList();
+    } catch (err) {
+      ide.notify(`Review failed: ${errText(err)}`);
+    } finally {
+      actionBusy = "";
+    }
+  }
 
   const root = $derived(ide.activeProject?.remoteHost ? "" : (ide.activeProject?.info.root ?? ""));
   const currentBranch = $derived(ide.gitStatus?.branch ?? "");
@@ -126,6 +197,10 @@
     editBody = null;
     editBodyConflict = false;
     editBase = null;
+    draftComments = [];
+    reviewOpen = false;
+    reviewBody = "";
+    reviewEvent = "COMMENT";
   }
 
   async function loadDetail() {
@@ -376,11 +451,13 @@
     return p.state[0].toUpperCase() + p.state.slice(1);
   }
 
-  function patchLineClass(line: string): string {
-    if (line.startsWith("@@")) return "hunk";
-    if (line.startsWith("+")) return "add";
-    if (line.startsWith("-")) return "del";
-    return "";
+  function expandAllFiles() {
+    if (!files) return;
+    for (const f of files) openFiles.add(f.filename);
+  }
+
+  function collapseAllFiles() {
+    openFiles.clear();
   }
 
   const peopleOptions = $derived(
@@ -676,6 +753,20 @@
               </button>
             {/if}
             {#if detail.state === "open"}
+              <button
+                type="button"
+                class="btn"
+                class:primary={draftComments.length > 0 && !confirmMerge}
+                disabled={!!actionBusy}
+                onclick={() => {
+                  reviewOpen = !reviewOpen;
+                  if (isOwnPR && reviewEvent !== "COMMENT") reviewEvent = "COMMENT";
+                }}
+              >
+                Review changes{draftComments.length > 0 ? ` (${draftComments.length})` : ""} ▾
+              </button>
+            {/if}
+            {#if detail.state === "open"}
               {#if confirmMerge}
                 <select bind:value={mergeMethod}>
                   <option value="squash">Squash and merge</option>
@@ -742,6 +833,89 @@
               ⟳
             </button>
           </div>
+          {#if reviewOpen && detail.state === "open"}
+            <div class="review-box">
+              <div class="rv-head">
+                <b>Finish your review</b>
+                {#if draftComments.length > 0}
+                  <span class="muted">
+                    {draftComments.length} pending inline
+                    {draftComments.length === 1 ? "comment" : "comments"}
+                  </span>
+                {/if}
+              </div>
+              <textarea
+                rows="3"
+                placeholder="Leave a review summary (Markdown)…"
+                bind:value={reviewBody}></textarea>
+              {#if draftComments.length > 0}
+                <div class="rv-drafts">
+                  {#each draftComments as d, di (di)}
+                    <div class="rv-draft-row">
+                      <code>{d.path}:{d.startLine ? `${d.startLine}–${d.line}` : d.line}</code>
+                      <span class="rv-draft-text">{d.body}</span>
+                      <button type="button" class="link" onclick={() => removeDraftComment(d)}>
+                        Remove
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+              <div class="rv-radios">
+                <label class="rv-opt">
+                  <input
+                    type="radio"
+                    name="pr-review-event"
+                    value="COMMENT"
+                    bind:group={reviewEvent}
+                  />
+                  <span>Comment</span>
+                </label>
+                <label
+                  class="rv-opt"
+                  class:disabled={isOwnPR}
+                  title={isOwnPR ? "You cannot approve your own pull request" : ""}
+                >
+                  <input
+                    type="radio"
+                    name="pr-review-event"
+                    value="APPROVE"
+                    disabled={isOwnPR}
+                    bind:group={reviewEvent}
+                  />
+                  <span>Approve</span>
+                </label>
+                <label
+                  class="rv-opt"
+                  class:disabled={isOwnPR}
+                  title={isOwnPR ? "You cannot request changes on your own pull request" : ""}
+                >
+                  <input
+                    type="radio"
+                    name="pr-review-event"
+                    value="REQUEST_CHANGES"
+                    disabled={isOwnPR}
+                    bind:group={reviewEvent}
+                  />
+                  <span>Request changes</span>
+                </label>
+              </div>
+              <div class="row">
+                <button
+                  type="button"
+                  class="btn primary"
+                  disabled={actionBusy === "review" ||
+                    (reviewEvent !== "APPROVE" && !reviewBody.trim() && draftComments.length === 0)}
+                  onclick={() => void submitReview()}
+                >
+                  {actionBusy === "review" ? "Submitting…" : "Submit review"}
+                </button>
+                <button type="button" class="btn" onclick={() => (reviewOpen = false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          {/if}
           <div class="tabs">
             <button
               type="button"
@@ -758,7 +932,10 @@
               class:active={tab === "comments"}
               onclick={() => (tab = "comments")}
             >
-              Conversation <span class="muted">{detail.commentList?.length ?? 0}</span>
+              Conversation
+              <span class="muted">
+                {topLevelComments.length + threads.length}
+              </span>
             </button>
           </div>
         </div>
@@ -924,30 +1101,110 @@
             {#if !files}
               <div class="empty">Loading…</div>
             {:else}
+              <div class="files-bar">
+                <span class="muted">
+                  {files.length}
+                  {files.length === 1 ? "file" : "files"}
+                  {#if threads.length > 0}
+                    · {unresolvedThreads.length} unresolved{resolvedThreads.length > 0
+                      ? `, ${resolvedThreads.length} resolved`
+                      : ""}
+                  {/if}
+                </span>
+                <div class="fb-acts">
+                  {#if resolvedThreads.length > 0}
+                    <button
+                      type="button"
+                      class="link"
+                      onclick={() => (showResolvedThreads = !showResolvedThreads)}
+                    >
+                      {showResolvedThreads
+                        ? "Hide resolved"
+                        : `Show resolved (${resolvedThreads.length})`}
+                    </button>
+                  {/if}
+                  <button type="button" class="link" onclick={expandAllFiles}>Expand all</button>
+                  <button type="button" class="link" onclick={collapseAllFiles}>
+                    Collapse all
+                  </button>
+                </div>
+              </div>
               {#each files as f (f.filename)}
+                {@const fThreads = threadsForFile(f.filename)}
+                {@const fUnresolved = fThreads.filter((t) => !t.isResolved).length}
+                {@const fDrafts = draftsForFile(f.filename)}
                 <button type="button" class="file-row" onclick={() => toggleFile(f.filename)}>
                   <span class="caret">{openFiles.has(f.filename) ? "▾" : "▸"}</span>
                   <span class="fstat fs-{f.status}">{f.status[0].toUpperCase()}</span>
                   <span class="fname">
                     {f.previousFilename ? `${f.previousFilename} → ` : ""}{f.filename}
                   </span>
+                  {#if fUnresolved > 0}
+                    <span class="thr-pill" title="{fUnresolved} unresolved thread(s)">
+                      💬 {fUnresolved}
+                    </span>
+                  {:else if fThreads.length > 0}
+                    <span class="thr-pill resolved" title="{fThreads.length} resolved thread(s)">
+                      ✓ {fThreads.length}
+                    </span>
+                  {/if}
+                  {#if fDrafts.length > 0}
+                    <span class="thr-pill pending" title="{fDrafts.length} pending comment(s)">
+                      ✎ {fDrafts.length}
+                    </span>
+                  {/if}
                   <span class="plus">+{f.additions}</span><span class="minus">−{f.deletions}</span>
                 </button>
                 {#if openFiles.has(f.filename)}
-                  {#if f.patch}
-                    <pre class="patch">{#each f.patch.split("\n") as line, li (li)}<span
-                          class={patchLineClass(line)}
-                          >{line}
-</span>{/each}</pre>
-                    {#if f.patchTruncated}<div class="muted pad">Diff truncated.</div>{/if}
-                  {:else}
-                    <div class="muted pad">No textual diff (binary or too large).</div>
-                  {/if}
+                  <PrFileDiff
+                    {root}
+                    prNumber={detail.number}
+                    file={f}
+                    threads={fThreads}
+                    draftComments={fDrafts}
+                    showResolved={showResolvedThreads}
+                    canReview={detail.state === "open"}
+                    onAddDraft={addDraftComment}
+                    onRemoveDraft={removeDraftComment}
+                    onThreadUpdated={() => void loadDetail()}
+                  />
                 {/if}
               {/each}
             {/if}
           {:else}
-            {#each detail.commentList ?? [] as c, ci (ci)}
+            {#if threads.length > 0}
+              <div class="conv-threads">
+                <div class="conv-bar">
+                  <b>
+                    Review threads ({unresolvedThreads.length} unresolved{#if resolvedThreads.length > 0},
+                      {resolvedThreads.length} resolved{/if})
+                  </b>
+                  {#if resolvedThreads.length > 0}
+                    <button
+                      type="button"
+                      class="link"
+                      onclick={() => (showResolvedThreads = !showResolvedThreads)}
+                    >
+                      {showResolvedThreads ? "Hide resolved" : "Show resolved"}
+                    </button>
+                  {/if}
+                </div>
+                {#if visibleConversationThreads.length === 0}
+                  <div class="muted pad">All review threads are resolved.</div>
+                {:else}
+                  {#each visibleConversationThreads as t (t.id)}
+                    <PrThreadCard
+                      {root}
+                      prNumber={detail.number}
+                      thread={t}
+                      showPath
+                      onupdated={() => void loadDetail()}
+                    />
+                  {/each}
+                {/if}
+              </div>
+            {/if}
+            {#each topLevelComments as c, ci (ci)}
               <div class="comment">
                 <div class="c-head">
                   <b>{c.author}</b>
@@ -958,7 +1215,9 @@
                 <div class="md" role="presentation" onclick={onMdClick}>{@html md(c.body)}</div>
               </div>
             {:else}
-              <div class="muted pad">No comments yet.</div>
+              {#if threads.length === 0}
+                <div class="muted pad">No comments yet.</div>
+              {/if}
             {/each}
             <div class="new-comment">
               <textarea rows="4" placeholder="Leave a comment (Markdown)" bind:value={commentText}
@@ -1321,30 +1580,6 @@
     color: var(--text-muted);
     width: 10px;
   }
-  .patch {
-    margin: 0;
-    padding: 4px 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.45;
-    background: var(--bg-editor);
-    overflow: auto;
-    user-select: text;
-  }
-  .patch span {
-    display: block;
-    padding: 0 12px;
-    white-space: pre;
-  }
-  .patch .add {
-    background: rgba(97, 201, 124, 0.12);
-  }
-  .patch .del {
-    background: rgba(242, 119, 122, 0.12);
-  }
-  .patch .hunk {
-    color: #5ab0f6;
-  }
   .comment {
     padding: 8px 12px;
     border-bottom: 1px solid var(--border-subtle);
@@ -1438,5 +1673,103 @@
   }
   .err {
     color: var(--red, #f2777a);
+  }
+  .review-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-panel);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rv-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  .rv-drafts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: var(--bg-editor);
+    border: 1px solid var(--border-subtle);
+  }
+  .rv-draft-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+  }
+  .rv-draft-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+  }
+  .rv-radios {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 12px;
+  }
+  .rv-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+  .rv-opt.disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .files-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    font-size: 11.5px;
+  }
+  .fb-acts {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .thr-pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-text);
+    flex-shrink: 0;
+  }
+  .thr-pill.resolved {
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+    color: var(--green);
+  }
+  .thr-pill.pending {
+    background: color-mix(in srgb, var(--yellow) 18%, transparent);
+    color: var(--yellow);
+  }
+  .conv-threads {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .conv-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 12px;
   }
 </style>

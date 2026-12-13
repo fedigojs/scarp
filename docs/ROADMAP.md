@@ -28,7 +28,7 @@ Design: [docs/design/remote-helper.md](design/remote-helper.md)
 Work with GitHub pull requests without leaving the editor.
 
 - [x] **Stage 1: create and edit.** Templates, reviewers, assignees, labels, milestone, draft, push before create, edit title/description/base, ready for review, close/reopen, current branch badge.
-- [ ] **Stage 2: review and replies.** Comment threads on lines, reply, resolve, comments on the diff, submit a review (approve / request changes), apply suggestions.
+- [x] **Stage 2: review and replies.** Comment threads on lines, reply, resolve, comments on the diff, submit a review (approve / request changes), apply suggestions.
 - [ ] **Stage 3: merge.** Why merging is blocked, update the branch (rebase or merge), resolve PR conflicts locally, squash message, delete the branch after merge, auto-merge.
 - [ ] **Stage 4: notifications.** New comments, reviews and failed checks; pull requests waiting for my review.
 

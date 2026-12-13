@@ -68,6 +68,15 @@ export function ApplyPatchContent(repoRoot: string, patchContent: string, checkO
 }
 
 /**
+ * ApplyPullRequestSuggestion applies a suggested code block to the local working-tree file.
+ * Strictly confines the target path inside repoRoot (rejecting traversal or escaping symlinks)
+ * and writes atomically while preserving line endings and permissions.
+ */
+export function ApplyPullRequestSuggestion(repoRoot: string, opts: $models.ApplySuggestionOptions): $CancellablePromise<void> {
+    return $Call.ByID(1859729192, repoRoot, opts);
+}
+
+/**
  * BringInSquash adds the other tree's work to this branch as ONE new commit. It refuses when
  * the dry run predicts conflicts (use a merge then: the merge flow handles conflicts) or when
  * files are already staged here (they would end up in that commit). If git still stops, the
@@ -222,6 +231,13 @@ export function CreatePullRequest(repoRoot: string, opts: $models.CreatePullRequ
 }
 
 /**
+ * CreatePullRequestLineComment posts a single inline comment on a diff line (or line range).
+ */
+export function CreatePullRequestLineComment(repoRoot: string, $number: number, c: $models.DraftReviewComment): $CancellablePromise<$models.PullRequestThreadComment | null> {
+    return $Call.ByID(208798227, repoRoot, $number, c);
+}
+
+/**
  * CreateTag creates a lightweight tag on the specified commit hash.
  */
 export function CreateTag(repoRoot: string, tagName: string, hash: string): $CancellablePromise<void> {
@@ -361,7 +377,9 @@ export function GetBranchCompareFileDiff(repoRoot: string, baseRef: string, targ
 
 /**
  * GetBranchPullRequest returns the PR of a branch of origin (open first, else the newest one),
- * or nil. It powers the PR badge of the current branch.
+ * or nil. It powers the PR badge of the current branch, which is refreshed in the background: a
+ * project whose account is not chosen yet (or can't call the API) simply has no badge. Returning
+ * an error there would be logged on every git status refresh, and nothing would ask the user.
  */
 export function GetBranchPullRequest(repoRoot: string, branch: string): $CancellablePromise<$models.PullRequestSummary | null> {
     return $Call.ByID(1224410860, repoRoot, branch);
@@ -517,6 +535,13 @@ export function GetPullRequestMeta(repoRoot: string): $CancellablePromise<$model
  */
 export function GetPullRequestTemplates(repoRoot: string): $CancellablePromise<$models.PullRequestTemplate[] | null> {
     return $Call.ByID(2598167447, repoRoot);
+}
+
+/**
+ * GetPullRequestThreads fetches all diff review threads (with resolved/outdated state and replies).
+ */
+export function GetPullRequestThreads(repoRoot: string, $number: number): $CancellablePromise<$models.PullRequestReviewThread[] | null> {
+    return $Call.ByID(2261595757, repoRoot, $number);
 }
 
 /**
@@ -755,6 +780,13 @@ export function RenameRemote(repoRoot: string, oldName: string, newName: string)
 }
 
 /**
+ * ReplyToPullRequestThread posts a reply to an existing review comment thread.
+ */
+export function ReplyToPullRequestThread(repoRoot: string, $number: number, inReplyToID: number, body: string): $CancellablePromise<$models.PullRequestThreadComment | null> {
+    return $Call.ByID(1913607291, repoRoot, $number, inReplyToID, body);
+}
+
+/**
  * ResetBranch resets current HEAD to targetHash using mode: "soft", "mixed", or "hard".
  */
 export function ResetBranch(repoRoot: string, targetHash: string, mode: string): $CancellablePromise<void> {
@@ -825,6 +857,13 @@ export function SetGitHubToken(token: string): $CancellablePromise<void> {
  */
 export function SetPullRequestDraft(repoRoot: string, $number: number, draft: boolean): $CancellablePromise<void> {
     return $Call.ByID(3134939163, repoRoot, $number, draft);
+}
+
+/**
+ * SetPullRequestThreadResolved resolves or unresolves a PR review thread via GitHub GraphQL.
+ */
+export function SetPullRequestThreadResolved(repoRoot: string, threadID: string, resolved: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2990581792, repoRoot, threadID, resolved);
 }
 
 /**
@@ -931,6 +970,14 @@ export function StashSave(repoRoot: string, message: string, includeUntracked: b
  */
 export function StashSaveOptions(repoRoot: string, message: string, includeUntracked: boolean, keepIndex: boolean, paths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(4165903346, repoRoot, message, includeUntracked, keepIndex, paths);
+}
+
+/**
+ * SubmitPullRequestReview submits a review (APPROVE, REQUEST_CHANGES, or COMMENT) with optional
+ * summary body and batched inline diff comments.
+ */
+export function SubmitPullRequestReview(repoRoot: string, $number: number, opts: $models.SubmitReviewOptions): $CancellablePromise<void> {
+    return $Call.ByID(3661471428, repoRoot, $number, opts);
 }
 
 /**

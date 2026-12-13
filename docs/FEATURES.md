@@ -100,7 +100,12 @@ Open the **Pull Requests** panel in any local repository whose `origin` remote p
 
 - **Authentication:** a project bound to a Git account (Settings → Git & Version Control → Accounts) talks to GitHub only as that account: pull requests, comments and merges are never sent with another token. A project without an account is asked to pick one first, like before a push. Projects set to the system Git setup detect tokens in order: `GITHUB_TOKEN` / `GH_TOKEN` env vars → Scarp-saved token (stored with `0600` permissions) → a `github.com` account → `gh auth token`; a token can also be pasted inside the panel.
 - **Filters:** `Open`, `Mine`, `Review` (review requested), and `Closed`.
-- **Inspect & Review:** view Markdown PR body (sanitized), labels, requested reviewers, live CI check runs with conclusions, submitted reviews, conversation & inline comments, and per-file unified diff patches.
+- **Inspect & Review:** view Markdown PR body (sanitized), labels, requested reviewers, live CI check runs with conclusions, submitted reviews, conversation & line-anchored review threads, and interactive line-numbered per-file diffs.
+- **Line Review Threads & Suggestions:**
+  - **Inline Diff Comments:** click the `+` gutter button on any diff line (or **Shift+Click** a second line in the same hunk for a multi-line range) to start a comment or click **`± Insert suggestion`** to pre-fill a GitHub ```` ```suggestion ```` block from the selected lines. Post immediately as a single comment or queue into a pending review.
+  - **Threaded Replies & Resolve:** reply inline (`⌘↵`) to any review thread from the **Files** or **Conversation** tab, toggle **Resolve conversation / Unresolve** (resolved threads collapse cleanly and can be hidden/shown across the diff), and click `path:line` to jump straight to that line in the editor.
+  - **Submit Review (`Review changes`):** batch queued inline comments with a summary body and submit as **Comment**, **Approve**, or **Request changes** (with self-approval guard on your own PRs).
+  - **Apply Suggestions:** ```` ```suggestion ```` blocks render as suggested-change cards with one-click **Apply suggestion** to write the change atomically into the local working tree (confined inside the repository root, preserving LF/CRLF, reloading open tabs, and refreshing Git status).
 - **Actions:**
   - **Checkout PR** locally (automatically fetches and checks out PR branches, including fork PRs).
   - **Comment** on the PR conversation.
