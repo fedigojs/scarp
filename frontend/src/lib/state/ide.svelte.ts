@@ -6,8 +6,8 @@ import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
-import { confirmDelete, plural } from "./confirm.svelte";
-import { openProjectRootFor, worktreeName } from "../git/worktreeView";
+import { confirmDelete, confirmDeleteWithOption, plural } from "./confirm.svelte";
+import { openProjectRootFor, samePath, worktreeName } from "../git/worktreeView";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
@@ -88,6 +88,7 @@ import type {
   StashEntry,
   TagInfo,
   WorktreeInfo,
+  BringInPreview,
 } from "../../../bindings/scarp/internal/git/models";
 import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
 import type {
@@ -891,6 +892,15 @@ class IDEStore {
   rebaseDialog = $state<RebaseDialogState | null>(null);
   pushDialog = $state<PushPreview | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
+  /** "Bring into This Tree" dialog: what would come from another worktree. */
+  bringIn = $state<{
+    wt: WorktreeInfo;
+    preview: BringInPreview | null;
+    error: string;
+    busy: boolean;
+  } | null>(null);
+  /** "New Worktree" dialog; `from` preselects the branch to start from. */
+  newWorktreeFrom = $state<string | null>(null);
   conflictContext = $state<ConflictContext | null>(null);
   gitConsole = $state<ConsoleEntry[]>([]);
 
@@ -7133,38 +7143,56 @@ class IDEStore {
    * Removes a linked worktree's folder (its branch stays). Uncommitted changes there are lost,
    * so the dialog says how many there are, and git is only forced when the user saw that.
    */
-  async removeWorktree(wt: WorktreeInfo) {
+  async removeWorktree(wt: WorktreeInfo, afterBringIn = false) {
     const project = this.activeProject;
     if (!project || wt.isMain || wt.isCurrent) return;
     const name = this.worktreeLabel(wt);
     const dirty = wt.changes > 0;
-    if (
-      !(await confirmDelete({
-        title: "Remove Worktree",
-        message: `Delete the folder of worktree '${name}' from disk? ${
-          wt.branch
-            ? `Branch '${wt.branch}' and its commits stay.`
-            : "Commits stay in the repository."
-        }`,
-        items: [wt.path],
-        detail: dirty
-          ? `It has ${plural(wt.changes, "uncommitted change")}. They will be lost.`
-          : "Git refuses if new changes appear there before removal.",
-        confirmLabel: dirty ? "Remove with Changes" : "Remove",
-      }))
-    )
-      return;
+    const branchSafe = afterBringIn || wt.newCommits === 0;
+    const answer = await confirmDeleteWithOption({
+      title: "Remove Worktree",
+      message: `Delete worktree '${name}' with all its files from disk?`,
+      items: [wt.path],
+      detail: dirty
+        ? `It has ${plural(wt.changes, "uncommitted change")}. They will be lost.`
+        : "Its commits stay in the repository unless you delete the branch too.",
+      confirmLabel: dirty ? "Remove with Changes" : "Remove",
+      option: wt.branch
+        ? {
+            label: `Also delete branch '${wt.branch}'`,
+            hint:
+              wt.newCommits > 0 && !afterBringIn
+                ? `${plural(wt.newCommits, "commit")} on it ${wt.newCommits === 1 ? "is" : "are"} not in this branch and will be lost.`
+                : "Its work is already in this branch.",
+            checked: branchSafe,
+          }
+        : undefined,
+    });
+    if (!answer.ok) return;
+    // Its project tab goes first: the folder is about to disappear.
+    const openRoot = openProjectRootFor(
+      this.projects.map((p) => p.info.root),
+      wt,
+    );
+    if (openRoot) {
+      await this.closeProject(openRoot);
+      if (this.projects.some((p) => p.info.root === openRoot)) return; // close was cancelled
+      await this.switchProject(project.info.root);
+    }
     this.gitBusyTracker.begin(project.info.root);
     try {
       await this.runBackgroundTask(
         `Removing worktree '${name}'...`,
-        () => GitService.RemoveWorktree(project.info.root, wt.path, dirty),
+        () => GitService.RemoveWorktree(project.info.root, wt.path, dirty, answer.option),
         project.info.name,
       );
       this.pushNotification({
         type: "info",
         title: "Worktree Removed",
-        body: `Removed worktree '${name}'.`,
+        body:
+          answer.option && wt.branch
+            ? `Removed worktree '${name}' and branch '${wt.branch}'.`
+            : `Removed worktree '${name}'.`,
       });
     } catch (err) {
       this.pushNotification({
@@ -7177,6 +7205,110 @@ class IDEStore {
       this.gitBusyTracker.end(project.info.root);
       await this.refreshGitFor(project);
     }
+  }
+
+  /** Opens the "Bring into This Tree" preview for another worktree. Nothing changes yet. */
+  async openBringIn(wt: WorktreeInfo) {
+    const project = this.activeProject;
+    if (!project || wt.isCurrent) return;
+    this.bringIn = { wt, preview: null, error: "", busy: false };
+    try {
+      const preview = await GitService.PreviewBringIn(project.info.root, wt.path);
+      if (this.bringIn?.wt === wt) this.bringIn.preview = preview;
+    } catch (err) {
+      if (this.bringIn?.wt === wt) this.bringIn.error = this.cleanErr(err);
+    }
+  }
+
+  /**
+   * Brings the previewed work into this tree: "merge" keeps the commits (conflicts open the
+   * usual resolve flow), "squash" adds them as one commit. Runs in this tree only.
+   */
+  async runBringIn(mode: "merge" | "squash", message: string) {
+    const project = this.activeProject;
+    const st = this.bringIn;
+    if (!project || !st?.preview) return;
+    const { wt, preview } = st;
+    const name = this.worktreeLabel(wt);
+    st.busy = true;
+    st.error = "";
+    await this.ensureSavedBeforeGit();
+    this.gitBusyTracker.begin(project.info.root);
+    try {
+      const res = await this.runBackgroundTask(
+        `Bringing work from '${name}'...`,
+        () =>
+          mode === "squash"
+            ? GitService.BringInSquash(project.info.root, wt.path, message)
+            : GitService.MergeBranch(project.info.root, preview.source),
+        project.info.name,
+      );
+      this.bringIn = null;
+      await this.refreshGitFor(project);
+      if (res === "conflicts") {
+        this.sidebarTool = "git";
+        this.sidebarVisible = true;
+        this.conflictsDialogOpen = true;
+        this.pushNotification({
+          type: "warning",
+          title: "Merge Conflicts",
+          body: `Bringing '${preview.sourceLabel}' into '${preview.target}' stopped at conflicts. Resolve them, or abort to go back.`,
+          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Merge")],
+        });
+        return;
+      }
+      await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      const fresh = project.gitWorktrees.find((w) => w.path === wt.path) ?? wt;
+      this.pushNotification({
+        type: "success",
+        title: "Work Brought In",
+        body: `${plural(preview.commits?.length ?? 0, "commit")} from '${name}' ${
+          mode === "squash" ? "added as one commit to" : "merged into"
+        } '${preview.target}'. Done with that tree?`,
+        actions: [
+          this.actUndoLastOperation(),
+          { label: "Remove Worktree…", run: () => void this.removeWorktree(fresh, true) },
+        ],
+      });
+    } catch (err) {
+      if (this.bringIn) {
+        this.bringIn.busy = false;
+        this.bringIn.error = this.cleanErr(err);
+      }
+    } finally {
+      this.gitBusyTracker.end(project.info.root);
+    }
+  }
+
+  /** Shows the other tree's branch compared with this one. */
+  async compareWithWorktree(wt: WorktreeInfo) {
+    await this.openBranchCompare(wt.branch || wt.head);
+  }
+
+  /** Creates a worktree (new or existing branch) and opens it as a tab next to this repository. */
+  async createWorktree(path: string, branch: string, newBranch: boolean, startPoint: string) {
+    const project = this.activeProject;
+    if (!project) return false;
+    try {
+      await this.runBackgroundTask(
+        `Creating worktree '${branch}'...`,
+        () => GitService.CreateWorktree(project.info.root, path, branch, newBranch, startPoint),
+        project.info.name,
+      );
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Create Worktree Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+      return false;
+    }
+    await this.refreshGitFor(project);
+    const wt = project.gitWorktrees.find((w) => samePath(w.path, path));
+    if (wt) await this.openWorktree(wt);
+    return true;
   }
 
   /** Forgets worktrees whose folders were deleted outside Scarp. */

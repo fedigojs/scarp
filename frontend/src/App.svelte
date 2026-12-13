@@ -29,6 +29,8 @@
   import GitReflogModal from "./lib/components/GitReflogModal.svelte";
   import GitRemotesModal from "./lib/components/GitRemotesModal.svelte";
   import GitBranchCompareModal from "./lib/components/GitBranchCompareModal.svelte";
+  import BringInDialog from "./lib/components/BringInDialog.svelte";
+  import NewWorktreeDialog from "./lib/components/NewWorktreeDialog.svelte";
   import GitStashPatchModal from "./lib/components/GitStashPatchModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
   import TrustPromptModal from "./lib/components/TrustPromptModal.svelte";
@@ -1268,6 +1270,8 @@
   <GitReflogModal />
   <GitRemotesModal />
   <GitBranchCompareModal />
+  <BringInDialog />
+  <NewWorktreeDialog />
   <GitStashPatchModal />
   {#if ide.activeConflict}
     <MergeView3Way activeConflict={ide.activeConflict} />

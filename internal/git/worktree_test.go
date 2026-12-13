@@ -100,12 +100,12 @@ func TestRemoveWorktreeKeepsChangesUnlessForced(t *testing.T) {
 	other := addWorktree(t, repo, filepath.Base(repo)+"-wip", "wip")
 	writeFile(t, other, "work.txt", "unsaved work\n")
 
-	if err := svc.RemoveWorktree(repo, other, false); err == nil {
+	if err := svc.RemoveWorktree(repo, other, false, false); err == nil {
 		t.Fatal("removing a worktree with new files must fail without force")
 	}
 	assertFile(t, other, "work.txt", "unsaved work\n")
 
-	if err := svc.RemoveWorktree(repo, other, true); err != nil {
+	if err := svc.RemoveWorktree(repo, other, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
@@ -123,18 +123,18 @@ func TestRemoveWorktreeRefusesWhatIsNotALinkedWorktree(t *testing.T) {
 	stranger := t.TempDir()
 	writeFile(t, stranger, "keep.txt", "mine\n")
 
-	if err := svc.RemoveWorktree(repo, stranger, true); err == nil {
+	if err := svc.RemoveWorktree(repo, stranger, true, false); err == nil {
 		t.Fatal("a folder that is not a worktree must be refused")
 	}
 	assertFile(t, stranger, "keep.txt", "mine\n")
-	if err := svc.RemoveWorktree(other, repo, true); err == nil {
+	if err := svc.RemoveWorktree(other, repo, true, false); err == nil {
 		t.Fatal("the main working tree must be refused")
 	}
-	if err := svc.RemoveWorktree(other, other, true); err == nil {
+	if err := svc.RemoveWorktree(other, other, true, false); err == nil {
 		t.Fatal("the worktree the project is opened in must be refused")
 	}
 	gitT(t, repo, "worktree", "lock", "--reason", "agent busy", other)
-	if err := svc.RemoveWorktree(repo, other, true); err == nil || !strings.Contains(err.Error(), "agent busy") {
+	if err := svc.RemoveWorktree(repo, other, true, false); err == nil || !strings.Contains(err.Error(), "agent busy") {
 		t.Fatalf("a locked worktree must be refused with its reason, got %v", err)
 	}
 	if _, err := os.Stat(other); err != nil {
@@ -165,5 +165,29 @@ func TestPruneWorktreesOnlyDropsMissingFolders(t *testing.T) {
 	}
 	if _, err := os.Stat(alive); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRemoveWorktreeWithBranch(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+	commitFile(t, repo, "a.txt", "base\n", "base")
+	keep := addWorktree(t, repo, filepath.Base(repo)+"-keep", "keep")
+	drop := addWorktree(t, repo, filepath.Base(repo)+"-drop", "drop")
+	commitFile(t, drop, "d.txt", "work\n", "unmerged work")
+
+	if err := svc.RemoveWorktree(repo, keep, false, false); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, repo, "rev-parse", "--verify", "refs/heads/keep")
+
+	if err := svc.RemoveWorktree(repo, drop, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(drop); !os.IsNotExist(err) {
+		t.Fatalf("folder should be gone: %v", err)
+	}
+	if _, err := runGitOK(repo, "rev-parse", "--verify", "refs/heads/drop"); err == nil {
+		t.Fatal("branch 'drop' should be deleted when asked")
 	}
 }

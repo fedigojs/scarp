@@ -1,7 +1,7 @@
 import type { WorktreeInfo } from "../../../bindings/scarp/internal/git/models";
 
 export interface WorktreeBadge {
-  kind: "here" | "changes" | "state" | "locked" | "missing";
+  kind: "here" | "new" | "changes" | "state" | "locked" | "missing";
   text: string;
   title: string;
 }
@@ -21,6 +21,13 @@ export function worktreeBadges(wt: WorktreeInfo): WorktreeBadge[] {
     return out;
   }
   if (wt.isCurrent) out.push({ kind: "here", text: "here", title: "This project is opened here" });
+  if (!wt.isCurrent && wt.newCommits > 0) {
+    out.push({
+      kind: "new",
+      text: `↗${wt.newCommits}`,
+      title: `${wt.newCommits} commit${wt.newCommits === 1 ? "" : "s"} not in this tree yet: Bring into This Tree`,
+    });
+  }
   const state = STATE_LABELS[wt.state];
   if (state) out.push({ kind: "state", text: state, title: `A ${state} is in progress` });
   if (wt.changes > 0) {

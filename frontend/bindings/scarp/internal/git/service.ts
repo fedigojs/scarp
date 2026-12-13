@@ -68,6 +68,16 @@ export function ApplyPatchContent(repoRoot: string, patchContent: string, checkO
 }
 
 /**
+ * BringInSquash adds the other tree's work to this branch as ONE new commit. It refuses when
+ * the dry run predicts conflicts (use a merge then: the merge flow handles conflicts) or when
+ * files are already staged here (they would end up in that commit). If git still stops, the
+ * half-done squash is rolled back so the tree is as before.
+ */
+export function BringInSquash(repoRoot: string, path: string, message: string): $CancellablePromise<string> {
+    return $Call.ByID(62137722, repoRoot, path, message);
+}
+
+/**
  * CheckoutAndRebase checks out branch and rebases it onto ontoRef ("Checkout and Rebase onto '<current>'").
  */
 export function CheckoutAndRebase(repoRoot: string, branch: string, ontoRef: string): $CancellablePromise<string> {
@@ -216,6 +226,16 @@ export function CreatePullRequest(repoRoot: string, opts: $models.CreatePullRequ
  */
 export function CreateTag(repoRoot: string, tagName: string, hash: string): $CancellablePromise<void> {
     return $Call.ByID(314938292, repoRoot, tagName, hash);
+}
+
+/**
+ * CreateWorktree makes a new working tree at path. With newBranch it creates branch from
+ * startPoint (default: this tree's HEAD); otherwise it checks out the existing branch there
+ * (git refuses if it is checked out in another tree). The folder must not exist or be empty,
+ * so nothing of the user's is ever overwritten.
+ */
+export function CreateWorktree(repoRoot: string, path: string, branch: string, newBranch: boolean, startPoint: string): $CancellablePromise<void> {
+    return $Call.ByID(3936094081, repoRoot, path, branch, newBranch, startPoint);
 }
 
 /**
@@ -635,6 +655,14 @@ export function OpenExternalURL(rawURL: string): $CancellablePromise<void> {
 }
 
 /**
+ * PreviewBringIn lists what would come from the worktree at path into this tree's branch, and
+ * tries the merge without touching anything (`git merge-tree`) to tell whether it conflicts.
+ */
+export function PreviewBringIn(repoRoot: string, path: string): $CancellablePromise<$models.BringInPreview | null> {
+    return $Call.ByID(2792980367, repoRoot, path);
+}
+
+/**
  * PruneWorktrees removes the records of worktrees whose folders no longer exist and returns
  * their paths. Folders that still exist are never touched by git here.
  */
@@ -702,12 +730,14 @@ export function RemoveStaleIndexLock(repoRoot: string): $CancellablePromise<void
 }
 
 /**
- * RemoveWorktree deletes a linked worktree's folder and its record; its branch stays. Without
- * force git refuses when the worktree has uncommitted changes or new files, so they are never
- * lost unless the user agreed to it. A locked worktree is always refused: unlock it first.
+ * RemoveWorktree deletes a linked worktree's folder and its record. Without force git refuses
+ * when the worktree has uncommitted changes or new files, so they are never lost unless the
+ * user agreed to it. A locked worktree is always refused: unlock it first. With deleteBranch
+ * the tree's branch is deleted too (only after the folder is gone, and never the branch this
+ * project is on); otherwise it stays.
  */
-export function RemoveWorktree(repoRoot: string, path: string, force: boolean): $CancellablePromise<void> {
-    return $Call.ByID(4024667037, repoRoot, path, force);
+export function RemoveWorktree(repoRoot: string, path: string, force: boolean, deleteBranch: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4024667037, repoRoot, path, force, deleteBranch);
 }
 
 /**
@@ -901,6 +931,14 @@ export function StashSave(repoRoot: string, message: string, includeUntracked: b
  */
 export function StashSaveOptions(repoRoot: string, message: string, includeUntracked: boolean, keepIndex: boolean, paths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(4165903346, repoRoot, message, includeUntracked, keepIndex, paths);
+}
+
+/**
+ * SuggestWorktreePath proposes a folder for a new worktree next to the main one:
+ * ~/dev/app + "feat/login" -> ~/dev/app-feat-login (with -2, -3... if taken).
+ */
+export function SuggestWorktreePath(repoRoot: string, branch: string): $CancellablePromise<string> {
+    return $Call.ByID(426642300, repoRoot, branch);
 }
 
 /**

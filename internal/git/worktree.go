@@ -36,6 +36,9 @@ type WorktreeInfo struct {
 	Changes int `json:"changes"`
 	// State is "normal", "merging", "rebasing", "cherry-picking" or "reverting".
 	State string `json:"state"`
+	// NewCommits counts commits of this tree that the tree the project is opened in doesn't
+	// have yet: work that could be brought in.
+	NewCommits int `json:"newCommits"`
 }
 
 // parseWorktreePorcelain reads `git worktree list --porcelain`: blocks of "key value" lines
@@ -147,6 +150,11 @@ func listWorktrees(root string) ([]WorktreeInfo, error) {
 				wt.Changes = countLines(status)
 			}
 			wt.State = detectRepoState(wt.Path)
+			if !wt.IsCurrent && wt.Head != "" {
+				if n, err := runGitOK(root, "rev-list", "--count", "HEAD.."+wt.Head, "--"); err == nil {
+					wt.NewCommits, _ = strconv.Atoi(strings.TrimSpace(n))
+				}
+			}
 		}()
 	}
 	wg.Wait()
@@ -185,10 +193,12 @@ func findLinkedWorktree(root, path string) (WorktreeInfo, error) {
 	return WorktreeInfo{}, fmt.Errorf("%s is not a worktree of this repository", path)
 }
 
-// RemoveWorktree deletes a linked worktree's folder and its record; its branch stays. Without
-// force git refuses when the worktree has uncommitted changes or new files, so they are never
-// lost unless the user agreed to it. A locked worktree is always refused: unlock it first.
-func (s *Service) RemoveWorktree(repoRoot string, path string, force bool) error {
+// RemoveWorktree deletes a linked worktree's folder and its record. Without force git refuses
+// when the worktree has uncommitted changes or new files, so they are never lost unless the
+// user agreed to it. A locked worktree is always refused: unlock it first. With deleteBranch
+// the tree's branch is deleted too (only after the folder is gone, and never the branch this
+// project is on); otherwise it stays.
+func (s *Service) RemoveWorktree(repoRoot string, path string, force bool, deleteBranch bool) error {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return errors.New("not a git repository")
@@ -208,8 +218,15 @@ func (s *Service) RemoveWorktree(repoRoot string, path string, force bool) error
 	if force {
 		args = append(args, "--force")
 	}
-	_, err = runGitOK(root, append(args, "--", wt.Path)...)
-	return err
+	if _, err = runGitOK(root, append(args, "--", wt.Path)...); err != nil {
+		return err
+	}
+	if deleteBranch && wt.Branch != "" && wt.Branch != currentBranchName(root) {
+		if _, err := runGitOK(root, "branch", "-D", wt.Branch); err != nil {
+			return fmt.Errorf("the worktree was removed, but its branch was not: %w", err)
+		}
+	}
+	return nil
 }
 
 // PruneWorktrees removes the records of worktrees whose folders no longer exist and returns

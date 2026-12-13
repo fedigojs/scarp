@@ -611,6 +611,10 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
+  .wt-pill.new {
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+  }
   .wt-pill.changes {
     color: var(--orange);
     background: color-mix(in srgb, var(--orange) 16%, transparent);

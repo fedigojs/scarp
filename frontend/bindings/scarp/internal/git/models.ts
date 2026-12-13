@@ -61,6 +61,74 @@ export interface BranchInfo {
 }
 
 /**
+ * BringCommit is one commit that would come in.
+ */
+export interface BringCommit {
+    "hash": string;
+    "subject": string;
+    "author": string;
+    "relDate": string;
+}
+
+/**
+ * BringFile is one file the other tree's commits change ("M", "A", "D", "R"...).
+ */
+export interface BringFile {
+    "path": string;
+    "status": string;
+}
+
+/**
+ * BringInPreview says what bringing a worktree's work into this tree would do. Nothing is
+ * changed to compute it.
+ */
+export interface BringInPreview {
+    /**
+     * Source is the ref that would be merged: the other tree's branch, or its commit when detached.
+     */
+    "source": string;
+
+    /**
+     * SourceLabel is the branch name or the short commit, for the UI.
+     */
+    "sourceLabel": string;
+    "target": string;
+    "commits": BringCommit[] | null;
+    "files": BringFile[] | null;
+
+    /**
+     * ConflictCheck is "clean", "conflicts" or "unknown" (git too old for a dry run).
+     */
+    "conflictCheck": string;
+    "conflicts": string[] | null;
+
+    /**
+     * The other tree: uncommitted changes there won't come; locked = someone says it is busy.
+     */
+    "sourceChanges": number;
+    "sourceLocked": boolean;
+    "lockReason": string;
+    "sourceState": string;
+
+    /**
+     * This tree.
+     */
+    "targetChanges": number;
+    "targetStaged": number;
+    "targetState": string;
+
+    /**
+     * TargetDetached: this tree is not on a branch, so there is nothing to bring the work into.
+     */
+    "targetDetached": boolean;
+
+    /**
+     * AlreadyIn: merging would change no file here (e.g. the work was squashed in before).
+     */
+    "alreadyIn": boolean;
+}
+
+/**
  * CICheckInfo summarizes CI workflow status for a branch or commit.
  */
 export interface CICheckInfo {
@@ -948,4 +1016,10 @@ export interface WorktreeInfo {
      * State is "normal", "merging", "rebasing", "cherry-picking" or "reverting".
      */
     "state": string;
+
+    /**
+     * NewCommits counts commits of this tree that the tree the project is opened in doesn't
+     * have yet: work that could be brought in.
+     */
+    "newCommits": number;
 }

@@ -401,6 +401,7 @@
           action: () => void ide.setRerere(rerere === "on" ? "off" : "on"),
         },
         { divider: true },
+        { label: "New Worktree...", action: () => (ide.newWorktreeFrom = "") },
         { label: "Manage Remotes...", action: () => void ide.openRemotesModal() },
         { label: "Stash Changes...", action: () => ide.openStashModal([]) },
         { label: "Show Stashes", action: () => ide.showStashes() },
@@ -693,6 +694,10 @@
           onSubmit: (name) => void ide.createBranch(name, true, b.name),
         }),
     });
+    items.push({
+      label: `New Worktree from '${b.name}'...`,
+      action: () => (ide.newWorktreeFrom = b.name),
+    });
     if (!b.isCurrent) {
       items.push({
         label: `Rebase '${currentBranch}' onto '${b.name}'`,
@@ -848,6 +853,22 @@
         action: () => void ide.openWorktree(wt),
       });
     }
+    if (!wt.isCurrent && !wt.bare) {
+      items.push({
+        label:
+          wt.newCommits > 0
+            ? `Bring into This Tree (${wt.newCommits} new)...`
+            : "Bring into This Tree...",
+        disabled: missing,
+        action: () => void ide.openBringIn(wt),
+      });
+      items.push({
+        label: "Compare with This Tree",
+        disabled: missing,
+        action: () => void ide.compareWithWorktree(wt),
+      });
+      items.push({ divider: true });
+    }
     items.push({
       label: "Reveal in Finder",
       disabled: missing,
@@ -893,6 +914,8 @@
       x: e.clientX,
       y: e.clientY,
       items: [
+        { label: "New Worktree...", action: () => (ide.newWorktreeFrom = "") },
+        { divider: true },
         {
           label: "Prune Missing Worktrees...",
           danger: true,
@@ -2387,6 +2410,10 @@
     padding: 0 4px;
     border-radius: 7px;
     white-space: nowrap;
+  }
+  .wt-pill.new {
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
   }
   .wt-pill.changes {
     color: var(--orange);
