@@ -138,11 +138,16 @@ func stoppedResult(root string, output string) (string, error) {
 // cherry-pick, revert) after the conflicts were resolved, keeping the original commit message.
 // Returns "ok", ResultConflicts (the next step conflicts, or conflicts remain), ResultEmpty or
 // ResultAutostashConflicts.
-func (s *Service) ContinueOperation(repoRoot string) (string, error) {
+func (s *Service) ContinueOperation(repoRoot string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	defer func() {
+		if err == nil {
+			opStepDone(root, res)
+		}
+	}()
 	state := detectRepoState(root)
 	if state == "normal" {
 		return "", errors.New("no rebase, merge, cherry-pick or revert is in progress")
@@ -178,11 +183,16 @@ func (s *Service) ContinueOperation(repoRoot string) (string, error) {
 
 // SkipOperation drops the commit currently being applied by a rebase, cherry-pick or revert and
 // goes on with the next one. A merge cannot be skipped, only aborted.
-func (s *Service) SkipOperation(repoRoot string) (string, error) {
+func (s *Service) SkipOperation(repoRoot string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	defer func() {
+		if err == nil {
+			opStepDone(root, res)
+		}
+	}()
 	state := detectRepoState(root)
 	cmd := sequencerCommand(state)
 	if cmd == "" {

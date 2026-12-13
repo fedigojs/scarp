@@ -68,6 +68,15 @@
 
   let changeCount = $derived(changes.filter((c) => !c.conflicted).length);
 
+  // "Create Branch Here" on a detached HEAD.
+  let detachedBranchName = $state<string | null>(null);
+  function createBranchHere() {
+    const name = (detachedBranchName ?? "").trim();
+    if (!name) return;
+    detachedBranchName = null;
+    void ide.createBranch(name, true, "");
+  }
+
   function openMoreMenu(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
@@ -378,6 +387,51 @@
               Abort
             </button>
           </div>
+        </div>
+      {/if}
+
+      {#if status.detached && status.state === "normal"}
+        <div class="state-banner detached-banner">
+          {#if detachedBranchName === null}
+            <span title="Commits made here belong to no branch and are easy to lose">
+              NOT ON A BRANCH (DETACHED HEAD)
+            </span>
+            <div class="sb-acts">
+              <button
+                type="button"
+                class="sb-btn primary"
+                disabled={ide.gitBusy}
+                onclick={() => (detachedBranchName = "")}
+              >
+                Create Branch Here...
+              </button>
+            </div>
+          {:else}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="sb-input"
+              placeholder="New branch name"
+              autofocus
+              bind:value={detachedBranchName}
+              onkeydown={(e) => {
+                if (e.key === "Enter") createBranchHere();
+                else if (e.key === "Escape") detachedBranchName = null;
+              }}
+            />
+            <div class="sb-acts">
+              <button
+                type="button"
+                class="sb-btn primary"
+                disabled={!detachedBranchName.trim()}
+                onclick={createBranchHere}
+              >
+                Create
+              </button>
+              <button type="button" class="sb-btn" onclick={() => (detachedBranchName = null)}>
+                Cancel
+              </button>
+            </div>
+          {/if}
         </div>
       {/if}
 
@@ -1043,6 +1097,25 @@
     letter-spacing: 0.04em;
     color: var(--red);
     flex-shrink: 0;
+  }
+
+  .detached-banner {
+    background: color-mix(in srgb, var(--yellow) 14%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--yellow) 32%, transparent);
+    color: var(--yellow);
+    gap: 6px;
+  }
+
+  .sb-input {
+    flex: 1;
+    min-width: 0;
+    height: 19px;
+    padding: 0 6px;
+    font-size: 11px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+    color: var(--text-primary);
   }
 
   .sb-acts {

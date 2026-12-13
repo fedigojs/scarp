@@ -442,11 +442,13 @@ func isContiguousChain(root string, oldestFirst []string) bool {
 
 // CherryPickCommits cherry-picks multiple commits in chronological (oldest-first) order.
 // Returns "CONFLICT" if any cherry-pick hits merge conflicts so the 3-way merge window opens.
-func (s *Service) CherryPickCommits(repoRoot string, hashes []string) (string, error) {
+func (s *Service) CherryPickCommits(repoRoot string, hashes []string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	done := beginOp(root, "Cherry-Pick")
+	defer func() { done(res, err) }()
 	if err := rejectOptionLikeArgs(hashes...); err != nil {
 		return "", err
 	}
@@ -506,7 +508,7 @@ func (s *Service) DropCommits(repoRoot string, hashes []string) (string, error) 
 	if dropped == 0 {
 		return "", errors.New("selected commits are not on the current branch")
 	}
-	return s.ExecuteInteractiveRebase(root, onto, todo)
+	return s.executeInteractiveRebase(root, "Drop Commits", onto, todo)
 }
 
 // SquashCommits squashes multiple selected commits on the current branch into one commit with newMessage.
@@ -579,7 +581,7 @@ func (s *Service) SquashCommits(repoRoot string, hashes []string, newMessage str
 	finalTodo = append(finalTodo, selectedItems...)
 	finalTodo = append(finalTodo, reordered[insertAt:]...)
 
-	return s.ExecuteInteractiveRebase(root, onto, finalTodo)
+	return s.executeInteractiveRebase(root, "Squash", onto, finalTodo)
 }
 
 // GetReflog returns recent HEAD movements so lost commits after reset/rebase can be recovered.

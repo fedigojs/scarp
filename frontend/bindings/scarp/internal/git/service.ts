@@ -281,6 +281,16 @@ export function ExecuteInteractiveRebase(repoRoot: string, ontoHash: string, ite
 }
 
 /**
+ * ExplainPushRejection turns a failed push of branch to remote/targetBranch into a
+ * PushRejection. For non-fast-forward rejections it fetches the remote branch and tells apart
+ * "someone else pushed" (update first) from "you rewrote pushed commits" (every remote-only
+ * commit was once on your local branch, according to its reflog; force with lease is safe).
+ */
+export function ExplainPushRejection(repoRoot: string, branch: string, remote: string, targetBranch: string, message: string): $CancellablePromise<$models.PushRejection | null> {
+    return $Call.ByID(567631670, repoRoot, branch, remote, targetBranch, message);
+}
+
+/**
  * Fetch fetches all remotes and prunes stale tracking branches.
  */
 export function Fetch(repoRoot: string): $CancellablePromise<string> {
@@ -400,6 +410,14 @@ export function GetGitHubAuthStatus(repoRoot: string): $CancellablePromise<$mode
 }
 
 /**
+ * GetLastOperation returns the last recorded operation in the repository and whether it can
+ * still be undone, or nil when there is none.
+ */
+export function GetLastOperation(repoRoot: string): $CancellablePromise<$models.LastOperation | null> {
+    return $Call.ByID(793655997, repoRoot);
+}
+
+/**
  * GetLog returns commit history with computed SVG graph lanes and rich filters.
  */
 export function GetLog(repoRoot: string, branchFilter: string, searchQuery: string, isRegex: boolean, caseSensitive: boolean, authorFilter: string, sinceFilter: string, pathFilter: string, limit: number): $CancellablePromise<$models.CommitEntry[] | null> {
@@ -483,6 +501,13 @@ export function GetReflog(repoRoot: string, limit: number): $CancellablePromise<
  */
 export function GetRemotes(repoRoot: string): $CancellablePromise<$models.RemoteInfo[] | null> {
     return $Call.ByID(2793792995, repoRoot);
+}
+
+/**
+ * GetRerereState reports whether conflict resolutions are remembered in this repository.
+ */
+export function GetRerereState(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(2264872826, repoRoot);
 }
 
 /**
@@ -607,6 +632,15 @@ export function RemoveRemote(repoRoot: string, name: string): $CancellablePromis
 }
 
 /**
+ * RemoveStaleIndexLock deletes .git/index.lock left behind by a git process that crashed or was
+ * killed ("Unable to create '.../index.lock': File exists"). It refuses when there is no lock
+ * or the lock is fresh (a git command may still be running).
+ */
+export function RemoveStaleIndexLock(repoRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(1842806172, repoRoot);
+}
+
+/**
  * RenameBranch renames an existing local branch.
  */
 export function RenameBranch(repoRoot: string, oldName: string, newName: string): $CancellablePromise<void> {
@@ -687,6 +721,15 @@ export function SetRemoteURL(repoRoot: string, name: string, rawURL: string): $C
 }
 
 /**
+ * SetRerereState turns remembered resolutions on or off for this repository (its own
+ * .git/config), or records that the user declined the offer. With "on", a reused resolution is
+ * also staged (rerere.autoUpdate), so the file no longer shows up as conflicted.
+ */
+export function SetRerereState(repoRoot: string, state: string): $CancellablePromise<void> {
+    return $Call.ByID(2749721782, repoRoot, state);
+}
+
+/**
  * SkipOperation drops the commit currently being applied by a rebase, cherry-pick or revert and
  * goes on with the next one. A merge cannot be skipped, only aborted.
  */
@@ -720,6 +763,17 @@ export function StageFiles(repoRoot: string, paths: string[] | null): $Cancellab
  */
 export function StageHunk(repoRoot: string, patch: string): $CancellablePromise<void> {
     return $Call.ByID(914426006, repoRoot, patch);
+}
+
+/**
+ * StashAndCheckout switches to branch when uncommitted changes (tracked or new files) would be
+ * overwritten by a plain checkout: the changes are stashed first (new files included) and the
+ * stash entry is named after both branches. If the checkout still fails, the changes are put
+ * back, so nothing is left hidden in the stash. Returns the stash message, or "" when there
+ * was nothing to stash.
+ */
+export function StashAndCheckout(repoRoot: string, branch: string): $CancellablePromise<string> {
+    return $Call.ByID(240734422, repoRoot, branch);
 }
 
 /**
@@ -770,6 +824,24 @@ export function StashSaveOptions(repoRoot: string, message: string, includeUntra
  */
 export function UndoLastCommit(repoRoot: string): $CancellablePromise<void> {
     return $Call.ByID(816860423, repoRoot);
+}
+
+/**
+ * UndoLastOperation moves the branch back to where it was before the last recorded operation.
+ * It uses `git reset --keep`, so uncommitted changes are kept (git refuses if they touch the
+ * same files). The undo itself becomes the last operation, so it can be undone again.
+ */
+export function UndoLastOperation(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(777681535, repoRoot);
+}
+
+/**
+ * UnreachableAfterLeavingHead counts commits that only a detached HEAD points to (not on any
+ * branch, tag or remote branch). Leaving HEAD makes them hard to find (only the reflog has
+ * them), so the UI asks first. Zero when HEAD is on a branch.
+ */
+export function UnreachableAfterLeavingHead(repoRoot: string): $CancellablePromise<number> {
+    return $Call.ByID(2670459902, repoRoot);
 }
 
 /**

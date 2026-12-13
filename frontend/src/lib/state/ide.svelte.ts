@@ -1263,6 +1263,20 @@ class IDEStore {
     actions?: NotificationAction[];
   }): number {
     const type: NotificationType = opts.type ?? "info";
+    // A leftover .git/index.lock blocks every Git command: offer to remove it right there.
+    if (
+      type === "error" &&
+      /index\.lock/.test(`${opts.title} ${opts.body ?? ""}`) &&
+      /File exists/.test(opts.body ?? "")
+    ) {
+      opts = {
+        ...opts,
+        actions: [
+          { label: "Remove Lock File...", run: () => void this.removeStaleIndexLock() },
+          ...(opts.actions ?? []),
+        ],
+      };
+    }
     const sticky = opts.sticky ?? type === "error";
     const timeoutMs = opts.timeoutMs ?? (type === "warning" ? 10000 : 7500);
     const id = this.nextNotificationId++;
@@ -1440,6 +1454,10 @@ class IDEStore {
         this.openConflictsDialog();
       },
     };
+  }
+
+  private actUndoLastOperation(): NotificationAction {
+    return { label: "Undo", run: () => void this.undoLastOperation() };
   }
 
   private actAbortOperation(label = "Abort"): NotificationAction {
@@ -3792,7 +3810,11 @@ class IDEStore {
         return;
       }
       const status = await GitService.GetStatus(project.info.root);
+      const hadConflicts = (project.gitStatus?.changes ?? []).some((c) => c.conflicted);
       project.gitStatus = status;
+      if (!hadConflicts && (status?.changes ?? []).some((c) => c.conflicted)) {
+        void this.noteConflictStop(project);
+      }
       if (status?.isRepo) {
         const [branches, tags, stashes, authors, cctx, consoleEntries] = await Promise.all([
           GitService.GetBranches(project.info.root),
@@ -4278,7 +4300,7 @@ class IDEStore {
           type: "success",
           title: "Merge Successful",
           body: `Merged '${targetBranch}' into '${cur}'.`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {
@@ -4366,7 +4388,7 @@ class IDEStore {
         type: "success",
         title: "Merge Completed",
         body: "All conflicts resolved and merge commit created.",
-        actions: [this.actOpenGitLog(), this.actOpenPush()],
+        actions: [this.actUndoLastOperation(), this.actOpenGitLog(), this.actOpenPush()],
       });
     } catch (err) {
       this.pushNotification({
@@ -4412,7 +4434,7 @@ class IDEStore {
           type: "success",
           title: "Cherry-Pick Successful",
           body: `Applied commit ${short} to '${project.gitStatus?.branch || "HEAD"}'.`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {
@@ -4455,7 +4477,7 @@ class IDEStore {
           type: "success",
           title: "Commit Reverted",
           body: `Created revert commit for ${short}.`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {
@@ -4505,7 +4527,7 @@ class IDEStore {
         type: "success",
         title: "Reset Successful",
         body: `Reset '${project.gitStatus?.branch || "HEAD"}' (${mode}) to ${short}.`,
-        actions: [this.actOpenGitLog()],
+        actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
       });
     } catch (err) {
       this.pushNotification({
@@ -4583,7 +4605,7 @@ class IDEStore {
           type: "success",
           title: "Rebase Successful",
           body: `Interactive rebase completed (${items.length} commit(s) processed).`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {
@@ -4714,7 +4736,7 @@ class IDEStore {
       type: "success",
       title: `${op} Completed`,
       body: `Finished the ${op.toLowerCase()} on '${project.gitStatus?.branch || "HEAD"}'.`,
-      actions: [this.actOpenGitLog()],
+      actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
     });
   }
 
@@ -5028,6 +5050,7 @@ class IDEStore {
   async checkoutBranch(name: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.confirmLeaveDetached(project))) return;
     await this.ensureSavedBeforeGit();
     this.gitBusy = true;
     try {
@@ -5049,10 +5072,23 @@ class IDEStore {
         actions: [this.actOpenGitLog()],
       });
     } catch (err) {
+      const msg = this.cleanErr(err);
+      if (!project.remoteHost && /would be overwritten by checkout/.test(msg)) {
+        this.pushNotification({
+          type: "warning",
+          title: "Your Changes Block the Switch",
+          body: `Some uncommitted changes touch files that are different on '${name}'. Scarp can put your changes aside (stash them), switch to '${name}', and you can bring them back later.`,
+          actions: [
+            { label: "Stash & Switch", run: () => void this.stashAndCheckout(name) },
+            this.actOpenGitConsole(),
+          ],
+        });
+        return;
+      }
       this.pushNotification({
         type: "error",
         title: `Checkout '${name}' Failed`,
-        body: this.cleanErr(err),
+        body: msg,
         actions: [this.actOpenGitConsole()],
       });
     } finally {
@@ -5127,6 +5163,7 @@ class IDEStore {
   async checkoutRevision(hash: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.confirmLeaveDetached(project))) return;
     const short = hash.slice(0, 7);
     this.gitBusy = true;
     try {
@@ -5152,6 +5189,235 @@ class IDEStore {
       });
     } finally {
       this.gitBusy = false;
+    }
+  }
+
+  /** Stashes uncommitted changes (new files included), then switches to the branch. */
+  async stashAndCheckout(name: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    await this.ensureSavedBeforeGit();
+    this.gitBusy = true;
+    try {
+      const stashMsg = await this.runBackgroundTask(
+        `Stashing changes and switching to '${name}'...`,
+        () => GitService.StashAndCheckout(project.info.root, name),
+        project.info.name,
+      );
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: `Switched to '${name}'`,
+        body: stashMsg
+          ? `Your uncommitted changes were put aside in Stashes as "${stashMsg}". Restore them from there when you need them.`
+          : `Switched to '${name}'.`,
+        actions: [this.actShowStashes()],
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Checkout '${name}' Failed`,
+        body: this.cleanErr(err),
+        actions: [this.actShowStashes(), this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  /**
+   * Before leaving a detached HEAD: commits made there are on no branch and only Reflog
+   * finds them afterwards, so ask first.
+   */
+  private async confirmLeaveDetached(project: ProjectSession): Promise<boolean> {
+    if (project.remoteHost || !project.gitStatus?.detached || project.gitStatus.state !== "normal")
+      return true;
+    let n: number;
+    try {
+      n = await GitService.UnreachableAfterLeavingHead(project.info.root);
+    } catch {
+      return true;
+    }
+    if (n === 0) return true;
+    return confirmDelete({
+      title: "Leave Commits Behind?",
+      message: `${plural(n, "commit")} made here ${n === 1 ? "is" : "are"} not on any branch. After switching away, only Reflog can find ${n === 1 ? "it" : "them"}.`,
+      detail: "Cancel and use Create Branch Here in the Commit panel to keep them on a branch.",
+      confirmLabel: "Switch Anyway",
+    });
+  }
+
+  /** Removes a stale .git/index.lock left by a crashed or killed Git command. */
+  async removeStaleIndexLock() {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) return;
+    if (
+      !(await confirmDelete({
+        title: "Remove Git Lock File",
+        message:
+          "Git refuses to work because a lock file (.git/index.lock) is left over, usually from a Git command that crashed or was stopped. Remove it?",
+        detail:
+          "Only do this when no other Git program (terminal, another editor) is working in this project right now.",
+        confirmLabel: "Remove Lock File",
+      }))
+    )
+      return;
+    try {
+      await GitService.RemoveStaleIndexLock(project.info.root);
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "success",
+        title: "Lock File Removed",
+        body: "Git can work in this project again. Retry what you were doing.",
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Lock File Not Removed",
+        body: this.cleanErr(err),
+      });
+    }
+  }
+
+  /** Moves the branch back to where it was before the last rebase, merge, pull, reset, drop, squash... */
+  async undoLastOperation() {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) return;
+    let op: Awaited<ReturnType<typeof GitService.GetLastOperation>>;
+    try {
+      op = await GitService.GetLastOperation(project.info.root);
+    } catch (err) {
+      this.pushNotification({ type: "error", title: "Undo Failed", body: this.cleanErr(err) });
+      return;
+    }
+    if (!op) {
+      this.pushNotification({
+        type: "info",
+        title: "Nothing to Undo",
+        body: "No rebase, merge, pull, reset or history edit was done in this session. Reflog can still find older states.",
+        actions: [{ label: "Open Reflog", run: () => void this.openReflogModal() }],
+      });
+      return;
+    }
+    if (!op.canUndo) {
+      this.pushNotification({
+        type: "warning",
+        title: `Can't Undo ${op.name}`,
+        body: op.reason,
+        actions: [{ label: "Open Reflog", run: () => void this.openReflogModal() }],
+      });
+      return;
+    }
+    if (
+      !(await confirmDelete({
+        title: `Undo ${op.name}`,
+        message: `Move '${op.branch}' back to where it was before the ${op.name.toLowerCase()} (${op.before.slice(0, 7)})?`,
+        detail: "Uncommitted changes are kept. You can undo this again.",
+        confirmLabel: "Undo",
+      }))
+    )
+      return;
+    this.gitBusy = true;
+    try {
+      const msg = await this.runBackgroundTask(
+        `Undoing ${op.name.toLowerCase()}...`,
+        () => GitService.UndoLastOperation(project.info.root),
+        project.info.name,
+      );
+      await this.refreshGitFor(project);
+      await this.refreshTree();
+      await this.reloadAllTabsFor(project);
+      this.pushNotification({
+        type: "success",
+        title: `${op.name} Undone`,
+        body: msg,
+        actions: [
+          { label: "Redo", run: () => void this.undoLastOperation() },
+          this.actOpenGitLog(),
+        ],
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Undo Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  /** Conflict stops seen per repository in this session, for the "remember resolutions" offer. */
+  private conflictStops = new Map<string, number>();
+  private rerereOffered = new Set<string>();
+
+  /**
+   * Called when a repository newly has conflicts. From the second time on (conflicts keep
+   * coming back, typical when rebasing often), offer once to let Git remember resolutions.
+   */
+  private async noteConflictStop(project: ProjectSession) {
+    const root = project.info.root;
+    const n = (this.conflictStops.get(root) ?? 0) + 1;
+    this.conflictStops.set(root, n);
+    if (n < 2 || this.rerereOffered.has(root) || project.remoteHost) return;
+    this.rerereOffered.add(root);
+    let state: string;
+    try {
+      state = await GitService.GetRerereState(root);
+    } catch {
+      return;
+    }
+    if (state !== "off") return;
+    this.pushNotification({
+      type: "info",
+      title: "Conflicts Again?",
+      body: "Scarp can remember how you resolve conflicts in this project and apply the same fix automatically when the same conflict comes back (handy when you rebase often).",
+      sticky: true,
+      actions: [
+        { label: "Remember Resolutions", run: () => void this.setRerere("on") },
+        { label: "No, Thanks", run: () => void this.setRerere("declined") },
+      ],
+    });
+  }
+
+  /** Turns remembered conflict resolutions on or off for the active project ("declined" = don't offer again). */
+  async setRerere(state: "on" | "off" | "declined") {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) return;
+    try {
+      await GitService.SetRerereState(project.info.root, state);
+      if (state !== "declined") {
+        this.pushNotification({
+          type: "success",
+          title:
+            state === "on"
+              ? "Conflict Resolutions Remembered"
+              : "Conflict Resolutions Not Remembered",
+          body:
+            state === "on"
+              ? "When the same conflict comes back, Git applies your earlier fix. Review it before continuing."
+              : "Git no longer reuses earlier conflict fixes in this project.",
+        });
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Setting Not Saved",
+        body: this.cleanErr(err),
+      });
+    }
+  }
+
+  async getRerereState(): Promise<string> {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) return "off";
+    try {
+      return await GitService.GetRerereState(project.info.root);
+    } catch {
+      return "off";
     }
   }
 
@@ -5223,7 +5489,7 @@ class IDEStore {
           type: "success",
           title: "Commit Dropped",
           body: `Removed commit ${short} from branch history.`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {
@@ -5368,6 +5634,7 @@ class IDEStore {
   async checkoutTag(tagName: string) {
     const project = this.activeProject;
     if (!project) return;
+    if (!(await this.confirmLeaveDetached(project))) return;
     await this.ensureSavedBeforeGit();
     this.gitBusy = true;
     try {
@@ -5604,6 +5871,7 @@ class IDEStore {
           type: "success",
           title: "Cherry-Pick Successful",
           body: res || `Cherry-picked ${hashes.length} commit(s).`,
+          actions: [this.actUndoLastOperation()],
         });
       }
     } catch (err) {
@@ -5659,6 +5927,7 @@ class IDEStore {
           type: "success",
           title: "Commits Dropped",
           body: `Removed ${hashes.length} commit(s) from current branch.`,
+          actions: [this.actUndoLastOperation()],
         });
       }
     } catch (err) {
@@ -5704,6 +5973,7 @@ class IDEStore {
           type: "success",
           title: "Commits Squashed",
           body: `Combined ${hashes.length} commits into one.`,
+          actions: [this.actUndoLastOperation()],
         });
       }
     } catch (err) {
@@ -6305,18 +6575,139 @@ class IDEStore {
         });
       }
     } catch (err) {
-      this.pushNotification({
-        type: "error",
-        title: "Push Rejected",
-        body: this.cleanErr(err),
-        actions: [
-          { label: "Retry...", run: () => void this.openPushDialog(branch) },
-          this.actOpenGitConsole(),
-        ],
-      });
+      await this.explainPushRejection(project, branch, remote, dest, pushTags, this.cleanErr(err));
     } finally {
       this.gitBusy = false;
     }
+  }
+
+  /** Tells why a push was rejected and offers the action that fits (update first, or force with lease). */
+  private async explainPushRejection(
+    project: ProjectSession,
+    branch: string,
+    remote: string,
+    dest: string,
+    pushTags: string,
+    message: string,
+  ) {
+    const target = `${remote}/${dest}`;
+    const retry: NotificationAction = {
+      label: "Push...",
+      run: () => void this.openPushDialog(branch),
+    };
+    let r: Awaited<ReturnType<typeof GitService.ExplainPushRejection>> = null;
+    try {
+      r = await GitService.ExplainPushRejection(project.info.root, branch, remote, dest, message);
+    } catch {
+      r = null;
+    }
+    await this.refreshGitFor(project);
+    const isCurrent = project.gitStatus?.branch === branch;
+    switch (r?.kind) {
+      case "behind":
+        this.pushNotification({
+          type: "warning",
+          title: "Push Rejected: Remote Has New Commits",
+          body:
+            (r.incoming > 0
+              ? `${target} has ${plural(r.incoming, "commit")} you don't have yet (someone else pushed). `
+              : `${target} has commits you don't have yet. `) +
+            (isCurrent
+              ? "Update your branch with them, then push again."
+              : `Check out '${branch}', update it, then push again.`),
+          actions: isCurrent
+            ? [
+                {
+                  label: "Update & Push",
+                  run: () => void this.updateThenPush(branch, remote, dest, pushTags),
+                },
+                this.actOpenGitLog(),
+              ]
+            : [this.actOpenGitLog(), retry],
+        });
+        return;
+      case "rewritten":
+        this.pushNotification({
+          type: "warning",
+          title: "Push Rejected: Branch Was Rewritten",
+          body: `You changed commits that were already pushed (rebase, amend or squash). ${target} still has the old ${r.incoming === 1 ? "version" : "versions"} of your own work. A force push (with lease) replaces ${r.incoming === 1 ? "it" : "them"} with yours.`,
+          actions: [
+            {
+              label: "Force Push...",
+              run: () => void this.forcePushWithLease(branch, remote, dest, pushTags, r!.shared),
+            },
+            this.actOpenGitLog(),
+          ],
+        });
+        return;
+      case "stale-lease":
+        this.pushNotification({
+          type: "warning",
+          title: "Force Push Refused",
+          body: `Someone pushed to ${target} after your last fetch, so forcing would delete their work. Fetch, look at their commits, then update your branch.`,
+          actions: [{ label: "Fetch", run: () => void this.fetchRepo() }, this.actOpenGitLog()],
+        });
+        return;
+      case "protected":
+        this.pushNotification({
+          type: "error",
+          title: "Branch Is Protected",
+          body: `The server does not allow pushing to '${dest}' directly. Push your work to a new branch and open a pull request.\n\n${r.message}`,
+          actions: [retry, this.actOpenGitConsole()],
+        });
+        return;
+      case "too-large":
+        this.pushNotification({
+          type: "error",
+          title: "File Too Large for the Server",
+          body: `The server refused a file over its size limit. Remove the file from your unpushed commits (or track it with Git LFS) and push again.\n\n${r.message}`,
+          actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+        });
+        return;
+      case "hook-declined":
+        this.pushNotification({
+          type: "error",
+          title: "Push Declined by the Server",
+          body: `A check on the server refused this push. Its message:\n\n${r.message}`,
+          actions: [retry, this.actOpenGitConsole()],
+        });
+        return;
+    }
+    this.pushNotification({
+      type: "error",
+      title: "Push Rejected",
+      body: message,
+      actions: [retry, this.actOpenGitConsole()],
+    });
+  }
+
+  /** "Update & Push": brings the remote commits in with the chosen strategy, then pushes again. */
+  private async updateThenPush(branch: string, remote: string, dest: string, pushTags: string) {
+    const res = await this.updateBranch("");
+    if (res === undefined || res === "conflicts" || res === "autostash-conflicts") return;
+    await this.executePush(branch, remote, dest, false, pushTags);
+  }
+
+  /** Force push with lease after an explicit confirmation. Plain --force is never used. */
+  private async forcePushWithLease(
+    branch: string,
+    remote: string,
+    dest: string,
+    pushTags: string,
+    shared: boolean,
+  ) {
+    if (
+      !(await confirmDelete({
+        title: "Force Push",
+        message: `Replace ${remote}/${dest} with your local '${branch}'? The old versions of your commits on the remote are replaced.`,
+        detail: shared
+          ? `'${dest}' is a shared branch: everyone who already pulled it will have to reset their copy. Scarp still refuses if someone pushed in the meantime.`
+          : "Scarp refuses the push if someone else pushed to it in the meantime.",
+        confirmLabel: "Force Push",
+      }))
+    )
+      return;
+    await this.executePush(branch, remote, dest, true, pushTags);
   }
 
   async openRangeFileDiff(baseRef: string, headRef: string, relPath: string) {
@@ -6512,7 +6903,11 @@ class IDEStore {
     }
   }
 
-  async updateBranch(branchName = "", strategyOverride?: "merge" | "rebase") {
+  /** Updates a branch; resolves to the backend result ("conflicts", ...), or undefined when it failed. */
+  async updateBranch(
+    branchName = "",
+    strategyOverride?: "merge" | "rebase",
+  ): Promise<string | undefined> {
     const project = this.activeProject;
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
@@ -6561,9 +6956,10 @@ class IDEStore {
           type: "success",
           title: branchName ? "Branch Updated" : "Project Updated",
           body: res || `Updated '${label}' (${strategy}).`,
-          actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog(), this.actOpenGitConsole()],
         });
       }
+      return res;
     } catch (err) {
       this.pushNotification({
         type: "error",
@@ -6624,7 +7020,7 @@ class IDEStore {
           body: remoteBranch
             ? `Rebased '${cur}' onto '${remoteBranch}'.`
             : `Updated '${cur}' via rebase.`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {
@@ -6678,7 +7074,7 @@ class IDEStore {
           type: "success",
           title: "Rebase Successful",
           body: `Successfully rebased '${cur}' onto '${target}'.`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {
@@ -6732,7 +7128,7 @@ class IDEStore {
           type: "success",
           title: "Checkout & Rebase Successful",
           body: `Switched to '${branch}' and rebased onto '${onto}'.`,
-          actions: [this.actOpenGitLog()],
+          actions: [this.actUndoLastOperation(), this.actOpenGitLog()],
         });
       }
     } catch (err) {

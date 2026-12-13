@@ -80,12 +80,14 @@ func (s *Service) CheckoutRevision(repoRoot string, hash string) error {
 }
 
 // UndoLastCommit performs a soft reset to HEAD~1 (keeps changes staged) for "Undo Commit...".
-func (s *Service) UndoLastCommit(repoRoot string) error {
+func (s *Service) UndoLastCommit(repoRoot string) (err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return errors.New("not a git repository")
 	}
-	_, err := runGitOK(root, "reset", "--soft", "HEAD~1")
+	done := beginOp(root, "Undo Commit")
+	defer func() { done("", err) }()
+	_, err = runGitOK(root, "reset", "--soft", "HEAD~1")
 	return err
 }
 
@@ -109,7 +111,7 @@ func (s *Service) DropCommit(repoRoot string, hash string) (string, error) {
 			todo[i].Action = "drop"
 		}
 	}
-	return s.ExecuteInteractiveRebase(root, parent, todo)
+	return s.executeInteractiveRebase(root, "Drop Commit", parent, todo)
 }
 
 // RewordCommit updates the commit message of HEAD (via amend) or an ancestor commit (via interactive rebase).
@@ -148,7 +150,7 @@ func (s *Service) RewordCommit(repoRoot string, hash string, newMessage string) 
 			todo[i].NewMessage = msg
 		}
 	}
-	return s.ExecuteInteractiveRebase(root, onto, todo)
+	return s.executeInteractiveRebase(root, "Edit Commit Message", onto, todo)
 }
 
 // GetPushPreview returns the target remote/upstream and exact outgoing commits for a branch.
@@ -358,7 +360,7 @@ func (s *Service) PushBranch(repoRoot string, branch string, remote string, targ
 	}
 	args := []string{"push", "-u"}
 	if forceWithLease {
-		args = append(args, "--force-with-lease")
+		args = append(args, pushForceArgs()...)
 	}
 	switch pushTags {
 	case "all":
@@ -408,24 +410,36 @@ func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, 
 
 	// Case 1: Updating the currently checked-out branch -> git pull (--rebase or --merge)
 	if target == currentBranch || currentBranch == "HEAD" {
-		autostashFailed := autostashGuard(root)
-		out, errOut, err := runGit(root, "", PullArgs(strategy, autoStash)...)
-		combined := strings.TrimSpace(out + "\n" + errOut)
-		if err != nil {
-			if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" || detectRepoState(root) == "merging" {
-				return ResultConflicts, nil
-			}
-			return "", errors.New(combined)
-		}
-		if autostashFailed(combined) {
-			return ResultAutostashConflicts, nil
-		}
-		if combined == "" {
-			combined = fmt.Sprintf("Branch '%s' is up to date", target)
-		}
-		return combined, nil
+		done := beginOp(root, "Update")
+		res, err := s.pullCurrent(root, target, strategy, autoStash)
+		done(res, err)
+		return res, err
 	}
+	return s.updateOtherBranch(root, target)
+}
 
+// pullCurrent updates the checked-out branch with git pull.
+func (s *Service) pullCurrent(root, target, strategy string, autoStash bool) (string, error) {
+	autostashFailed := autostashGuard(root)
+	out, errOut, err := runGit(root, "", PullArgs(strategy, autoStash)...)
+	combined := strings.TrimSpace(out + "\n" + errOut)
+	if err != nil {
+		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" || detectRepoState(root) == "merging" {
+			return ResultConflicts, nil
+		}
+		return "", errors.New(combined)
+	}
+	if autostashFailed(combined) {
+		return ResultAutostashConflicts, nil
+	}
+	if combined == "" {
+		combined = fmt.Sprintf("Branch '%s' is up to date", target)
+	}
+	return combined, nil
+}
+
+// updateOtherBranch fast-forwards a local branch that is not checked out from its upstream.
+func (s *Service) updateOtherBranch(root, target string) (string, error) {
 	// Case 2: Updating a NON-current local branch without checking it out (fast-forward fetch)!
 	remote := "origin"
 	remoteBranch := target

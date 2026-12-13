@@ -356,6 +356,25 @@ export interface GutterHunk {
 }
 
 /**
+ * LastOperation is the most recent history-changing operation Scarp ran in a repository
+ * (rebase, merge, pull, reset, cherry-pick, revert, drop, squash, ...): where the branch was
+ * before it and where the operation left it. "Undo Last Operation" moves the branch back.
+ */
+export interface LastOperation {
+    "name": string;
+    "branch": string;
+    "before": string;
+    "after": string;
+    "time": number;
+    "canUndo": boolean;
+
+    /**
+     * Reason explains why it can't be undone any more (e.g. new commits since).
+     */
+    "reason": string;
+}
+
+/**
  * PullRequestCheck is a CI check run or commit status on the PR head.
  */
 export interface PullRequestCheck {
@@ -492,6 +511,36 @@ export interface PushPreview {
     "baseRef": string;
     "commits": CommitEntry[] | null;
     "files": CommitFileChange[] | null;
+}
+
+/**
+ * PushRejection explains why a push failed and what can be done about it.
+ */
+export interface PushRejection {
+    "kind": string;
+    "branch": string;
+    "remote": string;
+    "targetBranch": string;
+
+    /**
+     * Incoming: commits on the remote branch that the local branch does not have.
+     */
+    "incoming": number;
+
+    /**
+     * Outgoing: local commits the remote branch does not have.
+     */
+    "outgoing": number;
+
+    /**
+     * Shared: the target is a branch others usually build on (main, master, develop, ...).
+     */
+    "shared": boolean;
+
+    /**
+     * Message: git's (or the server's) own explanation.
+     */
+    "message": string;
 }
 
 /**

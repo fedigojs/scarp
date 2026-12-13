@@ -365,13 +365,20 @@
   let ctxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
   /** Rarely used repository tools, kept out of the toolbar. */
-  function openMoreMenu(e: MouseEvent) {
+  async function openMoreMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const rerere = await ide.getRerereState();
     ctxMenu = {
       x: r.right + 4,
       y: r.top,
       items: [
+        { label: "Undo Last Operation...", action: () => void ide.undoLastOperation() },
         { label: "Reflog (Recover Lost Commits)...", action: () => void ide.openReflogModal() },
+        {
+          label: `${rerere === "on" ? "✓ " : ""}Remember Conflict Resolutions`,
+          action: () => void ide.setRerere(rerere === "on" ? "off" : "on"),
+        },
+        { divider: true },
         { label: "Manage Remotes...", action: () => void ide.openRemotesModal() },
         { label: "Stash Changes...", action: () => ide.openStashModal([]) },
         { label: "Show Stashes", action: () => ide.showStashes() },

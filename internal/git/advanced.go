@@ -289,17 +289,25 @@ func (s *Service) AbortCherryPick(repoRoot string) error {
 		return errors.New("not a git repository")
 	}
 	_, err := runGitOK(root, "cherry-pick", "--abort")
+	if err == nil {
+		opAborted(root)
+	}
 	return err
 }
 
 // AbortOperation cleanly aborts whatever Git conflict operation is currently in progress
 // (rebase, merge, cherry-pick, or revert) — even if the user already partially resolved/staged some files —
 // restoring the branch, HEAD, and all working tree files back to their state before the operation started.
-func (s *Service) AbortOperation(repoRoot string) (string, error) {
+func (s *Service) AbortOperation(repoRoot string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	defer func() {
+		if err == nil {
+			opAborted(root)
+		}
+	}()
 	state := detectRepoState(root)
 	switch state {
 	case "rebasing":
@@ -331,11 +339,13 @@ func (s *Service) AbortOperation(repoRoot string) (string, error) {
 
 // MergeBranch merges targetBranch into the currently checked-out branch.
 // Returns a status string ("merged" or "conflicts") so UI can open 3-way merge when needed.
-func (s *Service) MergeBranch(repoRoot string, targetBranch string) (string, error) {
+func (s *Service) MergeBranch(repoRoot string, targetBranch string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	done := beginOp(root, "Merge")
+	defer func() { done(res, err) }()
 	out, errOut, err := runGit(root, "", "merge", targetBranch)
 	if err != nil {
 		combined := out + "\n" + errOut
@@ -354,15 +364,20 @@ func (s *Service) AbortMerge(repoRoot string) error {
 		return errors.New("not a git repository")
 	}
 	_, err := runGitOK(root, "merge", "--abort")
+	if err == nil {
+		opAborted(root)
+	}
 	return err
 }
 
 // CherryPick applies a single commit onto the current branch.
-func (s *Service) CherryPick(repoRoot string, hash string) (string, error) {
+func (s *Service) CherryPick(repoRoot string, hash string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	done := beginOp(root, "Cherry-Pick")
+	defer func() { done(res, err) }()
 	out, errOut, err := runGit(root, "", "cherry-pick", hash)
 	if err != nil {
 		combined := out + "\n" + errOut
@@ -375,11 +390,13 @@ func (s *Service) CherryPick(repoRoot string, hash string) (string, error) {
 }
 
 // RevertCommit creates a new commit reverting the specified commit.
-func (s *Service) RevertCommit(repoRoot string, hash string) (string, error) {
+func (s *Service) RevertCommit(repoRoot string, hash string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	done := beginOp(root, "Revert")
+	defer func() { done(res, err) }()
 	out, errOut, err := runGit(root, "", "revert", "--no-edit", hash)
 	if err != nil {
 		combined := out + "\n" + errOut
@@ -392,11 +409,13 @@ func (s *Service) RevertCommit(repoRoot string, hash string) (string, error) {
 }
 
 // ResetBranch resets current HEAD to targetHash using mode: "soft", "mixed", or "hard".
-func (s *Service) ResetBranch(repoRoot string, targetHash string, mode string) error {
+func (s *Service) ResetBranch(repoRoot string, targetHash string, mode string) (err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	done := beginOp(root, "Reset")
+	defer func() { done("", err) }()
 	flag := "--mixed"
 	switch mode {
 	case "soft":
@@ -408,7 +427,7 @@ func (s *Service) ResetBranch(repoRoot string, targetHash string, mode string) e
 	default:
 		return fmt.Errorf("invalid reset mode: %s", mode)
 	}
-	_, err := runGitOK(root, "reset", flag, targetHash)
+	_, err = runGitOK(root, "reset", flag, targetHash)
 	return err
 }
 
@@ -714,6 +733,12 @@ func (s *Service) GetRebaseTodo(repoRoot string, ontoHash string) ([]RebaseTodoI
 // ExecuteInteractiveRebase performs a non-interactive `git rebase -i --autostash` using the caller's exact todo list.
 // Supports pick, reword, squash (single or multi-commit chains), fixup, drop, and commit reordering!
 func (s *Service) ExecuteInteractiveRebase(repoRoot string, ontoHash string, items []RebaseTodoItem) (string, error) {
+	return s.executeInteractiveRebase(repoRoot, "Interactive Rebase", ontoHash, items)
+}
+
+// executeInteractiveRebase is ExecuteInteractiveRebase recorded under opName for Undo Last
+// Operation (Drop Commit, Squash, ...).
+func (s *Service) executeInteractiveRebase(repoRoot string, opName string, ontoHash string, items []RebaseTodoItem) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
@@ -721,6 +746,8 @@ func (s *Service) ExecuteInteractiveRebase(repoRoot string, ontoHash string, ite
 	if len(items) == 0 {
 		return "", errors.New("rebase todo list is empty")
 	}
+	done := beginOp(root, opName)
+	defer func() { done(res, err) }()
 
 	// Normalize actions & validate.
 	normalized := make([]RebaseTodoItem, len(items))
@@ -898,11 +925,13 @@ fi
 
 // RebaseOnto rebases the current branch onto the specified upstream branch/ref/commit.
 // Returns "ok", "conflicts", or an error.
-func (s *Service) RebaseOnto(repoRoot string, upstream string) (string, error) {
+func (s *Service) RebaseOnto(repoRoot string, upstream string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	done := beginOp(root, "Rebase")
+	defer func() { done(res, err) }()
 	target := strings.TrimSpace(upstream)
 	if target == "" {
 		return "", errors.New("rebase target is empty")
@@ -944,11 +973,13 @@ func (s *Service) CheckoutAndRebase(repoRoot string, branch string, ontoRef stri
 }
 
 // PullRebase runs `git pull --rebase --autostash` (optionally from a specific remote/branch ref like "origin/main").
-func (s *Service) PullRebase(repoRoot string, remoteBranch string) (string, error) {
+func (s *Service) PullRebase(repoRoot string, remoteBranch string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
+	done := beginOp(root, "Pull")
+	defer func() { done(res, err) }()
 	args := []string{"pull", "--rebase", "--autostash"}
 	rb := strings.TrimSpace(remoteBranch)
 	if rb != "" {
@@ -983,6 +1014,9 @@ func (s *Service) AbortRebase(repoRoot string) error {
 		return errors.New("not a git repository")
 	}
 	_, err := runGitOK(root, "rebase", "--abort")
+	if err == nil {
+		opAborted(root)
+	}
 	return err
 }
 
