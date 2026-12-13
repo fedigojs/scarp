@@ -109,6 +109,15 @@ import { setCustomLanguages } from "../editor/languages";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { stripAnsi } from "../terminal/ansi";
 import { BusyCounts, LatestCall } from "./busy";
+import type { ProgressEvent as GitProgressEvent } from "../../../bindings/scarp/internal/git/models";
+import {
+  addToHistory,
+  estimateFromHistory,
+  hookProgress,
+  phaseLabel,
+  transferPercent,
+  type GitNetOp,
+} from "./gitProgress";
 import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
 import {
   DEFAULT_TOOL_LAYOUT,
@@ -198,6 +207,17 @@ export interface NotificationItem {
   sticky: boolean;
   timeoutMs: number;
   actions: NotificationAction[];
+}
+
+/** A running push/pull/fetch whose balloon follows git's progress (see runGitNetworkTask). */
+interface GitNetTrack {
+  ops: GitNetOp[];
+  root: string;
+  hookStartedAt: number;
+  hookEndedAt: number;
+  hookEstimate: number | null;
+  hookLine: string;
+  timer: ReturnType<typeof setInterval> | null;
 }
 
 export interface BackgroundTask {
@@ -1486,6 +1506,118 @@ class IDEStore {
       if (this.backgroundTasks.length === 0) {
         this.backgroundPopupOpen = false;
       }
+    }
+  }
+
+  /** Running push/pull/fetch tasks that show git's own progress, by background-task key. */
+  private gitNetTracks = new Map<string, GitNetTrack>();
+
+  private gitNetKey(root: string): string {
+    return `git-net:${root.replace(/[\\/]+$/, "")}`;
+  }
+
+  /**
+   * runBackgroundTask for push, pull and fetch: the balloon shows git's progress (git:progress
+   * events) as a percentage, and the pre-push hook with an estimate from earlier pushes.
+   */
+  async runGitNetworkTask<T>(
+    title: string,
+    fn: () => Promise<T>,
+    project: ProjectSession,
+    ops: GitNetOp[],
+  ): Promise<T> {
+    const root = project.info.root;
+    const key = this.gitNetKey(root);
+    const track: GitNetTrack = {
+      ops,
+      root,
+      hookStartedAt: 0,
+      hookEndedAt: 0,
+      hookEstimate: null,
+      hookLine: "",
+      timer: null,
+    };
+    this.gitNetTracks.set(key, track);
+    try {
+      return await this.runBackgroundTask(title, fn, project.info.name, { key });
+    } finally {
+      if (track.timer) clearInterval(track.timer);
+      if (this.gitNetTracks.get(key) === track) this.gitNetTracks.delete(key);
+    }
+  }
+
+  handleGitProgress(ev: GitProgressEvent) {
+    let key = this.gitNetKey(ev.root);
+    let track = this.gitNetTracks.get(key);
+    if (!track) {
+      // A project opened in a subfolder of its repository: git reports the repository root.
+      const prefix = this.gitNetKey(ev.root) + "/";
+      for (const [k, t] of this.gitNetTracks) {
+        if (k.startsWith(prefix)) {
+          key = k;
+          track = t;
+          break;
+        }
+      }
+    }
+    if (!track || !track.ops.includes(ev.op as GitNetOp)) return;
+    const task = this.backgroundTasks.find((t) => t.key === key);
+    if (!task) return;
+    if (ev.phase === "hook") {
+      if (track.hookEndedAt) return;
+      if (!track.hookStartedAt) {
+        track.hookStartedAt = Date.now();
+        track.hookEstimate = estimateFromHistory(this.loadHookHistory(track.root));
+        track.timer = setInterval(() => this.tickHookProgress(key), 500);
+      }
+      if (ev.detail) track.hookLine = ev.detail;
+      this.tickHookProgress(key);
+      return;
+    }
+    const withHook = track.hookStartedAt > 0;
+    if (withHook && !track.hookEndedAt) {
+      track.hookEndedAt = Date.now();
+      if (track.timer) clearInterval(track.timer);
+      track.timer = null;
+      this.saveHookHistory(
+        track.root,
+        addToHistory(this.loadHookHistory(track.root), track.hookEndedAt - track.hookStartedAt),
+      );
+    }
+    const pct = transferPercent(ev, withHook);
+    if (pct === null) return;
+    // The bar never moves back: each phase starts where the previous one ended.
+    task.progress = Math.max(task.progress ?? 0, pct);
+    task.detail = phaseLabel(ev);
+  }
+
+  private tickHookProgress(key: string) {
+    const track = this.gitNetTracks.get(key);
+    const task = this.backgroundTasks.find((t) => t.key === key);
+    if (!track || !task || !track.hookStartedAt || track.hookEndedAt) return;
+    const p = hookProgress(Date.now() - track.hookStartedAt, track.hookEstimate, track.hookLine);
+    task.progress = p.percent;
+    task.detail = p.detail;
+  }
+
+  private hookHistoryKey(root: string): string {
+    return `scarp.prePushHookMs:${root}`;
+  }
+
+  private loadHookHistory(root: string): number[] {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.hookHistoryKey(root)) ?? "[]");
+      return Array.isArray(v) ? v.filter((n): n is number => typeof n === "number") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private saveHookHistory(root: string, durations: number[]) {
+    try {
+      localStorage.setItem(this.hookHistoryKey(root), JSON.stringify(durations));
+    } catch {
+      // storage full or unavailable: the next push simply has no estimate
     }
   }
 
@@ -5849,10 +5981,11 @@ class IDEStore {
     if (!(await this.ensureGitAccount(project))) return;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const msg = await this.runBackgroundTask(
+      const msg = await this.runGitNetworkTask(
         "Fetching & pruning remotes...",
         () => GitService.FetchPrune(project.info.root),
-        project.info.name,
+        project,
+        ["fetch"],
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -5909,10 +6042,11 @@ class IDEStore {
     if (!(await this.ensureGitAccount(project))) return;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const msg = await this.runBackgroundTask(
+      const msg = await this.runGitNetworkTask(
         `Pushing tag '${tagName}'...`,
         () => GitService.PushTag(project.info.root, remote, tagName),
-        project.info.name,
+        project,
+        ["push"],
       );
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -6789,11 +6923,12 @@ class IDEStore {
     this.pushDialog = null;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const msg = await this.runBackgroundTask(
+      const msg = await this.runGitNetworkTask(
         `${forceWithLease ? "Force-pushing" : "Pushing"} '${branch}' to ${remote}/${dest}...`,
         () =>
           GitService.PushBranch(project.info.root, branch, remote, dest, forceWithLease, pushTags),
-        project.info.name,
+        project,
+        ["push"],
       );
       await this.refreshGitFor(project);
       setTimeout(() => void this.refreshCIStatusFor(project, true), 5000);
@@ -6979,10 +7114,11 @@ class IDEStore {
     const short = hash.slice(0, 7);
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const msg = await this.runBackgroundTask(
+      const msg = await this.runGitNetworkTask(
         `Pushing '${branch}' up to ${short}...`,
         () => GitService.PushUpToCommit(project.info.root, hash, branch, "origin"),
-        project.info.name,
+        project,
+        ["push"],
       );
       await this.refreshGitFor(project);
       setTimeout(() => void this.refreshCIStatusFor(project, true), 5000);
@@ -7353,13 +7489,14 @@ class IDEStore {
     if (!(await this.ensureGitAccount(project))) return;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const res = await this.runBackgroundTask(
+      const res = await this.runGitNetworkTask(
         "Fetching remotes...",
         () =>
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitFetch(project.remoteHost, project.remoteRoot)
             : GitService.Fetch(project.info.root),
-        project.info.name,
+        project,
+        ["fetch"],
       );
       await this.refreshGitFor(project);
       const refLines = (res || "")
@@ -7410,7 +7547,7 @@ class IDEStore {
     const label = branchName || project.gitStatus?.branch || "HEAD";
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const res = await this.runBackgroundTask(
+      const res = await this.runGitNetworkTask(
         `Updating '${label}' (${strategy})...`,
         () =>
           project.remoteHost && project.remoteRoot
@@ -7420,7 +7557,8 @@ class IDEStore {
                 strategy === "rebase",
               )
             : GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash),
-        project.info.name,
+        project,
+        ["pull", "fetch"],
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -7477,12 +7615,13 @@ class IDEStore {
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const res = await this.runBackgroundTask(
+      const res = await this.runGitNetworkTask(
         remoteBranch
           ? `Pulling & rebasing onto '${remoteBranch}'...`
           : `Pulling & rebasing '${cur}'...`,
         () => GitService.PullRebase(project.info.root, remoteBranch),
-        project.info.name,
+        project,
+        ["pull"],
       );
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -7643,10 +7782,11 @@ class IDEStore {
     const cur = project.gitStatus?.branch || "HEAD";
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const res = await this.runBackgroundTask(
+      const res = await this.runGitNetworkTask(
         `Pushing '${cur}'...`,
         () => GitService.Push(project.info.root),
-        project.info.name,
+        project,
+        ["push"],
       );
       await this.refreshGitFor(project);
       if (/everything up-to-date/i.test(res || "")) {

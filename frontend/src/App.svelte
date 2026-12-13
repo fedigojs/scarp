@@ -57,6 +57,7 @@
   } from "../bindings/scarp/internal/lsp/models";
   import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
   import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
+  import type { ProgressEvent as GitProgressEvent } from "../bindings/scarp/internal/git/models";
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
   import type { TestEvent } from "../bindings/scarp/internal/testrunner/models";
   import type { DebugEvent } from "../bindings/scarp/internal/debug/models";
@@ -884,6 +885,14 @@
       Events.On("remote:docker-log", (ev: { data?: DockerLogEvent }) => {
         if (ev?.data) {
           ide.handleDockerLogEvent(ev.data);
+        }
+      }),
+    );
+
+    unsubs.push(
+      Events.On("git:progress", (ev: { data?: GitProgressEvent }) => {
+        if (ev?.data) {
+          ide.handleGitProgress(ev.data);
         }
       }),
     );

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,7 +43,16 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 	if strings.TrimSpace(repoRoot) == "" {
 		return "", "", errors.New("repository root is empty")
 	}
-	cmdArgs := append([]string{"-C", repoRoot}, withNoExtDiff(args)...)
+	sub := firstGitSubcommand(args)
+	runArgs := args
+	emit := currentProgressEmitter()
+	if emit != nil && progressSubcommands[sub] {
+		// The Git console keeps showing the command without --progress.
+		runArgs = withProgressFlag(args)
+	} else {
+		emit = nil
+	}
+	cmdArgs := append([]string{"-C", repoRoot}, withNoExtDiff(runArgs)...)
 	// A project bound to a Git account commits as its author and authenticates with its token
 	// only (see internal/gitaccounts). The options go into cmdArgs only, so the Git console
 	// never shows them.
@@ -74,9 +84,15 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	if emit != nil {
+		cmd.Stderr = io.MultiWriter(&stderr, newProgressWriter(emit, repoRoot, sub, sub == "push" && hasPrePushHook(ctx, repoRoot)))
+	}
 	err := cmd.Run()
 	outStr := stdout.String()
 	errStr := stderr.String()
+	if emit != nil {
+		errStr = stripProgress(errStr)
+	}
 	if ctx.Err() != nil {
 		err = gitCtxError(ctx, args, timeout)
 		errStr = strings.TrimSpace(errStr + "\n" + err.Error())

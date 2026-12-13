@@ -36,6 +36,7 @@ export type {
     GutterHunk,
     LastOperation,
     NewPullRequestInfo,
+    ProgressEvent,
     PullRequestCheck,
     PullRequestComment,
     PullRequestDetail,

@@ -577,6 +577,38 @@ export interface NewPullRequestInfo {
 }
 
 /**
+ * ProgressEvent is one progress update of a running push, pull or fetch.
+ */
+export interface ProgressEvent {
+    "root": string;
+
+    /**
+     * Op is the git subcommand: push, pull or fetch.
+     */
+    "op": string;
+
+    /**
+     * Phase is one of the Phase* constants.
+     */
+    "phase": string;
+
+    /**
+     * Remote is true when the remote reported the phase ("remote: Counting objects").
+     */
+    "remote": boolean;
+
+    /**
+     * Percent is 0..100, or -1 when the phase has no percentage.
+     */
+    "percent": number;
+
+    /**
+     * Detail is the hook's latest output line (PhaseHook only).
+     */
+    "detail": string;
+}
+
+/**
  * PullRequestCheck is a CI check run or commit status on the PR head.
  */
 export interface PullRequestCheck {

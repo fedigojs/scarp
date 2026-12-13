@@ -65,6 +65,7 @@ func init() {
 	application.RegisterEvent[updater.UpdateProgressEvent](updater.EventProgress)
 	application.RegisterEvent[testrunner.TestEvent](testrunner.EventTest)
 	application.RegisterEvent[debug.DebugEvent](debug.EventDebug)
+	application.RegisterEvent[git.ProgressEvent](git.EventProgress)
 }
 
 func main() {
@@ -186,6 +187,7 @@ func main() {
 		// UI confirm (it then calls LifecycleService.ConfirmQuit).
 		ShouldQuit: func() bool { return lifecycle.AllowQuit(lifecycleService) },
 	})
+	git.SetProgressEmitter(func(ev git.ProgressEvent) { app.Event.Emit(git.EventProgress, ev) })
 	lifecycle.SetHooks(lifecycleService, app.Quit, lifecycle.Emitter())
 
 	app.OnShutdown(func() {

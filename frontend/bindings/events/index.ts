@@ -19,6 +19,11 @@ export const AppFocusLost = "app:focus-lost";
 export const DebugEvent = "debug:event";
 
 /**
+ * Name of the custom event "git:progress".
+ */
+export const GitProgress = "git:progress";
+
+/**
  * Name of the custom event "lsp:configChanged".
  */
 export const LspConfigChanged = "lsp:configChanged";

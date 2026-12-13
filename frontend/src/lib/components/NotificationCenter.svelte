@@ -56,7 +56,7 @@
             {/if}
           </div>
           {#if task.detail}
-            <div class="b-body p-det">{task.detail}</div>
+            <div class="b-body p-det" title={task.detail}>{task.detail}</div>
           {/if}
           <div class="p-track" aria-hidden="true">
             {#if task.progress !== null}
@@ -437,6 +437,9 @@
     font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .p-track {
