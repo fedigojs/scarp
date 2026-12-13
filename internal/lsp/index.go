@@ -1,10 +1,10 @@
 package lsp
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 	"unsafe"
+
+	"scarp/internal/cpupool"
 )
 
 const EventIndexProgress = "lsp:index-progress"
@@ -59,6 +61,38 @@ type workspaceIndex struct {
 	flatDirty bool
 	// lastUsed is the UnixNano time of the last lookup, search or rebuild.
 	lastUsed atomic.Int64
+
+	// buildMu guards building: the full build in progress, if any. A second caller (Cmd+Click
+	// while the background index runs) waits for that build instead of starting another one.
+	buildMu  sync.Mutex
+	building *indexBuild
+}
+
+type indexBuild struct {
+	done  chan struct{}
+	stats IndexStats
+}
+
+// build runs buildFull, or waits for the one already running and returns its stats.
+func (idx *workspaceIndex) build(emit func(IndexProgressEvent)) IndexStats {
+	idx.buildMu.Lock()
+	if b := idx.building; b != nil {
+		idx.buildMu.Unlock()
+		<-b.done
+		return b.stats
+	}
+	b := &indexBuild{done: make(chan struct{})}
+	idx.building = b
+	idx.buildMu.Unlock()
+
+	defer func() {
+		idx.buildMu.Lock()
+		idx.building = nil
+		idx.buildMu.Unlock()
+		close(b.done)
+	}()
+	b.stats = idx.buildFull(emit)
+	return b.stats
 }
 
 func newWorkspaceIndex(root string) *workspaceIndex {
@@ -202,13 +236,7 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 		})
 	}
 
-	workers := runtime.NumCPU()
-	if workers < 2 {
-		workers = 2
-	}
-	if workers > 8 {
-		workers = 8
-	}
+	workers := cpupool.Size
 
 	type fileResult struct {
 		path string
@@ -226,7 +254,10 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 		go func() {
 			defer wg.Done()
 			for fp := range jobs {
-				syms := indexSingleFile(idx.root, fp)
+				// The slot is shared app-wide, so several projects indexing at once don't
+				// each take every core.
+				var syms []IndexedSymbol
+				_ = cpupool.Do(context.Background(), func() { syms = indexSingleFile(idx.root, fp) })
 				doneCount.Add(1)
 				if len(syms) > 0 {
 					symCount.Add(int64(len(syms)))
@@ -525,7 +556,7 @@ func (s *Service) getOrBuildIndex(workspaceRoot string) *workspaceIndex {
 	ready := idx.ready
 	idx.mu.RUnlock()
 	if !ready {
-		idx.buildFull(s.dispatchIndexProgress)
+		idx.build(s.dispatchIndexProgress)
 	}
 	return idx
 }
@@ -582,7 +613,7 @@ func (s *Service) IndexWorkspace(workspaceRoot string) (*IndexStats, error) {
 	idx.lastUsed.Store(time.Now().UnixNano())
 	s.startIndexJanitor()
 
-	stats := idx.buildFull(s.dispatchIndexProgress)
+	stats := idx.build(s.dispatchIndexProgress)
 	return &stats, nil
 }
 

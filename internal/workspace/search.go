@@ -3,15 +3,17 @@ package workspace
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
+
+	"scarp/internal/cpupool"
 )
 
 // SearchMatch represents a single matching line inside a file.
@@ -44,8 +46,11 @@ type ReplaceResult struct {
 	Replacements int `json:"replacements"`
 }
 
-// SearchInWorkspace runs a fast concurrent text/regex search across workspaceRoot.
+// SearchInWorkspace runs a fast concurrent text/regex search across workspaceRoot. ctx is the
+// call's context: when the frontend cancels the call (the user typed a newer query), the walk
+// and the workers stop and ctx.Err() is returned.
 func (s *Service) SearchInWorkspace(
+	ctx context.Context,
 	workspaceRoot string,
 	query string,
 	isRegex bool,
@@ -72,6 +77,9 @@ func (s *Service) SearchInWorkspace(
 	glob := strings.TrimSpace(includeGlob)
 	var candidatePaths []string
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		if err != nil || p == root {
 			return nil
 		}
@@ -98,20 +106,89 @@ func (s *Service) SearchInWorkspace(
 		return nil
 	})
 
-	workers := runtime.NumCPU()
-	if workers < 2 {
-		workers = 2
-	}
-	if workers > 8 {
-		workers = 8
-	}
+	workers := cpupool.Size
 
-	jobs := make(chan string, 128)
 	var mu sync.Mutex
 	var results []SearchFileResult
 	totalMatches := 0
 	truncated := false
 
+	searchFile := func(filePath string) {
+		fi, err := os.Stat(filePath)
+		if err != nil || fi.Size() > 2*1024*1024 {
+			return
+		}
+		raw, err := os.ReadFile(filePath)
+		if err != nil || isBinaryData(raw) {
+			return
+		}
+
+		var matches []SearchMatch
+		scanner := bufio.NewScanner(bytes.NewReader(raw))
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+		lineNo := 0
+		for scanner.Scan() {
+			lineNo++
+			line := scanner.Text()
+			loc := re.FindStringIndex(line)
+			if loc == nil {
+				continue
+			}
+			display := line
+			start, end := loc[0], loc[1]
+			if len(display) > 260 {
+				display = display[:260]
+				if start > 260 {
+					start = 260
+				}
+				if end > 260 {
+					end = 260
+				}
+			}
+			matches = append(matches, SearchMatch{
+				Line:       lineNo,
+				Col:        loc[0] + 1,
+				LineText:   display,
+				MatchStart: start,
+				MatchEnd:   end,
+			})
+			if len(matches) >= 200 {
+				break
+			}
+		}
+
+		if len(matches) == 0 {
+			return
+		}
+
+		rel := relPathFrom(root, filePath)
+		mu.Lock()
+		defer mu.Unlock()
+		if totalMatches+len(matches) > maxResults {
+			rem := maxResults - totalMatches
+			if rem > 0 {
+				matches = matches[:rem]
+				results = append(results, SearchFileResult{
+					Path:    filePath,
+					RelPath: rel,
+					Name:    filepath.Base(filePath),
+					Matches: matches,
+				})
+				totalMatches += len(matches)
+			}
+			truncated = true
+			return
+		}
+		results = append(results, SearchFileResult{
+			Path:    filePath,
+			RelPath: rel,
+			Name:    filepath.Base(filePath),
+			Matches: matches,
+		})
+		totalMatches += len(matches)
+	}
+
+	jobs := make(chan string, 128)
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
@@ -121,91 +198,28 @@ func (s *Service) SearchInWorkspace(
 				mu.Lock()
 				done := truncated
 				mu.Unlock()
-				if done {
+				if done || ctx.Err() != nil {
 					continue
 				}
-
-				fi, err := os.Stat(filePath)
-				if err != nil || fi.Size() > 2*1024*1024 {
-					continue
-				}
-				raw, err := os.ReadFile(filePath)
-				if err != nil || isBinaryData(raw) {
-					continue
-				}
-
-				var matches []SearchMatch
-				scanner := bufio.NewScanner(bytes.NewReader(raw))
-				scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-				lineNo := 0
-				for scanner.Scan() {
-					lineNo++
-					line := scanner.Text()
-					loc := re.FindStringIndex(line)
-					if loc == nil {
-						continue
-					}
-					display := line
-					start, end := loc[0], loc[1]
-					if len(display) > 260 {
-						display = display[:260]
-						if start > 260 {
-							start = 260
-						}
-						if end > 260 {
-							end = 260
-						}
-					}
-					matches = append(matches, SearchMatch{
-						Line:       lineNo,
-						Col:        loc[0] + 1,
-						LineText:   display,
-						MatchStart: start,
-						MatchEnd:   end,
-					})
-					if len(matches) >= 200 {
-						break
-					}
-				}
-
-				if len(matches) == 0 {
-					continue
-				}
-
-				rel := relPathFrom(root, filePath)
-				mu.Lock()
-				if totalMatches+len(matches) > maxResults {
-					rem := maxResults - totalMatches
-					if rem > 0 {
-						matches = matches[:rem]
-						results = append(results, SearchFileResult{
-							Path:    filePath,
-							RelPath: rel,
-							Name:    filepath.Base(filePath),
-							Matches: matches,
-						})
-						totalMatches += len(matches)
-					}
-					truncated = true
-				} else {
-					results = append(results, SearchFileResult{
-						Path:    filePath,
-						RelPath: rel,
-						Name:    filepath.Base(filePath),
-						Matches: matches,
-					})
-					totalMatches += len(matches)
-				}
-				mu.Unlock()
+				// The slot is shared app-wide with other searches and symbol indexing.
+				_ = cpupool.Do(ctx, func() { searchFile(filePath) })
 			}
 		}()
 	}
 
+feed:
 	for _, p := range candidatePaths {
-		jobs <- p
+		select {
+		case jobs <- p:
+		case <-ctx.Done():
+			break feed
+		}
 	}
 	close(jobs)
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	sort.Slice(results, func(i, j int) bool {
 		return results[i].RelPath < results[j].RelPath

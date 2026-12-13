@@ -190,7 +190,9 @@ export function SaveSettings(cfg: $models.AppSettings): $CancellablePromise<$mod
 }
 
 /**
- * SearchInWorkspace runs a fast concurrent text/regex search across workspaceRoot.
+ * SearchInWorkspace runs a fast concurrent text/regex search across workspaceRoot. ctx is the
+ * call's context: when the frontend cancels the call (the user typed a newer query), the walk
+ * and the workers stop and ctx.Err() is returned.
  */
 export function SearchInWorkspace(workspaceRoot: string, query: string, isRegex: boolean, caseSensitive: boolean, includeGlob: string, maxResults: number): $CancellablePromise<$models.SearchResponse | null> {
     return $Call.ByID(3994848733, workspaceRoot, query, isRegex, caseSensitive, includeGlob, maxResults);

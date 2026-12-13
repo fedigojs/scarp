@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,7 +23,7 @@ func TestSearchAndReplaceInWorkspace(t *testing.T) {
 	}
 
 	// Case-insensitive search across all files
-	resp, err := svc.SearchInWorkspace(root, "hello", false, false, "", 100)
+	resp, err := svc.SearchInWorkspace(context.Background(), root, "hello", false, false, "", 100)
 	if err != nil {
 		t.Fatalf("SearchInWorkspace failed: %v", err)
 	}
@@ -31,7 +32,7 @@ func TestSearchAndReplaceInWorkspace(t *testing.T) {
 	}
 
 	// Glob filter (*.go) + case-sensitive
-	respGo, err := svc.SearchInWorkspace(root, "Hello", false, true, "*.go", 100)
+	respGo, err := svc.SearchInWorkspace(context.Background(), root, "Hello", false, true, "*.go", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,5 +55,25 @@ func TestSearchAndReplaceInWorkspace(t *testing.T) {
 	}
 	if fc.Content != "package main\n\nfunc GreetWorld() {}\nfunc helloAgain() {}\n" {
 		t.Fatalf("unexpected content after replace: %q", fc.Content)
+	}
+}
+
+// A search the frontend cancelled (the user typed a newer query) must stop and say so instead
+// of scanning the whole project and returning results nobody will show.
+func TestSearchInWorkspaceStopsWhenCancelled(t *testing.T) {
+	root := evalTempDir(t)
+	svc := newServiceWithStatePath("")
+	defer svc.Close()
+	for i := 0; i < 50; i++ {
+		name := filepath.Join(root, "f"+string(rune('a'+i%26))+string(rune('a'+i/26))+".txt")
+		if err := os.WriteFile(name, []byte("needle\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	resp, err := svc.SearchInWorkspace(ctx, root, "needle", false, false, "", 100)
+	if err == nil {
+		t.Fatalf("cancelled search returned %d files and no error", len(resp.Files))
 	}
 }
