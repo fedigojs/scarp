@@ -266,6 +266,8 @@ Open **`Settings → Languages & Tools`** (or click `LSP: ...` in the StatusBar)
 
 Scarp never mutates your global system binaries and automatically falls back to workspace symbol + current-file completion when no LSP is installed.
 
+**Recommended tools:** when a project opens, Scarp looks at its project files and those of sub-projects two levels down (`pyproject.toml`, `requirements.txt`, `go.mod`, `package.json`, `tsconfig.json`, `svelte.config.js`, `Cargo.toml`) and, if language servers or formatters for those languages are missing, shows one notification with **Install All**, **Review…** and **Not for This Project** (remembered per project). The same list appears at the top of `Settings → Languages & Tools` as **Missing for <project>**.
+
 ### Language Servers
 
 **`Settings → Language Servers`** lists every language server Scarp can start, built-in and your own, with its live state for the open project (running, where its binary was found, not found with the install command, or the last lines it printed before it crashed).

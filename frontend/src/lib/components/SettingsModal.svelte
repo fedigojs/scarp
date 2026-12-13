@@ -15,6 +15,7 @@
     if (!ide.settingsOpen) return;
     if (ide.settingsSection === "tools") {
       void ide.refreshTools();
+      if (ide.activeProject) void ide.checkRecommendedTools(ide.activeProject, false);
     }
   });
 
@@ -108,6 +109,12 @@
   }
 
   let lspMap = $derived(ide.activeProject?.lspStatuses ?? {});
+  let projectRecs = $derived(
+    ide.activeProject ? (ide.toolRecommendations[ide.activeProject.info.root] ?? []) : [],
+  );
+  let dismissedRecs = $derived(
+    ide.activeProject && ide.settingsOpen ? ide.dismissedTools(ide.activeProject.info.root) : [],
+  );
   let lspTools = $derived(ide.toolsList.filter((t) => t.category === "lsp"));
   let formatterTools = $derived(ide.toolsList.filter((t) => t.category === "formatter"));
   let debuggerTools = $derived(ide.toolsList.filter((t) => t.category === "debugger"));
@@ -1030,6 +1037,52 @@
             {#if ide.toolsLoading && ide.toolsList.length === 0}
               <div class="usage-loading">Checking installed language servers and formatters...</div>
             {:else}
+              {#if projectRecs.length > 0}
+                <div class="sub-hdr" style="margin-top:10px">
+                  Missing for {ide.activeProject?.info.name}
+                </div>
+                <div class="tools-note">
+                  Found by the project files of this project and its sub-projects. Install them for
+                  completion, Go to Definition, diagnostics and formatting.
+                </div>
+                <div class="tool-list">
+                  {#each projectRecs as r (r.tool.id)}
+                    <div class="tool-card" class:installing={r.tool.installing}>
+                      <div class="tool-left">
+                        <div class="tool-head">
+                          <span class="tool-name">{r.tool.name}</span>
+                          {#if dismissedRecs.includes(r.tool.id)}
+                            <span class="tool-badge none">Not suggested</span>
+                          {/if}
+                        </div>
+                        <div class="tool-desc">
+                          {r.languages?.join(", ")} in {(r.folders ?? [])
+                            .map((f) => (f === "." ? "project root" : f))
+                            .join(", ")}
+                        </div>
+                        {#if !r.tool.prereqReady}
+                          <div class="tool-meta">
+                            <span class="tm-warn">
+                              Requires {r.tool.requires} — {r.tool.prereqHint}
+                            </span>
+                          </div>
+                        {/if}
+                      </div>
+                      <div class="tool-actions">
+                        <button
+                          type="button"
+                          class="install-btn"
+                          disabled={!r.tool.prereqReady ||
+                            !!ide.toolsList.find((t) => t.id === r.tool.id)?.installing}
+                          onclick={() => void ide.installTool(r.tool.id)}
+                        >
+                          Install
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
               <div class="sub-hdr" style="margin-top:10px">
                 Language Servers (LSP — Autocomplete, Types &amp; Problems)
               </div>

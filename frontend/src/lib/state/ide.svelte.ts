@@ -20,7 +20,11 @@ import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/se
 import type { RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
 import type { EditorConfig } from "../../../bindings/scarp/internal/workspace/models";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
-import type { ToolInfo, ToolProgressEvent } from "../../../bindings/scarp/internal/tools/models";
+import type {
+  Recommendation,
+  ToolInfo,
+  ToolProgressEvent,
+} from "../../../bindings/scarp/internal/tools/models";
 import type {
   UpdateInfo,
   UpdateProgressEvent,
@@ -928,6 +932,9 @@ class IDEStore {
   private lspNoServer = new Map<string, Set<string>>();
   private customLanguageIds = new Set<string>();
   private lspMissingNotified = new Set<string>();
+  /** Per project root: tools its languages need that are not installed (Settings shows them). */
+  toolRecommendations = $state<Record<string, Recommendation[]>>({});
+  private recommendationsNotified = new Set<string>();
   private updatePollTimer: ReturnType<typeof setInterval> | null = null;
   private gitSyncTimer: ReturnType<typeof setInterval> | null = null;
   private lastFocusGitRefreshAt = 0;
@@ -1786,6 +1793,7 @@ class IDEStore {
     ]);
     // Background symbol indexing so Cmd+Click and Double Shift are instant (< 2ms).
     void this.indexProjectSymbols(project);
+    void this.checkRecommendedTools(project);
   }
 
   async indexProjectSymbols(project?: ProjectSession | null, quiet = false) {
@@ -3339,6 +3347,11 @@ class IDEStore {
     const key = `${project.info.root}::${status.serverId}`;
     if (this.lspMissingNotified.has(key)) return;
     this.lspMissingNotified.add(key);
+    // Already offered (or turned down) in the project's recommended tools.
+    const covered = (this.toolRecommendations[project.info.root] ?? []).some((r) =>
+      (r.tool.languages ?? []).includes(status.language),
+    );
+    if (covered) return;
     const managed = this.toolsList.some(
       (t) => t.category === "lsp" && (t.languages ?? []).includes(status.language),
     );
@@ -7902,6 +7915,79 @@ class IDEStore {
 
   // ===================== Built-in Languages & Tools Manager =====================
 
+  private dismissedToolsKey(root: string) {
+    return `scarp.tools.dismissed:${root}`;
+  }
+
+  dismissedTools(root: string): string[] {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.dismissedToolsKey(root)) ?? "[]");
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Finds tools the project's languages need (sub-projects of a monorepo included) that are
+   * not installed, and offers them once per session in one notification.
+   */
+  async checkRecommendedTools(project: ProjectSession, notify = true) {
+    if (project.remoteHost) return;
+    const root = project.info.root;
+    const recs: Recommendation[] | null = await ToolsService.ProjectRecommendations(root).catch(
+      () => null,
+    );
+    if (!recs) return;
+    this.toolRecommendations = { ...this.toolRecommendations, [root]: recs };
+    if (!notify || this.recommendationsNotified.has(root)) return;
+    const dismissed = new Set(this.dismissedTools(root));
+    const offer = recs.filter((r) => !dismissed.has(r.tool.id));
+    if (offer.length === 0) return;
+    this.recommendationsNotified.add(root);
+    const where = (r: Recommendation) =>
+      (r.folders ?? []).some((f) => f !== ".")
+        ? ` (${(r.folders ?? []).map((f) => (f === "." ? "root" : f)).join(", ")})`
+        : "";
+    this.pushNotification({
+      type: "info",
+      title: `Recommended tools for ${project.info.name}`,
+      body: `For full language support: ${offer.map((r) => `${r.tool.name}${where(r)}`).join(", ")}.`,
+      group: "Tools",
+      sticky: true,
+      actions: [
+        {
+          label: offer.length > 1 ? "Install All" : "Install",
+          run: () => void this.installRecommended(project, offer),
+        },
+        { label: "Review…", run: () => this.openSettings("tools") },
+        {
+          label: "Not for This Project",
+          run: () => {
+            const ids = new Set([...dismissed, ...offer.map((r) => r.tool.id)]);
+            localStorage.setItem(this.dismissedToolsKey(root), JSON.stringify([...ids]));
+          },
+        },
+      ],
+    });
+  }
+
+  private async installRecommended(project: ProjectSession, recs: Recommendation[]) {
+    for (const r of recs) {
+      if (!r.tool.prereqReady) {
+        this.pushNotification({
+          type: "warning",
+          title: `${r.tool.name} needs ${r.tool.requires}`,
+          body: r.tool.prereqHint,
+          group: "Tools",
+        });
+        continue;
+      }
+      await this.installTool(r.tool.id);
+    }
+    await this.checkRecommendedTools(project, false);
+  }
+
   async refreshTools(silent = false) {
     if (!silent) this.toolsLoading = true;
     try {
@@ -7945,6 +8031,7 @@ class IDEStore {
         try {
           const updated = await ToolsService.InstallTool(id);
           await this.refreshTools(true);
+          if (this.activeProject) void this.checkRecommendedTools(this.activeProject, false);
           if (updated && updated.category === "lsp") {
             await this.refreshLSPForLanguages(updated.languages ?? [], true);
           }

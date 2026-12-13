@@ -36,6 +36,14 @@ export function ListTools(): $CancellablePromise<$models.ToolInfo[] | null> {
 }
 
 /**
+ * ProjectRecommendations lists language servers and formatters for the
+ * project's languages that are not installed (managed or on PATH).
+ */
+export function ProjectRecommendations(root: string): $CancellablePromise<$models.Recommendation[] | null> {
+    return $Call.ByID(3970850846, root);
+}
+
+/**
  * TotalDiskUsage returns total bytes and file count of Scarp's managed tools directory.
  */
 export function TotalDiskUsage(): $CancellablePromise<[number, number]> {

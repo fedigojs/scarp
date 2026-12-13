@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    Recommendation,
     ToolInfo,
     ToolProgressEvent
 } from "./models.js";
