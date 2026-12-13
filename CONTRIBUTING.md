@@ -28,6 +28,25 @@ task bindings    # wails3 generate bindings -clean=true -ts -i
 
 Commit only the binding files that belong to your change.
 
+## Testing Rules
+
+Tests in Scarp exist to catch real bugs and regressions, not to raise a coverage number.
+
+- **Every bug fix ships with a regression test** that fails without the fix and passes with it. Check this: revert the fix locally and watch the test fail.
+- **Risky code gets tests for its real failure modes.** That means anything that can lose or corrupt data (file writes, remote saves, git reset/stash/rebase/merge, DB edits), run commands or programs (terminals, run configs, language servers, git config in untrusted projects), or touch security (Workspace Trust, credentials, updates). Test what actually goes wrong: an interrupted write, a hostile file name, a mid-batch failure, an untrusted repository.
+- **No coverage padding.** Don't write tests for getters, UI text or code that can't break in an interesting way.
+- **Test behavior, not implementation.** Prefer real git repositories, real SQLite, temp dirs and fake binaries on `PATH` over mocks. Isolate user state (see the notes below).
+- **Destructive UI actions** must call `confirmDelete`; `frontend/tests/confirmDeletes.test.ts` fails on a new destructive call that doesn't, unless it is allow-listed with a reason.
+
+How to run them:
+
+```bash
+go test -race -count=1 ./internal/...   # Go (live DB tests: see below)
+npm --prefix frontend test              # frontend unit tests (vitest, frontend/tests/)
+```
+
+The lefthook pre-push hook runs both, and CI runs them on every push and pull request, including the live Postgres/MySQL tests.
+
 ## Quality Checks
 
 Before opening a pull request, please ensure all checks pass with **0 errors and 0 warnings**:
