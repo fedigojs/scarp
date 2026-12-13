@@ -248,6 +248,13 @@ export function SecretStorage(): $CancellablePromise<string> {
 }
 
 /**
+ * SessionColumnValues reads the distinct values of a column on a tab's session.
+ */
+export function SessionColumnValues(sid: string, req: $models.ColumnValuesRequest): $CancellablePromise<$models.ColumnValues | null> {
+    return $Call.ByID(1270027607, sid, req);
+}
+
+/**
  * SessionRun runs one statement in a session, with schema first on search_path (Postgres).
  */
 export function SessionRun(sid: string, schema: string, queryID: string, statement: string, maxRows: number): $CancellablePromise<$models.SessionResult | null> {

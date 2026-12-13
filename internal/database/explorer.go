@@ -544,17 +544,11 @@ func readTablePage(ctx context.Context, q queryer, c Connection, req TableDataRe
 	req.Limit = min(req.Limit, hardMaxRows)
 	req.Offset = max(req.Offset, 0)
 	from := qualify(c.Driver, req.Schema, req.Table)
-	where := strings.TrimSpace(req.Where)
-	where = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(where, "WHERE "), "where "))
-	if strings.Contains(where, ";") && len(splitSQL(where)) > 1 {
-		return nil, errors.New("the filter must be a single condition")
+	cond, err := whereClause(req.Where)
+	if err != nil {
+		return nil, err
 	}
-	stmt := "SELECT * FROM " + from
-	cond := ""
-	if where != "" {
-		cond = " WHERE (" + where + ")"
-	}
-	stmt += cond
+	stmt := "SELECT * FROM " + from + cond
 	if req.OrderBy != "" {
 		stmt += " ORDER BY " + quoteIdent(c.Driver, req.OrderBy)
 		if req.Desc {
@@ -575,6 +569,20 @@ func readTablePage(ctx context.Context, q queryer, c Connection, req TableDataRe
 		}
 	}
 	return out, nil
+}
+
+// whereClause turns a condition typed by the user into " WHERE (...)", or "" when it is
+// empty. It refuses more than one statement.
+func whereClause(where string) (string, error) {
+	where = strings.TrimSpace(where)
+	where = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(where, "WHERE "), "where "))
+	if where == "" {
+		return "", nil
+	}
+	if strings.Contains(where, ";") && len(splitSQL(where)) > 1 {
+		return "", errors.New("the filter must be a single condition")
+	}
+	return " WHERE (" + where + ")", nil
 }
 
 // ---- DDL ----

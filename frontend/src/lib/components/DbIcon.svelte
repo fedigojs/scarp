@@ -23,6 +23,7 @@
     | "databases"
     | "collapse"
     | "filter"
+    | "history"
     | "new-console"
     | "table";
 </script>
@@ -93,5 +94,8 @@
     <path d="M2 6.5h12M6 6.5V13M10 6.5V13" />
   {:else if name === "filter"}
     <path d="M2.5 3h11L9.5 8v4.5l-3 1.5V8z" />
+  {:else if name === "history"}
+    <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.5H5" />
+    <path d="M8 5v3.2l2.2 1.4" />
   {/if}
 </svg>

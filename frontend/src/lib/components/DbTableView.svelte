@@ -7,6 +7,8 @@
   import { SvelteSet } from "svelte/reactivity";
   import Dialog from "../ui/Dialog.svelte";
   import DbIcon from "./DbIcon.svelte";
+  import DbWhereInput from "./DbWhereInput.svelte";
+  import DbColumnFilter from "./DbColumnFilter.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import { ide } from "../state/ide.svelte";
   import { confirmDelete, plural } from "../state/confirm.svelte";
@@ -21,6 +23,17 @@
   import { connColor, envInfo, isPasswordRequired } from "../database/env";
   import { dbStore, errText, type DbTabInfo } from "../database/dbStore.svelte";
   import { qualifiedName, quoteIdent, toCSV, toJSON } from "../database/sqlSplit";
+  import {
+    columnFilterSQL,
+    columnKind,
+    exampleCondition,
+    joinConditions,
+    loadHistory,
+    pushHistory,
+    saveHistory,
+    type ColumnFilter,
+    type ColumnKind,
+  } from "../database/tableFilter";
   import "../database/dbui.css";
 
   interface Props {
@@ -50,6 +63,12 @@
   let busy = $state(false);
   let where = $state("");
   let appliedWhere = $state("");
+  /** Quick filters set from column headers, ANDed with the typed condition. */
+  let colFilters = $state<Record<string, ColumnFilter>>({});
+  let colFilterOpen = $state<{ column: string; x: number; y: number } | null>(null);
+  let history = $state<string[]>(
+    untrack(() => loadHistory(info.connId, info.database, info.schema, info.table ?? "")),
+  );
   let sort = $state<{ column: string; desc: boolean } | null>(null);
   let offset = $state(0);
   let limit = $state(100);
@@ -80,6 +99,18 @@
     ...rows.map((_, idx) => ({ kind: "row" as const, idx })),
   ]);
   const hasNext = $derived(!!data?.truncated);
+  const driver = $derived(conn?.driver ?? "postgres");
+  const filterConds = $derived(
+    Object.entries(colFilters).map(([col, f]) => columnFilterSQL(driver, col, kindOf(col), f)),
+  );
+  /** The condition the page is read with: the typed one and the column filters. */
+  const effectiveWhere = $derived(joinConditions([appliedWhere, ...filterConds]));
+  const example = $derived.by(() => {
+    if (!meta.length) return "";
+    const first = rows[0];
+    const row = first ? Object.fromEntries(columns.map((c, i) => [c, first[i]])) : null;
+    return exampleCondition(driver, meta, keyColumns, row);
+  });
 
   const readOnlyReason = $derived.by(() => {
     if (conn?.readOnly) return "read-only connection";
@@ -149,7 +180,7 @@
         database,
         schema,
         table,
-        where: appliedWhere,
+        where: effectiveWhere,
         orderBy: sort?.column ?? "",
         desc: sort?.desc ?? false,
         offset,
@@ -195,7 +226,98 @@
     if (!(await discardOk())) return;
     appliedWhere = where.trim();
     offset = 0;
+    rememberFilter();
     void load(true);
+  }
+
+  function rememberFilter() {
+    if (!effectiveWhere) return;
+    history = pushHistory(history, effectiveWhere);
+    saveHistory(info.connId, database, schema, table, history);
+  }
+
+  function kindOf(col: string): ColumnKind {
+    const ci = columns.indexOf(col);
+    return columnKind(metaByName.get(col)?.type ?? columnTypes[ci] ?? "");
+  }
+
+  /** Applies a quick column filter (null removes it). */
+  async function setColumnFilter(col: string, f: ColumnFilter | null) {
+    colFilterOpen = null;
+    if (!(await discardOk())) return;
+    const next = { ...colFilters };
+    if (f) next[col] = f;
+    else delete next[col];
+    colFilters = next;
+    offset = 0;
+    rememberFilter();
+    void load(true);
+  }
+
+  async function clearColumnFilters() {
+    if (!(await discardOk())) return;
+    colFilters = {};
+    offset = 0;
+    void load(true);
+  }
+
+  /** Re-applies a filter from the history; it replaces the column filters. */
+  async function pickHistory(cond: string) {
+    if (!(await discardOk())) return;
+    where = cond;
+    colFilters = {};
+    await applyFilter();
+  }
+
+  async function clearHistory() {
+    const ok = await confirmDelete({
+      title: "Clear Filter History",
+      message: `Remove ${plural(history.length, "recent filter")} of ${table}?`,
+      confirmLabel: "Clear",
+    });
+    if (!ok) return;
+    history = [];
+    saveHistory(info.connId, database, schema, table, history);
+  }
+
+  /** Values of a column for completion: the most frequent ones matching the typed text. */
+  async function completionValues(column: string, search: string) {
+    if (!session) return [];
+    const res = await DatabaseService.SessionColumnValues(session.id, {
+      schema,
+      table,
+      column,
+      where: "",
+      search,
+      limit: 30,
+      range: false,
+    });
+    return res?.values ?? [];
+  }
+
+  /** Values of a column for its quick filter, within the other filters of the tab. */
+  function columnValues(column: string) {
+    return async (search: string, range: boolean) => {
+      if (!session) return null;
+      const others = Object.entries(colFilters)
+        .filter(([c]) => c !== column)
+        .map(([c, f]) => columnFilterSQL(driver, c, kindOf(c), f));
+      return DatabaseService.SessionColumnValues(session.id, {
+        schema,
+        table,
+        column,
+        where: joinConditions([appliedWhere, ...others]),
+        search,
+        limit: 300,
+        range,
+      });
+    };
+  }
+
+  function openColumnFilter(e: MouseEvent, column: string) {
+    e.stopPropagation();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    colFilterOpen = { column, x: r.left, y: r.bottom + 2 };
   }
 
   async function toggleSort(column: string) {
@@ -1074,19 +1196,20 @@
     {/if}
     <span class="dbt-sep"></span>
     <span class="where-lbl">WHERE</span>
-    <input
-      class="dbt-input where"
+    <DbWhereInput
       bind:value={where}
-      placeholder="filter, e.g. id > 100"
-      spellcheck="false"
-      title="Filter: Enter applies, Esc clears"
-      onkeydown={(e) => {
-        if (e.key === "Enter") void applyFilter();
-        if (e.key === "Escape" && where) {
-          where = "";
-          void applyFilter();
-        }
+      {driver}
+      {meta}
+      placeholder={example}
+      {history}
+      fetchValues={completionValues}
+      onApply={() => void applyFilter()}
+      onClear={() => {
+        where = "";
+        void applyFilter();
       }}
+      onPickHistory={(c) => void pickHistory(c)}
+      onClearHistory={() => void clearHistory()}
     />
     <span class="dbt-sep"></span>
     <button
@@ -1129,6 +1252,29 @@
       </span>
     {/if}
   </div>
+  {#if filterConds.length}
+    <div class="chips">
+      <DbIcon name="filter" size={13} />
+      {#each Object.keys(colFilters) as col, i (col)}
+        <span class="chip" title={filterConds[i]}>
+          <button type="button" class="chip-text" onclick={(e) => openColumnFilter(e, col)}>
+            {filterConds[i] || col}
+          </button>
+          <button
+            type="button"
+            class="chip-x"
+            title="Remove this filter"
+            onclick={() => void setColumnFilter(col, null)}
+          >
+            ×
+          </button>
+        </span>
+      {/each}
+      <button type="button" class="dbt-btn labeled" onclick={() => void clearColumnFilters()}>
+        Clear filters
+      </button>
+    </div>
+  {/if}
   {#if submitError}
     <div class="submit-error">
       <span>{submitError}</span>
@@ -1162,6 +1308,19 @@
                   </span>
                   <span class="arrow">{sort?.column === col ? (sort.desc ? "▼" : "▲") : ""}</span>
                 </button>
+                {#if kindOf(col) !== "binary"}
+                  <button
+                    type="button"
+                    class="funnel"
+                    class:active={!!colFilters[col]}
+                    title={colFilters[col]
+                      ? "Column filter is on: change it"
+                      : "Filter by this column"}
+                    onclick={(e) => openColumnFilter(e, col)}
+                  >
+                    <DbIcon name="filter" size={12} />
+                  </button>
+                {/if}
               </th>
             {/each}
           </tr>
@@ -1354,6 +1513,20 @@
   </Dialog>
 {/if}
 
+{#if colFilterOpen}
+  {@const col = colFilterOpen.column}
+  <DbColumnFilter
+    column={col}
+    kind={kindOf(col)}
+    x={colFilterOpen.x}
+    y={colFilterOpen.y}
+    current={colFilters[col]}
+    fetch={columnValues(col)}
+    onApply={(f) => void setColumnFilter(col, f)}
+    onClose={() => (colFilterOpen = null)}
+  />
+{/if}
+
 <style>
   .tv {
     display: flex;
@@ -1374,10 +1547,6 @@
     font-family: var(--font-mono);
     color: var(--text-muted);
     margin-right: 4px;
-  }
-  .where {
-    flex: 1;
-    min-width: 160px;
   }
   .ro {
     color: #e8a33d;
@@ -1442,11 +1611,77 @@
     z-index: 1;
     padding: 0;
   }
+  .funnel {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    padding: 2px;
+    border: none;
+    border-radius: 3px;
+    background: var(--bg-surface);
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .grid th:hover .funnel,
+  .funnel.active {
+    opacity: 1;
+  }
+  .funnel:hover {
+    background: var(--bg-hover);
+    color: var(--text-bright);
+  }
+  .funnel.active {
+    color: var(--accent);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--accent);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 420px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .chip-text,
+  .chip-x {
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    cursor: pointer;
+    padding: 1px 4px 1px 8px;
+  }
+  .chip-text {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chip-x {
+    padding: 1px 7px 1px 2px;
+    color: var(--text-muted);
+  }
+  .chip-x:hover {
+    color: var(--text-bright);
+  }
   .sort-btn {
     display: flex;
     align-items: center;
     width: 100%;
-    padding: 3px 10px;
+    padding: 3px 22px 3px 10px;
     border: none;
     background: transparent;
     color: inherit;

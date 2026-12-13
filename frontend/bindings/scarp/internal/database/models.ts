@@ -64,6 +64,59 @@ export interface ColumnInfo {
 }
 
 /**
+ * ColumnValue is one distinct value and how many rows have it. Value nil = NULL.
+ */
+export interface ColumnValue {
+    "value": string | null;
+    "count": number;
+}
+
+/**
+ * ColumnValues lists the most frequent values of a column, as text the database accepts
+ * back as a literal.
+ */
+export interface ColumnValues {
+    "values": ColumnValue[] | null;
+
+    /**
+     * there are more distinct values than returned
+     */
+    "more": boolean;
+    "min": string | null;
+    "max": string | null;
+}
+
+/**
+ * ColumnValuesRequest asks for the values of one table column, for quick filters and
+ * value completion.
+ */
+export interface ColumnValuesRequest {
+    "schema": string;
+    "table": string;
+    "column": string;
+
+    /**
+     * Where limits the rows looked at (the other filters of the table), without WHERE.
+     */
+    "where": string;
+
+    /**
+     * Search keeps only values whose text contains it (case-insensitive).
+     */
+    "search": string;
+
+    /**
+     * most frequent values to return, default 200
+     */
+    "limit": number;
+
+    /**
+     * also return the smallest and largest value
+     */
+    "range": boolean;
+}
+
+/**
  * Connection is a saved connection, without its secrets.
  */
 export interface Connection {
