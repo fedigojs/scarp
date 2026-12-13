@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,18 +32,42 @@ var clientPrograms = map[string]struct{ program, install string }{
 	"sqlite":   {"sqlite3", "brew install sqlite (or the sqlite3 package of your system)"},
 }
 
-// clientDirs are where clients often live outside PATH (keg-only Homebrew formulas, apps).
+// clientDirs are where clients often live outside PATH: keg-only Homebrew formulas
+// (libpq, mysql-client, versioned postgresql@N), Postgres.app, DBngin, MacPorts and the
+// versioned folders of Linux packages. Globs are expanded, newest version first.
 func clientDirs() []string {
-	if runtime.GOOS != "darwin" {
-		return nil
+	var globs []string
+	if runtime.GOOS == "darwin" {
+		home, _ := os.UserHomeDir()
+		globs = []string{
+			"/opt/homebrew/opt/libpq/bin", "/usr/local/opt/libpq/bin",
+			"/opt/homebrew/opt/mysql-client/bin", "/usr/local/opt/mysql-client/bin",
+			"/opt/homebrew/opt/postgresql@*/bin", "/usr/local/opt/postgresql@*/bin",
+			"/opt/homebrew/opt/mysql-client@*/bin", "/usr/local/opt/mysql-client@*/bin",
+			"/opt/homebrew/opt/mysql@*/bin", "/usr/local/opt/mysql@*/bin",
+			"/opt/homebrew/opt/mariadb/bin", "/usr/local/opt/mariadb/bin",
+			"/opt/homebrew/opt/sqlite/bin", "/usr/local/opt/sqlite/bin",
+			"/opt/homebrew/bin", "/usr/local/bin",
+			"/Applications/Postgres.app/Contents/Versions/latest/bin",
+			"/Applications/Postgres.app/Contents/Versions/*/bin",
+			filepath.Join(home, "Applications/Postgres.app/Contents/Versions/latest/bin"),
+			"/Users/Shared/DBngin/postgresql/*/bin", "/Users/Shared/DBngin/mysql/*/bin",
+			"/usr/local/mysql/bin", "/opt/local/bin", "/opt/local/lib/postgresql*/bin",
+		}
+	} else if runtime.GOOS == "linux" {
+		globs = []string{"/usr/lib/postgresql/*/bin", "/usr/pgsql-*/bin"}
 	}
-	return []string{
-		"/opt/homebrew/opt/libpq/bin", "/usr/local/opt/libpq/bin",
-		"/opt/homebrew/opt/mysql-client/bin", "/usr/local/opt/mysql-client/bin",
-		"/opt/homebrew/bin", "/usr/local/bin",
-		"/Applications/Postgres.app/Contents/Versions/latest/bin",
-		"/usr/local/mysql/bin",
+	var out []string
+	for _, g := range globs {
+		if !strings.ContainsAny(g, "*?[") {
+			out = append(out, g)
+			continue
+		}
+		m, _ := filepath.Glob(g)
+		sort.Sort(sort.Reverse(sort.StringSlice(m))) // newest version first (roughly)
+		out = append(out, m...)
 	}
+	return out
 }
 
 // findClient returns the path of a client program, or an error that says how to install it.
@@ -57,7 +82,7 @@ func findClient(driver string) (string, error) {
 			return cand, nil
 		}
 	}
-	return "", fmt.Errorf("%s is not installed. Install it with: %s", p.program, p.install)
+	return "", fmt.Errorf("%s was not found in PATH or the usual install folders (Homebrew, Postgres.app, DBngin). Install it with: %s", p.program, p.install)
 }
 
 // CheckClient tells whether a connection's command-line client can start: the program is

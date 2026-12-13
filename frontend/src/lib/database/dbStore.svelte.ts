@@ -14,6 +14,13 @@ export const CLIENT_NAMES: Record<string, string> = {
   sqlite: "sqlite3",
 };
 
+/** Homebrew commands that install each client. */
+const INSTALL_COMMANDS: Record<string, string> = {
+  postgres: "brew install libpq",
+  mysql: "brew install mysql-client",
+  sqlite: "brew install sqlite",
+};
+
 /** ssh arguments for a connection's SSH settings (~/.ssh/config still applies). */
 export function sshArgs(conn: Connection): string[] {
   const t = conn.ssh;
@@ -80,6 +87,8 @@ class DbStore {
   unlock = $state<{ conn: Connection; retry: () => void } | null>(null);
   private completion = $state<Record<string, SchemaTable[]>>({});
   private loading: Promise<void> | null = null;
+  private clientChecks = new Set<string>();
+  private clientError: number | null = null;
 
   conn(id: string): Connection | null {
     return this.connections.find((c) => c.id === id) ?? null;
@@ -110,6 +119,9 @@ class DbStore {
   /** Opens psql / mysql / sqlite3 for a connection in a terminal tab. The password reaches
    * the client through its environment, never the command line. */
   async openClient(conn: Connection, database = "") {
+    // One check at a time per connection, so a double click shows one error.
+    if (this.clientChecks.has(conn.id)) return;
+    this.clientChecks.add(conn.id);
     try {
       await DatabaseService.CheckClient(conn.id);
     } catch (err) {
@@ -118,13 +130,26 @@ class DbStore {
         this.askPassword(conn.id, () => void this.openClient(conn, database));
         return;
       }
-      ide.pushNotification({
+      if (this.clientError !== null) ide.removeNotification(this.clientError);
+      const install = INSTALL_COMMANDS[conn.driver];
+      this.clientError = ide.pushNotification({
         type: "error",
         title: `Cannot open ${CLIENT_NAMES[conn.driver] ?? "the client"}`,
         body: msg,
         group: "Database",
+        actions:
+          install && /not found/.test(msg)
+            ? [
+                {
+                  label: "Copy Install Command",
+                  run: () => void navigator.clipboard?.writeText(install),
+                },
+              ]
+            : [],
       });
       return;
+    } finally {
+      this.clientChecks.delete(conn.id);
     }
     const name = CLIENT_NAMES[conn.driver] ?? "client";
     ide.openCommandTerminal({

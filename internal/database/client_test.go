@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ func TestClientLaunchSQLiteAndMissingProgram(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	_, err := s.CheckClient(c.ID)
-	if len(clientDirs()) == 0 && (err == nil || !strings.Contains(err.Error(), "sqlite3 is not installed")) {
+	if len(clientDirs()) == 0 && (err == nil || !strings.Contains(err.Error(), "sqlite3 was not found")) {
 		t.Fatalf("missing client: %v", err)
 	}
 	if err := os.WriteFile(dir+"/sqlite3", []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -96,5 +97,23 @@ func TestPsqlThroughSSHLive(t *testing.T) {
 		if err != nil || strings.TrimSpace(string(out)) != want {
 			t.Fatalf("psql: %v %s", err, out)
 		}
+	}
+}
+
+func TestClientDirsFindsVersionedFolders(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("checks the Linux folders")
+	}
+	if _, err := os.Stat("/usr/lib/postgresql"); err != nil {
+		t.Skip("no versioned postgres folders")
+	}
+	for _, d := range clientDirs() {
+		if strings.Contains(d, "*") {
+			t.Fatalf("glob not expanded: %s", d)
+		}
+	}
+	t.Setenv("PATH", t.TempDir())
+	if p, err := findClient("postgres"); err != nil || !strings.HasPrefix(p, "/usr/lib/postgresql/") {
+		t.Fatalf("versioned psql: %q %v", p, err)
 	}
 }
