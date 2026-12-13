@@ -112,8 +112,13 @@ Open the **Pull Requests** panel in any local repository whose `origin` remote p
   - **Create Pull Request** from the current branch: pick the branch to merge into, see the commits and changed files, title and description suggested from the commits, the repository's PR template (`.github/`, root or `docs/`, including `PULL_REQUEST_TEMPLATE/` with several templates), Write/Preview, "Insert commit list", reviewers, assignees ("assign yourself"), labels, milestone and Draft. Unpushed commits are pushed first ("Push and create"); a branch that already has an open PR links to it instead. If reviewers or assignees can't be set, the PR is still created and the problem is shown.
   - **Edit** title, description (refuses to overwrite a description someone else changed on GitHub meanwhile, keeping your text), the branch to merge into, reviewers, assignees, labels and milestone; only the names you changed are sent, so others' edits are kept.
   - **Ready for review / Convert to draft**, **Close** and **Reopen**.
-  - **Status bar badge** `PR #N` for the current branch (open, draft, merged or closed); click opens it.
-  - **Merge Pull Request** with `squash`, `merge`, or `rebase` strategy (with confirmation).
+  - **Status bar badges:** `PR #N` for the current branch (open, draft, merged or closed) and `Review (N)` whenever open pull requests are waiting for your review; clicking either jumps straight to the Pull Requests panel.
+  - **PR Activity Notifications:** quiet background polling notifies you in the Notification Center (with one-click **Open PR #N**) when a PR is newly assigned for your review, or when one of your open PRs receives new comments, a new review (approved / changes requested), or newly failing checks.
+  - **Merge Readiness, Branch Update, Local Conflicts & Auto-Merge:**
+    - Plain-language merge status card explaining **why merging is blocked** (draft, conflicts, changes requested, approving review required, failing/pending checks, unresolved review conversations, behind base, branch protection rules).
+    - **Update branch** via GitHub merge or local rebase + `--force-with-lease` push; if a rebase hits conflicts, Scarp opens the 3-Way Merge tool right away.
+    - **Resolve PR conflicts locally** (merge or rebase strategy, refusing dirty working trees) — checks out the PR branch, merges/rebases the base branch, and opens Scarp's built-in 3-Way Merge window.
+    - **Merge Pull Request** with repository-allowed strategies (`squash`, `merge`, or `rebase`), customizable **squash / merge commit title & message**, optional **Delete branch after merge** on GitHub, and one-click **Enable / Disable auto-merge** when enabled on the repository.
 
 ---
 

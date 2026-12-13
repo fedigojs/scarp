@@ -16,6 +16,7 @@
   import PrPicker from "./PrPicker.svelte";
   import PullRequestCreate from "./PullRequestCreate.svelte";
   import PrFileDiff from "./PrFileDiff.svelte";
+  import PrMergePanel from "./PrMergePanel.svelte";
   import PrThreadCard from "./PrThreadCard.svelte";
 
   type Filter = "open" | "mine" | "review" | "closed";
@@ -36,8 +37,6 @@
   let commentText = $state("");
   let actionBusy = $state("");
   let tokenInput = $state("");
-  let mergeMethod = $state<"merge" | "squash" | "rebase">("squash");
-  let confirmMerge = $state(false);
 
   let creating = $state(false);
   let meta = $state<PullRequestMeta | null>(null);
@@ -117,13 +116,19 @@
 
   const root = $derived(ide.activeProject?.remoteHost ? "" : (ide.activeProject?.info.root ?? ""));
   const currentBranch = $derived(ide.gitStatus?.branch ?? "");
+  const reviewWaitingCount = $derived(
+    ide.prReviewRequested && ide.prReviewRequested.root === root
+      ? ide.prReviewRequested.items.length
+      : 0,
+  );
 
-  // The status bar's PR badge asks to show a PR.
+  // The status bar's PR or Review badge asks to show a PR, filter or create form.
   $effect(() => {
     const req = ide.pullRequestFocus;
     if (req && root && auth?.login) {
       ide.pullRequestFocus = null;
       if (req.create) startCreate();
+      else if (req.filter) setFilter(req.filter);
       else if (req.number) void select(req.number);
     }
   });
@@ -187,7 +192,6 @@
     tab = "overview";
     files = null;
     openFiles.clear();
-    confirmMerge = false;
     cancelEdits();
     await loadDetail();
   }
@@ -247,22 +251,6 @@
     } catch (err) {
       ide.notify(`Checkout failed: ${errText(err)}`);
       await ide.refreshGit();
-    } finally {
-      actionBusy = "";
-    }
-  }
-
-  async function merge() {
-    if (!detail) return;
-    actionBusy = "merge";
-    try {
-      await GitService.MergePullRequest(root, detail.number, mergeMethod);
-      ide.notify(`PR #${detail.number} merged (${mergeMethod})`);
-      confirmMerge = false;
-      await loadDetail();
-      void loadList();
-    } catch (err) {
-      ide.notify(`Merge failed: ${errText(err)}`);
     } finally {
       actionBusy = "";
     }
@@ -577,7 +565,9 @@
               class:active={filter === f}
               onclick={() => setFilter(f as Filter)}
             >
-              {label}
+              {label}{#if f === "review" && reviewWaitingCount > 0}
+                <span class="rev-cnt">{reviewWaitingCount}</span>
+              {/if}
             </button>
           {/each}
         </div>
@@ -756,7 +746,7 @@
               <button
                 type="button"
                 class="btn"
-                class:primary={draftComments.length > 0 && !confirmMerge}
+                class:primary={draftComments.length > 0}
                 disabled={!!actionBusy}
                 onclick={() => {
                   reviewOpen = !reviewOpen;
@@ -765,38 +755,6 @@
               >
                 Review changes{draftComments.length > 0 ? ` (${draftComments.length})` : ""} ▾
               </button>
-            {/if}
-            {#if detail.state === "open"}
-              {#if confirmMerge}
-                <select bind:value={mergeMethod}>
-                  <option value="squash">Squash and merge</option>
-                  <option value="merge">Create a merge commit</option>
-                  <option value="rebase">Rebase and merge</option>
-                </select>
-                <button
-                  type="button"
-                  class="btn danger"
-                  disabled={!!actionBusy}
-                  onclick={() => void merge()}
-                >
-                  {actionBusy === "merge" ? "Merging…" : "Confirm merge"}
-                </button>
-                <button type="button" class="btn" onclick={() => (confirmMerge = false)}>
-                  Cancel
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  class="btn primary"
-                  disabled={detail.draft || detail.mergeable === false}
-                  title={detail.mergeable === false
-                    ? `Not mergeable (${detail.mergeableState})`
-                    : ""}
-                  onclick={() => (confirmMerge = true)}
-                >
-                  Merge…
-                </button>
-              {/if}
             {/if}
             {#if detail.state === "open"}
               {#if !detail.draft}
@@ -944,6 +902,19 @@
           {#if tab === "overview"}
             <div class="ov">
               <div class="ov-main">
+                <PrMergePanel
+                  {root}
+                  {detail}
+                  onupdated={() => {
+                    void loadDetail();
+                    void loadList();
+                  }}
+                  onmerged={() => {
+                    void loadDetail();
+                    void loadList();
+                    void ide.refreshPullRequestActivity(true);
+                  }}
+                />
                 {#if detail.checks?.length}
                   <div class="sec">
                     <div class="sec-title">
@@ -1424,14 +1395,6 @@
     gap: 6px;
     margin: 8px 0;
   }
-  .actions select {
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    border: 1px solid var(--border-subtle);
-    border-radius: 4px;
-    font: inherit;
-    padding: 3px 4px;
-  }
   .btn {
     border: 1px solid var(--border-strong);
     background: var(--bg-surface);
@@ -1453,10 +1416,14 @@
     border-color: var(--accent);
     color: #fff;
   }
-  .btn.danger {
-    background: #c94a4a;
-    border-color: #c94a4a;
-    color: #fff;
+  .rev-cnt {
+    margin-left: 3px;
+    padding: 0 4px;
+    border-radius: 8px;
+    font-size: 10px;
+    font-weight: 600;
+    background: rgba(232, 163, 61, 0.2);
+    color: #e8a33d;
   }
   .tabs {
     display: flex;

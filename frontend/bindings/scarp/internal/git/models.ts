@@ -27,6 +27,23 @@ export interface ApplySuggestionOptions {
 }
 
 /**
+ * AutoMergeOptions enables GitHub auto-merge on a PR.
+ */
+export interface AutoMergeOptions {
+    /**
+     * GraphQL node ID (PR_...)
+     */
+    "pullRequestId": string;
+
+    /**
+     * merge | squash | rebase
+     */
+    "method": string;
+    "commitTitle": string;
+    "commitMessage": string;
+}
+
+/**
  * BlameLine represents per-line git blame metadata for inline Annotate.
  */
 export interface BlameLine {
@@ -553,6 +570,34 @@ export interface LastOperation {
 }
 
 /**
+ * MergePullRequestOptions configures merging a PR from the editor.
+ */
+export interface MergePullRequestOptions {
+    /**
+     * merge | squash | rebase
+     */
+    "method": string;
+    "commitTitle": string;
+    "commitMessage": string;
+    "sha": string;
+    "deleteBranch": boolean;
+    "headRef": string;
+    "baseRef": string;
+    "isFork": boolean;
+}
+
+/**
+ * MergePullRequestResult reports the outcome of a merge and optional branch cleanup.
+ */
+export interface MergePullRequestResult {
+    "merged": boolean;
+    "sha": string;
+    "message": string;
+    "branchDeleted": boolean;
+    "branchDeleteError": string;
+}
+
+/**
  * NewPullRequestInfo is everything the "New pull request" form needs for head -> base.
  */
 export interface NewPullRequestInfo {
@@ -654,6 +699,53 @@ export interface ProgressEvent {
 }
 
 /**
+ * PullRequestActivityItem is a compact snapshot of one open PR used for background notifications.
+ */
+export interface PullRequestActivityItem {
+    "number": number;
+    "title": string;
+    "author": string;
+    "url": string;
+    "draft": boolean;
+    "updatedAt": string;
+    "commentCount": number;
+    "latestReviewState": string;
+    "latestReviewAuthor": string;
+    "latestReviewAt": string;
+
+    /**
+     * SUCCESS | FAILURE | PENDING | ""
+     */
+    "checkState": string;
+    "failingChecks": string[] | null;
+}
+
+/**
+ * PullRequestActivitySnapshot holds the current user's PR notification state for one repo.
+ */
+export interface PullRequestActivitySnapshot {
+    "viewer": string;
+    "repo": string;
+    "reviewRequested": PullRequestActivityItem[] | null;
+    "authored": PullRequestActivityItem[] | null;
+    "checkedAt": string;
+}
+
+/**
+ * PullRequestAutoMerge describes an active GitHub auto-merge configuration on a PR.
+ */
+export interface PullRequestAutoMerge {
+    "enabledBy": string;
+
+    /**
+     * MERGE | SQUASH | REBASE
+     */
+    "mergeMethod": string;
+    "commitTitle": string;
+    "commitMessage": string;
+}
+
+/**
  * PullRequestCheck is a CI check run or commit status on the PR head.
  */
 export interface PullRequestCheck {
@@ -727,6 +819,7 @@ export interface PullRequestDetail {
     "reviews": PullRequestReview[] | null;
     "commentList": PullRequestComment[] | null;
     "threads": PullRequestReviewThread[] | null;
+    "mergeStatus"?: PullRequestMergeStatus | null;
 }
 
 /**
@@ -744,6 +837,53 @@ export interface PullRequestFile {
     "deletions": number;
     "patch": string;
     "patchTruncated": boolean;
+}
+
+/**
+ * PullRequestMergeBlocker explains a specific reason a PR cannot (or should not yet) be merged.
+ */
+export interface PullRequestMergeBlocker {
+    /**
+     * draft | conflicts | changes_requested | review_required | checks_failed | checks_pending | unresolved_threads | behind | blocked | hooks
+     */
+    "code": string;
+
+    /**
+     * error | warn | info
+     */
+    "severity": string;
+    "message": string;
+}
+
+/**
+ * PullRequestMergeStatus summarizes mergeability, allowed methods, blockers and auto-merge state.
+ */
+export interface PullRequestMergeStatus {
+    "nodeId": string;
+
+    /**
+     * MERGEABLE | CONFLICTING | UNKNOWN
+     */
+    "mergeable": string;
+
+    /**
+     * CLEAN | BLOCKED | BEHIND | DIRTY | DRAFT | UNSTABLE | HAS_HOOKS | UNKNOWN
+     */
+    "mergeStateStatus": string;
+
+    /**
+     * APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED | ""
+     */
+    "reviewDecision": string;
+    "viewerCanMergeAsAdmin": boolean;
+    "autoMergeAllowed": boolean;
+    "allowMergeCommit": boolean;
+    "allowSquashMerge": boolean;
+    "allowRebaseMerge": boolean;
+    "deleteBranchOnMerge": boolean;
+    "unresolvedThreads": number;
+    "autoMerge"?: PullRequestAutoMerge | null;
+    "blockers": PullRequestMergeBlocker[] | null;
 }
 
 /**
@@ -1105,6 +1245,19 @@ export interface TagInfo {
     "hash": string;
     "subject": string;
     "relDate": string;
+}
+
+/**
+ * UpdatePullRequestBranchResult reports the outcome of updating or conflict-resolving a PR branch.
+ */
+export interface UpdatePullRequestBranchResult {
+    /**
+     * updated | conflicts | clean
+     */
+    "status": string;
+    "branch": string;
+    "conflictFiles": string[] | null;
+    "message": string;
 }
 
 /**

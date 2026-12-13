@@ -79,6 +79,8 @@ import type {
   FileChange,
   FileDiff,
   GutterHunk,
+  PullRequestActivityItem,
+  PullRequestActivitySnapshot,
   PullRequestSummary,
   PushPreview,
   RebaseTodoItem,
@@ -108,6 +110,7 @@ import type {
 import { setCustomLanguages } from "../editor/languages";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { stripAnsi } from "../terminal/ansi";
+import { diffPullRequestActivity } from "../git/prNotifications";
 import { BusyCounts, LatestCall } from "./busy";
 import type { ProgressEvent as GitProgressEvent } from "../../../bindings/scarp/internal/git/models";
 import {
@@ -865,8 +868,52 @@ class IDEStore {
     }
   }
 
-  /** Opens the Pull Requests tab on a PR, or on the "New pull request" form. */
-  showPullRequest(req: { number?: number; create?: boolean }) {
+  /**
+   * Polls PRs waiting for the user's review and activity on the user's open PRs
+   * (new comments, reviews, failed checks) quietly in the background.
+   */
+  async refreshPullRequestActivity(force = false) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost || !this.gitStatus?.isRepo) {
+      this.prReviewRequested = null;
+      return;
+    }
+    const root = project.info.root;
+    const same = this.prReviewRequested?.root === root;
+    if (!force && same && Date.now() - this.prActivityCheckedAt < 3 * 60_000) return;
+    this.prActivityCheckedAt = Date.now();
+    try {
+      const snap = await GitService.GetPullRequestActivity(root);
+      if (!snap || this.activeProject?.info.root !== root) return;
+      const prev = this.prActivitySnapshots.get(root) ?? null;
+      this.prActivitySnapshots.set(root, snap);
+      this.prReviewRequested = { root, items: snap.reviewRequested ?? [] };
+
+      for (const ev of diffPullRequestActivity(prev, snap)) {
+        this.pushNotification({
+          type: ev.severity,
+          group: "Pull Requests",
+          title: ev.title,
+          body: ev.body,
+          actions: [
+            {
+              label: `Open PR #${ev.prNumber}`,
+              run: () => this.showPullRequest({ number: ev.prNumber }),
+            },
+          ],
+        });
+      }
+    } catch {
+      // Not on GitHub, no account or offline: stay quiet.
+    }
+  }
+
+  /** Opens the Pull Requests tab on a PR, filter, or the "New pull request" form. */
+  showPullRequest(req: {
+    number?: number;
+    create?: boolean;
+    filter?: "open" | "mine" | "review" | "closed";
+  }) {
     this.pullRequestFocus = req;
     this.showBottomTab("prs");
   }
@@ -971,8 +1018,19 @@ class IDEStore {
   } | null>(null);
   /** The last PR badge lookup, failed ones included (see branchPrCheckDue). */
   private branchPrChecked: { root: string; branch: string; at: number } | null = null;
-  /** Asks the PR panel to show a PR or the "New pull request" form. */
-  pullRequestFocus = $state<{ number?: number; create?: boolean } | null>(null);
+  /** Open PRs waiting for the current user's review in `root`. */
+  prReviewRequested = $state<{
+    root: string;
+    items: PullRequestActivityItem[];
+  } | null>(null);
+  private prActivityCheckedAt = 0;
+  private prActivitySnapshots = new Map<string, PullRequestActivitySnapshot>();
+  /** Asks the PR panel to show a PR, switch filter, or open the "New pull request" form. */
+  pullRequestFocus = $state<{
+    number?: number;
+    create?: boolean;
+    filter?: "open" | "mine" | "review" | "closed";
+  } | null>(null);
   trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(
     null,
   );

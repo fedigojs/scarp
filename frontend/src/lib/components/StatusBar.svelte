@@ -21,15 +21,19 @@
     { label: "Install Tools…", action: () => ide.openSettings("tools") },
   ];
 
-  // Pull request of the current branch: looked up when the project or branch changes, and
-  // re-checked every few minutes (throttled in the store) so "merged" shows up.
+  // Pull request of the current branch + PR review/activity notifications: looked up when
+  // the project or branch changes, and re-checked every 3 minutes (throttled in the store).
   $effect(() => {
     void ide.activeProject?.info.root;
     void ide.gitStatus?.branch;
     void ide.refreshBranchPullRequest();
+    void ide.refreshPullRequestActivity();
   });
   onMount(() => {
-    const t = setInterval(() => void ide.refreshBranchPullRequest(), 3 * 60_000);
+    const t = setInterval(() => {
+      void ide.refreshBranchPullRequest();
+      void ide.refreshPullRequestActivity();
+    }, 3 * 60_000);
     return () => clearInterval(t);
   });
   const branchPr = $derived(
@@ -38,6 +42,11 @@
       ide.branchPullRequest.root === ide.activeProject?.info.root
       ? ide.branchPullRequest.pr
       : null,
+  );
+  const reviewRequestedPrs = $derived(
+    ide.prReviewRequested && ide.prReviewRequested.root === ide.activeProject?.info.root
+      ? ide.prReviewRequested.items
+      : [],
   );
   const branchPrState = $derived(
     branchPr ? (branchPr.state === "open" && branchPr.draft ? "draft" : branchPr.state) : "",
@@ -167,6 +176,16 @@
         onclick={() => ide.showPullRequest({ number: branchPr.number })}
       >
         PR #{branchPr.number}
+      </button>
+    {/if}
+    {#if reviewRequestedPrs.length > 0}
+      <button
+        type="button"
+        class="status-item pr-chip pr-review-req"
+        title={`Pull requests waiting for your review:\n${reviewRequestedPrs.map((p) => `#${p.number} ${p.title} (${p.author})`).join("\n")}`}
+        onclick={() => ide.showPullRequest({ filter: "review" })}
+      >
+        Review ({reviewRequestedPrs.length})
       </button>
     {/if}
 
@@ -419,6 +438,11 @@
   }
   .pr-merged {
     color: #a371f7;
+  }
+
+  .pr-review-req {
+    color: #e8a33d;
+    font-weight: 600;
   }
 
   .git-chip:hover {

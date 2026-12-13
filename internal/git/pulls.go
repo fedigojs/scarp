@@ -101,6 +101,7 @@ type PullRequestDetail struct {
 	Reviews            []PullRequestReview       `json:"reviews"`
 	Comments           []PullRequestComment      `json:"commentList"`
 	Threads            []PullRequestReviewThread `json:"threads"`
+	MergeStatus        *PullRequestMergeStatus   `json:"mergeStatus,omitempty"`
 }
 
 // PullRequestFile is one changed file with its unified diff hunk text.
@@ -564,6 +565,7 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 	if threads, err := fetchPullRequestThreads(ctx, owner, repo, number); err == nil && threads != nil {
 		d.Threads = threads
 	}
+	d.MergeStatus = buildPullRequestMergeStatus(ctx, owner, repo, number, d)
 	return d, nil
 }
 

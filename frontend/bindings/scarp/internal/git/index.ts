@@ -8,6 +8,7 @@ export {
 
 export type {
     ApplySuggestionOptions,
+    AutoMergeOptions,
     BlameLine,
     BranchCompareResult,
     BranchInfo,
@@ -37,12 +38,19 @@ export type {
     GraphEdge,
     GutterHunk,
     LastOperation,
+    MergePullRequestOptions,
+    MergePullRequestResult,
     NewPullRequestInfo,
     ProgressEvent,
+    PullRequestActivityItem,
+    PullRequestActivitySnapshot,
+    PullRequestAutoMerge,
     PullRequestCheck,
     PullRequestComment,
     PullRequestDetail,
     PullRequestFile,
+    PullRequestMergeBlocker,
+    PullRequestMergeStatus,
     PullRequestMeta,
     PullRequestReview,
     PullRequestReviewThread,
@@ -61,6 +69,7 @@ export type {
     StashEntry,
     SubmitReviewOptions,
     TagInfo,
+    UpdatePullRequestBranchResult,
     WebURLs,
     WorktreeInfo
 } from "./models.js";

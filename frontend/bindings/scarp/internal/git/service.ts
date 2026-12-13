@@ -284,6 +284,13 @@ export function DeleteRemoteTag(repoRoot: string, remote: string, tagName: strin
 }
 
 /**
+ * DisablePullRequestAutoMerge disables GitHub auto-merge on a PR via GraphQL.
+ */
+export function DisablePullRequestAutoMerge(repoRoot: string, pullRequestNodeID: string): $CancellablePromise<void> {
+    return $Call.ByID(1741392353, repoRoot, pullRequestNodeID);
+}
+
+/**
  * DiscardFiles reverts unstaged modifications for tracked files and removes untracked files.
  */
 export function DiscardFiles(repoRoot: string, paths: string[] | null): $CancellablePromise<void> {
@@ -318,6 +325,13 @@ export function DropCommits(repoRoot: string, hashes: string[] | null): $Cancell
  */
 export function EditPullRequestPeople(repoRoot: string, $number: number, kind: string, add: string[] | null, remove: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3982079599, repoRoot, $number, kind, add, remove);
+}
+
+/**
+ * EnablePullRequestAutoMerge enables GitHub auto-merge on a PR via GraphQL.
+ */
+export function EnablePullRequestAutoMerge(repoRoot: string, opts: $models.AutoMergeOptions): $CancellablePromise<void> {
+    return $Call.ByID(3767446682, repoRoot, opts);
 }
 
 /**
@@ -517,6 +531,14 @@ export function GetPullRequest(repoRoot: string, $number: number): $CancellableP
 }
 
 /**
+ * GetPullRequestActivity fetches open PRs waiting for the user's review plus activity on the
+ * user's own open PRs (comments, latest reviews, failing checks) in a single GraphQL request.
+ */
+export function GetPullRequestActivity(repoRoot: string): $CancellablePromise<$models.PullRequestActivitySnapshot | null> {
+    return $Call.ByID(2810060169, repoRoot);
+}
+
+/**
  * GetPullRequestFiles lists the changed files of a PR with their diff hunks.
  */
 export function GetPullRequestFiles(repoRoot: string, $number: number): $CancellablePromise<$models.PullRequestFile[] | null> {
@@ -673,6 +695,14 @@ export function MergePullRequest(repoRoot: string, $number: number, method: stri
 }
 
 /**
+ * MergePullRequestWithOptions merges a PR with an optional custom commit title/message and
+ * optional post-merge remote branch deletion.
+ */
+export function MergePullRequestWithOptions(repoRoot: string, $number: number, opts: $models.MergePullRequestOptions): $CancellablePromise<$models.MergePullRequestResult | null> {
+    return $Call.ByID(3668316386, repoRoot, $number, opts);
+}
+
+/**
  * OpenExternalURL opens an http(s) URL in the OS default browser.
  */
 export function OpenExternalURL(rawURL: string): $CancellablePromise<void> {
@@ -799,6 +829,14 @@ export function ResetBranch(repoRoot: string, targetHash: string, mode: string):
  */
 export function ResolveConflict(repoRoot: string, relPath: string, resolvedContent: string, stageAfter: boolean): $CancellablePromise<void> {
     return $Call.ByID(2648590686, repoRoot, relPath, resolvedContent, stageAfter);
+}
+
+/**
+ * ResolvePullRequestConflictsLocally checks out the PR branch and starts merging (or rebasing)
+ * the base branch into it so the user can resolve conflicts in Scarp's 3-Way Merge tool.
+ */
+export function ResolvePullRequestConflictsLocally(repoRoot: string, $number: number, strategy: string): $CancellablePromise<$models.UpdatePullRequestBranchResult | null> {
+    return $Call.ByID(934715973, repoRoot, $number, strategy);
 }
 
 /**
@@ -1048,4 +1086,15 @@ export function UpdateBranch(repoRoot: string, branch: string, strategy: string,
  */
 export function UpdatePullRequest(repoRoot: string, $number: number, u: $models.PullRequestUpdate): $CancellablePromise<$models.PullRequestSummary | null> {
     return $Call.ByID(956228455, repoRoot, $number, u);
+}
+
+/**
+ * UpdatePullRequestBranch brings the PR head branch up to date with its base branch.
+ *   - method "merge" (default): calls GitHub's Update Branch API remotely without touching local files.
+ *   - method "rebase": checks out the PR locally (requires clean working tree), rebases onto
+ *     origin/<baseRef>, and pushes with --force-with-lease. If conflicts happen, leaves the rebase
+ *     active and returns status="conflicts" so the 3-way merge tool can resolve them.
+ */
+export function UpdatePullRequestBranch(repoRoot: string, $number: number, method: string, expectedHeadSHA: string): $CancellablePromise<$models.UpdatePullRequestBranchResult | null> {
+    return $Call.ByID(1048060439, repoRoot, $number, method, expectedHeadSHA);
 }
