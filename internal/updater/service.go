@@ -82,6 +82,10 @@ type Service struct {
 	webBaseURL   string
 	httpClient   *http.Client
 	emitProgress func(UpdateProgressEvent)
+
+	// Test seams; nil means the real install target and relaunch.
+	findInstallTarget func() (string, error)
+	relaunch          func(installTarget string)
 }
 
 var (
@@ -348,9 +352,12 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 
 	var installTarget string
 	var err error
-	if runtime.GOOS == "darwin" {
+	switch {
+	case s.findInstallTarget != nil:
+		installTarget, err = s.findInstallTarget()
+	case runtime.GOOS == "darwin":
 		installTarget, err = detectInstalledAppBundle()
-	} else {
+	default:
 		installTarget, err = detectWritableLinuxBinary()
 	}
 	if err != nil {
@@ -468,11 +475,6 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 			Done:    true,
 		})
 
-		relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && open -n %q", installTarget))
-		relaunchCmd.Stdin = nil
-		relaunchCmd.Stdout = nil
-		relaunchCmd.Stderr = nil
-		_ = relaunchCmd.Start()
 	} else {
 		s.emit(UpdateProgressEvent{
 			Stage:   "extracting",
@@ -509,12 +511,17 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 			Done:    true,
 		})
 
-		relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && nohup %q >/dev/null 2>&1 &", installTarget))
-		relaunchCmd.Stdin = nil
-		relaunchCmd.Stdout = nil
-		relaunchCmd.Stderr = nil
-		_ = relaunchCmd.Start()
 	}
+
+	if s.relaunch != nil {
+		s.relaunch(installTarget)
+		return nil
+	}
+	relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && nohup %q >/dev/null 2>&1 &", installTarget))
+	if runtime.GOOS == "darwin" {
+		relaunchCmd = exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && open -n %q", installTarget))
+	}
+	_ = relaunchCmd.Start()
 
 	go func() {
 		time.Sleep(250 * time.Millisecond)
@@ -623,11 +630,20 @@ func parseChecksumForAsset(body string, assetName string) string {
 			continue
 		}
 		name := strings.TrimPrefix(fields[1], "*")
-		if filepath.Base(name) == target {
+		if filepath.Base(name) == target && isSHA256Hex(fields[0]) {
 			return strings.ToLower(fields[0])
 		}
 	}
 	return ""
+}
+
+// isSHA256Hex reports whether s is a hex SHA-256 digest; anything else in checksums.txt is ignored.
+func isSHA256Hex(s string) bool {
+	if len(s) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 func pickReleaseAsset(assets []githubAsset, goos string, goarch string) (*githubAsset, string) {

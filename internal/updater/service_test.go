@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -50,9 +51,14 @@ func TestPickReleaseAssetAndChecksum(t *testing.T) {
 		t.Fatalf("unexpected linux checksums URL: %q", lchk)
 	}
 
-	body := "abcd1234  Scarp-darwin-amd64.zip\nDEADBEEF  Scarp-darwin-arm64.zip\n"
-	if got := parseChecksumForAsset(body, "Scarp-darwin-arm64.zip"); got != "deadbeef" {
-		t.Fatalf("parseChecksumForAsset = %q, want deadbeef", got)
+	sum := strings.Repeat("DEADBEEF", 8)
+	body := "abcd1234  Scarp-darwin-amd64.zip\n" + sum + "  Scarp-darwin-arm64.zip\n"
+	if got := parseChecksumForAsset(body, "Scarp-darwin-arm64.zip"); got != strings.ToLower(sum) {
+		t.Fatalf("parseChecksumForAsset = %q, want %s", got, strings.ToLower(sum))
+	}
+	// A line that is not a SHA-256 digest is no entry at all.
+	if got := parseChecksumForAsset(body, "Scarp-darwin-amd64.zip"); got != "" {
+		t.Fatalf("short digest must be ignored, got %q", got)
 	}
 }
 
