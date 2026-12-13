@@ -377,6 +377,8 @@ export interface PendingTerminalCmd {
   args?: string[];
   /** Run Configuration: command run via the login shell in `cwd`. */
   run?: { command: string; env: Record<string, string> };
+  /** A database connection's own client (psql, mysql, sqlite3). */
+  dbClient?: { connId: string; database: string };
   cwd?: string;
 }
 
@@ -7250,6 +7252,13 @@ class IDEStore {
         args: [alias],
       };
     }
+  }
+
+  /** Opens a new terminal tab running a command (an SSH session, a database client). */
+  openCommandTerminal(cmd: Omit<PendingTerminalCmd, "seq">) {
+    this.bottomTab = "terminal";
+    this.bottomVisible = true;
+    this.pendingTerminalCmd = { ...cmd, seq: this.termCmdSeq++ };
   }
 
   openDockerExecTerminal(hostAlias: string, container: string) {

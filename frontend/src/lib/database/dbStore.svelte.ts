@@ -5,6 +5,24 @@ import * as DatabaseService from "../../../bindings/scarp/internal/database/serv
 import type { Connection, SchemaTable } from "../../../bindings/scarp/internal/database/models";
 import { ide } from "../state/ide.svelte";
 import { confirmDelete } from "../state/confirm.svelte";
+import { isPasswordRequired } from "./env";
+
+/** The command-line client of each driver. */
+export const CLIENT_NAMES: Record<string, string> = {
+  postgres: "psql",
+  mysql: "mysql",
+  sqlite: "sqlite3",
+};
+
+/** ssh arguments for a connection's SSH settings (~/.ssh/config still applies). */
+export function sshArgs(conn: Connection): string[] {
+  const t = conn.ssh;
+  const args: string[] = [];
+  if (t.port > 0) args.push("-p", String(t.port));
+  if (t.auth === "key" && t.keyFile.trim()) args.push("-i", t.keyFile.trim());
+  args.push(t.user.trim() ? `${t.user.trim()}@${t.host.trim()}` : t.host.trim());
+  return args;
+}
 
 /** A console or table tab of the Database tool window. */
 export interface DbTabInfo {
@@ -81,6 +99,38 @@ class DbStore {
     if (this.loaded) return Promise.resolve();
     this.loading ??= this.loadConnections();
     return this.loading;
+  }
+
+  /** Opens a terminal tab with an SSH session to the connection's SSH host. */
+  openSSHTerminal(conn: Connection) {
+    if (!conn.ssh?.enabled || !conn.ssh.host.trim()) return;
+    ide.openCommandTerminal({ title: `ssh: ${conn.name}`, program: "ssh", args: sshArgs(conn) });
+  }
+
+  /** Opens psql / mysql / sqlite3 for a connection in a terminal tab. The password reaches
+   * the client through its environment, never the command line. */
+  async openClient(conn: Connection, database = "") {
+    try {
+      await DatabaseService.CheckClient(conn.id);
+    } catch (err) {
+      const msg = errText(err);
+      if (isPasswordRequired(msg)) {
+        this.askPassword(conn.id, () => void this.openClient(conn, database));
+        return;
+      }
+      ide.pushNotification({
+        type: "error",
+        title: `Cannot open ${CLIENT_NAMES[conn.driver] ?? "the client"}`,
+        body: msg,
+        group: "Database",
+      });
+      return;
+    }
+    const name = CLIENT_NAMES[conn.driver] ?? "client";
+    ide.openCommandTerminal({
+      title: `${name}: ${conn.name}${database ? `/${database}` : ""}`,
+      dbClient: { connId: conn.id, database },
+    });
   }
 
   askPassword(id: string, retry: () => void) {

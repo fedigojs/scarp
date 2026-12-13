@@ -12,6 +12,7 @@
     OpenConsoleRequest as ConsoleRequest,
     OpenTableRequest,
   } from "../database/dbStore.svelte";
+  import { CLIENT_NAMES, dbStore } from "../database/dbStore.svelte";
   import "../database/dbui.css";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type {
@@ -924,6 +925,10 @@
       items = [
         { label: "Open Console", action: () => consoleFor(r) },
         { label: "New Console", action: () => newConsole(c) },
+        { label: `Open ${CLIENT_NAMES[c.driver]}`, action: () => void dbStore.openClient(c) },
+        ...(c.ssh?.enabled && c.driver !== "sqlite"
+          ? [{ label: "Open SSH Terminal", action: () => dbStore.openSSHTerminal(c) }]
+          : []),
         { label: "Refresh", action: () => refreshConnection(c) },
         ...(c.driver === "sqlite"
           ? []
@@ -950,6 +955,10 @@
           label: "Refresh",
           action: () =>
             c.driver === "mysql" ? refreshObjects(c, r.db!, r.db!) : void loadSchemas(c, r.db!),
+        },
+        {
+          label: `Open ${CLIENT_NAMES[c.driver]}`,
+          action: () => void dbStore.openClient(c, r.db!),
         },
         { label: "Copy Name", action: () => void copy(r.db!) },
         { divider: true },

@@ -10,6 +10,7 @@
     program?: "ssh" | "docker";
     args?: string[];
     run?: { command: string; env: Record<string, string> };
+    dbClient?: { connId: string; database: string };
   }
 
   export type TermSplitNode =

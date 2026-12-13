@@ -107,6 +107,14 @@ func main() {
 	httpClientService := httpclient.NewService()
 	lifecycleService := lifecycle.NewService(termService)
 	databaseService := database.NewService()
+	dbClient := database.ClientLauncher(databaseService)
+	terminal.SetDatabaseClient(termService, func(id, db string) (*terminal.ClientLaunch, error) {
+		l, err := dbClient(id, db)
+		if err != nil {
+			return nil, err
+		}
+		return &terminal.ClientLaunch{Program: l.Program, Args: l.Args, Env: l.Env, Close: l.Close}, nil
+	})
 	pathPickService := pathpick.NewService()
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
