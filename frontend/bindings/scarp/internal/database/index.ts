@@ -7,15 +7,24 @@ export {
 };
 
 export type {
+    ColumnInfo,
     Connection,
+    DatabaseInfo,
+    DbObject,
+    DetailItem,
     DetectedConnection,
     Param,
     ParsedConnection,
     QueryResult,
+    QueryTarget,
     SSHTunnel,
     SaveConnectionInput,
     SchemaColumn,
+    SchemaInfo,
     SchemaTable,
+    TableData,
+    TableDataRequest,
+    TableDetails,
     TestResult,
     TestStep
 } from "./models.js";

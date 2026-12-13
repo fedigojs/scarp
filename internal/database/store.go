@@ -94,6 +94,11 @@ type Connection struct {
 	StartupSQL      string  `json:"startupSql"`      // run on every new session
 	Params          []Param `json:"params"`          // extra driver parameters
 
+	// Which databases the explorer shows: all, the listed ones, or (both empty) the
+	// connection's database, or all when it has none.
+	ShowAllDatabases bool     `json:"showAllDatabases"`
+	VisibleDatabases []string `json:"visibleDatabases"`
+
 	ReadOnly bool `json:"readOnly"`
 	// ConfirmDestructive asks before DROP, TRUNCATE and UPDATE/DELETE without WHERE.
 	ConfirmDestructive bool `json:"confirmDestructive"`

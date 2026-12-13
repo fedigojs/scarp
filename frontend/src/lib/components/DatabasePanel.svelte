@@ -1,8 +1,10 @@
 <script lang="ts">
   import Dialog from "../ui/Dialog.svelte";
   import DbConnectionDialog from "./DbConnectionDialog.svelte";
+  import DbExplorer, { type ConsoleRequest, type OpenTableRequest } from "./DbExplorer.svelte";
+  import DbTableView from "./DbTableView.svelte";
+  import DbGrid from "./DbGrid.svelte";
   import { onDestroy, onMount } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
   import { Compartment, EditorState } from "@codemirror/state";
   import { EditorView, keymap, lineNumbers, highlightActiveLine } from "@codemirror/view";
   import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
@@ -19,15 +21,36 @@
     SchemaTable,
   } from "../../../bindings/scarp/internal/database/models";
   import { connColor, envInfo, isPasswordRequired } from "../database/env";
-  import { qualifiedName, splitStatements, statementAt, toCSV, toJSON } from "../database/sqlSplit";
+  import { splitStatements, statementAt, toCSV, toJSON } from "../database/sqlSplit";
+
+  interface TableTab {
+    key: string;
+    conn: Connection;
+    database: string;
+    schema: string;
+    table: string;
+    kind: string;
+    keyColumns: string[];
+  }
+  interface Target {
+    database: string;
+    schema: string;
+  }
 
   let connections = $state<Connection[]>([]);
   let activeId = $state("");
-  let schemas = $state<Record<string, SchemaTable[]>>({});
-  let schemaErrors = $state<Record<string, string>>({});
-  const expandedConns = new SvelteSet<string>();
-  const expandedTables = new SvelteSet<string>();
-  let loadingSchema = $state("");
+  // Tables and columns per connection and database, for autocomplete.
+  let completion = $state<Record<string, SchemaTable[]>>({});
+
+  // Where console statements run, per connection; the toolbar pickers list the choices.
+  let target = $state<Target>({ database: "", schema: "" });
+  let targetDbs = $state<string[]>([]);
+  let targetSchemas = $state<string[]>([]);
+
+  // Main area: the console or an opened table.
+  let tabs = $state<TableTab[]>([]);
+  let activeTab = $state("console");
+  let explorer: ReturnType<typeof DbExplorer> | undefined = $state();
 
   let running = $state<string | null>(null);
   let result = $state<QueryResult | null>(null);
@@ -51,7 +74,6 @@
   // Connections found in the project's .env / compose files.
   let detected = $state<DetectedConnection[]>([]);
   let showDetected = $state(false);
-  const collapsedGroups = new SvelteSet<string>();
 
   let editorHost: HTMLDivElement | undefined = $state();
   let view: EditorView | null = null;
@@ -64,15 +86,9 @@
       a.localeCompare(b),
     ),
   );
-  const grouped = $derived.by(() => {
-    const out: { group: string; items: Connection[] }[] = [];
-    const loose = connections.filter((c) => !c.group);
-    if (loose.length) out.push({ group: "", items: loose });
-    for (const g of groups) out.push({ group: g, items: connections.filter((c) => c.group === g) });
-    return out;
-  });
   const freshDetected = $derived(detected.filter((d) => !d.exists));
   const CONSOLE_KEY = "scarp.db.console:";
+  const TARGET_KEY = "scarp.db.target:";
   const ACTIVE_KEY = "scarp.db.active";
 
   onMount(() => {
@@ -128,6 +144,10 @@
       connections = [];
     }
     void detectProject();
+    tabs = tabs
+      .map((t) => ({ ...t, conn: connections.find((c) => c.id === t.conn.id) ?? t.conn }))
+      .filter((t) => connections.some((c) => c.id === t.conn.id));
+    if (!tabs.some((t) => t.key === activeTab)) activeTab = "console";
     const saved = localStorage.getItem(ACTIVE_KEY) ?? "";
     if (!connections.some((c) => c.id === activeId)) {
       selectConnection(connections.find((c) => c.id === saved)?.id ?? connections[0]?.id ?? "");
@@ -138,13 +158,16 @@
     return driver === "mysql" ? MySQL : driver === "sqlite" ? SQLite : PostgreSQL;
   }
 
-  function sqlSchemaFor(id: string): SQLNamespace {
+  const completionKey = (id: string, db: string) => `${id}\u0001${db}`;
+
+  function sqlSchemaFor(id: string, db: string): SQLNamespace {
     const ns: Record<string, string[]> = {};
-    for (const t of schemas[id] ?? []) {
+    const preferred = target.schema || "public";
+    for (const t of completion[completionKey(id, db)] ?? []) {
       const cols = t.columns?.map((c) => c.name) ?? [];
-      ns[t.name] = cols;
-      if (t.schema && t.schema !== "public" && t.schema !== "main")
-        ns[`${t.schema}.${t.name}`] = cols;
+      if (!t.schema || t.schema === preferred || t.schema === "main" || !ns[t.name])
+        ns[t.name] = cols;
+      if (t.schema && t.schema !== "main") ns[`${t.schema}.${t.name}`] = cols;
     }
     return ns;
   }
@@ -155,14 +178,26 @@
       effects: langCompartment.reconfigure(
         sql({
           dialect: dialectFor(c?.driver ?? ""),
-          schema: c ? sqlSchemaFor(c.id) : {},
+          schema: c ? sqlSchemaFor(c.id, target.database) : {},
           upperCaseKeywords: true,
         }),
       ),
     });
   }
 
+  async function loadCompletion(id: string, db: string) {
+    const key = completionKey(id, db);
+    if (completion[key]) return reconfigureLanguage();
+    try {
+      completion = { ...completion, [key]: (await DatabaseService.GetSchemaIn(id, db)) ?? [] };
+    } catch {
+      /* autocomplete is optional; errors show when the user runs something */
+    }
+    if (id === activeId) reconfigureLanguage();
+  }
+
   function selectConnection(id: string) {
+    if (id === activeId && id) return;
     activeId = id;
     localStorage.setItem(ACTIVE_KEY, id);
     const text = id ? (localStorage.getItem(CONSOLE_KEY + id) ?? "") : "";
@@ -171,57 +206,104 @@
     resultError = "";
     const c = connections.find((x) => x.id === id);
     maxRows = c?.defaultRowLimit || 500;
-    reconfigureLanguage();
-    if (id && !schemas[id]) void loadSchema(id);
-  }
-
-  async function loadSchema(id: string) {
-    loadingSchema = id;
-    schemaErrors = { ...schemaErrors, [id]: "" };
+    let t: Target = { database: "", schema: "" };
     try {
-      schemas = { ...schemas, [id]: (await DatabaseService.GetSchema(id)) ?? [] };
-      expandedConns.add(id);
-    } catch (err) {
-      const msg = errText(err);
-      if (isPasswordRequired(msg)) {
-        askPassword(id, () => void loadSchema(id));
-        schemaErrors = { ...schemaErrors, [id]: "Password required." };
-      } else schemaErrors = { ...schemaErrors, [id]: msg };
-    } finally {
-      loadingSchema = "";
-      if (id === activeId) reconfigureLanguage();
+      t = { ...t, ...JSON.parse(localStorage.getItem(TARGET_KEY + id) ?? "{}") };
+    } catch {
+      /* keep the default target */
+    }
+    target = t;
+    targetDbs = [];
+    targetSchemas = [];
+    reconfigureLanguage();
+    if (c) void loadTargets(c);
+  }
+
+  /** Fill the database and schema pickers; quiet on errors (the console shows them). */
+  async function loadTargets(c: Connection) {
+    if (c.driver === "sqlite") return void loadCompletion(c.id, "");
+    try {
+      const list = (await DatabaseService.ListDatabases(c.id)) ?? [];
+      if (c.id !== activeId) return;
+      targetDbs = list.filter((d) => !d.system || d.name === target.database).map((d) => d.name);
+      if (!target.database) {
+        target.database = list.find((d) => d.current)?.name ?? c.database ?? "";
+      }
+      if (c.driver === "postgres") await loadTargetSchemas(c);
+    } catch {
+      /* not connected yet */
+    }
+    void loadCompletion(c.id, target.database);
+  }
+
+  async function loadTargetSchemas(c: Connection) {
+    try {
+      const list = (await DatabaseService.ListSchemas(c.id, target.database)) ?? [];
+      if (c.id === activeId) targetSchemas = list.map((s) => s.name);
+    } catch {
+      targetSchemas = [];
     }
   }
 
-  function toggleConn(id: string) {
-    if (expandedConns.has(id)) expandedConns.delete(id);
-    else {
-      expandedConns.add(id);
-      if (!schemas[id]) void loadSchema(id);
+  function setTarget(next: Partial<Target>) {
+    const c = active;
+    if (!c) return;
+    const dbChanged = next.database !== undefined && next.database !== target.database;
+    target = {
+      ...target,
+      ...next,
+      ...(dbChanged && next.schema === undefined ? { schema: "" } : {}),
+    };
+    localStorage.setItem(TARGET_KEY + c.id, JSON.stringify(target));
+    if (dbChanged) {
+      targetSchemas = [];
+      if (c.driver === "postgres") void loadTargetSchemas(c);
+      void loadCompletion(c.id, target.database);
+    } else reconfigureLanguage();
+  }
+
+  // ---- explorer requests ----
+
+  function openConsole(r: ConsoleRequest) {
+    if (r.conn.id !== activeId) selectConnection(r.conn.id);
+    if (r.conn.driver !== "sqlite") {
+      setTarget({ database: r.database, schema: r.schema });
+      if (r.database && !targetDbs.includes(r.database)) targetDbs = [...targetDbs, r.database];
+      if (r.schema && !targetSchemas.includes(r.schema))
+        targetSchemas = [...targetSchemas, r.schema];
     }
-    if (id !== activeId) selectConnection(id);
-  }
-
-  function toggleTable(key: string) {
-    if (expandedTables.has(key)) expandedTables.delete(key);
-    else expandedTables.add(key);
-  }
-
-  function openTable(c: Connection, t: SchemaTable) {
-    if (c.id !== activeId) selectConnection(c.id);
-    const q = `SELECT * FROM ${qualifiedName(c.driver, t.schema, t.name)} LIMIT 100;`;
-    if (view) {
+    activeTab = "console";
+    if (r.sql && view) {
       const doc = view.state.doc.toString();
-      const insert = (doc.trim() ? "\n\n" : "") + q;
+      const insert = (doc.trim() ? "\n\n" : "") + r.sql;
       const from = view.state.doc.length;
       view.dispatch({
         changes: { from, insert },
-        selection: { anchor: from + insert.length - q.length + 1 },
+        selection: { anchor: from + insert.length - r.sql.length },
         scrollIntoView: true,
       });
     }
-    void execute(q);
+    queueMicrotask(() => view?.focus());
   }
+
+  function openTable(r: OpenTableRequest) {
+    const key = [r.conn.id, r.database, r.schema, r.table].join("\u0001");
+    if (!tabs.some((t) => t.key === key)) tabs = [...tabs, { key, ...r }];
+    activeTab = key;
+  }
+
+  function closeTab(key: string) {
+    const i = tabs.findIndex((t) => t.key === key);
+    tabs = tabs.filter((t) => t.key !== key);
+    if (activeTab === key) activeTab = tabs[Math.min(i, tabs.length - 1)]?.key ?? "console";
+  }
+
+  function tabLabel(t: TableTab): string {
+    const where = t.conn.driver === "postgres" && t.schema !== "public" ? `${t.schema}.` : "";
+    return where + t.table;
+  }
+
+  // ---- console ----
 
   async function runCurrent() {
     if (!view) return;
@@ -257,6 +339,7 @@
       }
     }
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const where = { database: target.database, schema: target.schema };
     running = id;
     resultError = "";
     lastStatement = statement;
@@ -265,8 +348,9 @@
         // Run statements one by one; show the last result.
         let last: QueryResult | null = null;
         for (const r of splitStatements(statement)) {
-          last = await DatabaseService.RunQuery(
+          last = await DatabaseService.RunQueryIn(
             activeId,
+            where,
             id,
             statement.slice(r.from, r.to),
             maxRows,
@@ -274,7 +358,7 @@
         }
         result = last;
       } else {
-        result = await DatabaseService.RunQuery(activeId, id, statement, maxRows);
+        result = await DatabaseService.RunQueryIn(activeId, where, id, statement, maxRows);
       }
       filter = "";
     } catch (err) {
@@ -308,10 +392,6 @@
     }
   }
 
-  function isNumericType(t: string): boolean {
-    return /int|numeric|decimal|real|double|float|serial|money/.test(t);
-  }
-
   // ---- connection dialog ----
 
   function newConnection(prefill: { conn: Partial<Connection>; password?: string } | null = null) {
@@ -324,10 +404,14 @@
 
   async function onSaved(saved: Connection) {
     dialog = null;
+    const prefix = saved.id + "\u0001";
+    completion = Object.fromEntries(
+      Object.entries(completion).filter(([key]) => !key.startsWith(prefix)),
+    );
     await loadConnections();
-    const { [saved.id]: _drop, ...rest } = schemas;
-    void _drop;
-    schemas = rest;
+    const fresh = connections.find((c) => c.id === saved.id);
+    if (fresh) explorer?.refreshConnection(fresh);
+    activeId = "";
     selectConnection(saved.id);
     void detectProject();
   }
@@ -340,15 +424,6 @@
     } catch (err) {
       ide.notify(`Duplicate failed: ${errText(err)}`);
     }
-  }
-
-  async function disconnect(c: Connection) {
-    await DatabaseService.Disconnect(c.id);
-    const { [c.id]: _drop, ...rest } = schemas;
-    void _drop;
-    schemas = rest;
-    expandedConns.delete(c.id);
-    ide.notify(`Disconnected from ${c.name}`);
   }
 
   async function detectProject() {
@@ -372,11 +447,6 @@
     newConnection({ conn, password });
   }
 
-  function toggleGroup(g: string) {
-    if (collapsedGroups.has(g)) collapsedGroups.delete(g);
-    else collapsedGroups.add(g);
-  }
-
   // ---- "ask on first connect" passwords ----
 
   function askPassword(id: string, retry: () => void) {
@@ -394,9 +464,11 @@
     try {
       await DatabaseService.Unlock(unlock.conn.id, unlockPassword);
       const retry = unlock.retry;
+      const c = unlock.conn;
       unlock = null;
       unlockPassword = "";
       retry();
+      if (c.id === activeId) void loadTargets(c);
     } catch (err) {
       unlockError = errText(err);
     } finally {
@@ -416,6 +488,7 @@
     try {
       await DatabaseService.DeleteConnection(id);
       localStorage.removeItem(CONSOLE_KEY + id);
+      localStorage.removeItem(TARGET_KEY + id);
       if (activeId === id) activeId = "";
       await loadConnections();
     } catch (err) {
@@ -426,155 +499,22 @@
 
 <div class="db">
   <aside class="side">
-    <div class="side-bar">
-      <span class="side-title">Connections</span>
-      {#if freshDetected.length > 0}
-        <button
-          type="button"
-          class="icon found"
-          title="Database settings found in this project"
-          onclick={() => (showDetected = true)}
-        >
-          ⤓ {freshDetected.length}
-        </button>
-      {/if}
-      <button type="button" class="icon" title="New connection" onclick={() => newConnection()}>
-        ＋
-      </button>
-    </div>
-    <div class="tree">
-      {#if connections.length === 0}
-        <div class="empty">
-          No connections yet.
-          <button type="button" class="link" onclick={() => newConnection()}>
-            Add PostgreSQL, MySQL or SQLite
-          </button>
-          {#if freshDetected.length > 0}
-            <button type="button" class="link" onclick={() => (showDetected = true)}>
-              Import {freshDetected.length} found in this project
-            </button>
-          {/if}
-        </div>
-      {/if}
-      {#each grouped as g (g.group)}
-        {#if g.group}
-          <button type="button" class="group-row" onclick={() => toggleGroup(g.group)}>
-            <span class="caret">{collapsedGroups.has(g.group) ? "▸" : "▾"}</span>
-            <span class="group-name">{g.group}</span>
-            <span class="muted">{g.items.length}</span>
-          </button>
-        {/if}
-        {#if !collapsedGroups.has(g.group)}
-          {#each g.items as c (c.id)}
-            {@const color = connColor(c)}
-            <div
-              class="conn"
-              class:sel={c.id === activeId}
-              class:grouped={!!g.group}
-              style:--conn-color={color || "transparent"}
-            >
-              <button
-                type="button"
-                class="conn-main"
-                onclick={() => toggleConn(c.id)}
-                title={c.driver === "sqlite"
-                  ? c.file
-                  : `${c.user}@${c.host}:${c.port}/${c.database}`}
-              >
-                <span class="caret">{expandedConns.has(c.id) ? "▾" : "▸"}</span>
-                <span class="drv drv-{c.driver}">
-                  {c.driver === "postgres" ? "PG" : c.driver === "mysql" ? "My" : "SL"}
-                </span>
-                <span class="conn-name">{c.name}</span>
-                {#if c.env}<span class="env-tag" style:color>{envInfo(c.env).short}</span>{/if}
-                {#if c.ssh?.enabled}<span class="tag" title="Through SSH {c.ssh.host}">
-                    SSH
-                  </span>{/if}
-                {#if c.readOnly}<span class="ro" title="Read-only connection">RO</span>{/if}
-              </button>
-              <span class="conn-acts">
-                <button
-                  type="button"
-                  class="mini"
-                  title="Refresh schema"
-                  onclick={() => void loadSchema(c.id)}
-                >
-                  ⟳
-                </button>
-                <button type="button" class="mini" title="Edit" onclick={() => editConnection(c)}>
-                  ✎
-                </button>
-                <button
-                  type="button"
-                  class="mini"
-                  title="Duplicate"
-                  onclick={() => void duplicateConnection(c)}
-                >
-                  ⧉
-                </button>
-                {#if schemas[c.id]}
-                  <button
-                    type="button"
-                    class="mini"
-                    title="Disconnect"
-                    onclick={() => void disconnect(c)}
-                  >
-                    ⏏
-                  </button>
-                {/if}
-                <button
-                  type="button"
-                  class="mini"
-                  title="Delete"
-                  onclick={() => void deleteConnection(c)}
-                >
-                  ✕
-                </button>
-              </span>
-            </div>
-            {#if expandedConns.has(c.id)}
-              {#if loadingSchema === c.id}
-                <div class="leaf muted">Loading…</div>
-              {:else if schemaErrors[c.id]}
-                <div class="leaf err">{schemaErrors[c.id]}</div>
-              {:else}
-                {#each schemas[c.id] ?? [] as t (`${t.schema}.${t.name}`)}
-                  {@const key = `${c.id}:${t.schema}.${t.name}`}
-                  <button
-                    type="button"
-                    class="table-row"
-                    onclick={() => toggleTable(key)}
-                    ondblclick={() => openTable(c, t)}
-                    title="Double-click to query"
-                  >
-                    <span class="caret">{expandedTables.has(key) ? "▾" : "▸"}</span>
-                    <span class="tbl-icon">{t.kind === "view" ? "◇" : "▦"}</span>
-                    <span class="tbl-name">
-                      {#if t.schema && t.schema !== "public" && t.schema !== "main" && c.driver === "postgres"}<span
-                          class="muted"
-                        >
-                          {t.schema}.
-                        </span>{/if}{t.name}
-                    </span>
-                  </button>
-                  {#if expandedTables.has(key)}
-                    {#each t.columns ?? [] as col (col.name)}
-                      <div class="col-row">
-                        <span class="col-key">{col.primaryKey ? "🔑" : ""}</span>
-                        <span class="col-name">{col.name}</span>
-                        <span class="col-type">{col.type}{col.nullable ? "" : " not null"}</span>
-                      </div>
-                    {/each}
-                  {/if}
-                {:else}
-                  <div class="leaf muted">No tables.</div>
-                {/each}
-              {/if}
-            {/if}
-          {/each}
-        {/if}
-      {/each}
-    </div>
+    <DbExplorer
+      bind:this={explorer}
+      {connections}
+      {activeId}
+      foundCount={freshDetected.length}
+      onshowfound={() => (showDetected = true)}
+      onselect={selectConnection}
+      onedit={editConnection}
+      onduplicate={(c) => void duplicateConnection(c)}
+      ondelete={(c) => void deleteConnection(c)}
+      onnew={() => newConnection()}
+      onchanged={() => void loadConnections()}
+      onopentable={openTable}
+      onconsole={openConsole}
+      onpasswordrequired={askPassword}
+    />
   </aside>
 
   <section class="main" style:--conn-color={activeColor || "transparent"}>
@@ -583,135 +523,196 @@
         {envInfo(active.env).label.toUpperCase()} · {active.name}
       </div>
     {/if}
-    <div class="toolbar">
-      <select
-        value={activeId}
-        onchange={(e) => selectConnection((e.currentTarget as HTMLSelectElement).value)}
+    <div class="tabs" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="tab"
+        class:active={activeTab === "console"}
+        aria-selected={activeTab === "console"}
+        onclick={() => (activeTab = "console")}
       >
-        <option value="" disabled>Choose connection…</option>
-        {#each connections as c (c.id)}
-          <option value={c.id}>{c.env ? `[${envInfo(c.env).short}] ` : ""}{c.name}</option>
-        {/each}
-      </select>
-      {#if running}
-        <button type="button" class="btn danger" onclick={cancel}>■ Cancel</button>
-      {:else}
-        <button
-          type="button"
-          class="btn run"
-          disabled={!activeId}
-          onclick={() => void runCurrent()}
-          title="Run statement under cursor or selection (⌘↵)"
+        <span class="tab-ico">▤</span> Console
+      </button>
+      {#each tabs as t (t.key)}
+        <div
+          class="tab"
+          class:active={activeTab === t.key}
+          style:--tab-color={connColor(t.conn) || "transparent"}
         >
-          ▶ Run
-        </button>
-        <button
-          type="button"
-          class="btn"
-          disabled={!activeId}
-          onclick={() => void runAll()}
-          title="Run all statements (⇧⌘↵)"
-        >
-          Run all
-        </button>
+          <button
+            type="button"
+            role="tab"
+            class="tab-main"
+            aria-selected={activeTab === t.key}
+            title="{t.conn.name} · {t.database ? t.database + ' · ' : ''}{t.schema}.{t.table}"
+            onclick={() => (activeTab = t.key)}
+            onauxclick={(e) => {
+              if (e.button === 1) closeTab(t.key);
+            }}
+          >
+            <span class="tab-ico">{t.kind === "table" ? "▦" : "◇"}</span>{tabLabel(t)}
+          </button>
+          <button type="button" class="tab-x" title="Close" onclick={() => closeTab(t.key)}>
+            ×
+          </button>
+        </div>
+      {/each}
+    </div>
+    {#each tabs as t (t.key)}
+      {#if activeTab === t.key}
+        <div class="table-pane">
+          <DbTableView
+            conn={t.conn}
+            database={t.database}
+            schema={t.schema}
+            table={t.table}
+            keyColumns={t.keyColumns}
+            onconsole={(q) =>
+              openConsole({
+                conn: t.conn,
+                database: t.database,
+                schema: t.conn.driver === "postgres" ? t.schema : "",
+                sql: q,
+              })}
+            onpasswordrequired={(retry) => askPassword(t.conn.id, retry)}
+          />
+        </div>
       {/if}
-      <label class="rows-sel">
-        Max rows
-        <select bind:value={maxRows}>
-          {#each [100, 500, 1000, 5000, 10000] as n (n)}
-            <option value={n}>{n}</option>
+    {/each}
+    <div class="console" class:hidden={activeTab !== "console"}>
+      <div class="toolbar">
+        <select
+          value={activeId}
+          title="Connection"
+          onchange={(e) => selectConnection((e.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="" disabled>Choose connection…</option>
+          {#each connections as c (c.id)}
+            <option value={c.id}>{c.env ? `[${envInfo(c.env).short}] ` : ""}{c.name}</option>
           {/each}
         </select>
-      </label>
-      {#if active?.readOnly}<span class="ro big" title="Statements run in a read-only transaction">
-          READ-ONLY
-        </span>{/if}
-    </div>
-    <div class="editor" bind:this={editorHost}></div>
-    <div class="results">
-      {#if running}
-        <div class="status"><span class="spinner"></span> Running…</div>
-      {:else if resultError}
-        <pre class="error">{resultError}</pre>
-      {:else if result}
-        <div class="status">
+        {#if active && active.driver !== "sqlite"}
+          <select
+            value={target.database}
+            title="Database the console runs in"
+            onchange={(e) => setTarget({ database: (e.currentTarget as HTMLSelectElement).value })}
+          >
+            {#if !targetDbs.includes(target.database)}
+              <option value={target.database}>{target.database || "default database"}</option>
+            {/if}
+            {#each targetDbs as d (d)}<option value={d}>{d}</option>{/each}
+          </select>
+          {#if active.driver === "postgres"}
+            <select
+              value={target.schema}
+              title="Schema searched first (search_path)"
+              onchange={(e) => setTarget({ schema: (e.currentTarget as HTMLSelectElement).value })}
+            >
+              <option value="">default schema</option>
+              {#if target.schema && !targetSchemas.includes(target.schema)}
+                <option value={target.schema}>{target.schema}</option>
+              {/if}
+              {#each targetSchemas as s (s)}<option value={s}>{s}</option>{/each}
+            </select>
+          {/if}
+        {/if}
+        {#if running}
+          <button type="button" class="btn danger" onclick={cancel}>■ Cancel</button>
+        {:else}
+          <button
+            type="button"
+            class="btn run"
+            disabled={!activeId}
+            onclick={() => void runCurrent()}
+            title="Run statement under cursor or selection (⌘↵)"
+          >
+            ▶ Run
+          </button>
+          <button
+            type="button"
+            class="btn"
+            disabled={!activeId}
+            onclick={() => void runAll()}
+            title="Run all statements (⇧⌘↵)"
+          >
+            Run all
+          </button>
+        {/if}
+        <label class="rows-sel">
+          Max rows
+          <select bind:value={maxRows}>
+            {#each [100, 500, 1000, 5000, 10000] as n (n)}
+              <option value={n}>{n}</option>
+            {/each}
+          </select>
+        </label>
+        {#if active?.readOnly}<span
+            class="ro big"
+            title="Statements run in a read-only transaction"
+          >
+            READ-ONLY
+          </span>{/if}
+      </div>
+      <div class="editor" bind:this={editorHost}></div>
+      <div class="results">
+        {#if running}
+          <div class="status"><span class="spinner"></span> Running…</div>
+        {:else if resultError}
+          <pre class="error">{resultError}</pre>
+        {:else if result}
+          <div class="status">
+            {#if result.kind === "rows"}
+              <span class="ok">
+                {result.rows?.length ?? 0} row{(result.rows?.length ?? 0) === 1 ? "" : "s"}
+              </span>
+              {#if result.truncated}<span class="warn">first {maxRows} shown</span>{/if}
+            {:else}
+              <span class="ok">
+                {result.rowsAffected >= 0 ? `${result.rowsAffected} row(s) affected` : "OK"}
+              </span>
+            {/if}
+            <span class="muted">{result.durationMs} ms</span>
+            <span class="muted stmt" title={lastStatement}>
+              {lastStatement.replace(/\s+/g, " ").slice(0, 80)}
+            </span>
+            <span class="spacer"></span>
+            {#if result.kind === "rows" && (result.rows?.length ?? 0) > 0}
+              <input class="filter" placeholder="Filter rows…" bind:value={filter} />
+              <button
+                type="button"
+                class="link"
+                onclick={() => void copy(toCSV(result!.columns ?? [], visibleRows), "CSV")}
+              >
+                CSV
+              </button>
+              <button
+                type="button"
+                class="link"
+                onclick={() => void copy(toJSON(result!.columns ?? [], visibleRows), "JSON")}
+              >
+                JSON
+              </button>
+            {/if}
+          </div>
           {#if result.kind === "rows"}
-            <span class="ok">
-              {result.rows?.length ?? 0} row{(result.rows?.length ?? 0) === 1 ? "" : "s"}
-            </span>
-            {#if result.truncated}<span class="warn">first {maxRows} shown</span>{/if}
-          {:else}
-            <span class="ok">
-              {result.rowsAffected >= 0 ? `${result.rowsAffected} row(s) affected` : "OK"}
-            </span>
+            <DbGrid
+              columns={result.columns ?? []}
+              columnTypes={result.columnTypes ?? []}
+              rows={visibleRows}
+            />
           {/if}
-          <span class="muted">{result.durationMs} ms</span>
-          <span class="muted stmt" title={lastStatement}>
-            {lastStatement.replace(/\s+/g, " ").slice(0, 80)}
-          </span>
-          <span class="spacer"></span>
-          {#if result.kind === "rows" && (result.rows?.length ?? 0) > 0}
-            <input class="filter" placeholder="Filter rows…" bind:value={filter} />
-            <button
-              type="button"
-              class="link"
-              onclick={() => void copy(toCSV(result!.columns ?? [], visibleRows), "CSV")}
-            >
-              CSV
-            </button>
-            <button
-              type="button"
-              class="link"
-              onclick={() => void copy(toJSON(result!.columns ?? [], visibleRows), "JSON")}
-            >
-              JSON
-            </button>
-          {/if}
-        </div>
-        {#if result.kind === "rows"}
-          <div class="grid-wrap">
-            <table class="grid">
-              <thead>
-                <tr>
-                  <th class="rn">#</th>
-                  {#each result.columns ?? [] as col, ci (ci)}
-                    <th title={result.columnTypes?.[ci] ?? ""}>
-                      {col}<span class="ctype">{result.columnTypes?.[ci] ?? ""}</span>
-                    </th>
-                  {/each}
-                </tr>
-              </thead>
-              <tbody>
-                {#each visibleRows as row, ri (ri)}
-                  <tr>
-                    <td class="rn">{ri + 1}</td>
-                    {#each row as v, ci (ci)}
-                      {#if v === null}
-                        <td class="null">NULL</td>
-                      {:else}
-                        <td
-                          class:num={isNumericType(result.columnTypes?.[ci] ?? "")}
-                          title={v.length > 60 ? v.slice(0, 2000) : ""}
-                        >
-                          {v}
-                        </td>
-                      {/if}
-                    {/each}
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+        {:else}
+          <div class="empty">
+            {#if activeId}
+              Write SQL above and press ⌘↵. Double-click a table on the left to open its data;
+              right-click for more.
+            {:else}
+              Add a connection to start.
+            {/if}
           </div>
         {/if}
-      {:else}
-        <div class="empty">
-          {#if activeId}
-            Write SQL above and press ⌘↵. Double-click a table on the left to preview its rows.
-          {:else}
-            Add a connection to start.
-          {/if}
-        </div>
-      {/if}
+      </div>
     </div>
   </section>
 
@@ -847,89 +848,12 @@
     flex-direction: column;
     border-right: 1px solid var(--border-subtle);
   }
-  .side-bar,
   .toolbar {
     display: flex;
     align-items: center;
     gap: 6px;
     padding: 5px 8px;
     border-bottom: 1px solid var(--border-subtle);
-  }
-  .side-title {
-    flex: 1;
-    font-weight: 600;
-    color: var(--text-secondary);
-  }
-  .tree {
-    flex: 1;
-    overflow: auto;
-    padding: 2px 0;
-  }
-  .conn {
-    display: flex;
-    align-items: center;
-  }
-  .conn.sel {
-    background: var(--bg-active);
-  }
-  .conn:hover .conn-acts,
-  .conn:focus-within .conn-acts {
-    display: flex;
-  }
-  .conn-main,
-  .table-row {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    padding: 3px 6px;
-  }
-  .table-row {
-    width: 100%;
-    padding-left: 22px;
-  }
-  .table-row:hover,
-  .conn:hover:not(.sel) {
-    background: var(--bg-hover);
-  }
-  .conn-name,
-  .tbl-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .conn-acts {
-    display: none;
-    flex: none;
-    padding-right: 4px;
-  }
-  .mini {
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    font-size: 11px;
-    padding: 1px 4px;
-    border-radius: 3px;
-  }
-  .mini:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-  .mini.danger {
-    color: var(--red);
-  }
-  .caret {
-    width: 10px;
-    color: var(--text-muted);
-    flex: none;
   }
   .drv {
     flex: none;
@@ -938,15 +862,6 @@
     padding: 0 4px;
     border-radius: 3px;
     color: #fff;
-  }
-  .drv-postgres {
-    background: #336791;
-  }
-  .drv-mysql {
-    background: #c27c0e;
-  }
-  .drv-sqlite {
-    background: #4a7a9c;
   }
   .ro {
     font-size: 9.5px;
@@ -960,29 +875,6 @@
     margin-left: auto;
     font-size: 10.5px;
     padding: 1px 6px;
-  }
-  .tbl-icon {
-    color: var(--text-muted);
-    flex: none;
-  }
-  .col-row {
-    display: flex;
-    gap: 6px;
-    padding: 1px 6px 1px 50px;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-  }
-  .col-key {
-    width: 14px;
-    font-size: 9px;
-  }
-  .col-type {
-    margin-left: auto;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  .leaf {
-    padding: 3px 8px 3px 30px;
   }
   .main {
     flex: 1;
@@ -1041,59 +933,6 @@
   .warn {
     color: #e8a33d;
   }
-  .grid-wrap {
-    flex: 1;
-    overflow: auto;
-    min-height: 0;
-  }
-  .grid {
-    border-collapse: separate;
-    border-spacing: 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-  }
-  .grid th,
-  .grid td {
-    padding: 3px 10px;
-    border-right: 1px solid var(--border-subtle);
-    border-bottom: 1px solid var(--border-subtle);
-    white-space: nowrap;
-    max-width: 420px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: left;
-    user-select: text;
-  }
-  .grid th {
-    position: sticky;
-    top: 0;
-    background: var(--bg-surface);
-    color: var(--text-bright);
-    font-weight: 600;
-    z-index: 1;
-  }
-  .ctype {
-    margin-left: 6px;
-    font-weight: 400;
-    font-size: 10px;
-    color: var(--text-muted);
-  }
-  .grid tr:hover td {
-    background: var(--bg-hover);
-  }
-  .rn {
-    color: var(--text-muted);
-    text-align: right !important;
-    background: var(--bg-surface);
-  }
-  .num {
-    text-align: right !important;
-    color: #d19a66;
-  }
-  .null {
-    color: var(--text-muted);
-    font-style: italic;
-  }
   .error {
     margin: 0;
     padding: 10px 12px;
@@ -1112,14 +951,6 @@
   }
   .err {
     color: var(--red);
-  }
-  .icon {
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    font-size: 14px;
-    padding: 0 6px;
   }
   .link {
     border: none;
@@ -1167,49 +998,6 @@
       transform: rotate(360deg);
     }
   }
-  .conn {
-    box-shadow: inset 3px 0 0 var(--conn-color);
-  }
-  .conn.grouped .conn-main {
-    padding-left: 14px;
-  }
-  .group-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-weight: 600;
-    text-align: left;
-    cursor: pointer;
-    padding: 4px 6px 2px;
-  }
-  .group-row:hover {
-    color: var(--text-primary);
-  }
-  .group-name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .env-tag,
-  .tag {
-    flex: none;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-  }
-  .tag {
-    color: var(--text-muted);
-  }
-  .icon.found {
-    font-size: 11px;
-    color: var(--accent);
-  }
   .env-bar {
     flex: none;
     padding: 2px 10px;
@@ -1245,6 +1033,85 @@
   }
   .mono {
     font-family: var(--font-mono);
+  }
+  .drv-postgres {
+    background: #336791;
+  }
+  .drv-mysql {
+    background: #c27c0e;
+  }
+  .drv-sqlite {
+    background: #4a7a9c;
+  }
+  .tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    min-height: 27px;
+    border-bottom: 1px solid var(--border-subtle);
+    overflow-x: auto;
+    flex: none;
+  }
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    padding: 0 10px;
+    cursor: pointer;
+    border-right: 1px solid var(--border-subtle);
+    box-shadow: inset 0 2px 0 var(--tab-color, transparent);
+    white-space: nowrap;
+  }
+  div.tab {
+    padding: 0 2px 0 0;
+    cursor: default;
+  }
+  .tab.active {
+    background: var(--bg-active);
+    color: var(--text-bright);
+  }
+  .tab-main {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 0 4px 0 10px;
+    cursor: pointer;
+  }
+  .tab-ico {
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .tab-x {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 13px;
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .tab-x:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .console,
+  .table-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .console.hidden {
+    display: none;
   }
 
   /* Narrow tool window (left/right dock, small float): connections above, query below. */

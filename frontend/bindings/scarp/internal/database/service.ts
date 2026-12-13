@@ -75,6 +75,14 @@ export function DuplicateConnection(id: string): $CancellablePromise<$models.Con
 }
 
 /**
+ * GenerateDDL returns the CREATE statement of an object. ref is DbObject.Ref (a Postgres
+ * routine's argument types).
+ */
+export function GenerateDDL(id: string, database: string, schema: string, name: string, kind: string, ref: string): $CancellablePromise<string> {
+    return $Call.ByID(1713989550, id, database, schema, name, kind, ref);
+}
+
+/**
  * GetSchema lists tables and views with their columns.
  */
 export function GetSchema(id: string): $CancellablePromise<$models.SchemaTable[] | null> {
@@ -82,10 +90,55 @@ export function GetSchema(id: string): $CancellablePromise<$models.SchemaTable[]
 }
 
 /**
+ * GetSchemaIn lists tables and views with their columns in one database of a connection
+ * ("" = the connection's own); the console's autocomplete uses it.
+ */
+export function GetSchemaIn(id: string, database: string): $CancellablePromise<$models.SchemaTable[] | null> {
+    return $Call.ByID(2284804371, id, database);
+}
+
+/**
+ * GetTableData reads a page of a table or view, with an optional filter and sort.
+ */
+export function GetTableData(id: string, req: $models.TableDataRequest): $CancellablePromise<$models.TableData | null> {
+    return $Call.ByID(3877736845, id, req);
+}
+
+/**
+ * GetTableDetails returns columns, keys, indexes, foreign keys and triggers of a table or view.
+ */
+export function GetTableDetails(id: string, database: string, schema: string, table: string): $CancellablePromise<$models.TableDetails | null> {
+    return $Call.ByID(3664894333, id, database, schema, table);
+}
+
+/**
  * ListConnections returns saved connections (secrets are never included).
  */
 export function ListConnections(): $CancellablePromise<$models.Connection[] | null> {
     return $Call.ByID(328891918);
+}
+
+/**
+ * ListDatabases lists the databases on the server (SQLite: just "main").
+ */
+export function ListDatabases(id: string): $CancellablePromise<$models.DatabaseInfo[] | null> {
+    return $Call.ByID(2355490081, id);
+}
+
+/**
+ * ListObjects lists tables, views, routines, sequences and types of a schema. For MySQL the
+ * schema is the database; for SQLite it is "main".
+ */
+export function ListObjects(id: string, database: string, schema: string): $CancellablePromise<$models.DbObject[] | null> {
+    return $Call.ByID(1856779931, id, database, schema);
+}
+
+/**
+ * ListSchemas lists the schemas of a Postgres database (other drivers have none: their
+ * objects sit right under the database).
+ */
+export function ListSchemas(id: string, database: string): $CancellablePromise<$models.SchemaInfo[] | null> {
+    return $Call.ByID(3436559887, id, database);
 }
 
 /**
@@ -122,6 +175,13 @@ export function RunQuery(id: string, queryID: string, statement: string, maxRows
 }
 
 /**
+ * RunQueryIn executes one SQL statement in the given database and schema.
+ */
+export function RunQueryIn(id: string, target: $models.QueryTarget, queryID: string, statement: string, maxRows: number): $CancellablePromise<$models.QueryResult | null> {
+    return $Call.ByID(1775520517, id, target, queryID, statement, maxRows);
+}
+
+/**
  * SaveConnection creates or updates a connection and returns it.
  */
 export function SaveConnection($in: $models.SaveConnectionInput): $CancellablePromise<$models.Connection | null> {
@@ -133,6 +193,13 @@ export function SaveConnection($in: $models.SaveConnectionInput): $CancellablePr
  */
 export function SecretStorage(): $CancellablePromise<string> {
     return $Call.ByID(2218648174);
+}
+
+/**
+ * SetDatabaseFilter chooses which databases the tree shows: all of them, or the listed ones.
+ */
+export function SetDatabaseFilter(id: string, all: boolean, names: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3292510116, id, all, names);
 }
 
 /**

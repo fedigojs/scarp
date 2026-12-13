@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -456,8 +457,8 @@ func (s *Service) Unlock(id, password string) error {
 	}
 	s.mu.Lock()
 	s.asked[id] = password
-	old := s.pools[id]
-	s.pools[id] = h
+	old := s.pools[poolKey(id, "")]
+	s.pools[poolKey(id, "")] = h
 	s.mu.Unlock()
 	old.Close()
 	return nil
@@ -493,15 +494,31 @@ func (s *Service) Disconnect(id string) {
 func (s *Service) Connected() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Sorted(maps.Keys(s.pools))
+	ids := map[string]bool{}
+	for k := range maps.Keys(s.pools) {
+		id, _, _ := strings.Cut(k, "\x00")
+		ids[id] = true
+	}
+	return slices.Sorted(maps.Keys(ids))
 }
 
+// poolKey names the pool of one database of a connection ("" = the connection's own).
+func poolKey(id, database string) string { return id + "\x00" + database }
+
+// closePool closes every pool of a connection.
 func (s *Service) closePool(id string) {
 	s.mu.Lock()
-	h := s.pools[id]
-	delete(s.pools, id)
+	var closing []*handle
+	for k, h := range s.pools {
+		if strings.HasPrefix(k, id+"\x00") {
+			closing = append(closing, h)
+			delete(s.pools, k)
+		}
+	}
 	s.mu.Unlock()
-	h.Close()
+	for _, h := range closing {
+		h.Close()
+	}
 }
 
 func (s *Service) connect(c Connection, sec openSecrets) (*handle, error) {
@@ -518,7 +535,11 @@ func (s *Service) connect(c Connection, sec openSecrets) (*handle, error) {
 	return h, nil
 }
 
-func (s *Service) pool(id string) (*sql.DB, Connection, error) {
+func (s *Service) pool(id string) (*sql.DB, Connection, error) { return s.poolFor(id, "") }
+
+// poolFor returns the pool for one database of a connection. Postgres needs a separate
+// session per database; MySQL gets one too so DATABASE() and unqualified names follow it.
+func (s *Service) poolFor(id, database string) (*sql.DB, Connection, error) {
 	s.store.mu.Lock()
 	conns, err := s.store.load()
 	s.store.mu.Unlock()
@@ -530,8 +551,12 @@ func (s *Service) pool(id string) (*sql.DB, Connection, error) {
 		return nil, Connection{}, fmt.Errorf("connection %s not found", id)
 	}
 	c := conns[i]
+	if c.Driver == "sqlite" || database == c.Database {
+		database = ""
+	}
+	key := poolKey(id, database)
 	s.mu.Lock()
-	h := s.pools[id]
+	h := s.pools[key]
 	s.mu.Unlock()
 	if h != nil {
 		return h.db, c, nil
@@ -540,17 +565,21 @@ func (s *Service) pool(id string) (*sql.DB, Connection, error) {
 	if err != nil {
 		return nil, c, err
 	}
-	h, err = s.connect(c, sec)
+	target := c
+	if database != "" {
+		target.Database = database
+	}
+	h, err = s.connect(target, sec)
 	if err != nil {
 		return nil, c, err
 	}
 	s.mu.Lock()
-	if existing := s.pools[id]; existing != nil {
+	if existing := s.pools[key]; existing != nil {
 		s.mu.Unlock()
 		h.Close()
 		return existing.db, c, nil
 	}
-	s.pools[id] = h
+	s.pools[key] = h
 	s.mu.Unlock()
 	return h.db, c, nil
 }
@@ -636,8 +665,12 @@ func hintFor(err error, c Connection) string {
 // ---- schema ----
 
 // GetSchema lists tables and views with their columns.
-func (s *Service) GetSchema(id string) ([]SchemaTable, error) {
-	db, c, err := s.pool(id)
+func (s *Service) GetSchema(id string) ([]SchemaTable, error) { return s.GetSchemaIn(id, "") }
+
+// GetSchemaIn lists tables and views with their columns in one database of a connection
+// ("" = the connection's own); the console's autocomplete uses it.
+func (s *Service) GetSchemaIn(id, database string) ([]SchemaTable, error) {
+	db, c, err := s.poolFor(id, database)
 	if err != nil {
 		return nil, err
 	}
@@ -659,7 +692,7 @@ WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema') AND c.table_sch
 ORDER BY c.table_schema, c.table_name, c.ordinal_position`)
 	case "mysql":
 		where := "c.TABLE_SCHEMA = DATABASE()"
-		if c.Database == "" {
+		if c.Database == "" && database == "" {
 			where = "c.TABLE_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')"
 		}
 		return schemaInformation(ctx, db, `
@@ -773,9 +806,21 @@ func (s *Service) CancelQuery(queryID string) {
 	}
 }
 
+// QueryTarget says where a console statement runs: a database of the connection ("" = its
+// own) and, for Postgres, a schema put first on search_path ("" = unchanged).
+type QueryTarget struct {
+	Database string `json:"database"`
+	Schema   string `json:"schema"`
+}
+
 // RunQuery executes one SQL statement. Read-only connections run it inside a read-only
 // transaction that is always rolled back.
 func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryResult, error) {
+	return s.RunQueryIn(id, QueryTarget{}, queryID, statement, maxRows)
+}
+
+// RunQueryIn executes one SQL statement in the given database and schema.
+func (s *Service) RunQueryIn(id string, target QueryTarget, queryID, statement string, maxRows int) (*QueryResult, error) {
 	statement = strings.TrimSpace(statement)
 	statement = strings.TrimSpace(strings.TrimSuffix(statement, ";"))
 	if statement == "" {
@@ -785,7 +830,7 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 		maxRows = defaultMaxRows
 	}
 	maxRows = min(maxRows, hardMaxRows)
-	db, c, err := s.pool(id)
+	db, c, err := s.poolFor(id, target.Database)
 	if err != nil {
 		return nil, err
 	}
@@ -801,27 +846,61 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 			s.mu.Unlock()
 		}()
 	}
-
-	type queryer interface {
-		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-		ExecContext(context.Context, string, ...any) (sql.Result, error)
+	var res *QueryResult
+	err = withSession(ctx, db, c, target.Schema, func(q queryer) error {
+		var err error
+		res, err = runStatement(ctx, q, statement, maxRows, c.ReadOnly)
+		return err
+	})
+	if err != nil {
+		return nil, queryError(ctx, err, queryTimeoutOf(c))
 	}
-	var q queryer = db
+	return res, nil
+}
+
+type queryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// withSession runs fn on one pooled session: with the schema first on search_path (Postgres)
+// and inside a read-only transaction that is rolled back for read-only connections.
+func withSession(ctx context.Context, db *sql.DB, c Connection, schema string, fn func(queryer) error) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if schema != "" && c.Driver == "postgres" {
+		if _, err := conn.ExecContext(ctx, "SET search_path TO "+quotePG(schema)+", public"); err != nil {
+			return err
+		}
+		defer func() {
+			// Back to the session default before the connection returns to the pool.
+			if _, err := conn.ExecContext(context.WithoutCancel(ctx), "RESET search_path"); err != nil {
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			}
+		}()
+	}
 	if c.ReadOnly && c.Driver != "sqlite" {
-		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		q = tx
+		return fn(tx)
 	}
+	return fn(conn)
+}
 
+func runStatement(ctx context.Context, q queryer, statement string, maxRows int, readOnly bool) (*QueryResult, error) {
 	start := time.Now()
-	res := &QueryResult{Columns: []string{}, ColumnTypes: []string{}, Rows: [][]*string{}, RowsAffected: -1, ReadOnly: c.ReadOnly}
+	res := &QueryResult{Columns: []string{}, ColumnTypes: []string{}, Rows: [][]*string{}, RowsAffected: -1, ReadOnly: readOnly}
 	if !returnsRows(statement) {
 		r, err := q.ExecContext(ctx, statement)
 		if err != nil {
-			return nil, queryError(ctx, err, queryTimeoutOf(c))
+			return nil, err
 		}
 		res.Kind = "exec"
 		if n, err := r.RowsAffected(); err == nil {
@@ -830,10 +909,9 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 		res.DurationMs = time.Since(start).Milliseconds()
 		return res, nil
 	}
-
 	rows, err := q.QueryContext(ctx, statement)
 	if err != nil {
-		return nil, queryError(ctx, err, queryTimeoutOf(c))
+		return nil, err
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
@@ -867,7 +945,7 @@ func (s *Service) RunQuery(id, queryID, statement string, maxRows int) (*QueryRe
 		res.Rows = append(res.Rows, row)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, queryError(ctx, err, queryTimeoutOf(c))
+		return nil, err
 	}
 	res.DurationMs = time.Since(start).Milliseconds()
 	return res, nil

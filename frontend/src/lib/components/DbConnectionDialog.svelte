@@ -79,6 +79,8 @@
       params: [],
       readOnly: false,
       confirmDestructive: false,
+      showAllDatabases: false,
+      visibleDatabases: [],
     };
   }
 

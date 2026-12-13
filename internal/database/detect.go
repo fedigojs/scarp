@@ -78,15 +78,52 @@ func detectInProject(root string) []DetectedConnection {
 		seen[key] = true
 		out = append(out, d)
 	}
-	for _, name := range projectEnvFiles {
-		path := filepath.Join(root, name)
-		info, err := os.Stat(path)
-		if err != nil || info.IsDir() || info.Size() > 1<<20 {
+	for _, dir := range projectDirs(root, 2) {
+		for _, name := range projectEnvFiles {
+			path := filepath.Join(dir, name)
+			info, err := os.Stat(path)
+			if err != nil || info.IsDir() || info.Size() > 1<<20 {
+				continue
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				rel = name
+			}
+			for _, d := range scanEnvFile(path, filepath.ToSlash(rel)) {
+				add(d)
+			}
+		}
+	}
+	return out
+}
+
+// skipDirs are never searched for .env files.
+var skipDirs = map[string]bool{
+	"node_modules": true, "vendor": true, "venv": true, "dist": true, "build": true, "target": true,
+	"__pycache__": true, "coverage": true, "tmp": true, "out": true, "bin": true, "obj": true,
+}
+
+// projectDirs returns root and its subfolders down to depth levels, skipping hidden,
+// dependency and build folders.
+func projectDirs(root string, depth int) []string {
+	out := []string{root}
+	if depth == 0 {
+		return out
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return out
+	}
+	n := 0
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || strings.HasPrefix(name, ".") || skipDirs[name] {
 			continue
 		}
-		for _, d := range scanEnvFile(path, name) {
-			add(d)
+		if n++; n > 200 {
+			break
 		}
+		out = append(out, projectDirs(filepath.Join(root, name), depth-1)...)
 	}
 	return out
 }
@@ -101,7 +138,7 @@ func scanEnvFile(path, name string) []DetectedConnection {
 	vars := map[string]string{}
 	firstLine := map[string]int{}
 	hostPorts := map[int]int{} // container port -> published port (compose)
-	isCompose := strings.Contains(name, "compose")
+	isCompose := strings.Contains(filepath.Base(name), "compose")
 	sc := bufio.NewScanner(f)
 	for n := 1; sc.Scan(); n++ {
 		line := sc.Text()
@@ -221,7 +258,10 @@ func scanEnvFile(path, name string) []DetectedConnection {
 	for i := range out {
 		c := &out[i].Connection
 		if c.Name == "" {
-			c.Name = fmt.Sprintf("%s (%s)", filepath.Base(filepath.Dir(path)), strings.SplitN(out[i].Source, " ", 2)[0])
+			c.Name = filepath.Base(filepath.Dir(path))
+			if c.Database != "" && c.Driver != "sqlite" {
+				c.Name = c.Database + " (" + c.Name + ")"
+			}
 		}
 		if c.Driver != "sqlite" && (c.Host == "" || isComposeService(c.Host)) && isCompose {
 			// A Compose service name only resolves inside the Compose network: use the
