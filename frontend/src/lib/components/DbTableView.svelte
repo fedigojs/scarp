@@ -1,13 +1,14 @@
 <script lang="ts">
-  // A table or view in its own editor tab: pages of rows with sorting and a WHERE filter, and
-  // for tables with a primary key, editing. Edits collect locally (changed cells, new and
-  // deleted rows are highlighted) until Submit sends them in one transaction.
+  // A table or view in a tab of the Database tool window: pages of rows with sorting and a
+  // WHERE filter, and for tables with a primary key, editing. Edits collect locally
+  // (changed cells, new and deleted rows are highlighted) until Submit sends them in one
+  // transaction.
   import { onDestroy, onMount, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import Dialog from "../ui/Dialog.svelte";
   import DbIcon from "./DbIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
-  import { ide, type DbTabInfo } from "../state/ide.svelte";
+  import { ide } from "../state/ide.svelte";
   import { confirmDelete, plural } from "../state/confirm.svelte";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type {
@@ -18,7 +19,7 @@
     TableData,
   } from "../../../bindings/scarp/internal/database/models";
   import { connColor, envInfo, isPasswordRequired } from "../database/env";
-  import { dbStore, errText } from "../database/dbStore.svelte";
+  import { dbStore, errText, type DbTabInfo } from "../database/dbStore.svelte";
   import { qualifiedName, quoteIdent, toCSV, toJSON } from "../database/sqlSplit";
   import "../database/dbui.css";
 
@@ -96,7 +97,7 @@
 
   onMount(() => {
     void start();
-    ide.dbTabGuards.set(tabId, () => {
+    dbStore.guards.set(tabId, () => {
       if (pendingCount > 0)
         return `${plural(pendingCount, "unsaved change")} in ${table} will be lost.`;
       if (session?.inTx)
@@ -109,7 +110,7 @@
   });
 
   onDestroy(() => {
-    ide.dbTabGuards.delete(tabId);
+    dbStore.guards.delete(tabId);
     if (session) void DatabaseService.CloseSession(session.id);
   });
 
@@ -1076,7 +1077,7 @@
     <input
       class="dbt-input where"
       bind:value={where}
-      placeholder="status = 'paid' AND total > 100"
+      placeholder="filter, e.g. id > 100"
       spellcheck="false"
       title="Filter: Enter applies, Esc clears"
       onkeydown={(e) => {

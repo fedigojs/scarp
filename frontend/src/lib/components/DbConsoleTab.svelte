@@ -1,7 +1,7 @@
 <script lang="ts">
-  // A query console in its own editor tab: one database session, a database and schema
-  // picker, auto-commit or manual transactions, and a result tab for every statement that
-  // returns rows plus an Output log for the rest.
+  // A query console in a tab of the Database tool window: one database session, a database
+  // and schema picker, auto-commit or manual transactions, and a result tab for every
+  // statement that returns rows plus an Output log for the rest.
   import { onDestroy, onMount, untrack } from "svelte";
   import { Compartment, EditorState } from "@codemirror/state";
   import { EditorView, keymap, lineNumbers, highlightActiveLine } from "@codemirror/view";
@@ -10,13 +10,13 @@
   import { sql, MySQL, PostgreSQL, SQLite, type SQLNamespace } from "@codemirror/lang-sql";
   import DbGrid from "./DbGrid.svelte";
   import DbIcon from "./DbIcon.svelte";
-  import { ide, type DbTabInfo } from "../state/ide.svelte";
+  import { ide } from "../state/ide.svelte";
   import { confirmDelete } from "../state/confirm.svelte";
   import { scarpTheme } from "../editor/theme";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type { QueryResult, SessionInfo } from "../../../bindings/scarp/internal/database/models";
   import { connColor, envInfo, isPasswordRequired } from "../database/env";
-  import { consoleTextKey, dbStore, errText } from "../database/dbStore.svelte";
+  import { consoleTextKey, dbStore, errText, type DbTabInfo } from "../database/dbStore.svelte";
   import { splitStatements, statementAt, toCSV, toJSON } from "../database/sqlSplit";
   import "../database/dbui.css";
 
@@ -101,7 +101,7 @@
       }),
     });
     if (info.inbox && lastInbox) appendSQL(info.inbox);
-    ide.dbTabGuards.set(tabId, () =>
+    dbStore.guards.set(tabId, () =>
       session?.inTx
         ? `This console has an open transaction (${session.pending} statement(s)). Closing the tab rolls it back.`
         : "",
@@ -109,7 +109,7 @@
   });
 
   onDestroy(() => {
-    ide.dbTabGuards.delete(tabId);
+    dbStore.guards.delete(tabId);
     if (running) void DatabaseService.CancelQuery(running);
     if (session) void DatabaseService.CloseSession(session.id);
     view?.destroy();

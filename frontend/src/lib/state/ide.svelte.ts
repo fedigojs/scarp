@@ -130,22 +130,6 @@ export interface OpenTab {
   remotePath?: string; // absolute path on the remote host
   pinned?: boolean; // pinned tabs stay first and survive "Close Other Tabs"
   diffTab?: ActiveDiffTab; // when set, renders as a dedicated Git/Local Diff tab in the TabBar
-  dbTab?: DbTabInfo; // when set, a database console or table tab (rendered by DbTabsHost)
-}
-
-/** A database console or table opened in the editor area. */
-export interface DbTabInfo {
-  kind: "console" | "table";
-  connId: string;
-  database: string;
-  schema: string;
-  /** Table tabs: the table or view and its primary key columns. */
-  table?: string;
-  objKind?: string;
-  keyColumns?: string[];
-  /** Console tabs: SQL to append; `inboxSeq` changes each time new SQL arrives. */
-  inbox?: string;
-  inboxSeq?: number;
 }
 
 export interface ActiveDiffTab {
@@ -1193,7 +1177,7 @@ class IDEStore {
         this.activeProject.activeDiff = null;
         this.activeProject.activeConflict = null;
         const t = this.activeProject.tabs.find((tab) => tab.id === val);
-        if (t && !t.isBinary && !t.diffTab && !t.dbTab) {
+        if (t && !t.isBinary && !t.diffTab) {
           if (this.activeProject.blameEnabled) {
             void this.loadBlameFor(this.activeProject, t.relPath);
           }
@@ -1710,11 +1694,10 @@ class IDEStore {
 
   private persistTabsFor(project: ProjectSession) {
     if (project.remoteHost || project.info.root === "__remote__") return;
-    const files = project.tabs.filter((t) => !t.remoteHost && !t.dbTab);
-    const paths = files.map((t) => t.id);
-    const activeTab = files.find((t) => t.id === project.activeTabId);
-    const active = activeTab ? activeTab.id : "";
-    const pinned = files.filter((t) => t.pinned).map((t) => t.id);
+    const paths = project.tabs.filter((t) => !t.remoteHost).map((t) => t.id);
+    const activeTab = project.tabs.find((t) => t.id === project.activeTabId);
+    const active = activeTab && !activeTab.remoteHost ? activeTab.id : "";
+    const pinned = project.tabs.filter((t) => t.pinned && !t.remoteHost).map((t) => t.id);
     void WorkspaceService.SaveProjectTabs(project.info.root, paths, active, pinned).catch(() => {});
   }
 
@@ -2701,7 +2684,7 @@ class IDEStore {
 
   private async saveTab(project: ProjectSession, tabId: string, silent = false) {
     const tab = project.tabs.find((t) => t.id === tabId);
-    if (!tab || tab.isBinary || tab.dbTab || tab.diffTab) return;
+    if (!tab || tab.isBinary) return;
 
     let toWrite = tab.content;
     // Never mutate editor buffer mid-typing during silent auto-save (keeps cursor & focus 100% stable!)
@@ -2848,7 +2831,6 @@ class IDEStore {
     const id = tabId ?? project.activeTabId;
     if (!id) return;
     const target = project.tabs.find((t) => t.id === id);
-    if (target?.dbTab) return;
     if (target?.diffTab) {
       void this.openRelFile(target.relPath);
       return;
@@ -2870,70 +2852,7 @@ class IDEStore {
   closeTab(tabId: string) {
     const project = this.activeProject;
     if (!project) return;
-    const guard = this.dbTabGuards.get(tabId);
-    const warning = guard?.();
-    if (warning) {
-      void confirmDelete({
-        title: "Close Tab",
-        message: warning,
-        confirmLabel: "Discard and Close",
-      }).then((ok) => {
-        if (ok) this.closeTabFor(project, tabId);
-      });
-      return;
-    }
     this.closeTabFor(project, tabId);
-  }
-
-  /**
-   * Database tabs register a check that returns a warning while they hold unsaved edits or
-   * an open transaction; closing such a tab asks first.
-   */
-  dbTabGuards = new Map<string, () => string>();
-
-  /** Closes database tabs matching `match` in every project, without asking. */
-  closeDbTabs(match: (info: DbTabInfo) => boolean) {
-    for (const project of this.projects) {
-      for (const t of [...project.tabs]) {
-        if (t.dbTab && match(t.dbTab)) this.closeTabFor(project, t.id);
-      }
-    }
-  }
-
-  /** Opens (or focuses) a database console or table tab in the editor area. */
-  openDbTab(id: string, name: string, info: DbTabInfo) {
-    const project = this.activeProject;
-    if (!project) return;
-    const existing = project.tabs.find((t) => t.id === id);
-    if (existing) {
-      if (info.inbox && existing.dbTab) {
-        existing.dbTab = {
-          ...existing.dbTab,
-          inbox: info.inbox,
-          inboxSeq: (existing.dbTab.inboxSeq ?? 0) + 1,
-          ...(info.database || info.schema ? { database: info.database, schema: info.schema } : {}),
-        };
-      }
-      this.activeTabId = id;
-      return;
-    }
-    const tab: OpenTab = {
-      id,
-      name,
-      relPath: name,
-      content: "",
-      savedContent: "",
-      language: "sql",
-      isBinary: false,
-      dirty: false,
-      version: 1,
-      docRev: 1,
-      externalChange: false,
-      size: 0,
-      dbTab: { ...info, inboxSeq: info.inbox ? 1 : 0 },
-    };
-    project.tabs = [...project.tabs, tab];
-    this.activeTabId = id;
   }
 
   private closeTabFor(project: ProjectSession, tabId: string) {
@@ -2990,7 +2909,7 @@ class IDEStore {
       return;
     }
     if (project.activeTabId) {
-      this.closeTab(project.activeTabId);
+      this.closeTabFor(project, project.activeTabId);
     }
   }
 

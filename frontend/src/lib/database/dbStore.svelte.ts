@@ -1,9 +1,31 @@
 // Shared state of the database tool: saved connections, autocomplete schemas, the
-// "ask on first connect" password prompt, and opening consoles and tables as editor tabs.
+// "ask on first connect" password prompt, and the console and table tabs of the tool window.
 
 import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
 import type { Connection, SchemaTable } from "../../../bindings/scarp/internal/database/models";
-import { ide, type DbTabInfo } from "../state/ide.svelte";
+import { ide } from "../state/ide.svelte";
+import { confirmDelete } from "../state/confirm.svelte";
+
+/** A console or table tab of the Database tool window. */
+export interface DbTabInfo {
+  kind: "console" | "table";
+  connId: string;
+  database: string;
+  schema: string;
+  /** Table tabs: the table or view and its primary key columns. */
+  table?: string;
+  objKind?: string;
+  keyColumns?: string[];
+  /** Console tabs: SQL to append; `inboxSeq` changes each time new SQL arrives. */
+  inbox?: string;
+  inboxSeq?: number;
+}
+
+export interface DbTab {
+  id: string;
+  name: string;
+  info: DbTabInfo;
+}
 
 export interface OpenConsoleRequest {
   conn: Connection;
@@ -93,18 +115,36 @@ class DbStore {
     );
   }
 
-  // ---- editor tabs ----
+  // ---- tabs (consoles and tables, next to the tree) ----
 
-  private consoleTabs(connId: string) {
-    return (ide.activeProject?.tabs ?? []).filter(
-      (t) => t.dbTab?.kind === "console" && t.dbTab.connId === connId,
-    );
+  tabs = $state<DbTab[]>([]);
+  activeTab = $state("");
+  /** Tabs register a check returning a warning while they hold unsaved edits or a transaction. */
+  guards = new Map<string, () => string>();
+
+  private open(id: string, name: string, info: DbTabInfo) {
+    const existing = this.tabs.find((t) => t.id === id);
+    if (existing) {
+      if (info.inbox) {
+        existing.info = {
+          ...existing.info,
+          inbox: info.inbox,
+          inboxSeq: (existing.info.inboxSeq ?? 0) + 1,
+          ...(info.database || info.schema ? { database: info.database, schema: info.schema } : {}),
+        };
+      }
+    } else {
+      this.tabs = [...this.tabs, { id, name, info: { ...info, inboxSeq: info.inbox ? 1 : 0 } }];
+    }
+    this.activeTab = id;
   }
 
-  /** Opens the connection's console (the last one used, or a new one) and appends SQL to it. */
+  /** Opens the connection's console (the active one, the last one, or a new one), appending SQL. */
   openConsole(r: OpenConsoleRequest) {
-    const existing = this.consoleTabs(r.conn.id);
-    const active = existing.find((t) => t.id === ide.activeTabId);
+    const existing = this.tabs.filter(
+      (t) => t.info.kind === "console" && t.info.connId === r.conn.id,
+    );
+    const active = existing.find((t) => t.id === this.activeTab);
     const reuse = r.newTab ? undefined : (active ?? existing[existing.length - 1]);
     const info: DbTabInfo = {
       kind: "console",
@@ -114,24 +154,22 @@ class DbStore {
       inbox: r.sql,
     };
     if (reuse) {
-      // Keep the console's own database unless the request names one.
-      ide.openDbTab(reuse.id, reuse.name, { ...info, database: r.sql ? r.database : "" });
+      this.open(reuse.id, reuse.name, { ...info, database: r.sql ? r.database : "" });
       return;
     }
     const used = new Set(existing.map((t) => Number(t.id.split(":").pop())));
     let n = 1;
     while (used.has(n)) n++;
-    const name = n === 1 ? `${r.conn.name}` : `${r.conn.name} (${n})`;
-    ide.openDbTab(`db:console:${r.conn.id}:${n}`, name, info);
+    this.open(`console:${r.conn.id}:${n}`, n === 1 ? "Console" : `Console ${n}`, info);
   }
 
   openTable(r: OpenTableRequest) {
-    const id = ["db:table", r.conn.id, r.database, r.schema, r.table].join(":");
+    const id = ["table", r.conn.id, r.database, r.schema, r.table].join(":");
     const name =
       r.conn.driver === "postgres" && r.schema && r.schema !== "public"
         ? `${r.schema}.${r.table}`
         : r.table;
-    ide.openDbTab(id, name, {
+    this.open(id, name, {
       kind: "table",
       connId: r.conn.id,
       database: r.database,
@@ -142,11 +180,34 @@ class DbStore {
     });
   }
 
+  private remove(id: string) {
+    const i = this.tabs.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    this.tabs = this.tabs.filter((t) => t.id !== id);
+    if (this.activeTab === id)
+      this.activeTab = this.tabs[Math.min(i, this.tabs.length - 1)]?.id ?? "";
+  }
+
+  /** Closes a tab, asking first when it holds unsaved edits or an open transaction. */
+  async closeTab(id: string) {
+    const warning = this.guards.get(id)?.();
+    if (warning) {
+      const ok = await confirmDelete({
+        title: "Close Tab",
+        message: warning,
+        confirmLabel: "Discard and Close",
+      });
+      if (!ok) return;
+    }
+    this.remove(id);
+  }
+
   /** Closes the tabs of a connection (all, or those on the given databases) without asking. */
   closeTabs(connId: string, databases?: string[]) {
-    ide.closeDbTabs(
-      (info) => info.connId === connId && (!databases || databases.includes(info.database)),
-    );
+    for (const t of [...this.tabs]) {
+      if (t.info.connId === connId && (!databases || databases.includes(t.info.database)))
+        this.remove(t.id);
+    }
   }
 }
 

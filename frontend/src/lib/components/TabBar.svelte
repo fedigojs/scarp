@@ -1,13 +1,10 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
   import FileIcon from "./FileIcon.svelte";
-  import DbIcon from "./DbIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
   let breadcrumbs = $derived(ide.activeTab ? ide.activeTab.relPath.split("/") : []);
-  let showingEditor = $derived(
-    !!ide.activeTab && !ide.activeTab.dbTab && !ide.activeDiff && !ide.activeConflict,
-  );
+  let showingEditor = $derived(!!ide.activeTab && !ide.activeDiff && !ide.activeConflict);
   let tabCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
   function openTabMenu(
@@ -16,22 +13,8 @@
     relPath: string,
     pinned: boolean,
     isDiff: boolean,
-    isDb = false,
   ) {
     e.preventDefault();
-    if (isDb) {
-      tabCtx = {
-        x: e.clientX,
-        y: e.clientY,
-        items: [
-          { label: pinned ? "Unpin Tab" : "Pin Tab", action: () => ide.togglePinTab(tabId) },
-          { divider: true },
-          { label: "Close Tab", shortcut: "⌘W", action: () => ide.closeTab(tabId) },
-          { label: "Close Other Tabs", action: () => ide.closeUnpinnedTabs(tabId) },
-        ],
-      };
-      return;
-    }
     tabCtx = {
       x: e.clientX,
       y: e.clientY,
@@ -100,22 +83,17 @@
           tabindex="0"
           title={tab.diffTab
             ? `Diff: ${tab.relPath} (${tab.diffTab.diff.oldLabel} → ${tab.diffTab.diff.newLabel})`
-            : tab.dbTab
-              ? tab.dbTab.kind === "console"
-                ? `Database console: ${tab.name}`
-                : `Table ${[tab.dbTab.database, tab.dbTab.schema, tab.dbTab.table].filter(Boolean).join(".")}`
-              : tab.relPath}
+            : tab.relPath}
           onclick={() => {
             if (ide.activeTabId !== tab.id) {
               void ide.handleFocusLossAutoSave();
             }
             ide.activeTabId = tab.id;
-            if (!tab.diffTab && !tab.dbTab) {
+            if (!tab.diffTab) {
               ide.selectedTreePath = tab.id;
             }
           }}
-          oncontextmenu={(e) =>
-            openTabMenu(e, tab.id, tab.relPath, !!tab.pinned, !!tab.diffTab, !!tab.dbTab)}
+          oncontextmenu={(e) => openTabMenu(e, tab.id, tab.relPath, !!tab.pinned, !!tab.diffTab)}
           onauxclick={(e) => {
             if (e.button === 1) {
               e.preventDefault();
@@ -129,13 +107,7 @@
           {#if tab.diffTab}
             <span class="diff-badge" title="Diff view">⇄</span>
           {/if}
-          {#if tab.dbTab}
-            <span class="db-badge" title={tab.dbTab.kind === "console" ? "Console" : "Table"}>
-              <DbIcon name={tab.dbTab.kind === "console" ? "console" : "table"} size={14} />
-            </span>
-          {:else}
-            <FileIcon name={tab.name} size={15} />
-          {/if}
+          <FileIcon name={tab.name} size={15} />
           {#if tab.remoteHost && tab.remoteHost !== "__ssh_config__" && ide.activeProject?.remoteHost !== tab.remoteHost}
             <span class="remote-pill" title={`Remote SSH: ${tab.remoteHost}`}>
               {tab.remoteHost}
@@ -393,11 +365,6 @@
   .pin:hover {
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     color: var(--text-primary);
-  }
-
-  .db-badge {
-    display: inline-flex;
-    color: var(--accent);
   }
 
   .breadcrumbs {
