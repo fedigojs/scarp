@@ -66,8 +66,9 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - Passwords and SSH secrets in the **macOS Keychain** (or "ask on first connect"), never sent back to the WebView.
 - **Environment colors** (Dev / Test / Staging / Production), connection groups, Duplicate, **Read-Only** mode and confirmation before `DROP`, `TRUNCATE` and `UPDATE`/`DELETE` without `WHERE`.
 - Detailed **Test Connection** (each step, server version, round trip, TLS) with hints, and import of connections found in the project's `.env` and Docker Compose files.
-- **DataGrip-style Database Explorer:** databases → schemas → tables, views, materialized views, functions, sequences and types; columns, keys, indexes, foreign keys and triggers per table; lazy loading, counts, sizes, search and **Choose Databases…**.
+- **Database Explorer:** databases → schemas → tables, views, materialized views, functions, sequences and types; columns, keys, indexes, foreign keys and triggers per table; lazy loading, counts, sizes, search and **Choose Databases…**.
 - **Table data view** (double-click a table): sortable grid, `WHERE` filter, paging with total count, CSV/JSON copy. Context menu: Open Console, Generate `SELECT` / `INSERT` / DDL, Copy Name, Drop (confirmed).
+- **Drop databases** one at a time or in bulk (multi-select or wildcard filter), with confirmation, optional `WITH (FORCE)` and a per-database report.
 - Console **database and schema pickers**; project `.env` / Compose import also searches subfolders (e.g. `backend/.env`).
 - **CodeMirror 6 SQL Console** with dialect-aware syntax highlighting & schema-powered table/column autocomplete (`⌘↵` run current statement, `⇧⌘↵` run all), query cancellation, row limits, live result filtering, and **CSV / JSON export**.
 

@@ -18,7 +18,7 @@
   let mergeHostEl: HTMLDivElement | undefined = $state();
   let mergeView: MergeView | null = null;
 
-  // Per-block controls in the gap between the panes (like JetBrains): revert
+  // Per-block controls in the gap between the panes: revert
   // or stage one block in a working diff, unstage it in a staged diff. Only
   // for local working diffs that Git can patch (untracked files have no hunks).
   let chunkOps = $derived(

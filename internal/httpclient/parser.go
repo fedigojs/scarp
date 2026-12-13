@@ -1,6 +1,5 @@
 // Package httpclient implements Scarp's HTTP Client: it parses .http / .rest request files
-// (the format popularised by JetBrains HTTP Client and VS Code REST Client) and executes the
-// requests from the Go side, so they are not subject to WebView CORS rules.
+// and executes the requests from the Go side, so they are not subject to WebView CORS rules.
 package httpclient
 
 import (

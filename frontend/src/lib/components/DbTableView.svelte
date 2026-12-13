@@ -1,6 +1,6 @@
 <script lang="ts">
   // One table or view opened from the database explorer: pages of rows with sorting and a
-  // WHERE filter, like a DataGrip data editor (read-only).
+  // WHERE filter (read-only).
   import { onMount } from "svelte";
   import DbGrid from "./DbGrid.svelte";
   import { ide } from "../state/ide.svelte";

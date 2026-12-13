@@ -477,8 +477,7 @@ function tokenize(text: string): string[] {
 const MAX_SIMPLE_MERGE_TOKENS = 20000;
 
 /**
- * Tries to resolve a conflict the way JetBrains' "Resolve simple conflicts"
- * does: both sides changed the same lines, but not the same words. The base,
+ * Tries to resolve a "simple" conflict: both sides changed the same lines, but not the same words. The base,
  * left and right text of the region are merged word by word; if no word was
  * changed differently on both sides, the merged lines are returned. Returns
  * null when the region is a real conflict (or has no common base).

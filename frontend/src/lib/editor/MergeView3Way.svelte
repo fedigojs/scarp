@@ -850,7 +850,7 @@
     refreshAllDecorations();
     requestAnimationFrame(() => {
       drawConnectorsNow();
-      // Like JetBrains: take every one-sided change right away, so only the
+      // Take every one-sided change right away, so only the
       // real conflicts are left (Settings → Git; undo with ⌘Z).
       if (ide.settings.gitMergeAutoApply && unresolvedNonConflicts.length > 0) {
         applyAllNonConflicting();
@@ -884,8 +884,8 @@
     destroyViews();
   });
 
-  // Apply stays locked until every change has been taken or ignored (like
-  // JetBrains), so nothing is left behind by accident.
+  // Apply stays locked until every change has been taken or ignored, so
+  // nothing is left behind by accident.
   async function applyResolution() {
     if (hasLeftMarkers) {
       ide.notify("Remove remaining <<<<<<< / >>>>>>> markers before applying");
