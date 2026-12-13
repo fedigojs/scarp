@@ -114,5 +114,8 @@ jobs:
       - name: Type & Svelte check
         run: npm run check
 
+      - name: Unit tests
+        run: npm test
+
       - name: Production bundle build
         run: npm run build

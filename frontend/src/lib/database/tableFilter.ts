@@ -9,9 +9,10 @@ export type ColumnKind = "number" | "date" | "bool" | "text" | "binary";
 export function columnKind(type: string): ColumnKind {
   const t = type.toLowerCase();
   if (/bytea|blob|binary/.test(t)) return "binary";
+  if (/interval/.test(t)) return "text"; // before /int/
   if (/^bool|^bit\(1\)|tinyint\(1\)/.test(t)) return "bool";
   if (/int|numeric|decimal|real|double|float|serial|money/.test(t)) return "number";
-  if (/date|time/.test(t) && !/interval/.test(t)) return "date";
+  if (/date|time/.test(t)) return "date";
   return "text";
 }
 
@@ -109,11 +110,29 @@ export function columnFilterSQL(
   return hasNull ? `${col} ${notList}` : `(${col} ${notList} OR ${col} IS NULL)`;
 }
 
+/** True when c is one parenthesized group, e.g. "(a OR b)" but not "(a) OR (b)". */
+function isOneGroup(c: string): boolean {
+  if (!c.startsWith("(")) return false;
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < c.length; i++) {
+    const ch = c[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") quote = ch;
+    else if (ch === "(") depth++;
+    else if (ch === ")" && --depth === 0) return i === c.length - 1;
+  }
+  return false;
+}
+
 /** Joins conditions with AND, wrapping each so OR inside one stays inside it. */
 export function joinConditions(conds: string[]): string {
   const xs = conds.map((c) => c.trim()).filter(Boolean);
   if (xs.length <= 1) return xs[0] ?? "";
-  return xs.map((c) => (/\bor\b/i.test(c) && !/^\(.*\)$/.test(c) ? `(${c})` : c)).join(" AND ");
+  return xs.map((c) => (/\bor\b/i.test(c) && !isOneGroup(c) ? `(${c})` : c)).join(" AND ");
 }
 
 // ---- history ----

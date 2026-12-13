@@ -34,5 +34,9 @@ pre-push:
       root: "frontend/"
       run: ../scripts/hooks/with-tool.sh npm npm run check
 
+    - name: vitest
+      root: "frontend/"
+      run: ../scripts/hooks/with-tool.sh npm npm test
+
     - name: go test
       run: scripts/hooks/with-tool.sh go scripts/go-test.sh -count=1 ./internal/...

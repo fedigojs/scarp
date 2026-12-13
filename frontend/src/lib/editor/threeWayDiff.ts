@@ -100,7 +100,35 @@ export function computeDiffSpans(a: string[], b: string[]): EditSpan[] {
     }
   }
   if (cur) spans.push(cur);
+  slideToEnd(a, b, spans);
   return spans;
+}
+
+/**
+ * Moves pure insertions and deletions inside a run of identical lines to the last possible
+ * position. Myers may pick any line of such a run; without a fixed rule, base->left and
+ * base->right can delete "the same" duplicate line at different places, and the 3-way merge
+ * then removes both.
+ */
+function slideToEnd(a: string[], b: string[], spans: EditSpan[]) {
+  for (let i = 0; i < spans.length; i++) {
+    const sp = spans[i];
+    const next = spans[i + 1];
+    // Keep at least one equal line before the next span.
+    const aLimit = next ? next.baseStart - 1 : a.length;
+    const bLimit = next ? next.otherStart - 1 : b.length;
+    const del = sp.otherStart === sp.otherEnd && sp.baseStart < sp.baseEnd;
+    const ins = sp.baseStart === sp.baseEnd && sp.otherStart < sp.otherEnd;
+    if (!del && !ins) continue;
+    while (sp.baseEnd < aLimit && sp.otherEnd < bLimit) {
+      const moved = del ? a[sp.baseStart] === a[sp.baseEnd] : b[sp.otherStart] === b[sp.otherEnd];
+      if (!moved) break;
+      sp.baseStart++;
+      sp.baseEnd++;
+      sp.otherStart++;
+      sp.otherEnd++;
+    }
+  }
 }
 
 // Returns array of ops: 0 = equal, -1 = delete from a, +1 = insert from b.
@@ -391,11 +419,10 @@ export function buildThreeWayPlan(
       progressed = false;
       while (li < leftSpans.length) {
         const sp = leftSpans[li];
-        const overlaps =
-          sp.baseStart < chunkBaseEnd ||
-          (sp.baseStart === chunkBaseEnd &&
-            (sp.baseStart === chunkBaseStart || chunkBaseStart === chunkBaseEnd));
-        if (!overlaps) break;
+        // Changes that touch count as one region (as in git): two edits right next to each
+        // other may be the same edit aligned differently, e.g. both sides deleting one of two
+        // identical lines. Same-side spans never touch (an equal line always separates them).
+        if (sp.baseStart > chunkBaseEnd) break;
         touchedLeft = true;
         if (sp.baseEnd > chunkBaseEnd) chunkBaseEnd = sp.baseEnd;
         chunkLeftEnd = sp.otherEnd;
@@ -404,11 +431,10 @@ export function buildThreeWayPlan(
       }
       while (ri < rightSpans.length) {
         const sp = rightSpans[ri];
-        const overlaps =
-          sp.baseStart < chunkBaseEnd ||
-          (sp.baseStart === chunkBaseEnd &&
-            (sp.baseStart === chunkBaseStart || chunkBaseStart === chunkBaseEnd));
-        if (!overlaps) break;
+        // Changes that touch count as one region (as in git): two edits right next to each
+        // other may be the same edit aligned differently, e.g. both sides deleting one of two
+        // identical lines. Same-side spans never touch (an equal line always separates them).
+        if (sp.baseStart > chunkBaseEnd) break;
         touchedRight = true;
         if (sp.baseEnd > chunkBaseEnd) chunkBaseEnd = sp.baseEnd;
         chunkRightEnd = sp.otherEnd;
