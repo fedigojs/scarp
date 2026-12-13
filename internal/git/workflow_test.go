@@ -135,6 +135,9 @@ func TestGitUnpushedMergedBranchesTagsAndPushUpTo(t *testing.T) {
 				t.Fatalf("expected feat/new unmerged with AheadOfHead=1, got %+v", b)
 			}
 		}
+		if b.CommitTime <= 0 {
+			t.Fatalf("expected CommitTime on %s, got %+v", b.Name, b)
+		}
 	}
 }
 

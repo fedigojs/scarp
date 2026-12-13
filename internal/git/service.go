@@ -249,6 +249,7 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 		"%(upstream:track)",
 		"%(objectname:short)",
 		"%(subject)",
+		"%(committerdate:unix)",
 	}, sep)
 
 	out, err := runGitOK(root, "for-each-ref", "--sort=-committerdate", "--format="+format, "refs/heads", "refs/remotes")
@@ -262,7 +263,7 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 			continue
 		}
 		parts := strings.Split(line, sep)
-		if len(parts) < 7 {
+		if len(parts) < 8 {
 			continue
 		}
 		fullName := parts[2]
@@ -292,9 +293,19 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 			AheadOfHead:    aheadOfHead,
 			Hash:           parts[5],
 			Subject:        parts[6],
+			CommitTime:     parseUnix(parts[7]),
 		})
 	}
 	return branches, nil
+}
+
+// parseUnix parses a Unix timestamp printed by git, returning 0 when it is not a number.
+func parseUnix(s string) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // CheckoutBranch checks out an existing local branch (or creates a tracking local branch from a remote).

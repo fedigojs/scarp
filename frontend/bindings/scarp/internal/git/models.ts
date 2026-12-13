@@ -53,6 +53,11 @@ export interface BranchInfo {
     "aheadOfHead": number;
     "hash": string;
     "subject": string;
+
+    /**
+     * CommitTime is the tip commit's committer date as Unix seconds (0 if unknown).
+     */
+    "commitTime": number;
 }
 
 /**

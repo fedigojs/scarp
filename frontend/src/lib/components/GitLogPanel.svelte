@@ -76,10 +76,41 @@
         if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
         return a.name.localeCompare(b.name);
       });
-      const total = sortedBranches.length + dirs.reduce((acc, d) => acc + d.total, 0);
-      return { key: node.key, name: node.name, dirs, branches: sortedBranches, total };
+      return summarize({ key: node.key, name: node.name, dirs, branches: sortedBranches });
     }
     return finalize(root);
+  }
+
+  /** Flat list: newest branches first (the backend order), current branch on top. */
+  function buildBranchList(branches: BranchInfo[]): BranchTreeNode {
+    const sorted = [...branches].sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+    return summarize({ key: "", name: "", dirs: [], branches: sorted });
+  }
+
+  /** Fills in the totals a folder row shows while it is collapsed. */
+  function summarize(
+    n: Pick<BranchTreeNode, "key" | "name" | "dirs" | "branches">,
+  ): BranchTreeNode {
+    let total = n.branches.length;
+    let hasCurrent = n.branches.some((b) => b.isCurrent);
+    let outgoing = 0;
+    let incoming = 0;
+    let newest = 0;
+    for (const b of n.branches) {
+      if (!b.isRemote) {
+        outgoing += b.ahead;
+        incoming += b.behind;
+      }
+      newest = Math.max(newest, b.commitTime || 0);
+    }
+    for (const d of n.dirs) {
+      total += d.total;
+      hasCurrent ||= d.hasCurrent;
+      outgoing += d.outgoing;
+      incoming += d.incoming;
+      newest = Math.max(newest, d.newest);
+    }
+    return { ...n, total, hasCurrent, outgoing, incoming, newest };
   }
 
   let localBranches = $derived(
@@ -96,8 +127,27 @@
         (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase())),
     ),
   );
-  let localBranchTree = $derived(buildBranchTree(localBranches));
-  let remoteBranchTree = $derived(buildBranchTree(remoteBranches));
+  let localBranchTree = $derived(
+    branchTreeMode ? buildBranchTree(localBranches) : buildBranchList(localBranches),
+  );
+  let remoteBranchTree = $derived(
+    branchTreeMode ? buildBranchTree(remoteBranches) : buildBranchList(remoteBranches),
+  );
+  /** Remote branch name -> the local branch that tracks it. */
+  let trackedBy = $derived(
+    new Map(
+      ide.gitBranches
+        .filter((b) => !b.isRemote && b.upstream && !b.gone)
+        .map((b) => [b.upstream, b] as const),
+    ),
+  );
+  let currentBranchInfo = $derived(ide.gitBranches.find((b) => b.isCurrent && !b.isRemote));
+  // Branch ages are shown relative to this clock; a minute is fine-grained enough.
+  let nowSec = $state(Math.floor(Date.now() / 1000));
+  $effect(() => {
+    const t = setInterval(() => (nowSec = Math.floor(Date.now() / 1000)), 60_000);
+    return () => clearInterval(t);
+  });
   let currentBranch = $derived(ide.gitStatus?.branch || "HEAD");
   let headHash = $derived(ide.gitStatus?.headHash || "");
   let activeFilter = $derived(ide.activeProject?.gitLogBranchFilter ?? "ALL");
@@ -131,9 +181,60 @@
     void ide.selectCommit(commit.hash);
   }
 
+  // A double-click also fires two clicks. The jump waits a moment so a
+  // double-click can cancel it and only the filter runs.
+  let jumpTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelJump() {
+    if (jumpTimer) clearTimeout(jumpTimer);
+    jumpTimer = null;
+  }
+
+  /** Click: select the branch and show its last commit in the log, keeping the filter. */
   function selectBranchRow(b: BranchInfo) {
     selectedBranch = b;
-    void ide.setGitLogFilter(b.name);
+    cancelJump();
+    jumpTimer = setTimeout(() => {
+      jumpTimer = null;
+      void jumpToBranch(b);
+    }, 250);
+  }
+
+  /** Double-click / Enter: show only this branch in the log; again to show all. */
+  function filterBranchRow(b: BranchInfo) {
+    cancelJump();
+    selectedBranch = b;
+    void ide.setGitLogFilter(activeFilter === b.name ? "ALL" : b.name);
+  }
+
+  function findTip(b: BranchInfo): CommitEntry | undefined {
+    if (!b.hash) return undefined;
+    return ide.gitLog.find((c) => c.hash.startsWith(b.hash));
+  }
+
+  async function jumpToBranch(b: BranchInfo) {
+    let tip = findTip(b);
+    if (!tip && activeFilter !== "ALL" && activeFilter !== b.name) {
+      // The log is narrowed to another branch: widen it so the tip can be shown.
+      await ide.setGitLogFilter("ALL");
+      tip = findTip(b);
+    }
+    if (!tip) {
+      ide.notify(
+        `The last commit of '${b.name}' is not in the loaded log. Double-click the branch to show only it.`,
+      );
+      return;
+    }
+    await ide.selectCommit(tip.hash);
+    await revealCommit(tip.hash);
+  }
+
+  let logScrollEl = $state<HTMLDivElement | null>(null);
+
+  async function revealCommit(hash: string) {
+    await tick();
+    const row = logScrollEl?.querySelector<HTMLElement>(`[data-hash="${hash}"]`);
+    row?.scrollIntoView({ block: "center" });
   }
 
   async function navigateToHead() {
@@ -145,6 +246,7 @@
     const headEntry = ide.gitLog.find((c) => c.isHead || c.hash === headHash);
     if (headEntry) {
       await ide.selectCommit(headEntry.hash);
+      await revealCommit(headEntry.hash);
     }
   }
 
@@ -479,6 +581,11 @@
         action: () => void ide.checkoutBranch(b.name),
       });
     }
+    items.push({
+      label: activeFilter === b.name ? "Show All Branches in Log" : "Show Only This Branch in Log",
+      action: () => filterBranchRow(b),
+    });
+    items.push({ divider: true });
     items.push({
       label: `New Branch from '${b.name}'...`,
       action: () =>
@@ -842,6 +949,35 @@
       </button>
 
       <button
+        data-rid="checkout"
+        type="button"
+        class="glr-btn"
+        disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent}
+        title={selectedBranch && !selectedBranch.isCurrent
+          ? `Checkout '${selectedBranch.name}'`
+          : "Select a branch to check out"}
+        onclick={() => {
+          if (selectedBranch && !selectedBranch.isCurrent)
+            void ide.checkoutBranch(selectedBranch.name);
+        }}
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.45"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="5" cy="3.75" r="1.5" />
+          <circle cx="5" cy="12.25" r="1.5" />
+          <path d="M5 5.25v5.5M8.5 8h5M11.25 5.75 13.5 8l-2.25 2.25" />
+        </svg>
+      </button>
+
+      <button
         data-rid="update"
         type="button"
         class="glr-btn"
@@ -1062,7 +1198,25 @@
               void ide.setGitLogFilter("HEAD");
             }}
           >
-            <span class="b-name">HEAD (Current Branch)</span>
+            <span class="b-icon current">◆</span>
+            <span class="b-name">
+              HEAD
+              <span class="head-branch">{currentBranch}</span>
+            </span>
+            {#if currentBranchInfo}
+              <span class="head-badges">
+                {#if currentBranchInfo.ahead > 0}
+                  <span class="head-pill out" title="Commits to push">
+                    ↗{currentBranchInfo.ahead}
+                  </span>
+                {/if}
+                {#if currentBranchInfo.behind > 0}
+                  <span class="head-pill in" title="Commits to pull">
+                    ↙{currentBranchInfo.behind}
+                  </span>
+                {/if}
+              </span>
+            {/if}
           </button>
 
           <button
@@ -1080,95 +1234,29 @@
           <button type="button" class="sec-toggle" onclick={() => (localOpen = !localOpen)}>
             <span class="sec-chev" class:open={localOpen}>▸</span>
             <span>Local</span>
+            {#if !localOpen && localBranchTree.outgoing > 0}
+              <span class="sec-sum out" title="Commits to push">↗{localBranchTree.outgoing}</span>
+            {/if}
+            {#if !localOpen && localBranchTree.incoming > 0}
+              <span class="sec-sum in" title="Commits to pull">↙{localBranchTree.incoming}</span>
+            {/if}
             <span class="sec-cnt">{localBranches.length}</span>
           </button>
           {#if localOpen}
-            {#if branchTreeMode}
-              <BranchTreeList
-                node={localBranchTree}
-                {activeFilter}
-                selectedFullName={selectedBranch?.fullName ?? null}
-                {currentBranch}
-                isRemoteSection={false}
-                onSelect={selectBranchRow}
-                onCheckout={(b) => void ide.checkoutBranch(b.name)}
-                onContextMenu={(e, b) => {
-                  selectedBranch = b;
-                  openBranchMenu(e, b);
-                }}
-              />
-            {:else}
-              {#each localBranches as b (b.fullName)}
-                <div
-                  class="b-row"
-                  class:active={activeFilter === b.name || selectedBranch?.fullName === b.fullName}
-                  role="button"
-                  tabindex="0"
-                  title={b.isCurrent
-                    ? `${b.name} (current)${b.upstream ? ` -> ${b.upstream}` : ""}`
-                    : b.mergedIntoHead
-                      ? `${b.name} · merged into ${currentBranch} (right-click for Update/Rebase)`
-                      : `${b.name} · ${b.aheadOfHead} unmerged commit(s) not in ${currentBranch} (right-click for Update/Rebase)`}
-                  onclick={() => selectBranchRow(b)}
-                  ondblclick={() => {
-                    if (!b.isCurrent) void ide.checkoutBranch(b.name);
-                  }}
-                  oncontextmenu={(e) => {
-                    selectedBranch = b;
-                    openBranchMenu(e, b);
-                  }}
-                  onkeydown={(e) => {
-                    if (e.key === "Enter") selectBranchRow(b);
-                  }}
-                >
-                  <span class="b-icon" class:current={b.isCurrent}>
-                    {b.isCurrent ? "◆" : "⑂"}
-                  </span>
-                  <span class="b-name" class:current={b.isCurrent}>{b.name}</span>
-
-                  <span class="b-badges">
-                    {#if b.ahead > 0 && b.behind > 0}
-                      <span
-                        class="trk-diverged"
-                        title={`Diverged from ${b.upstream || "origin"}: ${b.ahead} outgoing (↗) & ${b.behind} incoming (↙) — Update/Rebase or Force Push`}
-                      >
-                        <span class="trk out">↗{b.ahead}</span>
-                        <span class="trk in">↙{b.behind}</span>
-                      </span>
-                    {:else}
-                      {#if b.ahead > 0}
-                        <span
-                          class="trk out"
-                          title={`${b.ahead} outgoing commit(s) to push to ${b.upstream || "origin"}`}
-                        >
-                          ↗{b.ahead}
-                        </span>
-                      {/if}
-                      {#if b.behind > 0}
-                        <span
-                          class="trk in"
-                          title={`${b.behind} incoming commit(s) to pull from ${b.upstream || "origin"}`}
-                        >
-                          ↙{b.behind}
-                        </span>
-                      {/if}
-                    {/if}
-                    {#if !b.isCurrent}
-                      {#if b.mergedIntoHead}
-                        <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
-                      {:else if b.aheadOfHead > 0}
-                        <span
-                          class="m-badge unmerged"
-                          title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}
-                        >
-                          +{b.aheadOfHead}
-                        </span>
-                      {/if}
-                    {/if}
-                  </span>
-                </div>
-              {/each}
-            {/if}
+            <BranchTreeList
+              node={localBranchTree}
+              {activeFilter}
+              selectedFullName={selectedBranch?.fullName ?? null}
+              {currentBranch}
+              isRemoteSection={false}
+              now={nowSec}
+              onSelect={selectBranchRow}
+              onFilter={filterBranchRow}
+              onContextMenu={(e, b) => {
+                selectedBranch = b;
+                openBranchMenu(e, b);
+              }}
+            />
           {/if}
 
           {#if remoteBranches.length > 0}
@@ -1178,42 +1266,21 @@
               <span class="sec-cnt">{remoteBranches.length}</span>
             </button>
             {#if remoteOpen}
-              {#if branchTreeMode}
-                <BranchTreeList
-                  node={remoteBranchTree}
-                  {activeFilter}
-                  selectedFullName={selectedBranch?.fullName ?? null}
-                  {currentBranch}
-                  isRemoteSection={true}
-                  onSelect={selectBranchRow}
-                  onCheckout={(b) => void ide.checkoutBranch(b.name)}
-                  onContextMenu={(e, b) => {
-                    selectedBranch = b;
-                    openBranchMenu(e, b);
-                  }}
-                />
-              {:else}
-                {#each remoteBranches as b (b.fullName)}
-                  <div
-                    class="b-row"
-                    class:active={activeFilter === b.name ||
-                      selectedBranch?.fullName === b.fullName}
-                    role="button"
-                    tabindex="0"
-                    onclick={() => selectBranchRow(b)}
-                    oncontextmenu={(e) => {
-                      selectedBranch = b;
-                      openBranchMenu(e, b);
-                    }}
-                    onkeydown={(e) => {
-                      if (e.key === "Enter") selectBranchRow(b);
-                    }}
-                  >
-                    <span class="b-icon remote">⑂</span>
-                    <span class="b-name remote">{b.name}</span>
-                  </div>
-                {/each}
-              {/if}
+              <BranchTreeList
+                node={remoteBranchTree}
+                {activeFilter}
+                selectedFullName={selectedBranch?.fullName ?? null}
+                {currentBranch}
+                isRemoteSection={true}
+                now={nowSec}
+                {trackedBy}
+                onSelect={selectBranchRow}
+                onFilter={filterBranchRow}
+                onContextMenu={(e, b) => {
+                  selectedBranch = b;
+                  openBranchMenu(e, b);
+                }}
+              />
             {/if}
           {/if}
 
@@ -1449,7 +1516,7 @@
         </div>
       {/if}
 
-      <div class="pane-scroll">
+      <div class="pane-scroll" bind:this={logScrollEl}>
         {#if ide.gitLog.length === 0}
           <div class="empty-pane">No commits found.</div>
         {:else}
@@ -1461,6 +1528,7 @@
               class:unpushed={commit.unpushed}
               class:incoming={commit.incoming && !commit.unpushed}
               class:selected={selectedHashSet.has(commit.hash)}
+              data-hash={commit.hash}
               style:height={`${ROW_H}px`}
               role="button"
               tabindex="0"
@@ -1935,6 +2003,35 @@
     overflow-y: auto;
   }
 
+  .head-branch {
+    margin-left: 4px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+  .head-badges {
+    display: inline-flex;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .head-pill,
+  .sec-sum {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+  }
+  .head-pill.out,
+  .sec-sum.out {
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+  }
+  .head-pill.in,
+  .sec-sum.in {
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 18%, transparent);
+  }
   .b-row {
     width: 100%;
     height: 23px;
@@ -1982,58 +2079,6 @@
     white-space: nowrap;
     font-family: var(--font-mono);
     font-size: 11px;
-  }
-
-  .b-name.current {
-    color: var(--text-primary);
-    font-weight: 600;
-  }
-
-  .b-name.remote {
-    color: var(--text-muted);
-  }
-
-  .b-badges {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-    font-family: var(--font-mono);
-    font-size: 10px;
-  }
-
-  .trk.out {
-    color: #4ec97d;
-    font-weight: 600;
-  }
-
-  .trk.in {
-    color: #5b9bf8;
-    font-weight: 600;
-  }
-
-  .trk-diverged {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 4px;
-    height: 15px;
-    border-radius: 3px;
-    background: rgba(229, 192, 123, 0.1);
-    border: 1px solid rgba(229, 192, 123, 0.35);
-  }
-
-  .m-badge.merged {
-    color: var(--text-muted);
-    opacity: 0.7;
-  }
-
-  .m-badge.unmerged {
-    color: var(--dirty);
-    background: color-mix(in srgb, var(--orange) 14%, transparent);
-    padding: 0 4px;
-    border-radius: 2px;
-    line-height: 1.4;
   }
 
   .b-acts {

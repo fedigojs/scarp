@@ -1,6 +1,14 @@
 <script lang="ts">
   import type { BranchInfo } from "../../../bindings/scarp/internal/git/models";
   import BranchTreeList from "./BranchTreeList.svelte";
+  import {
+    FRESH_SECONDS,
+    STALE_SECONDS,
+    branchAge,
+    branchTooltip,
+    longAge,
+    shortAge,
+  } from "../git/branchView";
 
   export interface BranchTreeNode {
     key: string;
@@ -8,6 +16,13 @@
     dirs: BranchTreeNode[];
     branches: BranchInfo[];
     total: number;
+    /** The current branch lives somewhere below this node. */
+    hasCurrent: boolean;
+    /** Sum of commits to push / to pull over every branch below this node. */
+    outgoing: number;
+    incoming: number;
+    /** Newest tip commit below this node (Unix seconds, 0 if unknown). */
+    newest: number;
   }
 
   interface Props {
@@ -17,8 +32,14 @@
     selectedFullName: string | null;
     currentBranch: string;
     isRemoteSection?: boolean;
+    /** Unix seconds, refreshed by the parent so ages stay current. */
+    now: number;
+    /** Remote branch name -> local branch that tracks it. */
+    trackedBy?: Map<string, BranchInfo>;
+    /** Single click: select the branch and jump to its last commit. */
     onSelect: (b: BranchInfo) => void;
-    onCheckout: (b: BranchInfo) => void;
+    /** Double click / Enter: show only this branch in the log (toggles). */
+    onFilter: (b: BranchInfo) => void;
     onContextMenu: (e: MouseEvent, b: BranchInfo) => void;
   }
 
@@ -29,8 +50,10 @@
     selectedFullName,
     currentBranch,
     isRemoteSection = false,
+    now,
+    trackedBy,
     onSelect,
-    onCheckout,
+    onFilter,
     onContextMenu,
   }: Props = $props();
 
@@ -40,23 +63,117 @@
     const idx = b.name.lastIndexOf("/");
     return idx === -1 ? b.name : b.name.slice(idx + 1);
   }
+
+  let folderFresh = $derived(node.newest > 0 && now - node.newest < FRESH_SECONDS);
 </script>
+
+{#snippet branchRow(b: BranchInfo)}
+  {@const age = branchAge(b, now)}
+  {@const fresh = age >= 0 && age < FRESH_SECONDS}
+  {@const stale = !b.isCurrent && age >= STALE_SECONDS}
+  {@const tracker = isRemoteSection ? trackedBy?.get(b.name) : undefined}
+  {@const filtered = activeFilter === b.name}
+  <div
+    class="bt-row"
+    class:current={b.isCurrent}
+    class:selected={selectedFullName === b.fullName}
+    class:filtered
+    class:merged={!isRemoteSection && !b.isCurrent && b.mergedIntoHead}
+    class:stale
+    class:tracked-by-current={tracker?.isCurrent}
+    style:padding-left={`${(node.name === "" ? 12 : 22) + depth * 12}px`}
+    role="button"
+    tabindex="0"
+    title={branchTooltip(b, currentBranch, now, tracker)}
+    onclick={() => onSelect(b)}
+    ondblclick={() => onFilter(b)}
+    oncontextmenu={(e) => onContextMenu(e, b)}
+    onkeydown={(e) => {
+      if (e.key === "Enter") onFilter(b);
+    }}
+  >
+    <span class="bt-ico" class:current={b.isCurrent} class:remote={isRemoteSection}>
+      {b.isCurrent ? "◆" : "⑂"}
+    </span>
+    <span class="bt-name">
+      {node.name === "" ? b.name : shortLabel(b)}
+    </span>
+    {#if filtered}
+      <svg
+        class="bt-funnel"
+        viewBox="0 0 16 16"
+        width="10"
+        height="10"
+        fill="currentColor"
+        aria-label="Log shows only this branch"
+      >
+        <path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" />
+      </svg>
+    {/if}
+
+    <span class="bt-badges">
+      {#if !isRemoteSection}
+        {#if b.gone}
+          <span class="pill gone">gone</span>
+        {:else if b.ahead > 0 && b.behind > 0}
+          <span class="pill diverged">↗{b.ahead} ↙{b.behind}</span>
+        {:else}
+          {#if b.ahead > 0}<span class="pill out">↗{b.ahead}</span>{/if}
+          {#if b.behind > 0}<span class="pill in">↙{b.behind}</span>{/if}
+        {/if}
+        {#if !b.isCurrent}
+          {#if b.mergedIntoHead}
+            <span class="pill merged">✓</span>
+          {:else if b.aheadOfHead > 0}
+            <span class="pill unmerged">+{b.aheadOfHead}</span>
+          {/if}
+        {/if}
+      {:else if tracker && tracker.behind > 0}
+        <span class="pill in">↙{tracker.behind}</span>
+      {/if}
+      {#if age >= 0}
+        <span class="bt-age" class:fresh>
+          {#if fresh}<span class="fresh-dot" aria-hidden="true"></span>{/if}{shortAge(age)}
+        </span>
+      {/if}
+    </span>
+  </div>
+{/snippet}
 
 {#if node.name !== ""}
   <button
     type="button"
     class="bt-dir"
+    class:has-current={node.hasCurrent}
     style:padding-left={`${8 + depth * 12}px`}
+    title={[
+      node.key,
+      node.outgoing > 0 ? `${node.outgoing} commit(s) to push` : "",
+      node.incoming > 0 ? `${node.incoming} commit(s) to pull` : "",
+      node.newest > 0 ? `Newest commit ${longAge(now - node.newest)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n")}
     onclick={() => (collapsed = !collapsed)}
   >
     <span class="bt-chev" class:open={!collapsed}>▸</span>
-    <span class="bt-folder">▸</span>
-    <span class="bt-dname" title={node.key}>{node.name}</span>
+    <span class="bt-dname">{node.name}</span>
+    {#if collapsed}
+      {#if node.hasCurrent}<span class="dir-mark current" aria-hidden="true">◆</span>{/if}
+      {#if node.outgoing > 0}<span class="dir-mark out">↗{node.outgoing}</span>{/if}
+      {#if node.incoming > 0}<span class="dir-mark in">↙{node.incoming}</span>{/if}
+    {/if}
+    {#if folderFresh}<span class="fresh-dot" aria-hidden="true"></span>{/if}
     <span class="bt-cnt">{node.total}</span>
   </button>
 {/if}
 
 {#if !collapsed}
+  <!-- The current branch is listed first, above the folders. -->
+  {#each node.branches.filter((b) => b.isCurrent) as b (b.fullName)}
+    {@render branchRow(b)}
+  {/each}
+
   {#each node.dirs as sub (sub.key)}
     <BranchTreeList
       node={sub}
@@ -65,79 +182,16 @@
       {selectedFullName}
       {currentBranch}
       {isRemoteSection}
+      {now}
+      {trackedBy}
       {onSelect}
-      {onCheckout}
+      {onFilter}
       {onContextMenu}
     />
   {/each}
 
-  {#each node.branches as b (b.fullName)}
-    <div
-      class="bt-row"
-      class:active={activeFilter === b.name || selectedFullName === b.fullName}
-      style:padding-left={`${(node.name === "" ? 12 : 22) + depth * 12}px`}
-      role="button"
-      tabindex="0"
-      title={b.isCurrent
-        ? `${b.name} (current)${b.upstream ? ` -> ${b.upstream}` : ""}`
-        : b.isRemote
-          ? `${b.name} (right-click for Checkout / Rebase / Delete)`
-          : b.mergedIntoHead
-            ? `${b.name} · merged into ${currentBranch}`
-            : `${b.name} · ${b.aheadOfHead} unmerged commit(s) not in ${currentBranch}`}
-      onclick={() => onSelect(b)}
-      ondblclick={() => {
-        if (!b.isCurrent) onCheckout(b);
-      }}
-      oncontextmenu={(e) => onContextMenu(e, b)}
-      onkeydown={(e) => {
-        if (e.key === "Enter") onSelect(b);
-      }}
-    >
-      <span class="bt-ico" class:current={b.isCurrent} class:remote={isRemoteSection}>
-        {b.isCurrent ? "◆" : "⑂"}
-      </span>
-      <span class="bt-name" class:current={b.isCurrent} class:remote={isRemoteSection}>
-        {node.name === "" ? b.name : shortLabel(b)}
-      </span>
-
-      {#if !isRemoteSection}
-        <span class="bt-badges">
-          {#if b.ahead > 0 && b.behind > 0}
-            <span
-              class="trk-diverged"
-              title={`Diverged from ${b.upstream || "origin"}: ${b.ahead} outgoing (↗) & ${b.behind} incoming (↙)`}
-            >
-              <span class="trk out">↗{b.ahead}</span>
-              <span class="trk in">↙{b.behind}</span>
-            </span>
-          {:else}
-            {#if b.ahead > 0}
-              <span class="trk out" title={`${b.ahead} outgoing commit(s) to push`}>
-                ↗{b.ahead}
-              </span>
-            {/if}
-            {#if b.behind > 0}
-              <span class="trk in" title={`${b.behind} incoming commit(s) to pull`}>
-                ↙{b.behind}
-              </span>
-            {/if}
-          {/if}
-          {#if !b.isCurrent}
-            {#if b.mergedIntoHead}
-              <span class="m-badge merged" title={`Merged into ${currentBranch}`}>✓</span>
-            {:else if b.aheadOfHead > 0}
-              <span
-                class="m-badge unmerged"
-                title={`${b.aheadOfHead} commit(s) not merged into ${currentBranch}`}
-              >
-                +{b.aheadOfHead}
-              </span>
-            {/if}
-          {/if}
-        </span>
-      {/if}
-    </div>
+  {#each node.branches.filter((b) => !b.isCurrent) as b (b.fullName)}
+    {@render branchRow(b)}
   {/each}
 {/if}
 
@@ -160,6 +214,9 @@
     background: var(--bg-hover);
     color: var(--text-primary);
   }
+  .bt-dir.has-current .bt-dname {
+    color: var(--text-primary);
+  }
   .bt-chev {
     font-size: 9px;
     color: var(--text-muted);
@@ -171,9 +228,6 @@
   .bt-chev.open {
     transform: rotate(90deg);
   }
-  .bt-folder {
-    display: none;
-  }
   .bt-dname {
     flex: 1;
     min-width: 0;
@@ -183,12 +237,30 @@
     font-family: var(--font-mono);
     font-size: 11px;
   }
+  .dir-mark {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+  }
+  .dir-mark.current {
+    color: var(--yellow);
+  }
+  .dir-mark.out {
+    color: var(--green);
+  }
+  .dir-mark.in {
+    color: var(--blue);
+  }
   .bt-cnt {
     font-size: 10px;
     color: var(--text-muted);
     font-family: var(--font-mono);
+    min-width: 12px;
+    text-align: right;
   }
+
   .bt-row {
+    position: relative;
     width: 100%;
     height: 24px;
     display: flex;
@@ -198,13 +270,43 @@
     cursor: pointer;
     color: var(--text-primary);
     font-size: 12px;
+    outline: none;
   }
   .bt-row:hover {
     background: var(--bg-hover);
   }
-  .bt-row.active {
-    background: color-mix(in srgb, var(--accent) 24%, transparent);
+  .bt-row:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
+  /* Current branch: warm tint and a bar on the left, so it is found at a glance. */
+  .bt-row.current {
+    background: color-mix(in srgb, var(--yellow) 11%, transparent);
+  }
+  .bt-row.current::before,
+  .bt-row.tracked-by-current::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 3px;
+    bottom: 3px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--yellow);
+  }
+  .bt-row.tracked-by-current::before {
+    opacity: 0.45;
+  }
+  .bt-row.selected {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .bt-row.filtered {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .bt-row.current.selected,
+  .bt-row.current.filtered {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
   .bt-ico {
     font-size: 11px;
     color: var(--text-muted);
@@ -226,50 +328,78 @@
     font-family: var(--font-mono);
     font-size: 11.5px;
   }
-  .bt-name.current {
-    font-weight: 600;
+  .bt-row.current .bt-name {
+    font-weight: 700;
   }
-  .bt-name.remote {
-    color: var(--text-secondary);
+  .bt-row.merged .bt-name,
+  .bt-row.stale .bt-name {
+    color: var(--text-muted);
   }
+  .bt-funnel {
+    flex-shrink: 0;
+    color: var(--accent);
+  }
+
   .bt-badges {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
   }
-  .trk {
+  .pill {
     font-family: var(--font-mono);
     font-size: 10px;
     font-weight: 600;
+    line-height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+    white-space: nowrap;
   }
-  .trk.out {
-    color: #4ec97d;
+  .pill.out {
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
   }
-  .trk.in {
-    color: #5b9bf8;
+  .pill.in {
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 18%, transparent);
   }
-  .trk-diverged {
+  .pill.diverged {
+    color: var(--orange);
+    background: color-mix(in srgb, var(--orange) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 45%, transparent);
+  }
+  .pill.unmerged {
+    color: var(--purple);
+    background: color-mix(in srgb, var(--purple) 16%, transparent);
+  }
+  .pill.merged {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+  .pill.gone {
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+    font-weight: 400;
+    text-decoration: line-through;
+  }
+  .bt-age {
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    padding: 0 4px;
-    border-radius: 3px;
-    background: rgba(229, 148, 69, 0.14);
-    border: 1px solid rgba(229, 148, 69, 0.4);
-  }
-  .m-badge {
+    min-width: 22px;
+    justify-content: flex-end;
     font-family: var(--font-mono);
-    font-size: 9.5px;
-    padding: 0 4px;
-    border-radius: 3px;
-  }
-  .m-badge.merged {
-    color: #4ec97d;
-    background: rgba(78, 201, 125, 0.14);
-  }
-  .m-badge.unmerged {
+    font-size: 10px;
     color: var(--text-muted);
-    background: var(--bg-elevated);
+  }
+  .bt-age.fresh {
+    color: var(--green);
+  }
+  .fresh-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--green);
+    flex-shrink: 0;
   }
 </style>

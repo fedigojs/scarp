@@ -39,6 +39,8 @@ type BranchInfo struct {
 	AheadOfHead    int    `json:"aheadOfHead"`
 	Hash           string `json:"hash"`
 	Subject        string `json:"subject"`
+	// CommitTime is the tip commit's committer date as Unix seconds (0 if unknown).
+	CommitTime int64 `json:"commitTime"`
 }
 
 // TagInfo represents a Git tag in the repository.

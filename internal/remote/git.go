@@ -160,7 +160,7 @@ func stagedFlag(idx, work string) string {
 
 // RemoteGitBranches lists local and remote branches on the SSH host.
 func (s *Service) RemoteGitBranches(alias string, remoteRoot string) ([]git.BranchInfo, error) {
-	format := "%(HEAD)\x1f%(refname:short)\x1f%(refname)\x1f%(upstream:short)\x1f%(objectname:short)\x1f%(contents:subject)"
+	format := "%(HEAD)\x1f%(refname:short)\x1f%(refname)\x1f%(upstream:short)\x1f%(objectname:short)\x1f%(contents:subject)\x1f%(committerdate:unix)"
 	out, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second,
 		"for-each-ref", "--sort=-committerdate", "--format="+format, "refs/heads", "refs/remotes")
 	if err != nil {
@@ -173,7 +173,7 @@ func (s *Service) RemoteGitBranches(alias string, remoteRoot string) ([]git.Bran
 			continue
 		}
 		parts := strings.Split(line, "\x1f")
-		if len(parts) < 6 {
+		if len(parts) < 7 {
 			continue
 		}
 		name := parts[1]
@@ -181,14 +181,16 @@ func (s *Service) RemoteGitBranches(alias string, remoteRoot string) ([]git.Bran
 		if strings.HasSuffix(name, "/HEAD") {
 			continue
 		}
+		commitTime, _ := strconv.ParseInt(strings.TrimSpace(parts[6]), 10, 64)
 		branches = append(branches, git.BranchInfo{
-			Name:      name,
-			FullName:  full,
-			IsCurrent: parts[0] == "*",
-			IsRemote:  strings.HasPrefix(full, "refs/remotes/"),
-			Upstream:  parts[3],
-			Hash:      parts[4],
-			Subject:   parts[5],
+			Name:       name,
+			FullName:   full,
+			IsCurrent:  parts[0] == "*",
+			IsRemote:   strings.HasPrefix(full, "refs/remotes/"),
+			Upstream:   parts[3],
+			Hash:       parts[4],
+			Subject:    parts[5],
+			CommitTime: commitTime,
 		})
 	}
 	return branches, nil
