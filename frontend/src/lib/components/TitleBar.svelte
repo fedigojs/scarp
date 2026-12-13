@@ -5,6 +5,12 @@
   import ScarpLogo from "./ScarpLogo.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
   import { projectAvatar } from "../ui/projectAvatar";
+  import {
+    openProjectRootFor,
+    worktreeBadges,
+    worktreeColor,
+    worktreeName,
+  } from "../git/worktreeView";
 
   const isMac =
     typeof navigator !== "undefined" &&
@@ -14,6 +20,15 @@
   let branchPopupOpen = $state(false);
   let branchBtnEl: HTMLButtonElement | undefined = $state();
   let branchPopupLeft = $state(180);
+  let worktreeMenuOpen = $state(false);
+  let worktreeBtnEl: HTMLButtonElement | undefined = $state();
+  let worktreeMenuLeft = $state(180);
+  /** The tree switcher only appears when the repository has more than one working tree. */
+  let worktrees = $derived(ide.activeProject?.remoteHost ? [] : ide.gitWorktrees);
+  let currentWorktree = $derived(
+    worktrees.length > 1 ? worktrees.find((w) => w.isCurrent) : undefined,
+  );
+  let openRoots = $derived(ide.projects.map((p) => p.info.root));
   let activeAvatar = $derived(ide.workspace ? projectAvatar(ide.workspace.name) : null);
 </script>
 
@@ -127,6 +142,84 @@
         </div>
       {/if}
     </div>
+
+    <!-- Working tree switcher: which worktree of the repository this project is -->
+    {#if currentWorktree}
+      {@const cw = currentWorktree}
+      <button
+        bind:this={worktreeBtnEl}
+        type="button"
+        class="widget-btn wt-btn"
+        class:open={worktreeMenuOpen}
+        style:--wtc={worktreeColor(worktrees, cw)}
+        title={`Working tree ${cw.path}${cw.isMain ? " (main)" : ""}. The repository has ${worktrees.length} working trees; click to switch.`}
+        onclick={() => {
+          projectMenuOpen = false;
+          branchPopupOpen = false;
+          if (!worktreeMenuOpen && worktreeBtnEl) {
+            worktreeMenuLeft = Math.round(worktreeBtnEl.getBoundingClientRect().left);
+          }
+          worktreeMenuOpen = !worktreeMenuOpen;
+        }}
+      >
+        <span class="wt-sq" aria-hidden="true"></span>
+        <span class="wt-name">{worktreeName(cw.path)}</span>
+        <span class="wt-cnt">{worktrees.length}</span>
+        <svg
+          class="chev"
+          viewBox="0 0 12 12"
+          width="10"
+          height="10"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
+          <path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      {#if worktreeMenuOpen}
+        <button
+          type="button"
+          class="menu-backdrop"
+          aria-label="Close working tree menu"
+          onclick={() => (worktreeMenuOpen = false)}
+        ></button>
+        <div class="proj-menu wt-menu" role="menu" style:left={`${worktreeMenuLeft}px`}>
+          <div class="pm-hdr">Working Trees of This Repository</div>
+          {#each worktrees as wt (wt.path)}
+            {@const openRoot = openProjectRootFor(openRoots, wt)}
+            {@const usable = !wt.bare && !wt.prunable}
+            <button
+              type="button"
+              class="pm-item wt-item"
+              class:current={wt.isCurrent}
+              role="menuitem"
+              disabled={!usable}
+              style:--wtc={worktreeColor(worktrees, wt)}
+              title={wt.path}
+              onclick={() => {
+                worktreeMenuOpen = false;
+                if (!wt.isCurrent) void ide.openWorktree(wt);
+              }}
+            >
+              <span class="wt-sq" aria-hidden="true"></span>
+              <span class="pm-col wt-col">
+                <span class="pm-name">{worktreeName(wt.path)}</span>
+                <span class="pm-path">
+                  {wt.bare ? "bare" : wt.branch || `detached @${wt.head.slice(0, 7)}`}
+                </span>
+              </span>
+              {#each worktreeBadges(wt) as b (b.kind)}
+                <span class="wt-pill {b.kind}" title={b.title}>{b.text}</span>
+              {/each}
+              <span class="wt-open">
+                {wt.isCurrent ? "this tab" : openRoot ? "open" : usable ? "open as tab" : ""}
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
 
     <!-- Borderless Branch widget -> opens BranchPopup -->
     {#if ide.gitStatus?.isRepo}
@@ -468,6 +561,79 @@
 
   .chev {
     color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  /* Working tree chip: the tree's own color, so two trees of one repo never look alike. */
+  .wt-btn {
+    color: var(--wtc);
+    border: 1px solid color-mix(in srgb, var(--wtc) 55%, transparent);
+    background: color-mix(in srgb, var(--wtc) 9%, transparent);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    max-width: 220px;
+    height: 22px;
+  }
+  .wt-sq {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: var(--wtc);
+    flex-shrink: 0;
+  }
+  .wt-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wt-cnt {
+    font-size: 10px;
+    opacity: 0.7;
+  }
+  .wt-menu {
+    max-width: 460px;
+    min-width: 340px;
+  }
+  .wt-item:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .wt-col {
+    flex: 1;
+  }
+  .wt-pill {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .wt-pill.changes {
+    color: var(--orange);
+    background: color-mix(in srgb, var(--orange) 16%, transparent);
+  }
+  .wt-pill.state {
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 16%, transparent);
+  }
+  .wt-pill.locked,
+  .wt-pill.missing,
+  .wt-pill.here {
+    color: var(--text-muted);
+    background: var(--bg-active);
+    font-weight: 400;
+  }
+  .wt-pill.here {
+    display: none;
+  }
+  .wt-open {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    min-width: 62px;
+    text-align: right;
     flex-shrink: 0;
   }
 

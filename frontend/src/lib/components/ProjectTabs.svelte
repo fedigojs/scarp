@@ -1,6 +1,22 @@
 <script lang="ts">
   import { ide, type ProjectSession } from "../state/ide.svelte";
   import { projectAvatar } from "../ui/projectAvatar";
+  import { worktreeColor, worktreeName } from "../git/worktreeView";
+
+  /** Which working tree of its repository a project is, when the repository has several. */
+  function treeOf(project: ProjectSession) {
+    const list = project.gitWorktrees;
+    if (project.remoteHost || list.length < 2) return null;
+    const wt = list.find((w) => w.isCurrent);
+    if (!wt) return null;
+    const main = list.find((w) => w.isMain);
+    return {
+      color: worktreeColor(list, wt),
+      isMain: wt.isMain,
+      mainName: main ? worktreeName(main.path) : "",
+      branch: wt.branch,
+    };
+  }
 
   function tabTitle(project: ProjectSession): string {
     const activeFile = project.tabs.find((t) => t.id === project.activeTabId);
@@ -19,6 +35,7 @@
         {@const active = project.info.root === ide.activeProjectRoot}
         {@const dirty = ide.hasDirtyTabs(project.info.root)}
         {@const av = projectAvatar(project.info.name)}
+        {@const tree = treeOf(project)}
         {@const prevActive = idx > 0 && ide.projects[idx - 1]?.info.root === ide.activeProjectRoot}
         {#if idx > 0 && !active && !prevActive}
           <span class="tab-sep" aria-hidden="true"></span>
@@ -27,11 +44,15 @@
         <div
           class="project-tab"
           class:active
+          class:worktree={!!tree}
           style:--pc={av.fg}
+          style:--wtc={tree?.color}
           role="tab"
           aria-selected={active}
           tabindex="0"
-          title={project.info.root}
+          title={tree
+            ? `${project.info.root}\n${tree.isMain ? "Main working tree" : `Worktree of ${tree.mainName}`}${tree.branch ? ` · ${tree.branch}` : ""}`
+            : project.info.root}
           onclick={() => void ide.switchProject(project.info.root)}
           onauxclick={(e) => {
             if (e.button === 1) {
@@ -69,6 +90,9 @@
               >
                 SSH:{project.remoteHost}
               </span>
+            {/if}
+            {#if tree}
+              <span class="wt-sq" aria-hidden="true"></span>
             {/if}
             <span class="title">{tabTitle(project)}</span>
             {#if dirty}
@@ -118,6 +142,18 @@
 
   .project-tabs::-webkit-scrollbar {
     display: none;
+  }
+
+  /* A worktree tab carries its tree's color (same as the title bar chip and the log labels). */
+  .project-tab.worktree {
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--wtc) 80%, transparent);
+  }
+  .wt-sq {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--wtc);
+    flex-shrink: 0;
   }
 
   .tab-sep {

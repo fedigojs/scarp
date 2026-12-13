@@ -7,6 +7,7 @@ import * as TerminalService from "../../../bindings/scarp/internal/terminal/serv
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import { confirmDelete, plural } from "./confirm.svelte";
+import { openProjectRootFor, worktreeName } from "../git/worktreeView";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
@@ -7000,11 +7001,19 @@ class IDEStore {
 
   /** Short label of a worktree: its folder name. */
   worktreeLabel(wt: WorktreeInfo): string {
-    return wt.path.split(/[\\/]/).filter(Boolean).pop() || wt.path;
+    return worktreeName(wt.path);
   }
 
-  /** Opens a worktree as its own project tab. */
+  /** Switches to the worktree's project tab, opening it first if it isn't open yet. */
   async openWorktree(wt: WorktreeInfo) {
+    const open = openProjectRootFor(
+      this.projects.map((p) => p.info.root),
+      wt,
+    );
+    if (open) {
+      await this.switchProject(open);
+      return;
+    }
     await this.openFolder(wt.path);
   }
 

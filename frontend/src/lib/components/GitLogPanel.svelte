@@ -16,7 +16,12 @@
     TagInfo,
     WorktreeInfo,
   } from "../../../bindings/scarp/internal/git/models";
-  import { worktreeBadges, worktreeTooltip } from "../git/worktreeView";
+  import {
+    worktreeBadges,
+    worktreeColor,
+    worktreeTooltip,
+    worktreesByHead,
+  } from "../git/worktreeView";
 
   const LANE_COLORS = $derived.by(() => {
     const isLight = theme.current.kind === "light";
@@ -153,6 +158,8 @@
         .map((w) => [w.branch, w] as const),
     ),
   );
+  /** Commit hash -> worktrees sitting on it, for the ▣ labels in the log. */
+  let worktreesAt = $derived(worktreesByHead(ide.gitWorktrees));
   /** The section only appears once there is more than the one worktree opened here. */
   let showWorktrees = $derived(ide.gitWorktrees.length > 1);
   let currentBranchInfo = $derived(ide.gitBranches.find((b) => b.isCurrent && !b.isRemote));
@@ -1473,7 +1480,7 @@
                 >
                   <svg
                     class="wt-ico"
-                    class:current={wt.isCurrent}
+                    style:color={worktreeColor(ide.gitWorktrees, wt)}
                     viewBox="0 0 16 16"
                     width="12"
                     height="12"
@@ -1845,8 +1852,28 @@
 
               <span class="c-subject">{commit.subject}</span>
 
-              {#if (commit.refs ?? []).length > 0}
+              {#if (commit.refs ?? []).length > 0 || worktreesAt.has(commit.hash)}
                 <div class="c-refs">
+                  {#each worktreesAt.get(commit.hash) ?? [] as wt (wt.path)}
+                    <button
+                      type="button"
+                      class="ref-tag wt-tag"
+                      style:--wtc={worktreeColor(ide.gitWorktrees, wt)}
+                      title={`Working tree ${wt.path}${wt.isCurrent ? " (this project)" : " — click to open it"}${
+                        wt.changes > 0 ? `\n${wt.changes} uncommitted change(s)` : ""
+                      }`}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        if (!wt.isCurrent) void ide.openWorktree(wt);
+                      }}
+                    >
+                      <span class="wt-sq" aria-hidden="true"></span>{ide.worktreeLabel(
+                        wt,
+                      )}{#if wt.changes > 0}<span class="wt-dirty">
+                          ●{wt.changes}
+                        </span>{/if}{#if wt.locked}&nbsp;🔒{/if}
+                    </button>
+                  {/each}
                   {#each commit.refs ?? [] as ref}
                     <span
                       class="ref-tag"
@@ -2337,9 +2364,6 @@
     flex-shrink: 0;
     color: var(--text-muted);
   }
-  .wt-ico.current {
-    color: var(--yellow);
-  }
   .wt-row .b-name {
     flex: 0 1 auto;
     min-width: 56px;
@@ -2617,6 +2641,27 @@
     background: color-mix(in srgb, var(--accent) 16%, transparent);
     color: var(--accent-text);
     border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  }
+
+  .ref-tag.wt-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: color-mix(in srgb, var(--wtc) 12%, transparent);
+    color: var(--wtc);
+    border-color: color-mix(in srgb, var(--wtc) 50%, transparent);
+    cursor: pointer;
+  }
+  .wt-tag .wt-sq {
+    width: 7px;
+    height: 7px;
+    border-radius: 1.5px;
+    background: var(--wtc);
+  }
+  .wt-tag .wt-dirty {
+    margin-left: 3px;
+    color: var(--orange);
+    font-weight: 600;
   }
 
   .ref-tag.head {

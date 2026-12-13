@@ -50,3 +50,54 @@ export function worktreeTooltip(wt: WorktreeInfo): string {
   );
   return lines.join("\n");
 }
+
+/** Colors of linked worktrees, in git's listing order; the main tree is always yellow. */
+const LINKED_COLORS = [
+  "var(--green)",
+  "var(--blue)",
+  "var(--red)",
+  "var(--purple)",
+  "var(--cyan)",
+  // Last: orange is close to the main tree's yellow.
+  "var(--orange)",
+];
+
+/**
+ * A stable color per worktree. Every project of the same repository gets the same list from
+ * git, so a tree has the same color in the title bar, the project tabs and the log.
+ */
+export function worktreeColor(list: WorktreeInfo[], wt: WorktreeInfo): string {
+  if (wt.isMain) return "var(--yellow)";
+  const linked = list.filter((w) => !w.isMain);
+  const idx = linked.findIndex((w) => samePath(w.path, wt.path));
+  return LINKED_COLORS[Math.max(idx, 0) % LINKED_COLORS.length];
+}
+
+/** Paths from git and from the project list may differ by a trailing slash. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => (p.length > 1 ? p.replace(/[\\/]+$/, "") : p);
+  return norm(a) === norm(b);
+}
+
+/** Root of the open project that is this worktree, if any. */
+export function openProjectRootFor(roots: string[], wt: WorktreeInfo): string | undefined {
+  return roots.find((r) => samePath(r, wt.path));
+}
+
+/** Last folder of a path: "~/_dev/scarp-pr-stage2" -> "scarp-pr-stage2". */
+export function worktreeName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() || path;
+}
+
+/** Worktrees grouped by the commit they are on, for labels in the log. */
+export function worktreesByHead(list: WorktreeInfo[]): Map<string, WorktreeInfo[]> {
+  const out = new Map<string, WorktreeInfo[]>();
+  if (list.length < 2) return out;
+  for (const wt of list) {
+    if (wt.bare || wt.prunable || !wt.head) continue;
+    const arr = out.get(wt.head) ?? [];
+    arr.push(wt);
+    out.set(wt.head, arr);
+  }
+  return out;
+}
