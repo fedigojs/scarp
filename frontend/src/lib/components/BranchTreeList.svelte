@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { BranchInfo, WorktreeInfo } from "../../../bindings/scarp/internal/git/models";
   import BranchTreeList from "./BranchTreeList.svelte";
+  import FileIcon from "./FileIcon.svelte";
   import {
     FRESH_SECONDS,
     STALE_SECONDS,
@@ -176,6 +177,8 @@
     onclick={() => (collapsed = !collapsed)}
   >
     <span class="bt-chev" class:open={!collapsed}>▸</span>
+    <!-- Empty name: every branch group gets the same plain folder, whatever it is called. -->
+    <span class="bt-folder"><FileIcon name="" isDir={true} open={!collapsed} size={14} /></span>
     <span class="bt-dname">{node.name}</span>
     {#if collapsed}
       {#if node.hasCurrent}<span class="dir-mark current" aria-hidden="true">◆</span>{/if}
@@ -247,6 +250,10 @@
   }
   .bt-chev.open {
     transform: rotate(90deg);
+  }
+  .bt-folder {
+    display: inline-flex;
+    flex-shrink: 0;
   }
   .bt-dname {
     flex: 1;
