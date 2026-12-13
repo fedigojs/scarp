@@ -19,6 +19,7 @@
   import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
   import { scarpTheme } from "./theme";
   import { getLanguageExtension } from "./languages";
+  import { createScrollSync } from "./scrollSync";
   import {
     buildThreeWayPlan,
     mergeSimpleConflict,
@@ -114,7 +115,7 @@
   let rightConnectors = $state<ConnectorGeom[]>([]);
   let gutterHeight = $state(500);
 
-  let syncingScroll = false;
+  const scrollSync = createScrollSync(() => syncScroll);
   let applyingProgrammatically = false;
   let rafDrawId = 0;
 
@@ -648,15 +649,13 @@
       const ln = Math.max(1, Math.min(line0 + 1, view.state.doc.lines));
       const b = view.lineBlockAt(view.state.doc.line(ln).from);
       const targetTop = Math.max(0, b.top - view.scrollDOM.clientHeight * 0.32);
-      view.scrollDOM.scrollTop = targetTop;
+      scrollSync.setScrollTop(view.scrollDOM, targetTop);
     };
 
-    syncingScroll = true;
     centerLine(oursView, h.region.leftStart);
     centerLine(resultView, h.cStart);
     centerLine(theirsView, h.region.rightStart);
     requestAnimationFrame(() => {
-      syncingScroll = false;
       refreshAllDecorations();
       scheduleDrawConnectors();
     });
@@ -683,26 +682,11 @@
   function attachScrollHandler(source: EditorView, others: () => Array<EditorView | null>) {
     const dom = source.scrollDOM;
     const onScroll = () => {
-      if (syncScroll && !syncingScroll) {
-        syncingScroll = true;
-        const maxSrc = Math.max(1, dom.scrollHeight - dom.clientHeight);
-        const ratio = dom.scrollTop / maxSrc;
-        for (const t of others()) {
-          if (t && t !== source) {
-            const maxT = Math.max(0, t.scrollDOM.scrollHeight - t.scrollDOM.clientHeight);
-            // Blend direct offset (for similar-length files) with ratio (when lengths differ)
-            const direct = Math.min(maxT, dom.scrollTop);
-            const prop = maxT * ratio;
-            t.scrollDOM.scrollTop = Math.abs(maxSrc - maxT) < 120 ? direct : prop;
-          }
-        }
-        requestAnimationFrame(() => {
-          syncingScroll = false;
-          scheduleDrawConnectors();
-        });
-      } else {
-        scheduleDrawConnectors();
-      }
+      scrollSync.onScroll(
+        dom,
+        others().map((v) => v?.scrollDOM ?? null),
+      );
+      scheduleDrawConnectors();
     };
     dom.addEventListener("scroll", onScroll, { passive: true });
     return () => dom.removeEventListener("scroll", onScroll);
