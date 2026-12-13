@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"scarp/internal/fsutil"
 )
@@ -26,7 +27,7 @@ type Service struct {
 
 var (
 	sharedOnce sync.Once
-	shared     *Service
+	shared     atomic.Pointer[Service]
 )
 
 // Shared returns the process-wide trust store (also registered as a Wails service).
@@ -36,9 +37,19 @@ func Shared() *Service {
 		if err != nil || dir == "" {
 			dir = os.TempDir()
 		}
-		shared = NewWithPath(filepath.Join(dir, "scarp", "trusted-projects.json"))
+		shared.Store(NewWithPath(filepath.Join(dir, "scarp", "trusted-projects.json")))
 	})
-	return shared
+	return shared.Load()
+}
+
+// UseInMemoryForTests makes Shared() return an empty in-memory store until the test ends, so
+// tests of other packages can trust or distrust folders without touching the user's file.
+func UseInMemoryForTests(t interface{ Cleanup(func()) }) *Service {
+	Shared()
+	s := NewWithPath("")
+	old := shared.Swap(s)
+	t.Cleanup(func() { shared.Store(old) })
+	return s
 }
 
 // NewWithPath creates a store backed by the given JSON file (an empty path keeps it in memory).

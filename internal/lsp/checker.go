@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"scarp/internal/tools"
+	"scarp/internal/trust"
 )
 
 // ProjectCheckResult holds structured project-wide compiler/linter diagnostics across Go, Python & TypeScript.
@@ -378,7 +379,12 @@ func runTypeScriptCheck(wsRoot string, tsDir string) (string, map[string][]Diagn
 	return "tsc", byFile
 }
 
+// findLocalOrToolBin prefers the project's own virtualenv / node_modules binary, but only in a
+// trusted project: those binaries are code shipped by the repository (Workspace Trust).
 func findLocalOrToolBin(root string, name string) string {
+	if !trust.Shared().IsTrusted(root) {
+		return tools.FindBinary(name)
+	}
 	checks := []string{
 		filepath.Join(root, ".venv", "bin", name),
 		filepath.Join(root, "venv", "bin", name),

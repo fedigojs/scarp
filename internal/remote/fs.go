@@ -175,8 +175,7 @@ func (s *Service) WriteRemoteFile(alias string, remotePath string, content strin
 	if len(raw) > maxRemoteFileBytes {
 		return nil, fmt.Errorf("file exceeds 2 MiB edit limit (%d bytes)", len(raw))
 	}
-	// Write directly preserving permissions when file exists, or create cleanly when new.
-	cmd := fmt.Sprintf(`cat > %s`, shellQuote(remotePath))
+	cmd := "sh -c " + shellQuote(atomicWriteScript(remotePath, len(raw)))
 	if _, _, err := s.runSSH(context.Background(), alias, raw, cmd, 20*time.Second); err != nil {
 		return nil, err
 	}
@@ -188,6 +187,28 @@ func (s *Service) WriteRemoteFile(alias string, remotePath string, content strin
 		IsBinary: false,
 		Size:     int64(len(raw)),
 	}, nil
+}
+
+// atomicWriteScript saves stdin to path without ever leaving a half-written file: the data goes
+// to a temporary file next to it, its size is checked against size, and only then is it renamed
+// over path (keeping the old file's permissions). A dropped connection leaves the old file as it
+// was. A symlink is followed, so the link itself stays a link.
+func atomicWriteScript(remotePath string, size int) string {
+	return fmt.Sprintf(`p=%s
+if [ -L "$p" ]; then t=$(readlink -f -- "$p" 2>/dev/null) && [ -n "$t" ] && p=$t; fi
+[ -d "$p" ] && { echo "is a directory" >&2; exit 1; }
+d=$(dirname -- "$p")
+tmp=$(mktemp "$d/.scarp-save.XXXXXX") || exit 1
+trap 'rm -f -- "$tmp"' EXIT HUP INT TERM
+cat > "$tmp" || exit 1
+n=$(wc -c < "$tmp" | tr -d ' ')
+[ "$n" = %d ] || { echo "upload interrupted: the file was not changed" >&2; exit 1; }
+if [ -e "$p" ]; then
+  m=$(stat -c %%a -- "$p" 2>/dev/null || stat -f %%Lp -- "$p" 2>/dev/null) && chmod "$m" "$tmp"
+else
+  chmod "$(printf '%%o' $((0666 & ~0$(umask))))" "$tmp"
+fi
+mv -f -- "$tmp" "$p"`, shellQuote(remotePath), size)
 }
 
 // CreateRemoteEntry creates a new empty file or directory on the SSH host.

@@ -830,7 +830,7 @@ fi
 		args = append(args, ontoHash)
 	}
 
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", append(restrictedArgs(root), args...)...)
 	cmd.Env = gitEnv(
 		"GIT_SEQUENCE_EDITOR="+seqScript,
 		"GIT_EDITOR="+msgEditorScript,
@@ -952,7 +952,7 @@ func (s *Service) ContinueRebase(repoRoot string) (string, error) {
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
-	cmd := exec.Command("git", "-C", root, "rebase", "--continue")
+	cmd := exec.Command("git", append(restrictedArgs(root), "-C", root, "rebase", "--continue")...)
 	cmd.Env = gitEnv("GIT_EDITOR=true")
 	outBytes, err := cmd.CombinedOutput()
 	out := string(outBytes)

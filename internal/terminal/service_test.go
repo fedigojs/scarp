@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"scarp/internal/trust"
 )
 
 func TestTerminalSessionRoundTrip(t *testing.T) {
@@ -47,6 +49,7 @@ func TestTerminalSessionRoundTrip(t *testing.T) {
 }
 
 func TestCreateRunSessionRequiresTrust(t *testing.T) {
+	trust.UseInMemoryForTests(t)
 	s := NewService()
 	if _, err := s.CreateRunSession(t.TempDir(), "echo hi", nil, 80, 24); err == nil {
 		t.Fatal("running a command in an untrusted folder must be refused")

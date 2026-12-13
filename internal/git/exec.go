@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"scarp/internal/trust"
 )
 
 const (
@@ -81,4 +83,15 @@ func gitEnv(extra ...string) []string {
 		"LC_ALL=C",
 	)
 	return append(env, extra...)
+}
+
+// restrictedArgs are git options for repositories the user has not trusted. Scarp runs git
+// status on its own as soon as a project opens; a repository's .git/config can name a program
+// in core.fsmonitor that every status then runs (a downloaded or shared folder brings its .git
+// along). Until the project is trusted that setting is switched off.
+func restrictedArgs(repoRoot string) []string {
+	if trust.Shared().IsTrusted(repoRoot) {
+		return nil
+	}
+	return []string{"-c", "core.fsmonitor=false"}
 }

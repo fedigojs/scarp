@@ -38,7 +38,7 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 		recordGitConsole(repoRoot, args, "", accErr.Error(), accErr)
 		return "", accErr.Error(), accErr
 	}
-	cmdArgs = append(accArgs, cmdArgs...)
+	cmdArgs = append(append(accArgs, restrictedArgs(repoRoot)...), cmdArgs...)
 	timeout := gitTimeoutFor(args)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -1012,7 +1012,7 @@ func (s *Service) StashDrop(repoRoot string, ref string) error {
 func readGitObject(repoRoot string, spec string) []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), localGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "show", spec)
+	cmd := exec.CommandContext(ctx, "git", append(restrictedArgs(repoRoot), "-C", repoRoot, "show", spec)...)
 	cmd.Env = gitEnv()
 	out, err := cmd.Output()
 	if err != nil {

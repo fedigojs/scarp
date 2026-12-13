@@ -39,9 +39,9 @@ function script(file: string): string {
   return [...src.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
 }
 
-type Call = { where: string; call: string; confirmed: boolean };
+type Call = { where: string; call: string; confirmed: boolean; before: string };
 
-function destructiveCalls(): Call[] {
+function serviceCalls(method: RegExp): Call[] {
   const out: Call[] = [];
   for (const file of sources(SRC)) {
     const src = script(file);
@@ -52,7 +52,7 @@ function destructiveCalls(): Call[] {
         ts.isPropertyAccessExpression(n.expression) &&
         ts.isIdentifier(n.expression.expression) &&
         /Service$/.test(n.expression.expression.text) &&
-        DESTRUCTIVE.test(n.expression.name.text)
+        method.test(n.expression.name.text)
       ) {
         // The outermost function around the call (a method or component function), so
         // callbacks like runBackgroundTask(() => Service.X()) count as part of it.
@@ -67,6 +67,7 @@ function destructiveCalls(): Call[] {
           where: `${relative(SRC, file)}:${line}`,
           call: n.expression.getText(sf),
           confirmed: /\bconfirmDelete(WithOption)?\(/.test(before),
+          before,
         });
       }
       ts.forEachChild(n, visit);
@@ -77,7 +78,7 @@ function destructiveCalls(): Call[] {
 }
 
 describe("destructive actions", () => {
-  const calls = destructiveCalls();
+  const calls = serviceCalls(DESTRUCTIVE);
 
   it("are found (the scan itself works)", () => {
     expect(calls.map((c) => c.call)).toEqual(
@@ -95,6 +96,19 @@ describe("destructive actions", () => {
   it("have no stale allow-list entries", () => {
     const seen = new Set(calls.map((c) => c.call));
     expect(Object.keys(ALLOWED).filter((k) => !seen.has(k))).toEqual([]);
+  });
+});
+
+describe("table grid submit", () => {
+  it("asks before every submit on a production connection", () => {
+    const calls = serviceCalls(/^ApplyTableChanges$/);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      // The confirmation must be reached for production even when nothing is deleted.
+      expect(c.before, c.where).toMatch(/env\s*===\s*"production"/);
+      expect(c.before, c.where).toMatch(/\|\|\s*prod\b|prod\s*\|\|/);
+      expect(c.confirmed, c.where).toBe(true);
+    }
   });
 });
 

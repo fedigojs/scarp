@@ -161,6 +161,9 @@ func mysqlConfig(c Connection, password string) (*mysql.Config, error) {
 	cfg.Addr = net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 	cfg.DBName = c.Database
 	cfg.ParseTime = true
+	// Rows affected = rows matched, not rows changed: saving a grid cell with the value it
+	// already has must not look like "the row was not found".
+	cfg.ClientFoundRows = true
 	cfg.Timeout = connectTimeoutOf(c)
 	if len(c.Params) > 0 {
 		// Let the driver parse extra parameters exactly as it would from a DSN.
