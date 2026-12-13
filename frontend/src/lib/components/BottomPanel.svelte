@@ -14,6 +14,7 @@
   import DatabasePanel from "./DatabasePanel.svelte";
   import ToolWindowIcon from "./ToolWindowIcon.svelte";
   import RunPanel from "./RunPanel.svelte";
+  import WorktreeStrip from "./WorktreeStrip.svelte";
   import {
     BOTTOM_TAB_LABELS,
     BOTTOM_TOOL_NAMES,
@@ -123,6 +124,9 @@
             </button>
           {/each}
         </div>
+      {/if}
+      {#if tool === "gitLog"}
+        <WorktreeStrip />
       {/if}
     </div>
 

@@ -36,13 +36,18 @@ export function worktreeBadges(wt: WorktreeInfo): WorktreeBadge[] {
   return out;
 }
 
-export function worktreeTooltip(wt: WorktreeInfo): string {
+/** Hover text for a worktree; `action` replaces the default click hint of the branch tree. */
+export function worktreeTooltip(wt: WorktreeInfo, action?: string): string {
   const lines = [wt.path];
   if (wt.bare) lines.push("Bare repository");
   else if (wt.branch) lines.push(`Branch ${wt.branch}`);
   else if (wt.head) lines.push(`Detached at ${wt.head.slice(0, 7)}`);
   if (wt.isMain) lines.push("Main worktree");
   for (const b of worktreeBadges(wt)) if (b.kind !== "here") lines.push(b.title);
+  if (action !== undefined) {
+    if (action) lines.push(action);
+    return lines.join("\n");
+  }
   lines.push(
     wt.isCurrent || wt.prunable || wt.bare
       ? "Click to show in log"
