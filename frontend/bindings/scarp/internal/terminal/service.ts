@@ -61,14 +61,6 @@ export function CreateCommandSession(cwd: string, program: string, args: string[
 }
 
 /**
- * CreateDatabaseClientSession opens psql / mysql / sqlite3 for a saved database connection
- * (database "" = the connection's own).
- */
-export function CreateDatabaseClientSession(cwd: string, connID: string, database: string, cols: number, rows: number): $CancellablePromise<$models.SessionInfo | null> {
-    return $Call.ByID(212234960, cwd, connID, database, cols, rows);
-}
-
-/**
  * CreateRunSession runs a Run Configuration command (`<shell> -lc <command>` with the shell
  * chosen in Settings) in a PTY so the program gets a real terminal (colors, progress bars,
  * Ctrl+C). env entries override the inherited environment. The project must be trusted:

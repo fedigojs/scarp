@@ -38,14 +38,6 @@ export function CancelQuery(queryID: string): $CancellablePromise<void> {
 }
 
 /**
- * CheckClient tells whether a connection's command-line client can start: the program is
- * installed and the password is known. It returns the program name.
- */
-export function CheckClient(id: string): $CancellablePromise<string> {
-    return $Call.ByID(2303873948, id);
-}
-
-/**
  * CloseAll closes every open connection pool (app shutdown).
  */
 export function CloseAll(): $CancellablePromise<void> {

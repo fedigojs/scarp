@@ -377,8 +377,6 @@ export interface PendingTerminalCmd {
   args?: string[];
   /** Run Configuration: command run via the login shell in `cwd`. */
   run?: { command: string; env: Record<string, string> };
-  /** A database connection's own client (psql, mysql, sqlite3). */
-  dbClient?: { connId: string; database: string };
   cwd?: string;
 }
 
@@ -7254,7 +7252,7 @@ class IDEStore {
     }
   }
 
-  /** Opens a new terminal tab running a command (an SSH session, a database client). */
+  /** Opens a new terminal tab: a command (`program`) or, without one, a local shell in `cwd`. */
   openCommandTerminal(cmd: Omit<PendingTerminalCmd, "seq">) {
     this.bottomTab = "terminal";
     this.bottomVisible = true;

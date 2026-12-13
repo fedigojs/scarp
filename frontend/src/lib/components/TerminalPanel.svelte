@@ -181,7 +181,6 @@
         program: cmd.program,
         args: cmd.args,
         run: cmd.run,
-        dbClient: cmd.dbClient,
       };
       const created = makeTabFromPane(pane);
       tabs = [...tabs, created];
@@ -404,7 +403,6 @@
                 program={p.program}
                 args={p.args}
                 run={p.run}
-                dbClient={p.dbClient}
                 onFocus={() => focusPaneInTab(t.id, p.id)}
               />
             </div>

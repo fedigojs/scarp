@@ -30,8 +30,6 @@
     args?: string[];
     /** Run Configuration: run `command` in the user's login shell instead of an interactive shell. */
     run?: RunSpec;
-    /** A database connection's own client (psql, mysql, sqlite3), started by the backend. */
-    dbClient?: { connId: string; database: string };
     /** Project the session belongs to; defaults to the enclosing TerminalPanel's project. */
     projectKey?: string;
     onFocus?: () => void;
@@ -49,7 +47,6 @@
     program,
     args,
     run,
-    dbClient,
     projectKey,
     onFocus,
     onStart,
@@ -64,13 +61,7 @@
     if (sessionId) ide.unregisterTerminalSession(sessionId);
     sessionId = id;
     if (id) {
-      const label = run
-        ? run.command
-        : program
-          ? [program, ...(args ?? [])].join(" ")
-          : dbClient
-            ? "database client"
-            : "";
+      const label = run ? run.command : program ? [program, ...(args ?? [])].join(" ") : "";
       ide.registerTerminalSession(id, terminalProjectKey(), label);
     }
   }
@@ -203,14 +194,6 @@
           targetCwd,
           run.command,
           run.env ?? {},
-          term.cols || 100,
-          term.rows || 20,
-        );
-      } else if (dbClient) {
-        info = await TerminalService.CreateDatabaseClientSession(
-          targetCwd,
-          dbClient.connId,
-          dbClient.database,
           term.cols || 100,
           term.rows || 20,
         );

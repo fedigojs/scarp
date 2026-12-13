@@ -5,25 +5,20 @@ import * as DatabaseService from "../../../bindings/scarp/internal/database/serv
 import type { Connection, SchemaTable } from "../../../bindings/scarp/internal/database/models";
 import { ide } from "../state/ide.svelte";
 import { confirmDelete } from "../state/confirm.svelte";
-import { isPasswordRequired } from "./env";
 
-/** The command-line client of each driver. */
-export const CLIENT_NAMES: Record<string, string> = {
-  postgres: "psql",
-  mysql: "mysql",
-  sqlite: "sqlite3",
-};
+const LOCAL_HOSTS = new Set(["", "localhost", "127.0.0.1", "::1", "0.0.0.0"]);
 
-/** Homebrew commands that install each client. */
-const INSTALL_COMMANDS: Record<string, string> = {
-  postgres: "brew install libpq",
-  mysql: "brew install mysql-client",
-  sqlite: "brew install sqlite",
-};
+/** Whether a connection's terminal is a local shell (database on this machine). */
+export function terminalIsLocal(conn: Connection): boolean {
+  if (conn.ssh?.enabled && conn.ssh.host.trim()) return false;
+  return conn.driver === "sqlite" || LOCAL_HOSTS.has(conn.host.trim().toLowerCase());
+}
 
-/** ssh arguments for a connection's SSH settings (~/.ssh/config still applies). */
+/** ssh arguments to reach a connection's server: the SSH tunnel host with its user, port
+ * and key, or else the database host itself. ~/.ssh/config still applies. */
 export function sshArgs(conn: Connection): string[] {
   const t = conn.ssh;
+  if (!t?.enabled || !t.host.trim()) return [conn.host.trim()];
   const args: string[] = [];
   if (t.port > 0) args.push("-p", String(t.port));
   if (t.auth === "key" && t.keyFile.trim()) args.push("-i", t.keyFile.trim());
@@ -87,8 +82,6 @@ class DbStore {
   unlock = $state<{ conn: Connection; retry: () => void } | null>(null);
   private completion = $state<Record<string, SchemaTable[]>>({});
   private loading: Promise<void> | null = null;
-  private clientChecks = new Set<string>();
-  private clientError: number | null = null;
 
   conn(id: string): Connection | null {
     return this.connections.find((c) => c.id === id) ?? null;
@@ -110,52 +103,16 @@ class DbStore {
     return this.loading;
   }
 
-  /** Opens a terminal tab with an SSH session to the connection's SSH host. */
-  openSSHTerminal(conn: Connection) {
-    if (!conn.ssh?.enabled || !conn.ssh.host.trim()) return;
-    ide.openCommandTerminal({ title: `ssh: ${conn.name}`, program: "ssh", args: sshArgs(conn) });
-  }
-
-  /** Opens psql / mysql / sqlite3 for a connection in a terminal tab. The password reaches
-   * the client through its environment, never the command line. */
-  async openClient(conn: Connection, database = "") {
-    // One check at a time per connection, so a double click shows one error.
-    if (this.clientChecks.has(conn.id)) return;
-    this.clientChecks.add(conn.id);
-    try {
-      await DatabaseService.CheckClient(conn.id);
-    } catch (err) {
-      const msg = errText(err);
-      if (isPasswordRequired(msg)) {
-        this.askPassword(conn.id, () => void this.openClient(conn, database));
-        return;
-      }
-      if (this.clientError !== null) ide.removeNotification(this.clientError);
-      const install = INSTALL_COMMANDS[conn.driver];
-      this.clientError = ide.pushNotification({
-        type: "error",
-        title: `Cannot open ${CLIENT_NAMES[conn.driver] ?? "the client"}`,
-        body: msg,
-        group: "Database",
-        actions:
-          install && /not found/.test(msg)
-            ? [
-                {
-                  label: "Copy Install Command",
-                  run: () => void navigator.clipboard?.writeText(install),
-                },
-              ]
-            : [],
-      });
+  /** Opens a terminal on the connection's server: ssh for a remote server, a local shell
+   * (in the SQLite file's folder) for a database on this machine. */
+  openTerminal(conn: Connection) {
+    if (terminalIsLocal(conn)) {
+      const file = conn.driver === "sqlite" ? conn.file.trim() : "";
+      const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+      ide.openCommandTerminal({ title: `Local: ${conn.name}`, cwd: dir || undefined });
       return;
-    } finally {
-      this.clientChecks.delete(conn.id);
     }
-    const name = CLIENT_NAMES[conn.driver] ?? "client";
-    ide.openCommandTerminal({
-      title: `${name}: ${conn.name}${database ? `/${database}` : ""}`,
-      dbClient: { connId: conn.id, database },
-    });
+    ide.openCommandTerminal({ title: `ssh: ${conn.name}`, program: "ssh", args: sshArgs(conn) });
   }
 
   askPassword(id: string, retry: () => void) {

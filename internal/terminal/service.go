@@ -51,8 +51,6 @@ type ptySession struct {
 	cmd   *exec.Cmd
 	kind  string // "shell" | "command" (ssh / docker exec) | "run" (Run Configuration)
 	label string // what to show in "still running" warnings for command/run sessions
-	// cleanup runs after the process exits (e.g. a database client's SSH forward).
-	cleanup func()
 }
 
 // SessionActivity tells the UI whether closing a session would stop something.
@@ -76,8 +74,6 @@ type Service struct {
 	emitExit func(ExitEvent)
 	// shellPref returns the shell chosen in Settings ("" = system default).
 	shellPref func() string
-	// dbClient builds a database client launch (see SetDatabaseClient).
-	dbClient func(connID, database string) (*ClientLaunch, error)
 }
 
 // NewService creates a Terminal Service.
@@ -469,9 +465,6 @@ func (s *Service) readLoop(sess *ptySession) {
 		}
 	}
 	_ = sess.ptmx.Close()
-	if sess.cleanup != nil {
-		sess.cleanup()
-	}
 
 	s.mu.Lock()
 	delete(s.sessions, sess.info.ID)
