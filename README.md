@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="docs/FEATURES.md"><strong>Complete Feature Guide</strong></a> ·
+  <a href="docs/ROADMAP.md">Roadmap</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#keyboard-shortcuts-macos">Shortcuts</a> ·
   <a href="#architecture">Architecture</a> ·
@@ -41,6 +42,8 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Security-first & local-first** — Workspace Trust (Restricted Mode for untrusted repos), zero telemetry, atomic config writes, isolated secrets storage (`0600`), and verified in-app auto-updates.
 
 > Looking for full usage guides, config formats (`.scarp/run.json`, `http-client.env.json`, `.editorconfig`), and detailed workflows? Read the **[Complete Feature Guide](docs/FEATURES.md)**.
+>
+> Curious what comes next? See the **[Roadmap](docs/ROADMAP.md)**.
 
 ---
 
