@@ -18,19 +18,29 @@ export interface ConfirmRequest {
   detail?: string;
   /** Label of the danger button. Defaults to "Delete". */
   confirmLabel?: string;
+  /** An extra checkbox, e.g. "Terminate active connections". Off unless `checked`. */
+  option?: { label: string; hint?: string; checked?: boolean };
+  /** The danger button stays disabled until the user types exactly this text. */
+  typeToConfirm?: string;
+}
+
+export interface ConfirmAnswer {
+  ok: boolean;
+  /** State of the request's `option` checkbox. */
+  option: boolean;
 }
 
 interface Pending extends ConfirmRequest {
-  resolve: (ok: boolean) => void;
+  resolve: (answer: ConfirmAnswer) => void;
 }
 
 class ConfirmState {
   current = $state<Pending | null>(null);
   private queue: Pending[] = [];
 
-  ask(req: ConfirmRequest): Promise<boolean> {
+  ask(req: ConfirmRequest): Promise<ConfirmAnswer> {
     return new Promise((resolve) => {
-      const p: Pending = { ...req, resolve };
+      const p: Pending = { ...req, option: req.option && { ...req.option }, resolve };
       if (this.current) this.queue.push(p);
       else this.current = p;
     });
@@ -40,14 +50,19 @@ class ConfirmState {
     const p = this.current;
     if (!p) return;
     this.current = this.queue.shift() ?? null;
-    p.resolve(ok);
+    p.resolve({ ok, option: ok && !!p.option?.checked });
   }
 }
 
 export const confirmState = new ConfirmState();
 
 /** Asks the user to confirm a destructive action. Resolves to true only on an explicit click on the danger button. */
-export function confirmDelete(req: ConfirmRequest): Promise<boolean> {
+export async function confirmDelete(req: ConfirmRequest): Promise<boolean> {
+  return (await confirmState.ask(req)).ok;
+}
+
+/** Like confirmDelete, but also returns the state of the request's `option` checkbox. */
+export function confirmDeleteWithOption(req: ConfirmRequest): Promise<ConfirmAnswer> {
   return confirmState.ask(req);
 }
 

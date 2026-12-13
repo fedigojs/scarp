@@ -5,11 +5,19 @@
   const MAX_ITEMS = 12;
 
   let cancelBtn: HTMLButtonElement | undefined = $state();
+  let typed = $state("");
 
   $effect(() => {
     // Cancel is the default: Enter or Space on an untouched dialog never deletes.
-    if (confirmState.current) queueMicrotask(() => cancelBtn?.focus());
+    if (confirmState.current) {
+      typed = "";
+      queueMicrotask(() => cancelBtn?.focus());
+    }
   });
+
+  const blocked = $derived(
+    !!confirmState.current?.typeToConfirm && typed !== confirmState.current.typeToConfirm,
+  );
 </script>
 
 {#if confirmState.current}
@@ -34,6 +42,21 @@
       </div>
     {/if}
     {#if p.detail}<p class="detail">{p.detail}</p>{/if}
+    {#if p.option}
+      <label class="option">
+        <input type="checkbox" bind:checked={p.option.checked} />
+        <span>
+          {p.option.label}
+          {#if p.option.hint}<span class="hint">{p.option.hint}</span>{/if}
+        </span>
+      </label>
+    {/if}
+    {#if p.typeToConfirm}
+      <label class="type">
+        <span>Type <code>{p.typeToConfirm}</code> to confirm:</span>
+        <input class="dlg-input" bind:value={typed} spellcheck="false" autocomplete="off" />
+      </label>
+    {/if}
 
     {#snippet footer()}
       <button
@@ -44,7 +67,12 @@
       >
         Cancel
       </button>
-      <button type="button" class="dlg-btn danger" onclick={() => confirmState.answer(true)}>
+      <button
+        type="button"
+        class="dlg-btn danger"
+        disabled={blocked}
+        onclick={() => !blocked && confirmState.answer(true)}
+      >
         {p.confirmLabel ?? "Delete"}
       </button>
     {/snippet}
@@ -81,6 +109,27 @@
     padding: 2px 10px;
     font-size: 11.5px;
     color: var(--text-muted);
+  }
+
+  .option {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin-top: 12px;
+    line-height: 1.4;
+  }
+
+  .option .hint {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .type {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
   }
 
   .detail {

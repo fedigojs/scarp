@@ -18,14 +18,14 @@
 </script>
 
 <script lang="ts">
-  // Database explorer tree, modelled on DataGrip: connection → databases → schemas →
+  // Database explorer tree: connection → databases → schemas →
   // tables / views / routines / … → columns, keys, indexes, foreign keys, triggers.
   // Every level loads when it is first opened.
   import Dialog from "../ui/Dialog.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ide } from "../state/ide.svelte";
-  import { confirmDelete } from "../state/confirm.svelte";
+  import { confirmDelete, confirmDeleteWithOption } from "../state/confirm.svelte";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type {
     Connection,
@@ -52,6 +52,8 @@
     /** Connections found in the project's .env files and not added yet. */
     foundCount?: number;
     onshowfound?: () => void;
+    /** Databases of a connection were dropped. */
+    ondropped?: (c: Connection, names: string[]) => void;
   }
 
   let {
@@ -68,6 +70,7 @@
     onpasswordrequired,
     foundCount = 0,
     onshowfound,
+    ondropped,
   }: Props = $props();
 
   const SEP = "\u0001";
@@ -85,6 +88,24 @@
   let menu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   let chooser = $state<{ conn: Connection; all: boolean; picked: SvelteSet<string> } | null>(null);
   let selectedKey = $state("");
+  // Databases picked with ⌘/⇧-click, all of one connection.
+  const dbSel = new SvelteSet<string>();
+  let dbSelConn = $state("");
+  let dbAnchor = "";
+  let dropper = $state<{ conn: Connection; filter: string; picked: SvelteSet<string> } | null>(
+    null,
+  );
+  type DropItem = {
+    name: string;
+    state: "pending" | "running" | "done" | "failed" | "skipped";
+    error: string;
+  };
+  let dropRun = $state<{
+    conn: Connection;
+    items: DropItem[];
+    done: boolean;
+    stop: boolean;
+  } | null>(null);
 
   const CATEGORIES: [string, string, string][] = [
     ["table", "tables", "▦"],
@@ -596,6 +617,144 @@
     }
   }
 
+  function onRowClick(e: MouseEvent, r: Row) {
+    if (r.kind === "db" && r.conn && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+      pickDb(e, r);
+      return;
+    }
+    dbSel.clear();
+    if (r.kind === "db" && r.conn) {
+      dbSelConn = r.conn.id;
+      dbSel.add(r.db!);
+      dbAnchor = r.db!;
+    }
+    toggle(r);
+  }
+
+  /** ⌘-click adds or removes one database, ⇧-click picks the range from the last one. */
+  function pickDb(e: MouseEvent, r: Row) {
+    selectedKey = r.key;
+    if (dbSelConn !== r.conn!.id) {
+      dbSel.clear();
+      dbSelConn = r.conn!.id;
+      dbAnchor = "";
+    }
+    if (e.shiftKey && dbAnchor) {
+      const names = rows
+        .filter((x) => x.kind === "db" && x.conn?.id === dbSelConn)
+        .map((x) => x.db!);
+      const a = names.indexOf(dbAnchor);
+      const b = names.indexOf(r.db!);
+      if (a >= 0 && b >= 0) {
+        if (!(e.metaKey || e.ctrlKey)) dbSel.clear();
+        for (const n of names.slice(Math.min(a, b), Math.max(a, b) + 1)) dbSel.add(n);
+        return;
+      }
+    }
+    if (dbSel.has(r.db!)) dbSel.delete(r.db!);
+    else dbSel.add(r.db!);
+    dbAnchor = r.db!;
+  }
+
+  function onTreeKey(e: KeyboardEvent) {
+    if ((e.key !== "Delete" && e.key !== "Backspace") || dbSel.size === 0) return;
+    const c = connections.find((x) => x.id === dbSelConn);
+    if (!c || c.readOnly) return;
+    e.preventDefault();
+    void dropDatabases(c, [...dbSel]);
+  }
+
+  // ---- dropping databases ----
+
+  function dbInfo(c: Connection, name: string): DatabaseInfo | undefined {
+    return (dbs[c.id] ?? []).find((d) => d.name === name);
+  }
+
+  function globMatch(name: string, filter: string): boolean {
+    const f = filter.trim();
+    if (!f) return true;
+    if (!/[*?]/.test(f)) return name.toLowerCase().includes(f.toLowerCase());
+    const re = f
+      .split("")
+      .map((ch) => (ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[.+^${}()|[\]\\]/g, "\\$&")))
+      .join("");
+    return new RegExp(`^${re}$`, "i").test(name);
+  }
+
+  function openDropper(c: Connection, picked: string[] = []) {
+    dropper = { conn: c, filter: "", picked: new SvelteSet(picked) };
+    if (!dbs[c.id]) void loadDbs(c);
+  }
+
+  async function dropDatabases(c: Connection, names: string[]) {
+    if (c.readOnly) return ide.notify("The connection is read-only");
+    const blocked = names.filter((n) => dbInfo(c, n)?.protected);
+    const ok = names.filter((n) => !dbInfo(c, n)?.protected);
+    if (ok.length === 0) {
+      const n = blocked[0];
+      return ide.notify(`${n} cannot be dropped: ${dbInfo(c, n)?.protected ?? "protected"}`);
+    }
+    const size = (n: string) => Math.max(0, dbInfo(c, n)?.sizeBytes ?? 0);
+    const total = ok.reduce((sum, n) => sum + size(n), 0);
+    const prod = c.env === "production";
+    const one = ok.length === 1;
+    const ans = await confirmDeleteWithOption({
+      title: one ? "Drop Database" : `Drop ${ok.length} Databases`,
+      message: one
+        ? `This permanently deletes the database ${ok[0]} on ${c.name}, with all its schemas, tables and data.`
+        : `This permanently deletes ${ok.length} databases on ${c.name}, with all their schemas, tables and data.`,
+      items: ok.map((n) => (bytes(size(n)) ? `${n}  ·  ${bytes(size(n))}` : n)),
+      detail: [
+        total > 0 && !one ? `Total size: ${bytes(total)}.` : "",
+        blocked.length ? `Skipped, protected: ${blocked.join(", ")}.` : "",
+        prod ? "This is a PRODUCTION connection." : "This cannot be undone.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      confirmLabel: one ? "Drop" : `Drop ${ok.length}`,
+      option:
+        c.driver === "postgres"
+          ? {
+              label: "Terminate active connections",
+              hint: "Closes other sessions that use the database (DROP DATABASE … WITH (FORCE)).",
+            }
+          : undefined,
+      typeToConfirm: prod ? (one ? ok[0] : String(ok.length)) : undefined,
+    });
+    if (!ans.ok) return;
+    dropper = null;
+    dbSel.clear();
+    dropRun = {
+      conn: c,
+      items: ok.map((name) => ({ name, state: "pending", error: "" })),
+      done: false,
+      stop: false,
+    };
+    const run = dropRun;
+    for (const it of run.items) {
+      if (run.stop) {
+        it.state = "skipped";
+        continue;
+      }
+      it.state = "running";
+      try {
+        const [res] = (await DatabaseService.DropDatabases(c.id, [it.name], ans.option)) ?? [];
+        it.error = res?.error ?? "";
+        it.state = it.error ? "failed" : "done";
+      } catch (err) {
+        it.error = errText(err);
+        it.state = "failed";
+      }
+    }
+    run.done = true;
+    const dropped = run.items.filter((i) => i.state === "done").map((i) => i.name);
+    if (dropped.length) {
+      ondropped?.(c, dropped);
+      onchanged();
+    }
+    refreshConnection(c);
+  }
+
   async function openData(r: Row) {
     if (!r.conn || !r.obj) return;
     const d =
@@ -733,6 +892,29 @@
     }
   }
 
+  /** "Drop Database…" for one database, or for the whole ⌘/⇧ selection it belongs to. */
+  function dropDbItem(c: Connection, name: string): ContextMenuItem {
+    const many = dbSelConn === c.id && dbSel.has(name) && dbSel.size > 1;
+    if (!many) {
+      dbSel.clear();
+      dbSelConn = c.id;
+      dbSel.add(name);
+      dbAnchor = name;
+    }
+    const names = many ? [...dbSel] : [name];
+    const why = c.readOnly
+      ? "read-only connection"
+      : many
+        ? ""
+        : (dbInfo(c, name)?.protected ?? "");
+    return {
+      label: `${many ? `Drop ${names.length} Databases…` : "Drop Database…"}${why ? ` (${why})` : ""}`,
+      danger: true,
+      disabled: !!why,
+      action: () => void dropDatabases(c, names),
+    };
+  }
+
   function openMenu(e: MouseEvent, r: Row) {
     e.preventDefault();
     selectedKey = r.key;
@@ -745,7 +927,15 @@
         { label: "Refresh", action: () => refreshConnection(c) },
         ...(c.driver === "sqlite"
           ? []
-          : [{ label: "Choose Databases…", action: () => openChooser(c) }]),
+          : [
+              { label: "Choose Databases…", action: () => openChooser(c) },
+              {
+                label: c.readOnly ? "Drop Databases… (read-only connection)" : "Drop Databases…",
+                danger: true,
+                disabled: c.readOnly,
+                action: () => openDropper(c),
+              },
+            ]),
         { divider: true },
         { label: "Edit Connection…", action: () => onedit(c) },
         { label: "Duplicate", action: () => onduplicate(c) },
@@ -771,6 +961,8 @@
         { label: "Copy Name", action: () => void copy(r.db!) },
         { divider: true },
         { label: "Choose Databases…", action: () => openChooser(c) },
+        { divider: true },
+        dropDbItem(c, r.db!),
       ];
     } else if (r.kind === "schema" && c) {
       items = [
@@ -844,7 +1036,7 @@
       />
     </div>
   {/if}
-  <div class="tree" role="tree">
+  <div class="tree" role="tree" tabindex="-1" onkeydown={onTreeKey}>
     {#each rows as r (r.key)}
       {@const color = r.kind === "conn" ? connColor(r.conn) : ""}
       {#if r.kind === "status"}
@@ -859,7 +1051,8 @@
           aria-expanded={r.expandable ? r.open : undefined}
           class="row {r.kind}"
           class:sel={selectedKey === r.key ||
-            (r.kind === "conn" && r.conn?.id === activeId && !selectedKey)}
+            (r.kind === "conn" && r.conn?.id === activeId && !selectedKey) ||
+            (r.kind === "db" && dbSelConn === r.conn?.id && dbSel.has(r.db!))}
           style:padding-left="{4 + r.depth * 14}px"
           style:--conn-color={color || "transparent"}
           title={r.title ??
@@ -868,7 +1061,7 @@
                 ? r.conn.file
                 : `${r.conn.user}@${r.conn.host}:${r.conn.port}/${r.conn.database}`
               : undefined)}
-          onclick={() => toggle(r)}
+          onclick={(e) => onRowClick(e, r)}
           ondblclick={() => onDblClick(r)}
           oncontextmenu={(e) => openMenu(e, r)}
         >
@@ -909,6 +1102,139 @@
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => (menu = null)} />
+{/if}
+
+{#if dropper}
+  {@const all = dbs[dropper.conn.id] ?? []}
+  {@const shown = all.filter((d) => globMatch(d.name, dropper!.filter))}
+  {@const pickedSize = all
+    .filter((d) => dropper!.picked.has(d.name))
+    .reduce((sum, d) => sum + Math.max(0, d.sizeBytes), 0)}
+  <Dialog
+    title="Drop Databases on {dropper.conn.name}"
+    width={480}
+    onclose={() => (dropper = null)}
+  >
+    <div class="drop-filter">
+      <input
+        class="dlg-input"
+        bind:value={dropper.filter}
+        placeholder="Filter, e.g. test_* (wildcards * ?)"
+        spellcheck="false"
+      />
+      <button
+        type="button"
+        class="dlg-btn"
+        onclick={() => {
+          for (const d of shown) if (!d.protected) dropper!.picked.add(d.name);
+        }}
+      >
+        Select All Matching
+      </button>
+      <button type="button" class="dlg-btn" onclick={() => dropper!.picked.clear()}>Clear</button>
+    </div>
+    <div class="dlg-list drop-list">
+      <div class="dlg-list-items">
+        {#each shown as d (d.name)}
+          <label
+            class="dlg-list-item"
+            class:locked={!!d.protected}
+            title={d.protected || undefined}
+          >
+            <input
+              type="checkbox"
+              disabled={!!d.protected}
+              checked={dropper.picked.has(d.name)}
+              onchange={(e) => {
+                if ((e.currentTarget as HTMLInputElement).checked) dropper!.picked.add(d.name);
+                else dropper!.picked.delete(d.name);
+              }}
+            />
+            <span>{d.name}</span>
+            {#if d.protected}<span class="muted">{d.protected}</span>{/if}
+            <span class="muted right">{bytes(d.sizeBytes)}</span>
+          </label>
+        {:else}
+          <div class="dlg-empty">
+            {loading.has(k("c", dropper.conn.id))
+              ? "Loading…"
+              : errors[k("c", dropper.conn.id)] || (all.length ? "No matches" : "No databases")}
+          </div>
+        {/each}
+      </div>
+    </div>
+    <span class="dlg-hint">
+      {dropper.picked.size} selected{pickedSize > 0 ? ` · ${bytes(pickedSize)}` : ""}. System
+      databases and the connection's own database cannot be dropped.
+    </span>
+    {#snippet footer()}
+      <button type="button" class="dlg-btn" onclick={() => (dropper = null)}>Cancel</button>
+      <button
+        type="button"
+        class="dlg-btn danger"
+        disabled={dropper!.picked.size === 0}
+        onclick={() => void dropDatabases(dropper!.conn, [...dropper!.picked])}
+      >
+        Drop {dropper!.picked.size || ""}…
+      </button>
+    {/snippet}
+  </Dialog>
+{/if}
+
+{#if dropRun}
+  {@const done = dropRun.items.filter((i) => i.state === "done").length}
+  {@const failed = dropRun.items.filter((i) => i.state === "failed").length}
+  <Dialog
+    title={dropRun.done
+      ? `Dropped ${done} of ${dropRun.items.length}`
+      : `Dropping databases… ${done + failed + 1}/${dropRun.items.length}`}
+    width={480}
+    onclose={() => {
+      if (dropRun?.done) dropRun = null;
+    }}
+  >
+    <div class="dlg-list drop-list">
+      <div class="dlg-list-items">
+        {#each dropRun.items as it (it.name)}
+          <div class="drop-item {it.state}">
+            <span class="state">
+              {it.state === "done"
+                ? "✓"
+                : it.state === "failed"
+                  ? "✗"
+                  : it.state === "running"
+                    ? "…"
+                    : it.state === "skipped"
+                      ? "–"
+                      : "·"}
+            </span>
+            <span class="name">{it.name}</span>
+            {#if it.error}<span class="err">{it.error}</span>{/if}
+            {#if it.state === "skipped"}<span class="muted">stopped</span>{/if}
+          </div>
+        {/each}
+      </div>
+    </div>
+    {#if dropRun.done && failed > 0}
+      <span class="dlg-hint">{failed} failed; the rest were dropped.</span>
+    {/if}
+    {#snippet footer()}
+      {#if dropRun!.done}
+        <button type="button" class="dlg-btn primary" onclick={() => (dropRun = null)}>
+          Close
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="dlg-btn"
+          disabled={dropRun!.stop}
+          onclick={() => (dropRun!.stop = true)}
+        >
+          Stop After Current
+        </button>
+      {/if}
+    {/snippet}
+  </Dialog>
 {/if}
 
 {#if chooser}
@@ -962,6 +1288,45 @@
 {/if}
 
 <style>
+  .drop-filter {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .drop-filter .dlg-input {
+    flex: 1;
+  }
+  .drop-list .dlg-list-items {
+    max-height: 320px;
+  }
+  .locked {
+    opacity: 0.55;
+  }
+  .drop-item {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+  .drop-item .state {
+    width: 12px;
+    text-align: center;
+  }
+  .drop-item.done .state {
+    color: var(--green);
+  }
+  .drop-item.failed .state,
+  .drop-item .err {
+    color: var(--red);
+  }
+  .drop-item .err {
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .drop-item .muted {
+    color: var(--text-muted);
+  }
   .explorer {
     display: flex;
     flex-direction: column;

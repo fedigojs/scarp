@@ -245,6 +245,23 @@
     }
   }
 
+  /** Close what pointed at databases that were just dropped. */
+  function databasesDropped(c: Connection, names: string[]) {
+    tabs = tabs.filter((t) => !(t.conn.id === c.id && names.includes(t.database)));
+    if (!tabs.some((t) => t.key === activeTab)) activeTab = "console";
+    if (c.id === activeId) {
+      targetDbs = targetDbs.filter((d) => !names.includes(d));
+      if (names.includes(target.database)) setTarget({ database: "", schema: "" });
+      return;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(TARGET_KEY + c.id) ?? "{}") as Target;
+      if (names.includes(saved.database)) localStorage.removeItem(TARGET_KEY + c.id);
+    } catch {
+      /* nothing saved */
+    }
+  }
+
   function setTarget(next: Partial<Target>) {
     const c = active;
     if (!c) return;
@@ -514,6 +531,7 @@
       onopentable={openTable}
       onconsole={openConsole}
       onpasswordrequired={askPassword}
+      ondropped={databasesDropped}
     />
   </aside>
 

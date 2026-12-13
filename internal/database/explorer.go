@@ -22,6 +22,8 @@ type DatabaseInfo struct {
 	Current   bool   `json:"current"`   // the database the connection opens
 	SizeBytes int64  `json:"sizeBytes"` // -1 when unknown
 	System    bool   `json:"system"`    // server bookkeeping (mysql, sys, …)
+	// Protected says why the database cannot be dropped from Scarp ("" = it can).
+	Protected string `json:"protected"`
 }
 
 // SchemaInfo is one schema of a Postgres database.
@@ -96,6 +98,7 @@ FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname`)
 			if err := rows.Scan(&d.Name, &d.Current, &d.SizeBytes); err != nil {
 				return nil, err
 			}
+			d.Protected = protectedReason(c, d.Name, d.Current)
 			out = append(out, d)
 		}
 		return out, rows.Err()
@@ -122,6 +125,7 @@ GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME`)
 			}
 			d.Current = current.Valid && current.String == d.Name
 			d.System = isSystemDatabase(c.Driver, d.Name)
+			d.Protected = protectedReason(c, d.Name, d.Current)
 			out = append(out, d)
 		}
 		return out, rows.Err()

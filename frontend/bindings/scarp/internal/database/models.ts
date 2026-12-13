@@ -146,6 +146,11 @@ export interface DatabaseInfo {
      * server bookkeeping (mysql, sys, …)
      */
     "system": boolean;
+
+    /**
+     * Protected says why the database cannot be dropped from Scarp ("" = it can).
+     */
+    "protected": string;
 }
 
 /**
@@ -307,6 +312,18 @@ export interface DetectedConnection {
      * Exists is true when a saved connection already points at the same database.
      */
     "exists": boolean;
+}
+
+/**
+ * DropResult is the outcome of dropping one database.
+ */
+export interface DropResult {
+    "name": string;
+
+    /**
+     * "" when the database was dropped
+     */
+    "error": string;
 }
 
 /**

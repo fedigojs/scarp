@@ -13,6 +13,7 @@ export type {
     DbObject,
     DetailItem,
     DetectedConnection,
+    DropResult,
     Param,
     ParsedConnection,
     QueryResult,

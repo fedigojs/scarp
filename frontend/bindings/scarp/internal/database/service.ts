@@ -68,6 +68,14 @@ export function Disconnect(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * DropDatabases drops the named databases one by one and reports each result. A failure
+ * does not stop the rest. force (Postgres only) closes other sessions on the database first.
+ */
+export function DropDatabases(id: string, names: string[] | null, force: boolean): $CancellablePromise<$models.DropResult[] | null> {
+    return $Call.ByID(18502938, id, names, force);
+}
+
+/**
  * DuplicateConnection copies a connection, with its saved secrets, and returns the copy.
  */
 export function DuplicateConnection(id: string): $CancellablePromise<$models.Connection | null> {
