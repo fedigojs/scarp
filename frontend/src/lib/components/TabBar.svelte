@@ -300,28 +300,35 @@
   }
 
   /* Drag to reorder: the dragged tab fades, a bar shows where it lands. */
+  /* The tab being dragged leaves an empty dashed slot behind; its copy follows the pointer. */
   .tab:global(.sort-dragging) {
-    opacity: 0.45;
+    opacity: 0.35;
+    outline: 1px dashed var(--text-muted);
+    outline-offset: -2px;
+  }
+  .tab:global(.sort-dragging) > * {
+    visibility: hidden;
   }
 
   .tab:global(.drop-before)::before,
   .tab:global(.drop-after)::before {
     content: "";
     position: absolute;
-    top: 4px;
-    bottom: 4px;
-    width: 2px;
-    border-radius: 1px;
+    top: 2px;
+    bottom: 2px;
+    width: 3px;
+    border-radius: 2px;
     background: var(--accent-fill);
+    box-shadow: 0 0 6px var(--accent-fill);
     z-index: 1;
   }
 
   .tab:global(.drop-before)::before {
-    left: -1px;
+    left: -2px;
   }
 
   .tab:global(.drop-after)::before {
-    right: -1px;
+    right: -2px;
   }
 
   .tabs:global(.sorting) {

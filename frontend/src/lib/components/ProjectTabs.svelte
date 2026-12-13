@@ -328,8 +328,14 @@
     position: relative;
     user-select: none;
   }
+  /* The tab being dragged leaves an empty dashed slot behind; its copy follows the pointer. */
   .project-tab:global(.sort-dragging) {
-    opacity: 0.45;
+    opacity: 0.35;
+    outline: 1px dashed var(--text-muted);
+    outline-offset: -2px;
+  }
+  .project-tab:global(.sort-dragging) > * {
+    visibility: hidden;
   }
   .project-tab:global(.drop-before)::before,
   .project-tab:global(.drop-after)::after {
@@ -337,9 +343,10 @@
     position: absolute;
     top: 3px;
     bottom: 3px;
-    width: 2px;
-    border-radius: 1px;
+    width: 3px;
+    border-radius: 2px;
     background: var(--accent-fill);
+    box-shadow: 0 0 6px var(--accent-fill);
   }
   .project-tab:global(.drop-before)::before {
     left: -3px;
