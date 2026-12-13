@@ -24,7 +24,9 @@ pre-commit:
     - name: eslint
       root: "frontend/"
       glob: "*.{ts,js,svelte}"
-      run: ../scripts/hooks/with-tool.sh npx npx eslint --pass-on-unpruned-suppressions --no-warn-ignored {staged_files}
+      # No --pass-on-unpruned-suppressions: CI runs `eslint .` strictly, so a stale
+      # suppression for a staged file must fail here too. Fix: npx eslint . --prune-suppressions
+      run: ../scripts/hooks/with-tool.sh npx npx eslint --no-warn-ignored {staged_files}
 
 pre-push:
   jobs:

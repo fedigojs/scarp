@@ -42,11 +42,6 @@
       "count": 1
     }
   },
-  "src/lib/components/TerminalPanel.svelte": {
-    "svelte/prefer-svelte-reactivity": {
-      "count": 1
-    }
-  },
   "src/lib/components/TodoPanel.svelte": {
     "no-useless-escape": {
       "count": 1
