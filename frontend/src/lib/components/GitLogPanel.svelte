@@ -231,6 +231,67 @@
 
   let logScrollEl = $state<HTMLDivElement | null>(null);
 
+  // ---- Resizable branches / details columns (widths remembered) ----
+  const PANE_DEFAULTS = { branches: 205, detail: 300 } as const;
+  const PANE_LIMITS = { branches: [150, 640], detail: [220, 720] } as const;
+  const GRAPH_MIN = 320;
+  type PaneId = keyof typeof PANE_DEFAULTS;
+
+  function loadPaneWidth(id: PaneId): number {
+    const v = Number(localStorage.getItem(`scarp.gitLog.${id}Width`));
+    const [lo, hi] = PANE_LIMITS[id];
+    return Number.isFinite(v) && v >= lo && v <= hi ? v : PANE_DEFAULTS[id];
+  }
+
+  let branchesWidth = $state(loadPaneWidth("branches"));
+  let detailWidth = $state(loadPaneWidth("detail"));
+  let gridWidth = $state(0);
+
+  function setPaneWidth(id: PaneId, w: number) {
+    const [lo, hi] = PANE_LIMITS[id];
+    // Never squeeze the commit list below GRAPH_MIN.
+    const other = id === "branches" ? detailWidth : branchesVisible ? branchesWidth : 0;
+    const room = gridWidth > 0 ? gridWidth - 28 - other - GRAPH_MIN : hi;
+    const next = Math.round(Math.max(lo, Math.min(hi, room, w)));
+    if (id === "branches") branchesWidth = next;
+    else detailWidth = next;
+  }
+
+  function savePaneWidth(id: PaneId) {
+    localStorage.setItem(
+      `scarp.gitLog.${id}Width`,
+      String(id === "branches" ? branchesWidth : detailWidth),
+    );
+  }
+
+  function startPaneResize(e: PointerEvent, id: PaneId) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = id === "branches" ? branchesWidth : detailWidth;
+    // The details column sits on the right, so dragging left makes it wider.
+    const sign = id === "branches" ? 1 : -1;
+    document.body.classList.add("col-resizing");
+    const move = (ev: PointerEvent) => setPaneWidth(id, startW + sign * (ev.clientX - startX));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      document.body.classList.remove("col-resizing");
+      savePaneWidth(id);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+
+  function resetPaneWidth(id: PaneId) {
+    setPaneWidth(id, PANE_DEFAULTS[id]);
+    savePaneWidth(id);
+  }
+
   async function revealCommit(hash: string) {
     await tick();
     const row = logScrollEl?.querySelector<HTMLElement>(`[data-hash="${hash}"]`);
@@ -895,7 +956,13 @@
 {#if !ide.gitStatus?.isRepo}
   <div class="no-repo">Open a Git repository to inspect branches, commit graph, and history.</div>
 {:else}
-  <div class="git-log-3pane" class:branches-collapsed={!branchesVisible}>
+  <div
+    class="git-log-3pane"
+    bind:clientWidth={gridWidth}
+    style:grid-template-columns={branchesVisible
+      ? `28px ${branchesWidth}px minmax(0, 1fr) ${detailWidth}px`
+      : `28px minmax(0, 1fr) ${detailWidth}px`}
+  >
     <!-- Vertical Git Branches Left Toolbar -->
     <div class="git-left-rail" use:reorderable={{ bar: "gitLogRail" }}>
       <button
@@ -1153,6 +1220,15 @@
     <!-- Pane 1: Branches, Tags & Stashes -->
     {#if branchesVisible}
       <div class="branches-pane">
+        <div
+          class="pane-resizer right"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize branches column"
+          title="Drag to resize · double-click to reset"
+          onpointerdown={(e) => startPaneResize(e, "branches")}
+          ondblclick={() => resetPaneWidth("branches")}
+        ></div>
         <div class="branch-search-hdr">
           <svg
             viewBox="0 0 16 16"
@@ -1652,6 +1728,15 @@
 
     <!-- Pane 3: Changed Files Tree on TOP, Full Commit Message on BOTTOM -->
     <div class="detail-pane">
+      <div
+        class="pane-resizer left"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize details column"
+        title="Drag to resize · double-click to reset"
+        onpointerdown={(e) => startPaneResize(e, "detail")}
+        ondblclick={() => resetPaneWidth("detail")}
+      ></div>
       <div class="sub-hdr">
         {#if ide.compareView}
           <span class="cmp-title">
@@ -1777,12 +1862,36 @@
   .git-log-3pane {
     height: 100%;
     display: grid;
-    grid-template-columns: 28px 205px 1fr 300px;
     overflow: hidden;
   }
 
-  .git-log-3pane.branches-collapsed {
-    grid-template-columns: 28px 1fr 300px;
+  .branches-pane,
+  .detail-pane {
+    position: relative;
+  }
+
+  .pane-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 5px;
+    z-index: 5;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .pane-resizer.right {
+    right: 0;
+  }
+  .pane-resizer.left {
+    left: 0;
+  }
+  .pane-resizer:hover,
+  .pane-resizer:active {
+    background: color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  :global(body.col-resizing) {
+    cursor: col-resize;
+    user-select: none;
   }
 
   .git-left-rail {
