@@ -15,6 +15,7 @@
   import { SmartHighlighter } from "../terminal/smartHighlight";
   import { createFileLinkProvider } from "../terminal/fileLinks";
   import { loadNerdSymbols, withNerdSymbols } from "../terminal/fonts";
+  import { glyphAtlasRefresher } from "../terminal/atlas";
   import { isExternalHttpUrl } from "../security/sanitize";
 
   export interface RunSpec {
@@ -265,11 +266,38 @@
     term.options.scrollback = scrollback;
   });
 
+  /** Rebuilds the WebGL glyph atlas and repaints: see lib/terminal/atlas.ts. */
+  function redrawGlyphs() {
+    if (!term) return;
+    webglAddon?.clearTextureAtlas();
+    term.refresh(0, term.rows - 1);
+  }
+  const atlasRefresher = glyphAtlasRefresher(redrawGlyphs);
+
+  /** Redraws when the window moves to a display with another pixel ratio. */
+  function watchPixelRatio() {
+    if (typeof matchMedia !== "function") return;
+    let mq: MediaQueryList | null = null;
+    const onChange = () => {
+      mq?.removeEventListener("change", onChange);
+      redrawGlyphs();
+      watch();
+    };
+    const watch = () => {
+      mq = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      mq.addEventListener("change", onChange);
+    };
+    watch();
+    unsubs.push(() => mq?.removeEventListener("change", onChange));
+  }
+
   $effect(() => {
+    if (!active) atlasRefresher.setShown(false);
     if (active && fitAddon && term) {
       const shouldFocus = focused;
       requestAnimationFrame(() => {
         fitAddon?.fit();
+        atlasRefresher.setShown(true);
         if (sessionId && term) {
           void TerminalService.Resize(sessionId, term.cols, term.rows);
         }
@@ -321,11 +349,8 @@
     loadWebgl();
     fitAddon.fit();
     // Glyphs drawn before the bundled Nerd symbols font loaded are cached as boxes: redraw.
-    void loadNerdSymbols().then(() => {
-      if (!term) return;
-      webglAddon?.clearTextureAtlas();
-      term.refresh(0, term.rows - 1);
-    });
+    void loadNerdSymbols().then(redrawGlyphs);
+    watchPixelRatio();
 
     // Clickable file paths (src/app.ts:12:5, Python tracebacks) → open in editor
     term.registerLinkProvider(
