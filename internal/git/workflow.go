@@ -408,6 +408,7 @@ func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, 
 
 	// Case 1: Updating the currently checked-out branch -> git pull (--rebase or --merge)
 	if target == currentBranch || currentBranch == "HEAD" {
+		autostashFailed := autostashGuard(root)
 		out, errOut, err := runGit(root, "", PullArgs(strategy, autoStash)...)
 		combined := strings.TrimSpace(out + "\n" + errOut)
 		if err != nil {
@@ -416,7 +417,7 @@ func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, 
 			}
 			return "", errors.New(combined)
 		}
-		if hasAutostashConflict(combined) {
+		if autostashFailed(combined) {
 			return ResultAutostashConflicts, nil
 		}
 		if combined == "" {

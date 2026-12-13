@@ -43,9 +43,44 @@ func PullArgs(strategy string, autoStash bool) []string {
 }
 
 // hasAutostashConflict reports git's message for a failed autostash re-apply. Git still exits
-// with 0 in that case, so the exit code alone reports success.
+// with 0 in that case, so the exit code alone reports success. The wording differs between
+// commands and git versions (and is wrapped over lines), so whitespace is normalized and
+// several phrasings are accepted; autostashGuard also checks the repository state.
 func hasAutostashConflict(output string) bool {
-	return strings.Contains(output, "Applying autostash resulted in conflicts")
+	o := strings.ToLower(strings.Join(strings.Fields(output), " "))
+	return strings.Contains(o, "applying autostash resulted in conflicts") ||
+		strings.Contains(o, "applying them resulted in conflicts") ||
+		(strings.Contains(o, "autostash") && strings.Contains(o, "resulted in conflicts"))
+}
+
+// stashTop is the current refs/stash commit, "" when the stash list is empty.
+func stashTop(root string) string {
+	out, _, err := runGit(root, "", "rev-parse", "-q", "--verify", "refs/stash")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// autostashGuard is taken before an operation that may autostash. The returned check tells,
+// after the operation reported success, whether putting the uncommitted changes back failed:
+// git's message, a new "autostash" entry left in the stash list, or conflicted files while no
+// operation is in progress. Checking the state, not only the text, keeps this working when a
+// git version words the message differently.
+func autostashGuard(root string) func(output string) bool {
+	before := stashTop(root)
+	return func(output string) bool {
+		if hasAutostashConflict(output) {
+			return true
+		}
+		if after := stashTop(root); after != "" && after != before {
+			subj, _, err := runGit(root, "", "log", "-1", "--format=%s", "refs/stash")
+			if err == nil && strings.Contains(strings.ToLower(subj), "autostash") {
+				return true
+			}
+		}
+		return detectRepoState(root) == "normal" && hasUnmergedFiles(root)
+	}
 }
 
 // hasUnmergedFiles reports whether the index still holds conflicted (unmerged) paths.
@@ -119,6 +154,7 @@ func (s *Service) ContinueOperation(repoRoot string) (string, error) {
 	if cmd := sequencerCommand(state); cmd != "" {
 		args = []string{cmd, "--continue"}
 	}
+	autostashFailed := autostashGuard(root)
 	// GIT_EDITOR=true: keep the commit message git prepared instead of opening an editor.
 	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=true"}, args...)
 	combined := out + "\n" + errOut
@@ -128,7 +164,7 @@ func (s *Service) ContinueOperation(repoRoot string) (string, error) {
 		}
 		return "", errors.New(strings.TrimSpace(combined))
 	}
-	if hasAutostashConflict(combined) {
+	if autostashFailed(combined) {
 		return ResultAutostashConflicts, nil
 	}
 	if detectRepoState(root) != "normal" {
@@ -152,6 +188,7 @@ func (s *Service) SkipOperation(repoRoot string) (string, error) {
 	if cmd == "" {
 		return "", fmt.Errorf("nothing to skip (state: %s)", state)
 	}
+	autostashFailed := autostashGuard(root)
 	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=true"}, cmd, "--skip")
 	combined := out + "\n" + errOut
 	if err != nil {
@@ -160,7 +197,7 @@ func (s *Service) SkipOperation(repoRoot string) (string, error) {
 		}
 		return "", errors.New(strings.TrimSpace(combined))
 	}
-	if hasAutostashConflict(combined) {
+	if autostashFailed(combined) {
 		return ResultAutostashConflicts, nil
 	}
 	if detectRepoState(root) != "normal" {

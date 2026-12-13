@@ -876,6 +876,7 @@ fi
 		args = append(args, ontoHash)
 	}
 
+	autostashFailed := autostashGuard(root)
 	cmd := exec.Command("git", append(restrictedArgs(root), args...)...)
 	cmd.Env = gitEnv(
 		"GIT_SEQUENCE_EDITOR="+seqScript,
@@ -889,7 +890,7 @@ fi
 		}
 		return "", errors.New(strings.TrimSpace(out))
 	}
-	if hasAutostashConflict(out) {
+	if autostashFailed(out) {
 		return ResultAutostashConflicts, nil
 	}
 	return "ok", nil
@@ -906,6 +907,7 @@ func (s *Service) RebaseOnto(repoRoot string, upstream string) (string, error) {
 	if target == "" {
 		return "", errors.New("rebase target is empty")
 	}
+	autostashFailed := autostashGuard(root)
 	out, errOut, err := runGit(root, "", "rebase", "--autostash", target)
 	if err != nil {
 		combined := strings.TrimSpace(out + "\n" + errOut)
@@ -914,7 +916,7 @@ func (s *Service) RebaseOnto(repoRoot string, upstream string) (string, error) {
 		}
 		return "", errors.New(combined)
 	}
-	if hasAutostashConflict(out + errOut) {
+	if autostashFailed(out + errOut) {
 		return ResultAutostashConflicts, nil
 	}
 	combined := strings.ToLower(out + "\n" + errOut)
@@ -956,6 +958,7 @@ func (s *Service) PullRebase(repoRoot string, remoteBranch string) (string, erro
 			args = append(args, "origin", rb)
 		}
 	}
+	autostashFailed := autostashGuard(root)
 	out, errOut, err := runGit(root, "", args...)
 	combined := strings.TrimSpace(out + "\n" + errOut)
 	if err != nil {
@@ -964,7 +967,7 @@ func (s *Service) PullRebase(repoRoot string, remoteBranch string) (string, erro
 		}
 		return "", errors.New(combined)
 	}
-	if hasAutostashConflict(combined) {
+	if autostashFailed(combined) {
 		return ResultAutostashConflicts, nil
 	}
 	if combined == "" {

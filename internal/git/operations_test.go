@@ -135,8 +135,26 @@ func TestRebaseReportsAutostashConflict(t *testing.T) {
 	if !strings.Contains(gitT(t, repo, "stash", "list"), "autostash") {
 		t.Fatal("the uncommitted edit must still be in the stash")
 	}
-	if !strings.Contains(mustRead(t, filepath.Join(repo, "s.txt")), "my uncommitted edit") {
-		t.Fatal("the edit should be in the file between conflict markers")
+	// Git versions differ in whether they also leave the clash in the file; the stash entry
+	// always keeps the edit.
+	if !strings.Contains(gitT(t, repo, "stash", "show", "-p"), "my uncommitted edit") {
+		t.Fatal("the edit must be kept in the stash entry")
+	}
+}
+
+// The messages git prints when the autostash does not apply, as seen from different commands
+// and versions (the fast-forward merge path wraps its message over several lines).
+func TestHasAutostashConflictWordings(t *testing.T) {
+	for _, msg := range []string{
+		"Applying autostash resulted in conflicts.\nYour changes are safe in the stash.",
+		"Your local changes are stashed, however applying them\nresulted in conflicts. You can either resolve the conflicts",
+	} {
+		if !hasAutostashConflict(msg) {
+			t.Errorf("missed: %q", msg)
+		}
+	}
+	if hasAutostashConflict("Created autostash: fa409b2\nApplied autostash.\nSuccessfully rebased") {
+		t.Error("a clean re-apply is not a conflict")
 	}
 }
 
