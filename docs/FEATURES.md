@@ -157,7 +157,7 @@ Push, pull, fetch and Update run in the background and show their real progress 
 
 <p align="center"><img src="images/settings-git-accounts.png" alt="Settings, Git accounts with the account used by this project" width="520" /></p>
 
-- **Inline Blame, Gutter Hunks & Local History:** click gutter bars to preview/revert individual hunks, annotate lines with Git Blame, and browse/diff/restore **Local History** snapshots independent of Git.
+- **Inline Blame, Gutter Hunks & Local History:** click gutter bars to preview/revert individual hunks, annotate lines with Git Blame, and right-click a line number to annotate, open the commit that last changed that line, copy its hash or a `path:line` reference, toggle a breakpoint or show the line's changes; browse/diff/restore **Local History** snapshots independent of Git.
 
 ---
 

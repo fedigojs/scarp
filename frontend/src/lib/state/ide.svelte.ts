@@ -111,6 +111,7 @@ import type {
   WorkspaceSymbolEntry,
 } from "../../../bindings/scarp/internal/lsp/models";
 import { setCustomLanguages } from "../editor/languages";
+import { isUncommittedHash } from "../editor/gutterMenu";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { stripAnsi } from "../terminal/ansi";
 import { diffPullRequestActivity } from "../git/prNotifications";
@@ -5297,6 +5298,42 @@ class IDEStore {
     } catch (err) {
       this.notify(`Revert hunk failed: ${String(err)}`);
     }
+  }
+
+  /**
+   * Blame of one line, for the gutter menu. Uses the annotations already shown, otherwise asks
+   * git now: the cache is not refreshed on save while annotations are off, so it can be stale.
+   */
+  private async blameLineFor(relPath: string, line: number): Promise<BlameLine | null> {
+    const project = this.activeProject;
+    if (!project?.gitStatus?.isRepo) return null;
+    let lines = project.blameEnabled ? project.blameByRelPath[relPath] : undefined;
+    if (!lines) {
+      try {
+        lines = (await GitService.GetBlame(project.info.root, relPath)) ?? [];
+      } catch (err) {
+        this.notify(`Git blame failed: ${String(err)}`);
+        return null;
+      }
+    }
+    const info = lines.find((b) => b.line === line) ?? null;
+    if (!info || isUncommittedHash(info.hash)) {
+      this.notify(`Line ${line} is not committed yet`);
+      return null;
+    }
+    return info;
+  }
+
+  async showCommitForLine(relPath: string, line: number) {
+    const info = await this.blameLineFor(relPath, line);
+    if (info) await this.jumpToCommit(info.hash);
+  }
+
+  async copyCommitHashForLine(relPath: string, line: number) {
+    const info = await this.blameLineFor(relPath, line);
+    if (!info) return;
+    await navigator.clipboard?.writeText(info.hash);
+    this.notify(`Copied ${info.shortHash}`);
   }
 
   private async loadBlameFor(project: ProjectSession, relPath: string) {

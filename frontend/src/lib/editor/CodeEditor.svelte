@@ -64,6 +64,7 @@
   import { getLanguageExtension, getLanguageMeta, languageKey } from "./languages";
   import { indentGuidesExtension } from "./indentGuides";
   import ContextMenu, { type ContextMenuItem } from "../components/ContextMenu.svelte";
+  import { buildGutterMenu, isBreakpointClick } from "./gutterMenu";
   import type { BlameLine, GutterHunk } from "../../../bindings/scarp/internal/git/models";
   import type { CompletionItem, Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
   import { ide, type EditorJump } from "../state/ide.svelte";
@@ -254,12 +255,14 @@
         domEventHandlers: {
           mousedown(v, line, event) {
             const e = event as MouseEvent;
-            if (e.button !== 0) return false;
+            if (!isBreakpointClick(e)) return false;
             if ((e.target as HTMLElement)?.closest(".cm-scarp-run-btn")) return false;
             const lineNo = v.state.doc.lineAt(line.from).number;
             void ide.toggleBreakpoint(forTabId, lineNo);
             return true;
           },
+          contextmenu: (v, line, event) =>
+            openGutterContextMenu(event as MouseEvent, v, line.from, forTabId),
         },
       }),
     ];
@@ -383,6 +386,10 @@
           activeHunkPopover = { hunk, x, y };
         });
       },
+      domEventHandlers: {
+        contextmenu: (v, line, event) =>
+          openGutterContextMenu(event as MouseEvent, v, line.from, mountedTabId),
+      },
     });
   }
 
@@ -422,11 +429,13 @@
           domEventHandlers: {
             mousedown(v, line, event) {
               const e = event as MouseEvent;
-              if (e.button !== 0) return false;
+              if (!isBreakpointClick(e)) return false;
               const lineNo = v.state.doc.lineAt(line.from).number;
               void ide.toggleBreakpoint(forTabId, lineNo);
               return true;
             },
+            contextmenu: (v, line, event) =>
+              openGutterContextMenu(event as MouseEvent, v, line.from, forTabId),
           },
         }),
       );
@@ -499,6 +508,10 @@
         const prev = byLine.get(lineNo - 1);
         const isCont = !!prev && prev.hash === info.hash;
         return new BlameMarker(info, isCont, onBlameClick);
+      },
+      domEventHandlers: {
+        contextmenu: (v, line, event) =>
+          openGutterContextMenu(event as MouseEvent, v, line.from, mountedTabId),
       },
     });
   }
@@ -667,6 +680,51 @@
       });
     if (changes.length === 0) return false;
     v.dispatch({ changes });
+    return true;
+  }
+
+  function openGutterContextMenu(
+    e: MouseEvent,
+    v: EditorView,
+    pos: number,
+    forTabId: string | null,
+  ): boolean {
+    e.preventDefault();
+    const tab = forTabId ? ide.tabs.find((t) => t.id === forTabId) : undefined;
+    if (!tab) return true;
+    activeHunkPopover = null;
+    const line = v.state.doc.lineAt(pos).number;
+    const relPath = tab.relPath;
+    const items = buildGutterMenu(
+      {
+        line,
+        relPath,
+        isRepo: !!ide.gitStatus?.isRepo,
+        isRemote: !!tab.remoteHost,
+        isDirty: tab.dirty,
+        blameEnabled,
+        blame: blameLines,
+        hunks: gutterHunks,
+        hasBreakpoint: (ide.breakpointsByFile[tab.id] ?? []).includes(line),
+        showLineNumbers: ide.settings.showLineNumbers,
+      },
+      {
+        toggleBlame: () => void ide.toggleBlame(),
+        showCommit: (ln) => void ide.showCommitForLine(relPath, ln),
+        copyCommitHash: (ln) => void ide.copyCommitHashForLine(relPath, ln),
+        showChanges: (hunk) => {
+          activeHunkPopover = { hunk, x: e.clientX + 6, y: e.clientY };
+        },
+        toggleBreakpoint: (ln) => void ide.toggleBreakpoint(tab.id, ln),
+        copyText: (text) => {
+          void navigator.clipboard?.writeText(text);
+          ide.notify(`Copied ${text}`);
+        },
+        toggleLineNumbers: () =>
+          void ide.saveSettings({ showLineNumbers: !ide.settings.showLineNumbers }),
+      },
+    );
+    editorCtx = { x: e.clientX, y: e.clientY, items };
     return true;
   }
 
