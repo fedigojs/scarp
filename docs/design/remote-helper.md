@@ -120,7 +120,7 @@ Nothing changes compared to today. All remote features keep their current plain-
 
 ### 5.1 Where the binary comes from
 
-Recommended: **bundle the Linux helper binaries inside Scarp's release** (`linux/amd64` and `linux/arm64`, compressed). The SHA-256 of each binary is compiled into the Scarp app at build time.
+**Decided: bundle the Linux helper binaries inside Scarp's release** (`linux/amd64` and `linux/arm64`, compressed). The SHA-256 of each binary is compiled into the Scarp app at build time.
 
 Why:
 
@@ -128,7 +128,7 @@ Why:
 - The helper version always equals the Scarp version. No compatibility matrix.
 - The checksum comes from the signed (or, until signing exists, verified-by-updater) Scarp app itself, not from a file next to the binary, so a tampered download cannot carry a matching checksum.
 
-Cost: roughly +8 to 10 MB compressed for the app download. Alternative (see open questions): download the helper on demand from the GitHub release on the Mac, verified the same way as Scarp's own updater.
+Cost: roughly +8 to 10 MB compressed for the app download, accepted. Downloading the helper on demand from the GitHub release was considered and rejected.
 
 ### 5.2 Install steps
 
@@ -341,7 +341,7 @@ Only tests that catch regressions and real bugs:
 
 ## 17. Open questions
 
-1. **Bundle vs download**: bundle the helpers in the app (+8 to 10 MB download, works with offline servers) or download them on demand from the GitHub release on the Mac? Current recommendation: bundle.
+1. ~~**Bundle vs download**~~: decided, the helpers are bundled in the app (section 5.1).
 2. **Default for new servers**: *Ask* (current plan) or *Don't install* with only the button? Production servers argue for being careful.
 3. **Shared accounts**: if several people use the same Unix user on a server with different Scarp versions, multiple version folders can coexist. Is the per-version lock file enough, or should old versions be kept for N days?
 4. **Release signing**: until releases are code-signed, integrity relies on the checksum compiled into the app. Do we want a separate signature (for example minisign) for the helper binaries?
