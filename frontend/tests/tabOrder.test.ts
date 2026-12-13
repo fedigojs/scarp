@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyTabOrder, moveTab, projectsToClose } from "../src/lib/state/tabOrder";
+import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "../src/lib/state/tabOrder";
 
 const id = (s: string) => s;
 
@@ -49,5 +49,30 @@ describe("tab order", () => {
     expect(projectsToClose(roots, pinned)).toEqual(["/a", "/b"]);
     // Keeping a pinned project closes the unpinned ones only.
     expect(projectsToClose(roots, pinned, "/pin")).toEqual(["/a", "/b"]);
+  });
+});
+
+describe("slotAfterGroup", () => {
+  const pinned = (id: string) => id === "pinned";
+  it("puts a new worktree tab right after its repository's last open tree", () => {
+    const ids = ["app", "other", "app-review", "third", "app-new"];
+    const slot = slotAfterGroup(ids, "app-new", ["app", "app-review"]);
+    expect(moveTab(ids, "app-new", slot, pinned)).toEqual([
+      "app",
+      "other",
+      "app-review",
+      "app-new",
+      "third",
+    ]);
+  });
+
+  it("stays out of the pinned group when the repository's tab is pinned", () => {
+    const ids = ["pinned", "x", "y", "pinned-wt"];
+    const slot = slotAfterGroup(ids, "pinned-wt", ["pinned"]);
+    expect(moveTab(ids, "pinned-wt", slot, pinned)).toEqual(["pinned", "pinned-wt", "x", "y"]);
+  });
+
+  it("reports no slot when no tree of the repository is open", () => {
+    expect(slotAfterGroup(["a", "b", "new"], "new", ["zzz"])).toBe(-1);
   });
 });

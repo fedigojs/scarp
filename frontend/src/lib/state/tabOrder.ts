@@ -65,3 +65,22 @@ export function projectsToClose(
   const pinnedSet = new Set(pinned);
   return roots.filter((r) => r !== keep && !pinnedSet.has(r));
 }
+
+/**
+ * Slot (an index among the ids without `id`) right after the last tab of `group`, e.g. a
+ * newly opened worktree goes next to the other trees of its repository instead of the end.
+ * Returns -1 when no tab of the group is open.
+ */
+export function slotAfterGroup(
+  ids: readonly string[],
+  id: string,
+  group: readonly string[],
+): number {
+  const others = ids.filter((x) => x !== id);
+  const inGroup = new Set(group);
+  let last = -1;
+  others.forEach((x, i) => {
+    if (inGroup.has(x)) last = i;
+  });
+  return last === -1 ? -1 : last + 1;
+}

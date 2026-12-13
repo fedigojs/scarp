@@ -107,7 +107,7 @@ import { setCustomLanguages } from "../editor/languages";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { stripAnsi } from "../terminal/ansi";
 import { BusyCounts, LatestCall } from "./busy";
-import { applyTabOrder, moveTab, projectsToClose } from "./tabOrder";
+import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
 import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
@@ -7098,7 +7098,25 @@ class IDEStore {
       await this.switchProject(open);
       return;
     }
+    // The trees of this repository that already have tabs, taken before opening.
+    const siblings = (this.activeProject?.gitWorktrees ?? [])
+      .map((w) =>
+        openProjectRootFor(
+          this.projects.map((p) => p.info.root),
+          w,
+        ),
+      )
+      .filter((r): r is string => !!r);
     await this.openFolder(wt.path);
+    const root = openProjectRootFor(
+      this.projects.map((p) => p.info.root),
+      wt,
+    );
+    if (!root || siblings.length === 0) return;
+    // Put the new tab right after its repository's other trees, not at the end of the bar.
+    const ids = this.orderedProjects.map((p) => p.info.root);
+    const slot = slotAfterGroup(ids, root, siblings);
+    if (slot >= 0) this.moveProjectTab(root, slot);
   }
 
   async revealWorktree(wt: WorktreeInfo) {
