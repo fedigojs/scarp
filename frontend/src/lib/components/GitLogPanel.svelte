@@ -999,6 +999,17 @@
       <div data-rid="sep1" class="glr-sep"></div>
 
       <button
+        data-rid="fetch"
+        type="button"
+        class="glr-btn"
+        disabled={ide.gitBusy}
+        title="Fetch All Remotes (download remote changes without modifying local branch)"
+        onclick={() => void ide.fetchRepo()}
+      >
+        <Icon name="fetch" size={13} />
+      </button>
+
+      <button
         data-rid="newBranch"
         type="button"
         class="glr-btn"
