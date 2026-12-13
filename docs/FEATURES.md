@@ -96,13 +96,16 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 
 Open the **Pull Requests** panel in any local repository whose `origin` remote points to `github.com`.
 
-- **Authentication:** automatically detects tokens in order: `GITHUB_TOKEN` / `GH_TOKEN` env vars → Scarp-saved token (stored with `0600` permissions) → a `github.com` account from Settings → Git accounts → `gh auth token`. You can also paste or clear a token directly inside the panel.
+- **Authentication:** a project bound to a Git account (Settings → Git & Version Control → Accounts) talks to GitHub only as that account: pull requests, comments and merges are never sent with another token. A project without an account is asked to pick one first, like before a push. Projects set to the system Git setup detect tokens in order: `GITHUB_TOKEN` / `GH_TOKEN` env vars → Scarp-saved token (stored with `0600` permissions) → a `github.com` account → `gh auth token`; a token can also be pasted inside the panel.
 - **Filters:** `Open`, `Mine`, `Review` (review requested), and `Closed`.
 - **Inspect & Review:** view Markdown PR body (sanitized), labels, requested reviewers, live CI check runs with conclusions, submitted reviews, conversation & inline comments, and per-file unified diff patches.
 - **Actions:**
   - **Checkout PR** locally (automatically fetches and checks out PR branches, including fork PRs).
   - **Comment** on the PR conversation.
-  - **Create Pull Request** directly from your current branch (title, Markdown body, target base branch, Draft toggle).
+  - **Create Pull Request** from the current branch: pick the branch to merge into, see the commits and changed files, title and description suggested from the commits, the repository's PR template (`.github/`, root or `docs/`, including `PULL_REQUEST_TEMPLATE/` with several templates), Write/Preview, "Insert commit list", reviewers, assignees ("assign yourself"), labels, milestone and Draft. Unpushed commits are pushed first ("Push and create"); a branch that already has an open PR links to it instead. If reviewers or assignees can't be set, the PR is still created and the problem is shown.
+  - **Edit** title, description (refuses to overwrite a description someone else changed on GitHub meanwhile, keeping your text), the branch to merge into, reviewers, assignees, labels and milestone; only the names you changed are sent, so others' edits are kept.
+  - **Ready for review / Convert to draft**, **Close** and **Reopen**.
+  - **Status bar badge** `PR #N` for the current branch (open, draft, merged or closed); click opens it.
   - **Merge Pull Request** with `squash`, `merge`, or `rebase` strategy (with confirmation).
 
 ---

@@ -21,6 +21,28 @@
     { label: "Install Tools…", action: () => ide.openSettings("tools") },
   ];
 
+  // Pull request of the current branch: looked up when the project or branch changes, and
+  // re-checked every few minutes (throttled in the store) so "merged" shows up.
+  $effect(() => {
+    void ide.activeProject?.info.root;
+    void ide.gitStatus?.branch;
+    void ide.refreshBranchPullRequest();
+  });
+  onMount(() => {
+    const t = setInterval(() => void ide.refreshBranchPullRequest(), 3 * 60_000);
+    return () => clearInterval(t);
+  });
+  const branchPr = $derived(
+    ide.branchPullRequest &&
+      ide.branchPullRequest.branch === ide.gitStatus?.branch &&
+      ide.branchPullRequest.root === ide.activeProject?.info.root
+      ? ide.branchPullRequest.pr
+      : null,
+  );
+  const branchPrState = $derived(
+    branchPr ? (branchPr.state === "open" && branchPr.draft ? "draft" : branchPr.state) : "",
+  );
+
   let langMeta = $derived(ide.activeTab ? getLanguageMeta(ide.activeTab.language) : null);
   let changesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
   let errCount = $derived(ide.totalProblemErrors);
@@ -137,6 +159,16 @@
         <span class="muted">No Git</span>
       {/if}
     </button>
+    {#if branchPr}
+      <button
+        type="button"
+        class="status-item pr-chip pr-{branchPrState}"
+        title={`Pull request #${branchPr.number} (${branchPrState}): ${branchPr.title}`}
+        onclick={() => ide.showPullRequest({ number: branchPr.number })}
+      >
+        PR #{branchPr.number}
+      </button>
+    {/if}
 
     {#if ide.gitStatus?.isRepo && ide.gitStatus.state && ide.gitStatus.state !== "normal"}
       <span class="sep"></span>
@@ -368,6 +400,25 @@
   .mono {
     font-family: var(--font-mono);
     font-size: 10.5px;
+  }
+
+  .pr-chip {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .pr-chip:hover {
+    background: var(--bg-hover);
+  }
+  .pr-open {
+    color: #4ec97d;
+  }
+  .pr-draft,
+  .pr-closed {
+    color: var(--text-muted);
+  }
+  .pr-merged {
+    color: #a371f7;
   }
 
   .git-chip:hover {

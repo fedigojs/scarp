@@ -107,3 +107,23 @@ func githubToken() (string, string) {
 	}
 	return "", ""
 }
+
+// projectAPIToken is gitaccounts.APIToken; a variable so tests can stand in for the keychain.
+var projectAPIToken = gitaccounts.APIToken
+
+// githubTokenFor returns the token for GitHub API calls about the repository at root. A project
+// bound to a Git account uses that account's token and nothing else ("project"), so pull
+// requests and comments are never posted as a different identity. Only projects using the
+// system Git setup (or no accounts at all) fall back to the environment, Scarp's stored token,
+// another account on github.com or the gh CLI.
+func githubTokenFor(root string) (token, source, account string, err error) {
+	tok, name, use, err := projectAPIToken(root, "github.com")
+	if err != nil {
+		return "", "", name, err
+	}
+	if use {
+		return tok, "project", name, nil
+	}
+	tok, src := githubToken()
+	return tok, src, "", nil
+}

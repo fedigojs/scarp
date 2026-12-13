@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"scarp/internal/gitaccounts"
 )
 
 // GitHub Pull Requests for the repository's "origin" remote (github.com only).
@@ -30,9 +32,12 @@ var githubAPIBase = githubAPI
 type GitHubAuthStatus struct {
 	RepoSlug    string `json:"repoSlug"`    // "owner/repo", "" when origin is not on github.com
 	HasToken    bool   `json:"hasToken"`    // a token is available
-	TokenSource string `json:"tokenSource"` // "env" | "scarp" | "account" | "gh" | ""
+	TokenSource string `json:"tokenSource"` // "project" | "env" | "scarp" | "account" | "gh" | ""
 	Login       string `json:"login"`       // authenticated user, when the token works
-	Error       string `json:"error"`
+	Account     string `json:"account"`     // the project's Git account, when it is used
+	// NeedsAccount: the project has no Git account yet; the UI asks which one to use.
+	NeedsAccount bool   `json:"needsAccount"`
+	Error        string `json:"error"`
 }
 
 // PullRequestSummary is one row of the PR list.
@@ -90,6 +95,8 @@ type PullRequestDetail struct {
 	ChangedFiles       int                  `json:"changedFiles"`
 	Commits            int                  `json:"commits"`
 	RequestedReviewers []string             `json:"requestedReviewers"`
+	Assignees          []string             `json:"assignees"`
+	Milestone          *GitHubMilestone     `json:"milestone"`
 	Checks             []PullRequestCheck   `json:"checks"`
 	Reviews            []PullRequestReview  `json:"reviews"`
 	Comments           []PullRequestComment `json:"commentList"`
@@ -113,6 +120,11 @@ type CreatePullRequestOptions struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Draft bool   `json:"draft"`
+
+	Reviewers []string `json:"reviewers"`
+	Assignees []string `json:"assignees"`
+	Labels    []string `json:"labels"`
+	Milestone int      `json:"milestone"` // 0 = none
 }
 
 // ---- GitHub REST helpers ----
@@ -156,6 +168,11 @@ type ghPull struct {
 	ChangedFiles       int       `json:"changed_files"`
 	CommitCount        int       `json:"commits"`
 	RequestedReviewers []ghUser  `json:"requested_reviewers"`
+	Assignees          []ghUser  `json:"assignees"`
+	Milestone          *struct {
+		Number int    `json:"number"`
+		Title  string `json:"title"`
+	} `json:"milestone"`
 }
 
 type githubError struct {
@@ -177,7 +194,9 @@ func (e *githubError) Error() string {
 }
 
 func githubDo(ctx context.Context, method, path string, body any, out any) error {
-	token, _ := githubToken()
+	// The token travels in the context (see ghSession.ctx), so a request can only ever use the
+	// identity resolved for its repository, never a global one picked up by accident.
+	token, _ := ctx.Value(ghTokenKey{}).(string)
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -247,6 +266,39 @@ func (s *Service) githubRepo(repoRoot string) (string, string, error) {
 	return owner, repo, nil
 }
 
+// ghSession is a GitHub repository plus the identity to call it with.
+type ghSession struct {
+	owner, repo, token string
+}
+
+type ghTokenKey struct{}
+
+// github resolves the repository's GitHub slug and the token of the project's account (see
+// githubTokenFor). An unusable account is an error, not a reason to fall back to another token.
+func (s *Service) github(repoRoot string) (*ghSession, error) {
+	owner, repo, err := s.githubRepo(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	tok, _, _, err := githubTokenFor(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	return &ghSession{owner: owner, repo: repo, token: tok}, nil
+}
+
+// ctx is an API call context carrying the session's token.
+func (g *ghSession) ctx() (context.Context, context.CancelFunc) {
+	return withGitHubToken(g.token)
+}
+
+func (g *ghSession) base() string { return fmt.Sprintf("/repos/%s/%s", g.owner, g.repo) }
+
+func withGitHubToken(token string) (context.Context, context.CancelFunc) {
+	ctx, cancel := apiCtx()
+	return context.WithValue(ctx, ghTokenKey{}, token), cancel
+}
+
 func apiCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), githubAPITimeout)
 }
@@ -286,12 +338,19 @@ func (s *Service) GetGitHubAuthStatus(repoRoot string) GitHubAuthStatus {
 	} else {
 		st.Error = err.Error()
 	}
-	tok, src := githubToken()
-	st.HasToken, st.TokenSource = tok != "", src
+	tok, src, account, err := githubTokenFor(repoRoot)
+	st.HasToken, st.TokenSource, st.Account = tok != "", src, account
+	if err != nil {
+		st.NeedsAccount = errors.Is(err, gitaccounts.ErrNoAccount)
+		if st.Error == "" {
+			st.Error = err.Error()
+		}
+		return st
+	}
 	if tok == "" {
 		return st
 	}
-	ctx, cancel := apiCtx()
+	ctx, cancel := withGitHubToken(tok)
 	defer cancel()
 	var u ghUser
 	if err := githubDo(ctx, http.MethodGet, "/user", nil, &u); err != nil {
@@ -330,11 +389,12 @@ func (s *Service) SetGitHubToken(token string) error {
 
 // ListPullRequests lists PRs. filter: "open" | "closed" | "all" | "mine" | "review".
 func (s *Service) ListPullRequests(repoRoot, filter string) ([]PullRequestSummary, error) {
-	owner, repo, err := s.githubRepo(repoRoot)
+	gh, err := s.github(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := apiCtx()
+	owner, repo := gh.owner, gh.repo
+	ctx, cancel := gh.ctx()
 	defer cancel()
 	out := []PullRequestSummary{}
 	switch filter {
@@ -378,11 +438,12 @@ func (s *Service) ListPullRequests(repoRoot, filter string) ([]PullRequestSummar
 
 // GetPullRequest returns details, checks, reviews and comments of one PR.
 func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetail, error) {
-	owner, repo, err := s.githubRepo(repoRoot)
+	gh, err := s.github(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := apiCtx()
+	owner, repo := gh.owner, gh.repo
+	ctx, cancel := gh.ctx()
 	defer cancel()
 	base := fmt.Sprintf("/repos/%s/%s", owner, repo)
 	var p ghPull
@@ -412,6 +473,13 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 	d.IsFork = d.HeadRepo != "" && !strings.EqualFold(d.HeadRepo, owner+"/"+repo)
 	for _, u := range p.RequestedReviewers {
 		d.RequestedReviewers = append(d.RequestedReviewers, u.Login)
+	}
+	d.Assignees = []string{}
+	for _, u := range p.Assignees {
+		d.Assignees = append(d.Assignees, u.Login)
+	}
+	if p.Milestone != nil {
+		d.Milestone = &GitHubMilestone{Number: p.Milestone.Number, Title: p.Milestone.Title}
 	}
 
 	// Secondary data is best-effort: a failure there should not hide the PR itself.
@@ -508,11 +576,12 @@ func checkRank(c PullRequestCheck) int {
 
 // GetPullRequestFiles lists the changed files of a PR with their diff hunks.
 func (s *Service) GetPullRequestFiles(repoRoot string, number int) ([]PullRequestFile, error) {
-	owner, repo, err := s.githubRepo(repoRoot)
+	gh, err := s.github(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := apiCtx()
+	owner, repo := gh.owner, gh.repo
+	ctx, cancel := gh.ctx()
 	defer cancel()
 	out := []PullRequestFile{}
 	for page := 1; page <= 10; page++ {
@@ -588,34 +657,14 @@ func (s *Service) CheckoutPullRequest(repoRoot string, number int) (string, erro
 	return branch, nil
 }
 
-// CreatePullRequest opens a PR. The head branch must already be pushed.
-func (s *Service) CreatePullRequest(repoRoot string, opts CreatePullRequestOptions) (*PullRequestSummary, error) {
-	owner, repo, err := s.githubRepo(repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	opts.Title = strings.TrimSpace(opts.Title)
-	if opts.Title == "" || strings.TrimSpace(opts.Head) == "" || strings.TrimSpace(opts.Base) == "" {
-		return nil, errors.New("title, head and base are required")
-	}
-	ctx, cancel := apiCtx()
-	defer cancel()
-	payload := map[string]any{"title": opts.Title, "head": opts.Head, "base": opts.Base, "body": opts.Body, "draft": opts.Draft}
-	var p ghPull
-	if err := githubDo(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/pulls", owner, repo), payload, &p); err != nil {
-		return nil, err
-	}
-	sum := toSummary(p)
-	return &sum, nil
-}
-
 // GetDefaultBranch returns the GitHub default branch (e.g. "main").
 func (s *Service) GetDefaultBranch(repoRoot string) (string, error) {
-	owner, repo, err := s.githubRepo(repoRoot)
+	gh, err := s.github(repoRoot)
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := apiCtx()
+	owner, repo := gh.owner, gh.repo
+	ctx, cancel := gh.ctx()
 	defer cancel()
 	var r struct {
 		DefaultBranch string `json:"default_branch"`
@@ -628,30 +677,32 @@ func (s *Service) GetDefaultBranch(repoRoot string) (string, error) {
 
 // MergePullRequest merges a PR. method: "merge" | "squash" | "rebase".
 func (s *Service) MergePullRequest(repoRoot string, number int, method string) error {
-	owner, repo, err := s.githubRepo(repoRoot)
+	gh, err := s.github(repoRoot)
 	if err != nil {
 		return err
 	}
+	owner, repo := gh.owner, gh.repo
 	switch method {
 	case "merge", "squash", "rebase":
 	default:
 		return fmt.Errorf("unknown merge method %q", method)
 	}
-	ctx, cancel := apiCtx()
+	ctx, cancel := gh.ctx()
 	defer cancel()
 	return githubDo(ctx, http.MethodPut, fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", owner, repo, number), map[string]any{"merge_method": method}, nil)
 }
 
 // CommentOnPullRequest adds a conversation comment.
 func (s *Service) CommentOnPullRequest(repoRoot string, number int, body string) error {
-	owner, repo, err := s.githubRepo(repoRoot)
+	gh, err := s.github(repoRoot)
 	if err != nil {
 		return err
 	}
+	owner, repo := gh.owner, gh.repo
 	if strings.TrimSpace(body) == "" {
 		return errors.New("comment is empty")
 	}
-	ctx, cancel := apiCtx()
+	ctx, cancel := gh.ctx()
 	defer cancel()
 	return githubDo(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", owner, repo, number), map[string]any{"body": body}, nil)
 }

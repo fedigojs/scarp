@@ -158,7 +158,7 @@ func TestPullRequestsAgainstFakeGitHub(t *testing.T) {
 	}
 
 	created, err := s.CreatePullRequest(clone, CreatePullRequestOptions{Base: "main", Head: "feature", Title: "New"})
-	if err != nil || created.Number != 99 || created.HeadRef != "feature" {
+	if err != nil || created.PR.Number != 99 || created.PR.HeadRef != "feature" {
 		t.Fatalf("create = %+v, %v", created, err)
 	}
 

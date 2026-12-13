@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { marked } from "marked";
   import { SvelteSet } from "svelte/reactivity";
   import { ide } from "../state/ide.svelte";
   import * as GitService from "../../../bindings/scarp/internal/git/service";
@@ -7,9 +6,13 @@
     GitHubAuthStatus,
     PullRequestDetail,
     PullRequestFile,
+    PullRequestMeta,
     PullRequestSummary,
   } from "../../../bindings/scarp/internal/git/models";
-  import { isExternalHttpUrl, sanitizeHtml } from "../security/sanitize";
+  import { isExternalHttpUrl } from "../security/sanitize";
+  import { diffSelection, errText, loadPullRequestMeta, prMarkdown } from "../git/pullRequests";
+  import PrPicker from "./PrPicker.svelte";
+  import PullRequestCreate from "./PullRequestCreate.svelte";
 
   type Filter = "open" | "mine" | "review" | "closed";
   type DetailTab = "overview" | "files" | "comments";
@@ -32,15 +35,27 @@
   let mergeMethod = $state<"merge" | "squash" | "rebase">("squash");
   let confirmMerge = $state(false);
 
-  // New PR form
   let creating = $state(false);
-  let newTitle = $state("");
-  let newBody = $state("");
-  let newBase = $state("");
-  let newDraft = $state(false);
+  let meta = $state<PullRequestMeta | null>(null);
+  // Inline edits of the open PR.
+  let editTitle = $state<string | null>(null);
+  let editBody = $state<string | null>(null);
+  let editBodyFrom = ""; // the description the edit started from (lost-update check)
+  let editBodyConflict = $state(false);
+  let editBase = $state<string | null>(null);
 
   const root = $derived(ide.activeProject?.remoteHost ? "" : (ide.activeProject?.info.root ?? ""));
   const currentBranch = $derived(ide.gitStatus?.branch ?? "");
+
+  // The status bar's PR badge asks to show a PR.
+  $effect(() => {
+    const req = ide.pullRequestFocus;
+    if (req && root && auth?.login) {
+      ide.pullRequestFocus = null;
+      if (req.create) startCreate();
+      else if (req.number) void select(req.number);
+    }
+  });
 
   let loadedRoot = "";
   $effect(() => {
@@ -62,11 +77,17 @@
       listError = errText(err);
       return;
     }
-    if (auth.repoSlug) void loadList();
+    if (auth.repoSlug && auth.login) {
+      void loadList();
+      loadPullRequestMeta(root)
+        .then((m) => (meta = m))
+        .catch(() => (meta = null));
+    }
   }
 
-  function errText(err: unknown): string {
-    return String((err as { message?: string })?.message ?? err).replace(/^Error:\s*/, "");
+  async function chooseAccount() {
+    const project = ide.activeProject;
+    if (project && (await ide.ensureGitAccount(project))) await init();
   }
 
   async function loadList() {
@@ -96,7 +117,15 @@
     files = null;
     openFiles.clear();
     confirmMerge = false;
+    cancelEdits();
     await loadDetail();
+  }
+
+  function cancelEdits() {
+    editTitle = null;
+    editBody = null;
+    editBodyConflict = false;
+    editBase = null;
   }
 
   async function loadDetail() {
@@ -191,53 +220,129 @@
     }
   }
 
-  async function startCreate() {
+  function startCreate() {
     creating = true;
     selected = null;
     detail = null;
-    newTitle = currentBranch
-      .replace(/^[\w-]+\//, "")
-      .replace(/[-_]+/g, " ")
-      .trim();
-    newBody = "";
-    newDraft = false;
-    if (!newBase) {
-      try {
-        newBase = await GitService.GetDefaultBranch(root);
-      } catch {
-        newBase = "main";
-      }
-    }
   }
 
-  async function submitCreate() {
-    actionBusy = "create";
+  async function afterCreate(n: number) {
+    creating = false;
+    filter = "open";
+    void ide.refreshBranchPullRequest(true);
+    await loadList();
+    await select(n);
+  }
+
+  async function update(
+    what: string,
+    u: {
+      title?: string;
+      body?: string;
+      base?: string;
+      state?: string;
+      expectBody?: string;
+      milestone?: number;
+    },
+  ): Promise<boolean> {
+    if (!detail) return false;
+    actionBusy = what;
     try {
-      const pr = await GitService.CreatePullRequest(root, {
-        base: newBase.trim(),
-        head: currentBranch,
-        title: newTitle,
-        body: newBody,
-        draft: newDraft,
+      await GitService.UpdatePullRequest(root, detail.number, {
+        title: u.title ?? null,
+        body: u.body ?? null,
+        base: u.base ?? null,
+        state: u.state ?? null,
+        expectBody: u.expectBody ?? null,
+        milestone: u.milestone ?? null,
       });
-      creating = false;
-      if (pr) {
-        ide.notify(`Created PR #${pr.number}`);
-        filter = "open";
-        await loadList();
-        await select(pr.number);
-      }
+      await loadDetail();
+      void loadList();
+      return true;
     } catch (err) {
-      ide.notify(`Could not create PR: ${errText(err)}. Is '${currentBranch}' pushed?`);
+      const msg = errText(err);
+      if (what === "body" && msg.includes("changed on GitHub")) editBodyConflict = true;
+      ide.notify(`Could not update PR #${detail.number}: ${msg}`);
+      return false;
     } finally {
       actionBusy = "";
     }
   }
 
-  function md(src: string): string {
-    if (!src.trim()) return "";
-    return sanitizeHtml(marked.parse(src, { async: false, gfm: true, breaks: true }) as string);
+  async function saveTitle() {
+    if (editTitle === null || !detail) return;
+    if (editTitle.trim() === detail.title || (await update("title", { title: editTitle }))) {
+      editTitle = null;
+    }
   }
+
+  function startEditBody() {
+    if (!detail) return;
+    editBody = detail.body;
+    editBodyFrom = detail.body;
+    editBodyConflict = false;
+  }
+
+  async function saveBody() {
+    if (editBody === null) return;
+    if (await update("body", { body: editBody, expectBody: editBodyFrom })) editBody = null;
+  }
+
+  /** Someone changed the description on GitHub: show theirs, keep ours in the editor. */
+  async function reloadKeepingEdit() {
+    await loadDetail();
+    if (detail) editBodyFrom = detail.body;
+    editBodyConflict = false;
+  }
+
+  async function saveBase() {
+    if (editBase === null || !detail) return;
+    if (editBase === detail.baseRef || (await update("base", { base: editBase }))) editBase = null;
+  }
+
+  async function setState(state: "open" | "closed") {
+    await update(state === "open" ? "reopen" : "close", { state });
+    void ide.refreshBranchPullRequest(true);
+  }
+
+  async function setDraft(draft: boolean) {
+    if (!detail) return;
+    actionBusy = "draft";
+    try {
+      await GitService.SetPullRequestDraft(root, detail.number, draft);
+      await loadDetail();
+      void loadList();
+    } catch (err) {
+      ide.notify(`Could not change PR #${detail.number}: ${errText(err)}`);
+    } finally {
+      actionBusy = "";
+    }
+  }
+
+  async function editPeople(
+    kind: "labels" | "assignees" | "reviewers",
+    before: string[],
+    after: string[],
+  ) {
+    if (!detail) return;
+    const { add, remove } = diffSelection(before, after);
+    if (!add.length && !remove.length) return;
+    actionBusy = kind;
+    try {
+      await GitService.EditPullRequestPeople(root, detail.number, kind, add, remove);
+    } catch (err) {
+      ide.notify(`Could not update ${kind} of PR #${detail.number}: ${errText(err)}`);
+    } finally {
+      actionBusy = "";
+      await loadDetail();
+    }
+  }
+
+  async function setMilestone(v: string[]) {
+    await update("milestone", { milestone: v.length ? Number(v[0]) : 0 });
+  }
+
+  const md = prMarkdown;
 
   function onMdClick(e: MouseEvent) {
     const a = (e.target as HTMLElement)?.closest("a");
@@ -278,6 +383,36 @@
     return "";
   }
 
+  const peopleOptions = $derived(
+    (meta?.assignable ?? []).map((u) => ({ value: u.login, label: u.login })),
+  );
+  const labelOptions = $derived(
+    (meta?.labels ?? []).map((l) => ({
+      value: l.name,
+      label: l.name,
+      hint: l.description,
+      color: l.color,
+    })),
+  );
+  const milestoneOptions = $derived(
+    (meta?.milestones ?? []).map((m) => ({ value: String(m.number), label: m.title })),
+  );
+
+  let baseChoices = $state<string[] | null>(null);
+  async function startEditBase() {
+    if (!detail) return;
+    editBase = detail.baseRef;
+    try {
+      const branches = (await GitService.GetBranches(root)) ?? [];
+      baseChoices = branches
+        .filter((b) => b.isRemote && b.name.startsWith("origin/") && b.name !== "origin/HEAD")
+        .map((b) => b.name.slice("origin/".length))
+        .filter((b) => b !== detail?.headRef);
+    } catch {
+      baseChoices = [];
+    }
+  }
+
   const checksSummary = $derived.by(() => {
     const c = detail?.checks ?? [];
     let ok = 0,
@@ -298,6 +433,35 @@
     <div class="empty">Pull requests are available for local Git projects.</div>
   {:else if auth && !auth.repoSlug}
     <div class="empty">{auth.error || "This project has no GitHub 'origin' remote."}</div>
+  {:else if auth?.needsAccount}
+    <div class="signin">
+      <div class="signin-title">Choose the Git account for this project</div>
+      <p>
+        Pull requests are opened, commented and merged as the project's Git account, the same one
+        that pushes. This project doesn't have one yet.
+      </p>
+      <div class="row">
+        <button type="button" class="btn primary" onclick={() => void chooseAccount()}>
+          Choose account…
+        </button>
+        <button type="button" class="btn" onclick={() => void init()}>Retry</button>
+      </div>
+    </div>
+  {:else if auth?.account && !auth.login}
+    <div class="signin">
+      <div class="signin-title">GitHub access for {auth.repoSlug}</div>
+      <div class="err">{auth.error}</div>
+      <p>
+        This project uses the Git account <b>{auth.account}</b>. Add a GitHub token to that account
+        (with Pull requests and Contents access), or pick another account for the project.
+      </p>
+      <div class="row">
+        <button type="button" class="btn primary" onclick={() => ide.openSettings("git")}>
+          Open Git accounts
+        </button>
+        <button type="button" class="btn" onclick={() => void init()}>Retry</button>
+      </div>
+    </div>
   {:else if auth && (!auth.hasToken || (auth.error && !auth.login))}
     <div class="signin">
       <div class="signin-title">Connect GitHub to see pull requests for {auth.repoSlug}</div>
@@ -391,38 +555,20 @@
         {/if}
       </div>
       {#if auth?.login}
-        <div class="who">Signed in as {auth.login} · {auth.repoSlug}</div>
+        <div class="who">
+          Signed in as {auth.login}{auth.account ? ` (account ${auth.account})` : ""} · {auth.repoSlug}
+        </div>
       {/if}
     </div>
 
     <div class="detail-col">
       {#if creating}
-        <div class="create">
-          <div class="d-title">New pull request</div>
-          <div class="d-sub">
-            <code>{currentBranch || "?"}</code> →
-            <input class="base" bind:value={newBase} spellcheck="false" />
-          </div>
-          <input class="title-in" placeholder="Title" bind:value={newTitle} />
-          <textarea placeholder="Description (Markdown)" rows="8" bind:value={newBody}></textarea>
-          <label class="chk">
-            <input type="checkbox" bind:checked={newDraft} /> Create as draft
-          </label>
-          <div class="row">
-            <button
-              type="button"
-              class="btn primary"
-              disabled={!newTitle.trim() || !currentBranch || actionBusy === "create"}
-              onclick={() => void submitCreate()}
-            >
-              Create pull request
-            </button>
-            <button type="button" class="btn" onclick={() => (creating = false)}>Cancel</button>
-          </div>
-          <div class="hint">
-            Push the branch first; the PR is created on GitHub from the pushed branch.
-          </div>
-        </div>
+        <PullRequestCreate
+          {root}
+          oncreated={(n) => void afterCreate(n)}
+          onopen={(n) => void select(n)}
+          oncancel={() => (creating = false)}
+        />
       {:else if selected === null}
         <div class="empty">Select a pull request.</div>
       {:else if detailError}
@@ -431,9 +577,41 @@
         <div class="empty">{detailBusy ? "Loading…" : ""}</div>
       {:else}
         <div class="d-head">
-          <div class="d-title">
-            {detail.title} <span class="num">#{detail.number}</span>
-          </div>
+          {#if editTitle !== null}
+            <div class="row">
+              <input
+                class="title-edit"
+                bind:value={editTitle}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") void saveTitle();
+                  if (e.key === "Escape") editTitle = null;
+                }}
+              />
+              <button
+                type="button"
+                class="btn primary"
+                disabled={!editTitle.trim() || actionBusy === "title"}
+                onclick={() => void saveTitle()}
+              >
+                Save
+              </button>
+              <button type="button" class="btn" onclick={() => (editTitle = null)}>Cancel</button>
+            </div>
+          {:else}
+            <div class="d-title">
+              {detail.title} <span class="num">#{detail.number}</span>
+              {#if detail.state === "open"}
+                <button
+                  type="button"
+                  class="icon small"
+                  title="Edit title"
+                  onclick={() => (editTitle = detail!.title)}
+                >
+                  ✎
+                </button>
+              {/if}
+            </div>
+          {/if}
           <div class="d-sub">
             <span
               class="badge st-{detail.draft && detail.state === 'open' ? 'draft' : detail.state}"
@@ -442,7 +620,33 @@
             </span>
             <span>{detail.author}</span>
             <code>{detail.isFork ? `${detail.headRepo}:` : ""}{detail.headRef}</code> →
-            <code>{detail.baseRef}</code>
+            {#if editBase !== null}
+              <select bind:value={editBase}>
+                {#each [detail.baseRef, ...(baseChoices ?? []).filter((b) => b !== detail!.baseRef)] as b (b)}
+                  <option value={b}>{b}</option>
+                {/each}
+              </select>
+              <button
+                type="button"
+                class="link"
+                disabled={actionBusy === "base"}
+                onclick={() => void saveBase()}
+              >
+                Save
+              </button>
+              <button type="button" class="link" onclick={() => (editBase = null)}>Cancel</button>
+            {:else if detail.state === "open"}
+              <button
+                type="button"
+                class="base-btn"
+                title="Change the branch to merge into"
+                onclick={() => void startEditBase()}
+              >
+                <code>{detail.baseRef}</code> ▾
+              </button>
+            {:else}
+              <code>{detail.baseRef}</code>
+            {/if}
             <span class="plus">+{detail.additions}</span><span class="minus">
               −{detail.deletions}
             </span>
@@ -460,6 +664,17 @@
             <button type="button" class="btn" onclick={() => void ide.openExternalURL(detail!.url)}>
               Open on GitHub
             </button>
+            {#if detail.state === "open" && detail.draft}
+              <button
+                type="button"
+                class="btn"
+                disabled={!!actionBusy}
+                title="Let reviewers know the pull request is ready"
+                onclick={() => void setDraft(false)}
+              >
+                Ready for review
+              </button>
+            {/if}
             {#if detail.state === "open"}
               {#if confirmMerge}
                 <select bind:value={mergeMethod}>
@@ -492,6 +707,37 @@
                 </button>
               {/if}
             {/if}
+            {#if detail.state === "open"}
+              {#if !detail.draft}
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={!!actionBusy}
+                  title="Mark as work in progress; it can't be merged until it's ready again"
+                  onclick={() => void setDraft(true)}
+                >
+                  Convert to draft
+                </button>
+              {/if}
+              <button
+                type="button"
+                class="btn"
+                disabled={!!actionBusy}
+                title="Close without merging; it can be reopened later"
+                onclick={() => void setState("closed")}
+              >
+                Close
+              </button>
+            {:else if detail.state === "closed"}
+              <button
+                type="button"
+                class="btn"
+                disabled={!!actionBusy}
+                onclick={() => void setState("open")}
+              >
+                Reopen
+              </button>
+            {/if}
             <button type="button" class="icon" title="Refresh" onclick={() => void loadDetail()}>
               ⟳
             </button>
@@ -519,74 +765,160 @@
 
         <div class="d-body">
           {#if tab === "overview"}
-            {#if detail.checks?.length}
-              <div class="sec">
-                <div class="sec-title">
-                  Checks
-                  <span class="muted">
-                    {checksSummary.ok} passed{checksSummary.fail
-                      ? `, ${checksSummary.fail} failed`
-                      : ""}{checksSummary.pending ? `, ${checksSummary.pending} running` : ""}
-                  </span>
-                </div>
-                {#each detail.checks as c, ci (ci)}
-                  {@const k = checkIcon(c.status, c.conclusion)}
-                  <div class="check">
-                    <span class="ck {k.cls}">{k.icon}</span>
-                    <span>{c.name}</span>
-                    <span class="muted">{c.status === "completed" ? c.conclusion : c.status}</span>
-                    {#if c.url}
-                      <button
-                        type="button"
-                        class="link"
-                        onclick={() => void ide.openExternalURL(c.url)}
-                      >
-                        Details
-                      </button>
+            <div class="ov">
+              <div class="ov-main">
+                {#if detail.checks?.length}
+                  <div class="sec">
+                    <div class="sec-title">
+                      Checks
+                      <span class="muted">
+                        {checksSummary.ok} passed{checksSummary.fail
+                          ? `, ${checksSummary.fail} failed`
+                          : ""}{checksSummary.pending ? `, ${checksSummary.pending} running` : ""}
+                      </span>
+                    </div>
+                    {#each detail.checks as c, ci (ci)}
+                      {@const k = checkIcon(c.status, c.conclusion)}
+                      <div class="check">
+                        <span class="ck {k.cls}">{k.icon}</span>
+                        <span>{c.name}</span>
+                        <span class="muted">
+                          {c.status === "completed" ? c.conclusion : c.status}
+                        </span>
+                        {#if c.url}
+                          <button
+                            type="button"
+                            class="link"
+                            onclick={() => void ide.openExternalURL(c.url)}
+                          >
+                            Details
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+                {#if detail.reviews?.length || detail.requestedReviewers?.length}
+                  <div class="sec">
+                    <div class="sec-title">Reviews</div>
+                    {#each (detail.reviews ?? []).filter((r) => r.state !== "COMMENTED") as r, ri (ri)}
+                      <div class="check">
+                        <span
+                          class="ck {r.state === 'APPROVED'
+                            ? 'ok'
+                            : r.state === 'CHANGES_REQUESTED'
+                              ? 'fail'
+                              : 'neutral'}"
+                        >
+                          {r.state === "APPROVED"
+                            ? "✓"
+                            : r.state === "CHANGES_REQUESTED"
+                              ? "✕"
+                              : "–"}
+                        </span>
+                        <span>{r.author}</span>
+                        <span class="muted">
+                          {r.state.toLowerCase().replace("_", " ")} · {ago(r.submittedAt)}
+                        </span>
+                      </div>
+                    {/each}
+                    {#each detail.requestedReviewers ?? [] as rr (rr)}
+                      <div class="check">
+                        <span class="ck pending">●</span><span>{rr}</span><span class="muted">
+                          review requested
+                        </span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+                <div class="sec">
+                  <div class="sec-title">
+                    Description
+                    {#if detail.state === "open" && editBody === null}
+                      <button type="button" class="link" onclick={startEditBody}>Edit</button>
                     {/if}
                   </div>
-                {/each}
-              </div>
-            {/if}
-            {#if detail.reviews?.length || detail.requestedReviewers?.length}
-              <div class="sec">
-                <div class="sec-title">Reviews</div>
-                {#each (detail.reviews ?? []).filter((r) => r.state !== "COMMENTED") as r, ri (ri)}
-                  <div class="check">
-                    <span
-                      class="ck {r.state === 'APPROVED'
-                        ? 'ok'
-                        : r.state === 'CHANGES_REQUESTED'
-                          ? 'fail'
-                          : 'neutral'}"
-                    >
-                      {r.state === "APPROVED" ? "✓" : r.state === "CHANGES_REQUESTED" ? "✕" : "–"}
-                    </span>
-                    <span>{r.author}</span>
-                    <span class="muted">
-                      {r.state.toLowerCase().replace("_", " ")} · {ago(r.submittedAt)}
-                    </span>
-                  </div>
-                {/each}
-                {#each detail.requestedReviewers ?? [] as rr (rr)}
-                  <div class="check">
-                    <span class="ck pending">●</span><span>{rr}</span><span class="muted">
-                      review requested
-                    </span>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-            <div class="sec">
-              <div class="sec-title">Description</div>
-              {#if detail.body.trim()}
-                <div class="md" role="presentation" onclick={onMdClick}>
-                  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized with DOMPurify -->
-                  {@html md(detail.body)}
+                  {#if editBody !== null}
+                    {#if editBodyConflict}
+                      <div class="note warn">
+                        Someone changed the description on GitHub while you were editing. Your text
+                        is still here.
+                        <button type="button" class="link" onclick={() => void reloadKeepingEdit()}>
+                          Load their version
+                        </button>
+                        then save again to replace it with yours.
+                      </div>
+                    {/if}
+                    <textarea rows="12" bind:value={editBody}></textarea>
+                    <div class="row">
+                      <button
+                        type="button"
+                        class="btn primary"
+                        disabled={actionBusy === "body"}
+                        onclick={() => void saveBody()}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        class="btn"
+                        onclick={() => {
+                          editBody = null;
+                          editBodyConflict = false;
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  {:else if detail.body.trim()}
+                    <div class="md" role="presentation" onclick={onMdClick}>
+                      <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized with DOMPurify -->
+                      {@html md(detail.body)}
+                    </div>
+                  {:else}
+                    <div class="muted">No description.</div>
+                  {/if}
                 </div>
-              {:else}
-                <div class="muted">No description.</div>
-              {/if}
+              </div>
+              <div class="ov-side">
+                <PrPicker
+                  title="Reviewers"
+                  options={peopleOptions.filter((p) => p.value !== detail!.author)}
+                  selected={detail.requestedReviewers ?? []}
+                  disabled={!meta || detail.state !== "open" || actionBusy === "reviewers"}
+                  emptyText="No reviewers"
+                  onchange={(v) =>
+                    void editPeople("reviewers", detail!.requestedReviewers ?? [], v)}
+                />
+                <PrPicker
+                  title="Assignees"
+                  options={peopleOptions}
+                  selected={detail.assignees ?? []}
+                  disabled={!meta?.canPush || actionBusy === "assignees"}
+                  emptyText="No one"
+                  quick={meta?.viewer
+                    ? { label: "assign yourself", value: meta.viewer }
+                    : undefined}
+                  onchange={(v) => void editPeople("assignees", detail!.assignees ?? [], v)}
+                />
+                <PrPicker
+                  title="Labels"
+                  options={labelOptions}
+                  selected={detail.labels ?? []}
+                  disabled={!meta?.canPush || actionBusy === "labels"}
+                  emptyText="None yet"
+                  onchange={(v) => void editPeople("labels", detail!.labels ?? [], v)}
+                />
+                <PrPicker
+                  title="Milestone"
+                  single
+                  options={milestoneOptions}
+                  selected={detail.milestone ? [String(detail.milestone.number)] : []}
+                  disabled={!meta?.canPush || actionBusy === "milestone"}
+                  emptyText="No milestone"
+                  onchange={(v) => void setMilestone(v)}
+                />
+              </div>
             </div>
           {:else if tab === "files"}
             {#if !files}
@@ -1023,8 +1355,45 @@
     align-items: center;
     margin-bottom: 4px;
   }
-  .new-comment,
-  .create {
+  .ov {
+    display: flex;
+    gap: 16px;
+  }
+  .ov-main {
+    flex: 1;
+    min-width: 0;
+  }
+  .ov-side {
+    width: 190px;
+    flex: none;
+  }
+  .title-edit {
+    flex: 1;
+    font-size: 13px;
+  }
+  .base-btn {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+  }
+  .base-btn:hover code {
+    text-decoration: underline;
+  }
+  .icon.small {
+    font-size: 11px;
+    padding: 0 4px;
+  }
+  .note {
+    padding: 6px 8px;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    border: 1px solid #b8892f;
+    background: var(--bg-surface);
+  }
+  .new-comment {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1043,15 +1412,6 @@
     padding: 5px 8px;
     resize: vertical;
   }
-  .base {
-    width: 140px;
-    font-family: var(--font-mono);
-  }
-  .chk {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
   .row {
     display: flex;
     gap: 8px;
@@ -1060,10 +1420,6 @@
   .row input {
     flex: 1;
     max-width: 360px;
-  }
-  .hint {
-    color: var(--text-muted);
-    font-size: 11px;
   }
   .signin {
     padding: 16px;

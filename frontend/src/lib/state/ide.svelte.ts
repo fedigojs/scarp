@@ -77,6 +77,7 @@ import type {
   FileChange,
   FileDiff,
   GutterHunk,
+  PullRequestSummary,
   PushPreview,
   RebaseTodoItem,
   ReflogEntry,
@@ -805,6 +806,40 @@ class IDEStore {
     }
   }
 
+  /**
+   * Looks up the pull request of the current branch for the status bar badge. Quiet: no account
+   * prompt and no error notifications (a project without a Git account simply has no badge).
+   * Re-checks at most every 2 minutes for the same branch unless forced.
+   */
+  async refreshBranchPullRequest(force = false) {
+    const project = this.activeProject;
+    const branch = this.gitStatus?.isRepo ? this.gitStatus.branch : "";
+    if (!project || project.remoteHost || !branch || branch === "HEAD") {
+      this.branchPullRequest = null;
+      return;
+    }
+    const root = project.info.root;
+    const cur = this.branchPullRequest;
+    const same = cur?.root === root && cur.branch === branch;
+    if (!force && same && Date.now() - this.branchPrCheckedAt < 2 * 60_000) return;
+    if (!same) this.branchPullRequest = null;
+    this.branchPrCheckedAt = Date.now();
+    try {
+      const pr = await GitService.GetBranchPullRequest(root, branch);
+      if (this.activeProject?.info.root === root && this.gitStatus?.branch === branch) {
+        this.branchPullRequest = { root, branch, pr: pr ?? null };
+      }
+    } catch {
+      // Not on GitHub, no account or offline: no badge.
+    }
+  }
+
+  /** Opens the Pull Requests tab on a PR, or on the "New pull request" form. */
+  showPullRequest(req: { number?: number; create?: boolean }) {
+    this.pullRequestFocus = req;
+    this.showBottomTab("prs");
+  }
+
   /** Shows a bottom panel tab and loads what the tab needs. */
   showBottomTab(tab: BottomTab) {
     switch (tab) {
@@ -888,6 +923,15 @@ class IDEStore {
   gitAccountsVersion = $state(0);
   /** Bumped to open the "Add account" form in Settings. */
   gitAccountAddRequest = $state(0);
+  /** The pull request of the current branch (status bar badge), for `root` + `branch`. */
+  branchPullRequest = $state<{
+    root: string;
+    branch: string;
+    pr: PullRequestSummary | null;
+  } | null>(null);
+  private branchPrCheckedAt = 0;
+  /** Asks the PR panel to show a PR or the "New pull request" form. */
+  pullRequestFocus = $state<{ number?: number; create?: boolean } | null>(null);
   trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(
     null,
   );

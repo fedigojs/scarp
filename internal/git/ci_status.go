@@ -97,7 +97,7 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 	}
 	ciCacheMu.Unlock()
 
-	res, err := fetchGitHubCIStatus("https://api.github.com", owner, repo, resolveGitHubToken())
+	res, err := fetchGitHubCIStatus("https://api.github.com", owner, repo, resolveGitHubToken(repoRoot))
 	if err != nil {
 		// Return stale cached data if available so UI doesn't flicker on transient offline errors.
 		ciCacheMu.Lock()
@@ -333,7 +333,13 @@ func parseGitHubRemote(raw string) (string, string) {
 	return parts[0], parts[1]
 }
 
-func resolveGitHubToken() string {
-	tok, _ := githubToken()
+// resolveGitHubToken is the token for background CI polling: the project's account when it has
+// one; when the account can't be used (not chosen yet) the request goes out anonymously rather
+// than with somebody else's token. Polling never asks the user anything.
+func resolveGitHubToken(root string) string {
+	tok, _, _, err := githubTokenFor(root)
+	if err != nil {
+		return ""
+	}
 	return tok
 }

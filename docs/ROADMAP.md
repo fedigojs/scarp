@@ -23,6 +23,15 @@ Design: [docs/design/remote-helper.md](design/remote-helper.md)
 - [ ] **Stage 3:** language servers on the server (code navigation, ⌘-click, diagnostics on remote projects, monorepos included).
 - [ ] **Later:** FreeBSD servers, remote run configurations and debugging.
 
+## Pull requests
+
+Work with GitHub pull requests without leaving the editor.
+
+- [x] **Stage 1: create and edit.** Templates, reviewers, assignees, labels, milestone, draft, push before create, edit title/description/base, ready for review, close/reopen, current branch badge.
+- [ ] **Stage 2: review and replies.** Comment threads on lines, reply, resolve, comments on the diff, submit a review (approve / request changes), apply suggestions.
+- [ ] **Stage 3: merge.** Why merging is blocked, update the branch (rebase or merge), resolve PR conflicts locally, squash message, delete the branch after merge, auto-merge.
+- [ ] **Stage 4: notifications.** New comments, reviews and failed checks; pull requests waiting for my review.
+
 ## User interface
 
 - [x] **Icon set redesign.** Four built-in icon packs (Line, Tiles, Bubble, Bauhaus); each color theme brings one.

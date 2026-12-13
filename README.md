@@ -60,9 +60,11 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Inline Git Blame, Gutter Hunks & Local History** — Clickable gutter bars to preview/revert individual hunks, clickable blame annotations to jump into Git Log, and independent **Local History** snapshots on save with named labels and diff rollback.
 
 ### GitHub Pull Requests Panel
-- Dedicated **Pull Requests** tool window for GitHub repositories (`origin` remote), supporting `GITHUB_TOKEN`, `GH_TOKEN`, `gh` CLI auth, or a Scarp-stored token (`0600`).
+- Dedicated **Pull Requests** tool window for GitHub repositories (`origin` remote). Uses the project's Git account; projects on the system Git setup can use `GITHUB_TOKEN`, `GH_TOKEN`, `gh` CLI auth, or a Scarp-stored token (`0600`).
 - Filter PRs (**Open**, **Mine**, **Review Requested**, **Closed**), inspect full Markdown descriptions, live CI check runs, reviews, conversation & inline comments, and per-file unified diff patches.
-- **Checkout PR locally** (including fork PRs), post comments, **Create Pull Request** (including Draft PRs) directly from your current branch, and **Merge PR** (`squash`, `merge`, or `rebase`).
+- **Create Pull Request** from the current branch with the repository's PR template, reviewers, assignees, labels, milestone and Draft; unpushed commits are pushed first.
+- **Edit** title, description, base branch, reviewers, assignees, labels and milestone; **Ready for review / Convert to draft**, **Close / Reopen**; `PR #N` badge for the current branch in the status bar.
+- **Checkout PR locally** (including fork PRs), post comments, and **Merge PR** (`squash`, `merge`, or `rebase`).
 
 ### Built-in Database Tool (PostgreSQL, MySQL/MariaDB, SQLite)
 - Connection dialog with **General / SSH / SSL / Advanced** tabs: paste a connection URL to fill every field, **SSH tunnel** (ssh-agent, key file or password, `~/.ssh/config` aliases, known_hosts checking), SSL modes with CA / client certificate / key files, timeouts, default schema, startup SQL and driver options.

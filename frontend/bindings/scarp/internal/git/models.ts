@@ -229,6 +229,22 @@ export interface CreatePullRequestOptions {
     "title": string;
     "body": string;
     "draft": boolean;
+    "reviewers": string[] | null;
+    "assignees": string[] | null;
+    "labels": string[] | null;
+
+    /**
+     * 0 = none
+     */
+    "milestone": number;
+}
+
+/**
+ * CreatePullRequestResult is the new PR plus whatever could not be applied after it was created.
+ */
+export interface CreatePullRequestResult {
+    "pr": PullRequestSummary;
+    "warnings": string[] | null;
 }
 
 /**
@@ -243,6 +259,15 @@ export interface DiffHunk {
     "newCount": number;
     "patch": string;
     "lines": string[] | null;
+}
+
+/**
+ * DraftCommit is a commit that the new PR would contain.
+ */
+export interface DraftCommit {
+    "hash": string;
+    "subject": string;
+    "body": string;
 }
 
 /**
@@ -300,7 +325,7 @@ export interface GitHubAuthStatus {
     "hasToken": boolean;
 
     /**
-     * "env" | "scarp" | "account" | "gh" | ""
+     * "project" | "env" | "scarp" | "account" | "gh" | ""
      */
     "tokenSource": string;
 
@@ -308,7 +333,47 @@ export interface GitHubAuthStatus {
      * authenticated user, when the token works
      */
     "login": string;
+
+    /**
+     * the project's Git account, when it is used
+     */
+    "account": string;
+
+    /**
+     * NeedsAccount: the project has no Git account yet; the UI asks which one to use.
+     */
+    "needsAccount": boolean;
     "error": string;
+}
+
+/**
+ * GitHubLabel is a repository label.
+ */
+export interface GitHubLabel {
+    "name": string;
+
+    /**
+     * hex without '#'
+     */
+    "color": string;
+    "description": string;
+}
+
+/**
+ * GitHubMilestone is an open milestone.
+ */
+export interface GitHubMilestone {
+    "number": number;
+    "title": string;
+    "dueOn": string;
+}
+
+/**
+ * GitHubUser is a user that can be assigned or asked for a review.
+ */
+export interface GitHubUser {
+    "login": string;
+    "avatarUrl": string;
 }
 
 /**
@@ -372,6 +437,75 @@ export interface LastOperation {
      * Reason explains why it can't be undone any more (e.g. new commits since).
      */
     "reason": string;
+}
+
+/**
+ * NewPullRequestInfo is everything the "New pull request" form needs for head -> base.
+ */
+export interface NewPullRequestInfo {
+    "head": string;
+    "base": string;
+    "defaultBase": string;
+
+    /**
+     * remote branches that can be the base
+     */
+    "branches": string[] | null;
+
+    /**
+     * origin/<head> exists
+     */
+    "onRemote": boolean;
+
+    /**
+     * local commits not on origin/<head>
+     */
+    "ahead": number;
+
+    /**
+     * origin/<head> commits not in the local branch
+     */
+    "behind": number;
+
+    /**
+     * push before the PR can show these commits
+     */
+    "needsPush": boolean;
+
+    /**
+     * base..head, newest first
+     */
+    "commits": DraftCommit[] | null;
+
+    /**
+     * base...head
+     */
+    "filesChanged": number;
+
+    /**
+     * from the commits or the branch name
+     */
+    "suggestTitle": string;
+
+    /**
+     * template, or the commit messages
+     */
+    "suggestBody": string;
+
+    /**
+     * all templates found
+     */
+    "templates": PullRequestTemplate[] | null;
+
+    /**
+     * an open PR for this head already
+     */
+    "existingPr": PullRequestSummary | null;
+
+    /**
+     * why the existing-PR lookup failed
+     */
+    "existingError": string;
 }
 
 /**
@@ -442,6 +576,8 @@ export interface PullRequestDetail {
     "changedFiles": number;
     "commits": number;
     "requestedReviewers": string[] | null;
+    "assignees": string[] | null;
+    "milestone": GitHubMilestone | null;
     "checks": PullRequestCheck[] | null;
     "reviews": PullRequestReview[] | null;
     "commentList": PullRequestComment[] | null;
@@ -462,6 +598,26 @@ export interface PullRequestFile {
     "deletions": number;
     "patch": string;
     "patchTruncated": boolean;
+}
+
+/**
+ * PullRequestMeta lists what can be put on a PR in this repository.
+ */
+export interface PullRequestMeta {
+    "viewer": string;
+
+    /**
+     * assignees and reviewers
+     */
+    "assignable": GitHubUser[] | null;
+    "labels": GitHubLabel[] | null;
+    "milestones": GitHubMilestone[] | null;
+
+    /**
+     * CanPush is false when the user can't change labels, assignees or milestones here (GitHub
+     * then silently ignores them on create): the UI hides those fields.
+     */
+    "canPush": boolean;
 }
 
 /**
@@ -497,6 +653,47 @@ export interface PullRequestSummary {
     "url": string;
     "labels": string[] | null;
     "comments": number;
+}
+
+/**
+ * PullRequestTemplate is a PR description template from the repository.
+ */
+export interface PullRequestTemplate {
+    /**
+     * file name, e.g. "pull_request_template.md" or "bugfix.md"
+     */
+    "name": string;
+
+    /**
+     * relative to the repository root
+     */
+    "path": string;
+    "body": string;
+}
+
+/**
+ * PullRequestUpdate changes a PR. Nil fields are left alone.
+ */
+export interface PullRequestUpdate {
+    "title": string | null;
+    "body": string | null;
+    "base": string | null;
+
+    /**
+     * "open" | "closed"
+     */
+    "state": string | null;
+
+    /**
+     * ExpectBody is the description the user started editing from. When it no longer matches
+     * GitHub, someone else changed it meanwhile and the save is refused instead of overwriting.
+     */
+    "expectBody": string | null;
+
+    /**
+     * Milestone: 0 removes it.
+     */
+    "milestone": number | null;
 }
 
 /**

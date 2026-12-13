@@ -489,3 +489,57 @@ func (s *Service) tokenForHost(host string) string {
 	}
 	return ""
 }
+
+// ErrAccountHasNoToken is returned by APIToken when the project's account cannot call the API of
+// the remote's host (no token stored, or the account belongs to another host).
+var ErrAccountHasNoToken = errors.New("the Git account chosen for this project has no token for this host: add one in Settings, Git & Version Control, Accounts")
+
+// APIToken returns the token that API features (pull requests, CI status) must use for the
+// repository at root on host. When the project is bound to an account, that account is the only
+// identity used, so a pull request or comment is never posted as somebody else: use is true and
+// token is the account's token, or err explains why there is none. With the "system" binding, or
+// when accounts are not enforced and the project has none, use is false and the caller may fall
+// back to other tokens (environment, gh CLI). In an enforced, unbound project it returns
+// ErrNoAccount so the UI asks which account to use, as it does before a push.
+func APIToken(root, host string) (token string, account string, use bool, err error) {
+	return Shared().apiToken(root, host)
+}
+
+func (s *Service) apiToken(root, host string) (string, string, bool, error) {
+	if s == nil {
+		return "", "", false, nil
+	}
+	top := cachedTopLevel(root)
+	if top == "" {
+		return "", "", false, nil
+	}
+	id := s.st.binding(top)
+	if id == SystemBinding {
+		return "", "", false, nil
+	}
+	acc, ok := s.st.get(id)
+	if !ok {
+		if enforced.Load() {
+			return "", "", false, ErrNoAccount
+		}
+		return "", "", false, nil
+	}
+	name := firstNonEmptyString(acc.Label, acc.Login, acc.Username)
+	if !strings.EqualFold(acc.Host, host) || !acc.HasToken {
+		return "", name, true, ErrAccountHasNoToken
+	}
+	tok := s.st.token(acc.ID)
+	if tok == "" {
+		return "", name, true, ErrAccountHasNoToken
+	}
+	return tok, name, true, nil
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}

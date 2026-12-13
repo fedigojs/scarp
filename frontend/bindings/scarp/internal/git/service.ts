@@ -202,9 +202,12 @@ export function CreatePatch(repoRoot: string, paths: string[] | null, staged: bo
 }
 
 /**
- * CreatePullRequest opens a PR. The head branch must already be pushed.
+ * CreatePullRequest opens a PR, then sets labels, assignees, milestone and reviewers. The head
+ * branch must already be pushed. Once the PR exists, a failure in the later steps is reported
+ * as a warning instead of an error: the PR is there, and retrying "Create" would only fail with
+ * "already exists".
  */
-export function CreatePullRequest(repoRoot: string, opts: $models.CreatePullRequestOptions): $CancellablePromise<$models.PullRequestSummary | null> {
+export function CreatePullRequest(repoRoot: string, opts: $models.CreatePullRequestOptions): $CancellablePromise<$models.CreatePullRequestResult | null> {
     return $Call.ByID(1005612476, repoRoot, opts);
 }
 
@@ -273,6 +276,15 @@ export function DropCommits(repoRoot: string, hashes: string[] | null): $Cancell
 }
 
 /**
+ * EditPullRequestPeople adds and removes labels, assignees or requested reviewers.
+ * kind: "labels" | "assignees" | "reviewers". Only the given names change, so edits made by
+ * others meanwhile are kept.
+ */
+export function EditPullRequestPeople(repoRoot: string, $number: number, kind: string, add: string[] | null, remove: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3982079599, repoRoot, $number, kind, add, remove);
+}
+
+/**
  * ExecuteInteractiveRebase performs a non-interactive `git rebase -i --autostash` using the caller's exact todo list.
  * Supports pick, reword, squash (single or multi-commit chains), fixup, drop, and commit reordering!
  */
@@ -323,6 +335,14 @@ export function GetBlame(repoRoot: string, relPath: string): $CancellablePromise
  */
 export function GetBranchCompareFileDiff(repoRoot: string, baseRef: string, targetRef: string, relPath: string): $CancellablePromise<$models.FileDiff | null> {
     return $Call.ByID(115309866, repoRoot, baseRef, targetRef, relPath);
+}
+
+/**
+ * GetBranchPullRequest returns the PR of a branch of origin (open first, else the newest one),
+ * or nil. It powers the PR badge of the current branch.
+ */
+export function GetBranchPullRequest(repoRoot: string, branch: string): $CancellablePromise<$models.PullRequestSummary | null> {
+    return $Call.ByID(1224410860, repoRoot, branch);
 }
 
 /**
@@ -441,6 +461,15 @@ export function GetMultiCommitFiles(repoRoot: string, hashes: string[] | null): 
 }
 
 /**
+ * GetNewPullRequestInfo prepares the "New pull request" form for head (default: the current
+ * branch) into base (default: the repository's default branch). It works from the last fetch;
+ * GitHub is asked only for the default branch and for an already open PR.
+ */
+export function GetNewPullRequestInfo(repoRoot: string, head: string, base: string): $CancellablePromise<$models.NewPullRequestInfo | null> {
+    return $Call.ByID(1664553502, repoRoot, head, base);
+}
+
+/**
  * GetPullRequest returns details, checks, reviews and comments of one PR.
  */
 export function GetPullRequest(repoRoot: string, $number: number): $CancellablePromise<$models.PullRequestDetail | null> {
@@ -452,6 +481,20 @@ export function GetPullRequest(repoRoot: string, $number: number): $CancellableP
  */
 export function GetPullRequestFiles(repoRoot: string, $number: number): $CancellablePromise<$models.PullRequestFile[] | null> {
     return $Call.ByID(1057496163, repoRoot, $number);
+}
+
+/**
+ * GetPullRequestMeta lists assignable users, labels and open milestones.
+ */
+export function GetPullRequestMeta(repoRoot: string): $CancellablePromise<$models.PullRequestMeta | null> {
+    return $Call.ByID(2469657873, repoRoot);
+}
+
+/**
+ * GetPullRequestTemplates lists the repository's PR templates.
+ */
+export function GetPullRequestTemplates(repoRoot: string): $CancellablePromise<$models.PullRequestTemplate[] | null> {
+    return $Call.ByID(2598167447, repoRoot);
 }
 
 /**
@@ -714,6 +757,13 @@ export function SetGitHubToken(token: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetPullRequestDraft marks a PR ready for review (draft=false) or converts it back to a draft.
+ */
+export function SetPullRequestDraft(repoRoot: string, $number: number, draft: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3134939163, repoRoot, $number, draft);
+}
+
+/**
  * SetRemoteURL updates the URL of an existing Git remote.
  */
 export function SetRemoteURL(repoRoot: string, name: string, rawURL: string): $CancellablePromise<void> {
@@ -872,4 +922,11 @@ export function UnstageHunk(repoRoot: string, patch: string): $CancellablePromis
  */
 export function UpdateBranch(repoRoot: string, branch: string, strategy: string, autoStash: boolean): $CancellablePromise<string> {
     return $Call.ByID(429606785, repoRoot, branch, strategy, autoStash);
+}
+
+/**
+ * UpdatePullRequest edits title, description, base branch, open/closed state and milestone.
+ */
+export function UpdatePullRequest(repoRoot: string, $number: number, u: $models.PullRequestUpdate): $CancellablePromise<$models.PullRequestSummary | null> {
+    return $Call.ByID(956228455, repoRoot, $number, u);
 }
