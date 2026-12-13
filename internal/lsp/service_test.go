@@ -144,6 +144,7 @@ func TestLSPClientProtocolHandshakeHoverCompletionAndDiagnostics(t *testing.T) {
 	}
 
 	svc := NewService()
+	cl.languages = []string{"go"}
 	svc.clients["/tmp/demo::go"] = cl
 
 	hover, err := svc.Hover("/tmp/demo", "go", "/tmp/demo/main.go", 1, 1)

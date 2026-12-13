@@ -23,6 +23,13 @@ export function ApplyCodeActionEdits(edits: $models.FileTextEdit[] | null): $Can
 }
 
 /**
+ * CheckCommand returns where command resolves for workspaceRoot, or "" when it is not found.
+ */
+export function CheckCommand(workspaceRoot: string, command: string): $CancellablePromise<string> {
+    return $Call.ByID(3428702512, workspaceRoot, command);
+}
+
+/**
  * CloseAll terminates all running LSP servers on shutdown.
  */
 export function CloseAll(): $CancellablePromise<void> {
@@ -37,10 +44,25 @@ export function Complete(workspaceRoot: string, language: string, filePath: stri
 }
 
 /**
+ * CreateProjectConfig creates <root>/.scarp/lsp.json when missing and returns its path.
+ */
+export function CreateProjectConfig(workspaceRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(4149287220, workspaceRoot);
+}
+
+/**
  * Definition queries textDocument/definition at 0-based (line, character) and returns 1-based line/col.
  */
 export function Definition(workspaceRoot: string, language: string, filePath: string, line: number, character: number): $CancellablePromise<$models.DefinitionLocation | null> {
     return $Call.ByID(240607044, workspaceRoot, language, filePath, line, character);
+}
+
+/**
+ * DeleteServer removes a server from the global list. For a built-in server it
+ * drops the override and the built-in definition applies again.
+ */
+export function DeleteServer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2193450449, id);
 }
 
 /**
@@ -80,10 +102,11 @@ export function DropWorkspaceIndex(workspaceRoot: string): $CancellablePromise<v
 }
 
 /**
- * EnsureServer starts (or reuses) the LSP server for (workspaceRoot, language) and returns its status.
+ * EnsureServer starts (or reuses) the LSP server that handles filePath (of language) in
+ * workspaceRoot and returns its status. filePath may be "" (the server for the whole project).
  */
-export function EnsureServer(workspaceRoot: string, language: string): $CancellablePromise<$models.ServerStatus | null> {
-    return $Call.ByID(1881054208, workspaceRoot, language);
+export function EnsureServer(workspaceRoot: string, language: string, filePath: string): $CancellablePromise<$models.ServerStatus | null> {
+    return $Call.ByID(1881054208, workspaceRoot, language, filePath);
 }
 
 /**
@@ -133,6 +156,21 @@ export function IndexWorkspace(workspaceRoot: string): $CancellablePromise<$mode
 }
 
 /**
+ * LanguageForFile returns the language a user-defined server gives path, or ""
+ * (for files the editor itself does not recognize).
+ */
+export function LanguageForFile(path: string): $CancellablePromise<string> {
+    return $Call.ByID(2950441188, path);
+}
+
+/**
+ * ListServers returns every server definition merged for workspaceRoot ("" = global view).
+ */
+export function ListServers(workspaceRoot: string): $CancellablePromise<$models.ServerList | null> {
+    return $Call.ByID(3933227339, workspaceRoot);
+}
+
+/**
  * MoveSymbolToFile moves a top-level class/function/struct starting at 1-based startLine from sourceFile
  * into targetRelPath (creating the file if needed) and inserts an import back into sourceFile.
  */
@@ -156,10 +194,25 @@ export function NavigateSymbol(workspaceRoot: string, language: string, filePath
 }
 
 /**
+ * ReloadProject applies an edited .scarp/lsp.json: the project's servers restart.
+ */
+export function ReloadProject(workspaceRoot: string): $CancellablePromise<void> {
+    return $Call.ByID(356999325, workspaceRoot);
+}
+
+/**
  * RenameSymbol executes `textDocument/rename` on the active LSP server and applies the resulting WorkspaceEdit to disk.
  */
 export function RenameSymbol(workspaceRoot: string, language: string, filePath: string, line0: number, char0: number, newName: string): $CancellablePromise<$models.RenameResult | null> {
     return $Call.ByID(3793952599, workspaceRoot, language, filePath, line0, char0, newName);
+}
+
+/**
+ * RestartServer stops a server in one project and clears its crash history, so
+ * the next file that needs it starts it again. id "" = every server of the project.
+ */
+export function RestartServer(workspaceRoot: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(3585103667, workspaceRoot, id);
 }
 
 /**
@@ -171,11 +224,26 @@ export function RunProjectDiagnostics(workspaceRoot: string, target: string): $C
 }
 
 /**
+ * SaveServer adds (isNew) or updates a server in the global list. For a
+ * built-in id the entry is an override of the built-in definition.
+ */
+export function SaveServer(cfg: $models.ServerConfig, isNew: boolean): $CancellablePromise<void> {
+    return $Call.ByID(102698199, cfg, isNew);
+}
+
+/**
  * SearchWorkspaceSymbols searches the in-memory workspace symbol index for functions, methods, classes, and types.
  * Powers Search Everywhere (Double Shift -> All / Symbols) in < 2ms!
  */
 export function SearchWorkspaceSymbols(workspaceRoot: string, query: string, limit: number): $CancellablePromise<$models.WorkspaceSymbolEntry[] | null> {
     return $Call.ByID(3638179775, workspaceRoot, query, limit);
+}
+
+/**
+ * SetServerEnabled turns a server on or off globally.
+ */
+export function SetServerEnabled(id: string, enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1096152077, id, enabled);
 }
 
 /**

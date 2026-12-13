@@ -57,6 +57,8 @@ func init() {
 	application.RegisterEvent[terminal.ExitEvent](terminal.EventExit)
 	application.RegisterEvent[lsp.DiagnosticsEvent](lsp.EventDiagnostics)
 	application.RegisterEvent[lsp.IndexProgressEvent](lsp.EventIndexProgress)
+	application.RegisterEvent[lsp.ServerStatusEvent](lsp.EventServerStatus)
+	application.RegisterEvent[lsp.ConfigChangedEvent](lsp.EventConfigChanged)
 	application.RegisterEvent[remote.DockerLogEvent](remote.EventDockerLog)
 	application.RegisterEvent[tools.ToolProgressEvent](tools.EventProgress)
 	application.RegisterEvent[updater.UpdateProgressEvent](updater.EventProgress)
@@ -89,6 +91,7 @@ func main() {
 		return cfg.TerminalShell
 	})
 	lspService := lsp.NewService()
+	workspace.SetLanguageResolver(lsp.NewLanguageResolver(lspService))
 	toolsService := tools.NewService(func(_ string, languages []string, _ bool) {
 		lspService.StopLanguageServers(languages)
 	})

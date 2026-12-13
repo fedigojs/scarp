@@ -82,7 +82,7 @@ func (s *Service) NavigateSymbol(workspaceRoot string, language string, filePath
 
 	// 1. Try running LSP server first (if not standing on own declaration).
 	if !onOwnDecl {
-		if cl := s.getClient(workspaceRoot, language); cl != nil {
+		if cl := s.getClient(workspaceRoot, language, filePath); cl != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 			raw, err := cl.call(ctx, "textDocument/definition", map[string]any{
 				"textDocument": map[string]any{"uri": pathToURI(filePath)},

@@ -266,6 +266,17 @@ Open **`Settings → Languages & Tools`** (or click `LSP: ...` in the StatusBar)
 
 Scarp never mutates your global system binaries and automatically falls back to workspace symbol + current-file completion when no LSP is installed.
 
+### Language Servers
+
+**`Settings → Language Servers`** lists every language server Scarp can start, built-in and your own, with its live state for the open project (running, where its binary was found, not found with the install command, or the last lines it printed before it crashed).
+
+- **Add any LSP server** that speaks stdio: name, language ids, file extensions, command (with a file picker), arguments, environment (`NAME=value`, `$VAR` expands), `initializationOptions` and `settings` (JSON, answered to `workspace/configuration`), and an optional highlighting mode for languages Scarp does not know (C, C++, C#, Java, Kotlin, Lua, Ruby, Swift, Haskell, OCaml and more). Extensions only apply to files Scarp would otherwise open as Plain Text.
+- **Change or turn off built-in servers:** edits apply on top of the built-in definition; **Reset** brings the defaults back. Delete and Reset always ask first.
+- **Per-project servers:** `.scarp/lsp.json` (`{"servers": [...]}`, same fields) adds servers or overrides single fields by `id`, e.g. `{"id": "python", "settings": {...}}`. It is used only in trusted projects, because it names commands Scarp runs. Saving the file restarts the project's servers.
+- **Monorepos:** a server with root markers runs once per sub-project, in the nearest folder holding a marker (`pyproject.toml`/`.venv` for Python, `go.mod`, `package.json`/`tsconfig.json`, `Cargo.toml`). Python servers get the sub-project's virtualenv (`VIRTUAL_ENV`, venv `bin` first on `PATH`, `python.pythonPath`), so Go to Definition opens library code from that venv. Custom servers take a **Sub-project markers** list.
+- **Errors you can act on:** a missing server shows one notification with its install command; a crash shows the server's stderr. After 3 crashes in a minute Scarp stops restarting it until you press **Restart**.
+- **Restart & reindex:** click `LSP: ...` in the StatusBar (or use Find Action) for **Restart Language Servers** and **Reindex Project** (restarts servers and rebuilds the symbol index).
+
 ---
 
 ## 11. Workspace Trust & Security Hardening

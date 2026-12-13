@@ -4,12 +4,22 @@
   import { getLanguageMeta } from "../editor/languages";
   import type { CursorInfo } from "../editor/CodeEditor.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
   interface Props {
     cursor: CursorInfo;
   }
 
   let { cursor }: Props = $props();
+
+  let lspMenu = $state<{ x: number; y: number } | null>(null);
+  const lspMenuItems: ContextMenuItem[] = [
+    { label: "Restart Language Servers", action: () => void ide.restartLanguageServers() },
+    { label: "Reindex Project", action: () => void ide.reindexProject() },
+    { divider: true },
+    { label: "Language Servers…", action: () => ide.openSettings("languageServers") },
+    { label: "Install Tools…", action: () => ide.openSettings("tools") },
+  ];
 
   let langMeta = $derived(ide.activeTab ? getLanguageMeta(ide.activeTab.language) : null);
   let changesCount = $derived(ide.gitStatus?.changes?.length ?? 0);
@@ -68,6 +78,10 @@
     return () => clearInterval(timer);
   });
 </script>
+
+{#if lspMenu}
+  <ContextMenu x={lspMenu.x} y={lspMenu.y} items={lspMenuItems} onClose={() => (lspMenu = null)} />
+{/if}
 
 <footer class="statusbar">
   <div class="left">
@@ -229,14 +243,22 @@
           class="status-item git-chip mono"
           class:lsp-on={ide.activeTabLSPStatus.running}
           class:muted={!ide.activeTabLSPStatus.running}
+          class:lsp-err={!ide.activeTabLSPStatus.running && !!ide.activeTabLSPStatus.error}
           title={ide.activeTabLSPStatus.running
-            ? `LSP active: ${ide.activeTabLSPStatus.serverName} — click to manage Languages & Tools`
-            : `${ide.activeTabLSPStatus.serverName} not installed — click to install in Languages & Tools`}
-          onclick={() => ide.openSettings("tools")}
+            ? `LSP active: ${ide.activeTabLSPStatus.serverName} — click for actions`
+            : ide.activeTabLSPStatus.error
+              ? `${ide.activeTabLSPStatus.serverName}: ${ide.activeTabLSPStatus.error}`
+              : `${ide.activeTabLSPStatus.serverName} not installed — click for actions`}
+          onclick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            lspMenu = { x: r.left, y: r.top - 4 - 5 * 26 };
+          }}
         >
           LSP: {ide.activeTabLSPStatus.running
             ? ide.activeTabLSPStatus.serverName
-            : `${ide.activeTabLSPStatus.serverName} (off)`}
+            : ide.activeTabLSPStatus.crashed
+              ? `${ide.activeTabLSPStatus.serverName} (crashed)`
+              : `${ide.activeTabLSPStatus.serverName} (off)`}
         </button>
         <span class="sep"></span>
       {/if}

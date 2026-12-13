@@ -9,6 +9,7 @@ export {
 export type {
     CodeActionItem,
     CompletionItem,
+    ConfigChangedEvent,
     DefinitionLocation,
     Diagnostic,
     DiagnosticsEvent,
@@ -24,6 +25,11 @@ export type {
     ReferenceLocation,
     RenameResult,
     RunningServerProc,
+    ServerConfig,
+    ServerInfo,
+    ServerList,
+    ServerRuntime,
     ServerStatus,
+    ServerStatusEvent,
     WorkspaceSymbolEntry
 } from "./models.js";

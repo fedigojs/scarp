@@ -104,6 +104,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 ### Remote SSH, Docker Services & Isolated Tools Manager
 - **Multi-Project Tabs & Remote SSH** — Manage `~/.ssh/config`, connect via detached OpenSSH `ControlMaster` multiplexing (zero remote agent installed), and open remote folders as full project tabs (remote file tree, remembered folder picker, Quick Open, global search, remote Git, and remote SSH terminal).
 - **2-Column Docker Services Panel** — Synced automatically to local Docker or the active Remote SSH server: Compose-grouped container tree (start/restart/stop stack or container), live streaming logs, Properties & Ports, Mounts, searchable Env inspector, `>_ Exec` terminal, and Images/Volumes tables.
+- **Language Servers (`Settings → Language Servers`)** — Add any stdio LSP server (command, args, env, initializationOptions, settings, file extensions, highlighting), override or turn off the built-in ones, share per-project servers in `.scarp/lsp.json` (trusted projects only), and work in monorepos: each sub-project gets its own server and Python virtualenv. Clear not-found / crash status, Restart Language Servers and Reindex Project from the StatusBar.
 - **Built-in Languages & Tools Manager** — Install and manage LSP servers (`pyright`, `gopls`, `typescript-language-server`, `svelteserver`, `rust-analyzer`), formatters (`ruff`, `prettier`, `goimports`), and debuggers (`dlv`, `debugpy`) inside Scarp's isolated tools directory without touching global system binaries.
 
 ### Themes, Flexible Layout, Security & Diagnostics
@@ -352,6 +353,8 @@ Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts.
 | Project Run Configurations | `<project>/.scarp/run.json` |
 | Local History snapshots | `<ConfigDir>/scarp/local-history/` |
 | Managed LSP servers, formatters & debuggers | `<ConfigDir>/scarp/tools/` |
+| Your language servers (Settings → Language Servers) | `<ConfigDir>/scarp/language-servers.json` |
+| Project language servers (trusted projects only) | `<project>/.scarp/lsp.json` |
 | SSH ControlMaster sockets (temporary) | `$TMPDIR/scarp-ssh-ctl/` |
 
 Every cache can be inspected and cleared directly inside **`Settings → Memory & Storage`**.

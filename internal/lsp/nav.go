@@ -39,7 +39,7 @@ type RenameResult struct {
 // FindReferences queries `textDocument/references` on the running LSP server for the symbol at (line0, char0),
 // falling back to fast workspace-wide word search when LSP is unavailable or returns nothing.
 func (s *Service) FindReferences(workspaceRoot string, language string, filePath string, line0 int, char0 int) ([]ReferenceLocation, error) {
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		raw, err := cl.call(ctx, "textDocument/references", map[string]any{
@@ -108,7 +108,7 @@ func (s *Service) RenameSymbol(workspaceRoot string, language string, filePath s
 	if clean == "" {
 		return nil, errors.New("new symbol name cannot be empty")
 	}
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl == nil {
 		return nil, errors.New("no LSP server running for " + language)
 	}
@@ -214,7 +214,7 @@ func (s *Service) RenameSymbol(workspaceRoot string, language string, filePath s
 // DocumentSymbols returns the symbol outline of filePath for Cmd+F12 File Structure.
 // Uses LSP `textDocument/documentSymbol` when available, with a fast built-in parser fallback.
 func (s *Service) DocumentSymbols(workspaceRoot string, language string, filePath string) ([]DocumentSymbolEntry, error) {
-	if cl := s.getClient(workspaceRoot, language); cl != nil {
+	if cl := s.getClient(workspaceRoot, language, filePath); cl != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 		raw, err := cl.call(ctx, "textDocument/documentSymbol", map[string]any{
 			"textDocument": map[string]any{"uri": pathToURI(filePath)},

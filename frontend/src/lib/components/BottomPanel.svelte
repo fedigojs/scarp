@@ -320,13 +320,19 @@
                 class:on={st.running}
                 title={st.running
                   ? `${st.serverName} running`
-                  : `${st.serverName} not installed: ${st.installHint}`}
+                  : st.error
+                    ? `${st.serverName}: ${st.error}`
+                    : `${st.serverName} not installed: ${st.installHint}`}
               >
                 <span class="lsp-dot"></span>
                 {st.serverName}
               </span>
             {/each}
-            <button type="button" class="lbl-btn" onclick={() => ide.openSettings()}>
+            <button
+              type="button"
+              class="lbl-btn"
+              onclick={() => ide.openSettings("languageServers")}
+            >
               LSP Settings
             </button>
           </div>

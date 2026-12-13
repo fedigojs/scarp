@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,11 +29,16 @@ const EventDiagnostics = "lsp:diagnostics"
 // ServerStatus describes an LSP server's availability and running state for a language.
 type ServerStatus struct {
 	Language    string `json:"language"`
-	ServerName  string `json:"serverName"`
+	ServerID    string `json:"serverId"`   // "" when no server handles the language
+	ServerRoot  string `json:"serverRoot"` // folder the server runs in (a sub-project or the project)
+	ServerName  string `json:"serverName"` // binary name of the running (or wanted) server
+	Command     string `json:"command"`    // resolved binary path; "" when not found
+	Source      string `json:"source"`     // built-in, global or project
 	Running     bool   `json:"running"`
 	Installed   bool   `json:"installed"`
 	InstallHint string `json:"installHint"`
 	Error       string `json:"error"`
+	Crashed     bool   `json:"crashed"` // stopped on its own; no automatic restart until Restart
 }
 
 // Diagnostic represents one compiler/linter error or warning from an LSP server.
@@ -73,57 +79,6 @@ type DefinitionLocation struct {
 	Col      int    `json:"col"`
 }
 
-type serverSpec struct {
-	group       string
-	binary      string
-	fallbacks   []string
-	args        []string
-	installHint string
-}
-
-func specForLanguage(lang string) (serverSpec, bool) {
-	switch lang {
-	case "go":
-		return serverSpec{
-			group:       "go",
-			binary:      "gopls",
-			args:        []string{},
-			installHint: "go install golang.org/x/tools/gopls@latest",
-		}, true
-	case "typescript", "tsx", "javascript", "jsx":
-		return serverSpec{
-			group:       "ts",
-			binary:      "typescript-language-server",
-			args:        []string{"--stdio"},
-			installHint: "npm i -g typescript-language-server typescript",
-		}, true
-	case "svelte":
-		return serverSpec{
-			group:       "svelte",
-			binary:      "svelteserver",
-			args:        []string{"--stdio"},
-			installHint: "npm i -g svelte-language-server",
-		}, true
-	case "python":
-		return serverSpec{
-			group:       "python",
-			binary:      "pyright-langserver",
-			fallbacks:   []string{"pylsp"},
-			args:        []string{"--stdio"},
-			installHint: "npm i -g pyright",
-		}, true
-	case "rust":
-		return serverSpec{
-			group:       "rust",
-			binary:      "rust-analyzer",
-			args:        []string{},
-			installHint: "rustup component add rust-analyzer",
-		}, true
-	default:
-		return serverSpec{}, false
-	}
-}
-
 func lspLanguageID(lang string) string {
 	switch lang {
 	case "tsx":
@@ -158,7 +113,14 @@ type rpcError struct {
 
 type client struct {
 	workspaceRoot string
+	serverRoot    string // folder the server was started for; inside workspaceRoot
+	serverID      string
 	serverName    string
+	languages     []string
+	initOptions   any
+	settings      any
+	stderr        *tailBuffer
+	closed        atomic.Bool // set by close(); an exit without it is a crash
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
 	writeMu       sync.Mutex
@@ -173,6 +135,7 @@ type client struct {
 func newClient(workspaceRoot string, serverName string, r io.Reader, w io.WriteCloser, cmd *exec.Cmd, onDiag func(DiagnosticsEvent)) *client {
 	c := &client{
 		workspaceRoot: workspaceRoot,
+		serverRoot:    workspaceRoot,
 		serverName:    serverName,
 		cmd:           cmd,
 		stdin:         w,
@@ -308,10 +271,14 @@ func (c *client) readLoop(br *bufio.Reader) {
 		if len(env.ID) > 0 && env.Method != "" {
 			var rawID any
 			_ = json.Unmarshal(env.ID, &rawID)
+			var result any
+			if env.Method == "workspace/configuration" {
+				result = configurationResult(c.settings, env.Params)
+			}
 			_ = c.sendRaw(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      rawID,
-				"result":  nil,
+				"result":  result,
 			})
 			continue
 		}
@@ -328,8 +295,8 @@ func (c *client) readLoop(br *bufio.Reader) {
 func (c *client) initialize(ctx context.Context) error {
 	params := map[string]any{
 		"processId": os.Getpid(),
-		"rootUri":   pathToURI(c.workspaceRoot),
-		"rootPath":  c.workspaceRoot,
+		"rootUri":   pathToURI(c.serverRoot),
+		"rootPath":  c.serverRoot,
 		"capabilities": map[string]any{
 			"textDocument": map[string]any{
 				"synchronization": map[string]any{
@@ -348,16 +315,29 @@ func (c *client) initialize(ctx context.Context) error {
 				},
 				"publishDiagnostics": map[string]any{},
 			},
+			"workspace": map[string]any{
+				"configuration": c.settings != nil,
+			},
 		},
+	}
+	if c.initOptions != nil {
+		params["initializationOptions"] = c.initOptions
 	}
 
 	if _, err := c.call(ctx, "initialize", params); err != nil {
 		return err
 	}
-	return c.notify("initialized", map[string]any{})
+	if err := c.notify("initialized", map[string]any{}); err != nil {
+		return err
+	}
+	if c.settings != nil {
+		return c.notify("workspace/didChangeConfiguration", map[string]any{"settings": c.settings})
+	}
+	return nil
 }
 
 func (c *client) close() {
+	c.closed.Store(true)
 	_ = c.notify("exit", nil)
 	_ = c.stdin.Close()
 	if c.cmd != nil && c.cmd.Process != nil {
@@ -368,9 +348,14 @@ func (c *client) close() {
 // Service manages per-workspace Language Server Protocol clients and in-memory symbol indexes.
 type Service struct {
 	mu       sync.Mutex
-	clients  map[string]*client         // key: workspaceRoot + "::" + group
+	clients  map[string]*client         // key: workspaceRoot + "::" + server id
 	indexes  map[string]*workspaceIndex // key: cleaned workspaceRoot
 	emitDiag func(DiagnosticsEvent)
+
+	config   *configStore
+	crashes  map[string][]time.Time // client key -> recent unexpected exits
+	lastErr  map[string]string      // client key -> why it last stopped
+	emitStat func(ServerStatusEvent)
 
 	janitorOnce sync.Once
 }
@@ -380,6 +365,9 @@ func NewService() *Service {
 	return &Service{
 		clients: make(map[string]*client),
 		indexes: make(map[string]*workspaceIndex),
+		config:  newConfigStore(defaultGlobalConfigPath()),
+		crashes: make(map[string][]time.Time),
+		lastErr: make(map[string]string),
 	}
 }
 
@@ -389,86 +377,115 @@ func (s *Service) setDiagEmitter(fn func(DiagnosticsEvent)) {
 	s.emitDiag = fn
 }
 
-// EnsureServer starts (or reuses) the LSP server for (workspaceRoot, language) and returns its status.
-func (s *Service) EnsureServer(workspaceRoot string, language string) *ServerStatus {
-	spec, ok := specForLanguage(language)
+// EnsureServer starts (or reuses) the LSP server that handles filePath (of language) in
+// workspaceRoot and returns its status. filePath may be "" (the server for the whole project).
+func (s *Service) EnsureServer(workspaceRoot string, language string, filePath string) *ServerStatus {
+	srv, ok := s.config.serverForLanguage(workspaceRoot, language)
 	if !ok {
 		return &ServerStatus{Language: language, Installed: false}
 	}
+	serverRoot := serverRootFor(workspaceRoot, filePath, srv.RootMarkers)
+	trusted := workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") && trust.Shared().IsTrusted(workspaceRoot)
+	if trusted && handlesPython(srv) {
+		// Running the venv's python (pyright does, to find packages) is running project code.
+		if venv := findVenv(serverRoot, workspaceRoot); venv != "" {
+			srv.Env, srv.Settings = withPythonEnv(srv.Env, srv.Settings, venv)
+		}
+	}
+	st := &ServerStatus{
+		Language:    language,
+		ServerID:    srv.ID,
+		ServerName:  filepath.Base(srv.Command),
+		Source:      srv.source,
+		InstallHint: srv.InstallHint,
+		ServerRoot:  serverRoot,
+	}
 
-	key := workspaceRoot + "::" + spec.group
+	key := clientKey(serverRoot, srv.ID)
 	s.mu.Lock()
 	existing := s.clients[key]
+	crashLoop := s.crashLoopLocked(key)
+	lastErr := s.lastErr[key]
 	s.mu.Unlock()
 	if existing != nil {
-		return &ServerStatus{
-			Language:    language,
-			ServerName:  existing.serverName,
-			Running:     true,
-			Installed:   true,
-			InstallHint: spec.installHint,
-		}
+		st.ServerName = existing.serverName
+		st.Command = existing.cmd.Path
+		st.Running, st.Installed = true, true
+		return st
+	}
+	if crashLoop {
+		st.Installed, st.Crashed = true, true
+		st.Error = fmt.Sprintf("Stopped after %d crashes in a minute. Press Restart in Settings → Language Servers.\n%s", crashLimit, lastErr)
+		return st
 	}
 
-	binPath, binName := findServerBinary(workspaceRoot, spec)
+	binPath, args := resolveCommandIn(workspaceRoot, serverRoot, srv)
 	if binPath == "" {
-		return &ServerStatus{
-			Language:    language,
-			ServerName:  spec.binary,
-			Running:     false,
-			Installed:   false,
-			InstallHint: spec.installHint,
-		}
+		st.Error = commandNotFound(srv.Command)
+		return st
 	}
-
-	args := spec.args
-	if binName == "pylsp" {
-		args = []string{}
-	}
+	st.Installed = true
+	st.Command = binPath
+	st.ServerName = filepath.Base(binPath)
 
 	cmd := exec.Command(binPath, args...)
-	cmd.Dir = workspaceRoot
-	cmd.Env = augmentedEnv()
+	if !strings.HasPrefix(serverRoot, "ssh://") {
+		cmd.Dir = serverRoot
+	}
+	cmd.Env = serverEnv(srv.Env)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return &ServerStatus{Language: language, ServerName: binName, Installed: true, Error: err.Error()}
+		st.Error = err.Error()
+		return st
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return &ServerStatus{Language: language, ServerName: binName, Installed: true, Error: err.Error()}
+		st.Error = err.Error()
+		return st
 	}
-	cmd.Stderr = io.Discard
+	tail := newTailBuffer(4096)
+	cmd.Stderr = tail
 
 	if err := cmd.Start(); err != nil {
-		return &ServerStatus{Language: language, ServerName: binName, Installed: true, Error: err.Error()}
+		st.Error = "Failed to start: " + err.Error()
+		return st
 	}
 
-	cl := newClient(workspaceRoot, binName, stdout, stdin, cmd, s.dispatchDiagnostics)
+	cl := newClient(workspaceRoot, st.ServerName, stdout, stdin, cmd, s.dispatchDiagnostics)
+	cl.serverID = srv.ID
+	cl.serverRoot = serverRoot
+	cl.languages = srv.Languages
+	cl.initOptions = srv.InitializationOptions
+	cl.settings = srv.Settings
+	cl.stderr = tail
+	exited := make(chan struct{})
+	go s.watchExit(key, cl, exited)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	if err := cl.initialize(ctx); err != nil {
 		cl.close()
-		return &ServerStatus{Language: language, ServerName: binName, Installed: true, Error: err.Error()}
+		<-exited
+		st.Error = withStderr("Initialization failed: "+err.Error(), tail)
+		s.mu.Lock()
+		st.Crashed = s.recordFailureLocked(key, st.Error)
+		s.mu.Unlock()
+		return st
 	}
 
 	s.mu.Lock()
 	s.clients[key] = cl
+	delete(s.lastErr, key)
 	s.mu.Unlock()
 
-	return &ServerStatus{
-		Language:    language,
-		ServerName:  binName,
-		Running:     true,
-		Installed:   true,
-		InstallHint: spec.installHint,
-	}
+	st.Running = true
+	return st
 }
 
 // DidOpen notifies the LSP server that a document was opened.
 func (s *Service) DidOpen(workspaceRoot string, language string, filePath string, text string) error {
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl == nil {
 		return nil
 	}
@@ -492,7 +509,7 @@ func (s *Service) DidOpen(workspaceRoot string, language string, filePath string
 
 // DidChange sends full updated text to the LSP server.
 func (s *Service) DidChange(workspaceRoot string, language string, filePath string, version int, text string) error {
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl == nil {
 		return nil
 	}
@@ -516,7 +533,7 @@ func (s *Service) DidChange(workspaceRoot string, language string, filePath stri
 
 // DidSave notifies the LSP server that a document was saved.
 func (s *Service) DidSave(workspaceRoot string, language string, filePath string) error {
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl == nil {
 		return nil
 	}
@@ -529,7 +546,7 @@ func (s *Service) DidSave(workspaceRoot string, language string, filePath string
 
 // Complete queries textDocument/completion at 0-based (line, character).
 func (s *Service) Complete(workspaceRoot string, language string, filePath string, line int, character int) ([]CompletionItem, error) {
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl == nil {
 		return []CompletionItem{}, nil
 	}
@@ -549,7 +566,7 @@ func (s *Service) Complete(workspaceRoot string, language string, filePath strin
 
 // Hover queries textDocument/hover at 0-based (line, character).
 func (s *Service) Hover(workspaceRoot string, language string, filePath string, line int, character int) (*HoverResult, error) {
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl == nil {
 		return &HoverResult{}, nil
 	}
@@ -568,7 +585,7 @@ func (s *Service) Hover(workspaceRoot string, language string, filePath string, 
 
 // Definition queries textDocument/definition at 0-based (line, character) and returns 1-based line/col.
 func (s *Service) Definition(workspaceRoot string, language string, filePath string, line int, character int) (*DefinitionLocation, error) {
-	cl := s.getClient(workspaceRoot, language)
+	cl := s.getClient(workspaceRoot, language, filePath)
 	if cl == nil {
 		return nil, nil
 	}
@@ -588,23 +605,24 @@ func (s *Service) Definition(workspaceRoot string, language string, filePath str
 // StopLanguageServers shuts down any running LSP clients matching any of the given language IDs
 // so newly installed/uninstalled language packs take effect immediately.
 func (s *Service) StopLanguageServers(languages []string) {
-	groups := make(map[string]bool)
-	for _, lang := range languages {
-		if spec, ok := specForLanguage(lang); ok {
-			groups[spec.group] = true
+	s.stopWhere(func(_ string, cl *client) bool {
+		for _, l := range languages {
+			if slices.Contains(cl.languages, strings.ToLower(l)) {
+				return true
+			}
 		}
-	}
-	if len(groups) == 0 {
-		return
-	}
+		return false
+	})
+}
+
+// stopWhere closes and forgets every client match accepts.
+func (s *Service) stopWhere(match func(key string, cl *client) bool) {
 	s.mu.Lock()
 	var toClose []*client
 	for k, cl := range s.clients {
-		if idx := strings.LastIndex(k, "::"); idx >= 0 {
-			if groups[k[idx+2:]] {
-				toClose = append(toClose, cl)
-				delete(s.clients, k)
-			}
+		if match(k, cl) {
+			toClose = append(toClose, cl)
+			delete(s.clients, k)
 		}
 	}
 	s.mu.Unlock()
@@ -627,15 +645,28 @@ func (s *Service) CloseAll() {
 	}
 }
 
-func (s *Service) getClient(workspaceRoot string, language string) *client {
-	spec, ok := specForLanguage(language)
-	if !ok {
-		return nil
-	}
+// getClient returns the running server for language that covers filePath: the
+// one with the deepest server root containing the file ("" = any in the project).
+func (s *Service) getClient(workspaceRoot string, language string, filePath string) *client {
+	lang := strings.ToLower(language)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.clients[workspaceRoot+"::"+spec.group]
+	var best *client
+	for _, cl := range s.clients {
+		if cl.workspaceRoot != workspaceRoot || !slices.Contains(cl.languages, lang) {
+			continue
+		}
+		if filePath != "" && cl.serverRoot != workspaceRoot && !isWithin(filepath.Clean(filePath), filepath.Clean(cl.serverRoot)) {
+			continue
+		}
+		if best == nil || len(cl.serverRoot) > len(best.serverRoot) {
+			best = cl
+		}
+	}
+	return best
 }
+
+func clientKey(workspaceRoot, serverID string) string { return workspaceRoot + "::" + serverID }
 
 func (s *Service) dispatchDiagnostics(ev DiagnosticsEvent) {
 	s.mu.Lock()
@@ -656,19 +687,25 @@ func (s *Service) dispatchIndexProgress(ev IndexProgressEvent) {
 	}
 }
 
-func findServerBinary(workspaceRoot string, spec serverSpec) (string, string) {
-	candidates := append([]string{spec.binary}, spec.fallbacks...)
-
+func findServerBinaryIn(workspaceRoot, serverRoot string, candidates []string) (string, string) {
 	// 1. Check project-local virtualenvs / node_modules first when opening a local workspace.
 	//    Only for trusted projects: language servers start automatically when a file is opened,
 	//    so an untrusted repo must never get its own binaries executed (Workspace Trust).
 	if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") && trust.Shared().IsTrusted(workspaceRoot) {
-		localDirs := []string{
+		var localDirs []string
+		if serverRoot != workspaceRoot && serverRoot != "" {
+			localDirs = append(localDirs,
+				filepath.Join(serverRoot, ".venv", "bin"),
+				filepath.Join(serverRoot, "venv", "bin"),
+				filepath.Join(serverRoot, "node_modules", ".bin"),
+			)
+		}
+		localDirs = append(localDirs,
 			filepath.Join(workspaceRoot, ".venv", "bin"),
 			filepath.Join(workspaceRoot, "venv", "bin"),
 			filepath.Join(workspaceRoot, "node_modules", ".bin"),
 			filepath.Join(workspaceRoot, "frontend", "node_modules", ".bin"),
-		}
+		)
 		for _, name := range candidates {
 			for _, dir := range localDirs {
 				full := filepath.Join(dir, name)

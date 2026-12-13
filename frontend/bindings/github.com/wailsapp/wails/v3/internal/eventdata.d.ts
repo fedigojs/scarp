@@ -35,8 +35,10 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "app:focus-lost": string;
             "debug:event": debug$0.DebugEvent;
+            "lsp:configChanged": lsp$0.ConfigChangedEvent;
             "lsp:diagnostics": lsp$0.DiagnosticsEvent;
             "lsp:index-progress": lsp$0.IndexProgressEvent;
+            "lsp:status": lsp$0.ServerStatusEvent;
             "menu:command": string;
             "remote:docker-log": remote$0.DockerLogEvent;
             "terminal:data": terminal$0.DataEvent;

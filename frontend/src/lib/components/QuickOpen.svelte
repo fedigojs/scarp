@@ -145,6 +145,27 @@
         run: () => void ide.indexProjectSymbols(),
       },
       {
+        id: "act:restart-lsp",
+        kind: "action",
+        title: "Restart Language Servers",
+        subtitle: "Stop the project's language servers; open files start them again",
+        run: () => void ide.restartLanguageServers(),
+      },
+      {
+        id: "act:reindex-all",
+        kind: "action",
+        title: "Reindex Project",
+        subtitle: "Restart language servers and rebuild the symbol index",
+        run: () => void ide.reindexProject(),
+      },
+      {
+        id: "act:lsp-settings",
+        kind: "action",
+        title: "Language Servers…",
+        subtitle: "Add, change or turn off language servers",
+        run: () => ide.openSettings("languageServers"),
+      },
+      {
         id: "act:notifications",
         kind: "action",
         title: "Toggle Notifications",

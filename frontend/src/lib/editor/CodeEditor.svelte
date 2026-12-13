@@ -61,7 +61,7 @@
   } from "@codemirror/search";
   import { setDiagnostics, type Diagnostic as CMDiagnostic } from "@codemirror/lint";
   import { scarpTheme } from "./theme";
-  import { getLanguageExtension, getLanguageMeta } from "./languages";
+  import { getLanguageExtension, getLanguageMeta, languageKey } from "./languages";
   import { indentGuidesExtension } from "./indentGuides";
   import ContextMenu, { type ContextMenuItem } from "../components/ContextMenu.svelte";
   import type { BlameLine, GutterHunk } from "../../../bindings/scarp/internal/git/models";
@@ -508,6 +508,8 @@
     scrollTop: number;
     scrollLeft: number;
     version: number;
+    /** languageKey() the state was built with; a change rebuilds the state. */
+    langKey: string;
   }
 
   const stateCache = new Map<string, CachedTabState>();
@@ -1203,6 +1205,7 @@
       scrollTop: view.scrollDOM.scrollTop,
       scrollLeft: view.scrollDOM.scrollLeft,
       version: existing?.version ?? 0,
+      langKey: existing?.langKey ?? "",
     });
   }
 
@@ -1218,7 +1221,7 @@
     let scrollTop = 0;
     let scrollLeft = 0;
 
-    if (cached && cached.version === nextVersion) {
+    if (cached && cached.version === nextVersion && cached.langKey === languageKey(nextLang)) {
       nextState = cached.state;
       scrollTop = cached.scrollTop;
       scrollLeft = cached.scrollLeft;
@@ -1229,6 +1232,7 @@
         scrollTop: 0,
         scrollLeft: 0,
         version: nextVersion,
+        langKey: languageKey(nextLang),
       });
     }
 
@@ -1287,6 +1291,7 @@
       scrollTop: 0,
       scrollLeft: 0,
       version,
+      langKey: languageKey(language),
     });
     applyDiagnosticsToView(diagnostics);
     emitCursor(view.state);
@@ -1302,7 +1307,12 @@
 
     if (!view) return;
     const cached = stateCache.get(id);
-    if (mountedTabId !== id || !cached || cached.version !== ver) {
+    if (
+      mountedTabId !== id ||
+      !cached ||
+      cached.version !== ver ||
+      cached.langKey !== languageKey(lang)
+    ) {
       loadTab(id, doc, lang, ver);
       return;
     }

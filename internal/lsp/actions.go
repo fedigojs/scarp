@@ -46,7 +46,7 @@ func (s *Service) GetCodeActions(
 	seenTitles := make(map[string]bool)
 
 	// 1. Query running LSP server if available
-	if cl := s.getClient(workspaceRoot, language); cl != nil {
+	if cl := s.getClient(workspaceRoot, language, filePath); cl != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		raw, err := cl.call(ctx, "textDocument/codeAction", map[string]any{
 			"textDocument": map[string]any{"uri": pathToURI(filePath)},

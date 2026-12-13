@@ -89,8 +89,11 @@ import type {
   IndexProgressEvent,
   ReferenceLocation,
   ServerStatus,
+  ServerStatusEvent,
+  ConfigChangedEvent,
   WorkspaceSymbolEntry,
 } from "../../../bindings/scarp/internal/lsp/models";
+import { setCustomLanguages } from "../editor/languages";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { stripAnsi } from "../terminal/ansi";
 import {
@@ -379,6 +382,17 @@ export interface PendingTerminalCmd {
   run?: { command: string; env: Record<string, string> };
   cwd?: string;
 }
+
+export type SettingsSection =
+  | "appearance"
+  | "git"
+  | "editor"
+  | "interface"
+  | "terminal"
+  | "tools"
+  | "languageServers"
+  | "privacy"
+  | "usage";
 
 function inferLanguageFromName(fileName: string): string {
   const lower = fileName.toLowerCase();
@@ -896,9 +910,7 @@ class IDEStore {
   );
   historyMode = $state<"local" | "git">("local");
   settingsOpen = $state<boolean>(false);
-  settingsSection = $state<
-    "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage"
-  >("git");
+  settingsSection = $state<SettingsSection>("git");
   resourceUsage = $state<ResourceUsage | null>(null);
   usageLoading = $state<boolean>(false);
   toolsList = $state<ToolInfo[]>([]);
@@ -909,7 +921,13 @@ class IDEStore {
   updateChecking = $state<boolean>(false);
   updateInstalling = $state<boolean>(false);
   updateProgress = $state<UpdateProgressEvent | null>(null);
+  /** Bumped when language server definitions or states change (Settings → Language Servers reloads). */
+  lspConfigVersion = $state(0);
   private lastNotifiedUpdateVer = "";
+  /** Per project root: languages no language server handles (not asked again until config changes). */
+  private lspNoServer = new Map<string, Set<string>>();
+  private customLanguageIds = new Set<string>();
+  private lspMissingNotified = new Set<string>();
   private updatePollTimer: ReturnType<typeof setInterval> | null = null;
   private gitSyncTimer: ReturnType<typeof setInterval> | null = null;
   private lastFocusGitRefreshAt = 0;
@@ -1590,10 +1608,7 @@ class IDEStore {
     }
   }
 
-  openSettings(
-    section?:
-      "appearance" | "git" | "editor" | "interface" | "terminal" | "tools" | "privacy" | "usage",
-  ) {
+  openSettings(section?: SettingsSection) {
     if (section) {
       this.settingsSection = section;
     }
@@ -1650,6 +1665,9 @@ class IDEStore {
   }
 
   private async syncSnapshot(snap: WorkspacesSnapshot) {
+    void this.loadCustomLanguages(
+      snap.workspaces?.map((w) => w.root).filter((r) => !r.startsWith("ssh://")) ?? [],
+    );
     const existingByRoot = new Map(this.projects.map((p) => [p.info.root, p]));
     const remoteProjects = this.projects.filter((p) => !!p.remoteHost);
     const activeIsRemote = !!this.activeProject?.remoteHost;
@@ -2768,6 +2786,7 @@ class IDEStore {
         void this.loadLocalHistoryFor(project, tab.relPath);
       }
       void LSPService.DidSave(project.info.root, tab.language, tab.id);
+      if (tab.relPath === ".scarp/lsp.json") void LSPService.ReloadProject(project.info.root);
       void LSPService.UpdateFileIndex(project.info.root, tab.id);
     } catch (err) {
       if (!silent) {
@@ -3262,19 +3281,35 @@ class IDEStore {
   private async syncLSPForTab(project: ProjectSession, tab: OpenTab) {
     void this.discoverTestsForTab(tab);
     const lang = tab.language;
-    if (
-      !["go", "typescript", "tsx", "javascript", "jsx", "svelte", "python", "rust"].includes(lang)
-    ) {
-      return;
-    }
+    if (!lang || tab.isBinary) return;
+    // Languages without any configured server are asked about once per config change.
+    const noServer = this.lspNoServer.get(project.info.root);
+    if (noServer?.has(lang)) return;
     try {
       let status: ServerStatus | null = project.lspStatuses[lang] ?? null;
-      if (!status || (!status.running && status.installed)) {
-        status = await LSPService.EnsureServer(project.info.root, lang);
+      // While a server runs, still ask: in a monorepo each sub-project gets its own server.
+      if (!status || status.running || (status.installed && !status.crashed)) {
+        const prev = status;
+        status = await LSPService.EnsureServer(project.info.root, lang, tab.id);
+        if (status && !status.serverId) {
+          if (!noServer) this.lspNoServer.set(project.info.root, new Set([lang]));
+          else noServer.add(lang);
+          return;
+        }
         if (status) {
           project.lspStatuses = { ...project.lspStatuses, [lang]: status };
-          if (status.running) {
-            this.log("lsp", `[${project.info.name}] Started ${status.serverName} (${lang})`);
+          if (!status.installed) this.notifyMissingServer(project, status);
+          if (status.running && !(prev?.running && prev.serverRoot === status.serverRoot)) {
+            const where =
+              status.serverRoot && status.serverRoot !== project.info.root
+                ? ` in ${status.serverRoot.slice(project.info.root.length + 1)}`
+                : "";
+            this.log("lsp", `[${project.info.name}] ${status.serverName} (${lang})${where}`);
+          } else if (status.error) {
+            this.log(
+              "error",
+              `[${project.info.name}] ${status.serverName} (${lang}): ${status.error}`,
+            );
           }
         }
       }
@@ -3297,6 +3332,117 @@ class IDEStore {
       void LSPService.DidChange(project.info.root, tab.language, tab.id, tab.docRev, tab.content);
     }, 180);
     this.lspChangeTimers.set(key, timer);
+  }
+
+  /** Tells once per project and server that the server binary is missing, and how to get it. */
+  private notifyMissingServer(project: ProjectSession, status: ServerStatus) {
+    const key = `${project.info.root}::${status.serverId}`;
+    if (this.lspMissingNotified.has(key)) return;
+    this.lspMissingNotified.add(key);
+    const managed = this.toolsList.some(
+      (t) => t.category === "lsp" && (t.languages ?? []).includes(status.language),
+    );
+    this.pushNotification({
+      type: "warning",
+      title: `${status.serverName} is not installed`,
+      body:
+        `Completion, Go to Definition and diagnostics for ${status.language} need it. ` +
+        (status.installHint ? `Install: ${status.installHint}` : status.error),
+      group: "Language Servers",
+      sticky: true,
+      actions: [
+        ...(managed || status.source === "built-in"
+          ? [{ label: "Install…", run: () => this.openSettings("tools") }]
+          : []),
+        { label: "Language Servers", run: () => this.openSettings("languageServers") },
+      ],
+    });
+  }
+
+  /** Stops the project's language servers; open files start them again. */
+  async restartLanguageServers(project?: ProjectSession | null) {
+    const target = project ?? this.activeProject;
+    if (!target || target.remoteHost) return;
+    this.lspMissingNotified.forEach((k) => {
+      if (k.startsWith(`${target.info.root}::`)) this.lspMissingNotified.delete(k);
+    });
+    await LSPService.RestartServer(target.info.root, "");
+    this.notify(`Restarted language servers for ${target.info.name}`);
+  }
+
+  /** Restarts language servers and rebuilds the symbol index from scratch. */
+  async reindexProject(project?: ProjectSession | null) {
+    const target = project ?? this.activeProject;
+    if (!target) return;
+    await this.restartLanguageServers(target);
+    await this.indexProjectSymbols(target);
+  }
+
+  /** A language server stopped on its own: show why and let the next file start it again. */
+  handleLSPServerStatus(ev: ServerStatusEvent) {
+    const project = this.projects.find((p) => p.info.root === ev.workspaceRoot);
+    if (!project) return;
+    const next = { ...project.lspStatuses };
+    for (const lang of ev.languages ?? []) {
+      if (next[lang]) next[lang] = { ...ev.status, language: lang, source: next[lang].source };
+    }
+    project.lspStatuses = next;
+    this.lspConfigVersion++;
+    const name = ev.status.serverName || ev.serverId;
+    this.log("error", `[${project.info.name}] ${name} stopped: ${ev.status.error}`);
+    this.pushNotification({
+      type: "error",
+      title: ev.status.crashed ? `${name} keeps crashing` : `${name} stopped`,
+      body: ev.status.crashed
+        ? `${ev.status.error}\n\nAutomatic restarts are off. Restart it in Settings → Language Servers.`
+        : ev.status.error,
+      group: "Language Servers",
+      actions: [{ label: "Language Servers", run: () => this.openSettings("languageServers") }],
+    });
+  }
+
+  /** Server definitions changed: forget statuses and start servers for open files again. */
+  async handleLSPConfigChanged(ev: ConfigChangedEvent) {
+    this.lspConfigVersion++;
+    await this.loadCustomLanguages();
+    for (const p of this.projects) {
+      if (p.remoteHost) continue;
+      if (ev.workspaceRoot && p.info.root !== ev.workspaceRoot) continue;
+      this.lspNoServer.delete(p.info.root);
+      p.lspStatuses = {};
+      const nextDiags = { ...p.diagnosticsByFile };
+      for (const tab of p.tabs) delete nextDiags[tab.id];
+      p.diagnosticsByFile = nextDiags;
+      for (const tab of p.tabs) {
+        if (tab.isBinary) continue;
+        if (tab.language === "plaintext" || this.customLanguageIds.has(tab.language)) {
+          const lang = await LSPService.LanguageForFile(tab.id).catch(() => "");
+          tab.language = lang || "plaintext";
+        }
+        await this.syncLSPForTab(p, tab);
+      }
+    }
+  }
+
+  /** Tells the editor which languages user-defined servers add, for names and highlighting. */
+  async loadCustomLanguages(extraRoots: string[] = []) {
+    const local = this.projects.filter((p) => !p.remoteHost).map((p) => p.info.root);
+    const roots = [...new Set(["", ...local, ...extraRoots])];
+    const map: Record<string, { label: string; syntax: string }> = {};
+    for (const root of roots) {
+      const list = await LSPService.ListServers(root).catch(() => null);
+      for (const srv of list?.servers ?? []) {
+        if (!srv.enabled || srv.builtIn) continue;
+        for (const lang of srv.config.languages ?? []) {
+          map[lang] = {
+            label: lang.charAt(0).toUpperCase() + lang.slice(1),
+            syntax: srv.config.syntax ?? "",
+          };
+        }
+      }
+    }
+    this.customLanguageIds = new Set(Object.keys(map));
+    setCustomLanguages(map);
   }
 
   handleLSPDiagnostics(ev: DiagnosticsEvent) {

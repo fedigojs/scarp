@@ -19,6 +19,11 @@ export const AppFocusLost = "app:focus-lost";
 export const DebugEvent = "debug:event";
 
 /**
+ * Name of the custom event "lsp:configChanged".
+ */
+export const LspConfigChanged = "lsp:configChanged";
+
+/**
  * Name of the custom event "lsp:diagnostics".
  */
 export const LspDiagnostics = "lsp:diagnostics";
@@ -27,6 +32,11 @@ export const LspDiagnostics = "lsp:diagnostics";
  * Name of the custom event "lsp:index-progress".
  */
 export const LspIndexProgress = "lsp:index-progress";
+
+/**
+ * Name of the custom event "lsp:status".
+ */
+export const LspStatus = "lsp:status";
 
 /**
  * Name of the custom event "menu:command".

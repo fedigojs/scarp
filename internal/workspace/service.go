@@ -1128,8 +1128,25 @@ func isBinaryData(data []byte) bool {
 	return bytes.IndexByte(sample, 0) != -1
 }
 
+// languageResolver maps files Scarp has no language for, e.g. to a language of a
+// user-defined language server. Set once at startup.
+var languageResolver func(path string) string
+
+// SetLanguageResolver installs the fallback DetectLanguage uses for unknown files.
+func SetLanguageResolver(fn func(path string) string) { languageResolver = fn }
+
 // DetectLanguage infers a canonical editor language id from a file path.
 func DetectLanguage(filePath string) string {
+	lang := detectBuiltInLanguage(filePath)
+	if lang == "plaintext" && languageResolver != nil {
+		if l := languageResolver(filePath); l != "" {
+			return l
+		}
+	}
+	return lang
+}
+
+func detectBuiltInLanguage(filePath string) string {
 	base := strings.ToLower(filepath.Base(filePath))
 	switch base {
 	case "go.mod", "go.sum":

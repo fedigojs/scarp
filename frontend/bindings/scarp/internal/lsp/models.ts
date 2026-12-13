@@ -31,6 +31,14 @@ export interface CompletionItem {
 }
 
 /**
+ * ConfigChangedEvent tells the editor that servers were stopped because their
+ * definitions changed. WorkspaceRoot "" means every project.
+ */
+export interface ConfigChangedEvent {
+    "workspaceRoot": string;
+}
+
+/**
  * DefinitionLocation points to the target file and 1-based line/col for Go to Definition.
  */
 export interface DefinitionLocation {
@@ -250,15 +258,189 @@ export interface RunningServerProc {
 }
 
 /**
+ * ServerConfig is one language server definition as stored in a config file.
+ * In an override entry every empty field keeps the value of the layer below.
+ */
+export interface ServerConfig {
+    "id": string;
+    "name"?: string;
+
+    /**
+     * editor language ids, e.g. "zig"
+     */
+    "languages"?: string[] | null;
+
+    /**
+     * file extensions with the dot, e.g. ".zig"
+     */
+    "extensions"?: string[] | null;
+
+    /**
+     * binary name (searched on PATH) or path
+     */
+    "command"?: string;
+    "args"?: string[] | null;
+    "env"?: { [_ in string]?: string } | null;
+
+    /**
+     * Sent as initializationOptions in the initialize request.
+     */
+    "initializationOptions"?: any;
+
+    /**
+     * Answers workspace/configuration requests and is sent once after start.
+     */
+    "settings"?: any;
+
+    /**
+     * editor highlighting mode for languages Scarp does not know
+     */
+    "syntax"?: string;
+    "enabled"?: boolean | null;
+    "installHint"?: string;
+
+    /**
+     * Files that mark a sub-project: the server runs once per nearest folder
+     * holding one (e.g. pyproject.toml), instead of once for the whole project.
+     */
+    "rootMarkers"?: string[] | null;
+}
+
+/**
+ * ServerInfo is a merged server definition plus where it came from, for the UI.
+ */
+export interface ServerInfo {
+    /**
+     * merged definition
+     */
+    "config": ServerConfig;
+    "enabled": boolean;
+
+    /**
+     * layer that defines the server: built-in, global or project
+     */
+    "source": string;
+
+    /**
+     * a built-in server exists with this id
+     */
+    "builtIn": boolean;
+
+    /**
+     * the global list has an entry with this id (custom or override)
+     */
+    "hasGlobal": boolean;
+
+    /**
+     * Set when this server lost one of its languages to another server.
+     */
+    "shadowedBy": string;
+
+    /**
+     * The global entry alone, for the edit form. Nil when there is none.
+     */
+    "global": ServerConfig | null;
+    "runtime": ServerRuntime;
+}
+
+/**
+ * ServerList is everything Settings → Language Servers shows for one project.
+ */
+export interface ServerList {
+    "servers": ServerInfo[] | null;
+    "globalConfigPath": string;
+    "globalError": string;
+
+    /**
+     * "" without a local project
+     */
+    "projectConfigPath": string;
+
+    /**
+     * the project file exists
+     */
+    "projectConfigured": boolean;
+    "projectTrusted": boolean;
+    "projectError": string;
+
+    /**
+     * Highlighting modes the editor offers for unknown languages.
+     */
+    "syntaxModes": string[] | null;
+}
+
+/**
+ * ServerRuntime is the live state of one server in one project, for the list.
+ */
+export interface ServerRuntime {
+    "running": boolean;
+
+    /**
+     * "" = not found
+     */
+    "resolvedCommand": string;
+    "lastError": string;
+
+    /**
+     * automatic restarts are off until Restart
+     */
+    "crashed": boolean;
+
+    /**
+     * Folders it runs in: the project, or each sub-project of a monorepo.
+     */
+    "roots": string[] | null;
+}
+
+/**
  * ServerStatus describes an LSP server's availability and running state for a language.
  */
 export interface ServerStatus {
     "language": string;
+
+    /**
+     * "" when no server handles the language
+     */
+    "serverId": string;
+
+    /**
+     * folder the server runs in (a sub-project or the project)
+     */
+    "serverRoot": string;
+
+    /**
+     * binary name of the running (or wanted) server
+     */
     "serverName": string;
+
+    /**
+     * resolved binary path; "" when not found
+     */
+    "command": string;
+
+    /**
+     * built-in, global or project
+     */
+    "source": string;
     "running": boolean;
     "installed": boolean;
     "installHint": string;
     "error": string;
+
+    /**
+     * stopped on its own; no automatic restart until Restart
+     */
+    "crashed": boolean;
+}
+
+/**
+ * ServerStatusEvent reports a status change of a server that was running.
+ */
+export interface ServerStatusEvent {
+    "workspaceRoot": string;
+    "serverId": string;
+    "languages": string[] | null;
+    "status": ServerStatus;
 }
 
 /**

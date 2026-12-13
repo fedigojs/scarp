@@ -3,12 +3,13 @@
   import { ide } from "../state/ide.svelte";
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import GitAccountsSettings from "./GitAccountsSettings.svelte";
+  import LanguageServersSettings from "./LanguageServersSettings.svelte";
+  import type { SettingsSection } from "../state/ide.svelte";
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
   import PathInput from "../ui/PathInput.svelte";
   import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
 
-  type Section =
-    "appearance" | "editor" | "git" | "interface" | "terminal" | "tools" | "privacy" | "usage";
+  type Section = SettingsSection;
 
   $effect(() => {
     if (!ide.settingsOpen) return;
@@ -211,6 +212,14 @@
           <button
             type="button"
             class="nav-item"
+            class:active={ide.settingsSection === "languageServers"}
+            onclick={() => setSection("languageServers")}
+          >
+            Language Servers
+          </button>
+          <button
+            type="button"
+            class="nav-item"
             class:active={ide.settingsSection === "privacy"}
             onclick={() => setSection("privacy")}
           >
@@ -230,6 +239,8 @@
         <div class="content">
           {#if ide.settingsSection === "appearance"}
             <AppearanceSettings />
+          {:else if ide.settingsSection === "languageServers"}
+            <LanguageServersSettings />
           {:else if ide.settingsSection === "git"}
             <div class="sec-title">Git &amp; Version Control</div>
 

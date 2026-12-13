@@ -47,7 +47,12 @@
   import HttpClientPanel from "./lib/editor/HttpClientPanel.svelte";
   import MediaViewer from "./lib/editor/MediaViewer.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
-  import type { DiagnosticsEvent, IndexProgressEvent } from "../bindings/scarp/internal/lsp/models";
+  import type {
+    ConfigChangedEvent,
+    DiagnosticsEvent,
+    IndexProgressEvent,
+    ServerStatusEvent,
+  } from "../bindings/scarp/internal/lsp/models";
   import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
   import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
@@ -846,6 +851,15 @@
         if (ev?.data) {
           ide.handleLSPDiagnostics(ev.data);
         }
+      }),
+    );
+
+    unsubs.push(
+      Events.On("lsp:status", (ev: { data?: ServerStatusEvent }) => {
+        if (ev?.data) ide.handleLSPServerStatus(ev.data);
+      }),
+      Events.On("lsp:configChanged", (ev: { data?: ConfigChangedEvent }) => {
+        if (ev?.data) void ide.handleLSPConfigChanged(ev.data);
       }),
     );
 
