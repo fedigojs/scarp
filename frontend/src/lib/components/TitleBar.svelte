@@ -366,22 +366,6 @@
     {/if}
   </div>
 
-  <div class="center">
-    <button
-      type="button"
-      class="search-trigger"
-      disabled={!ide.workspace}
-      onclick={() => ide.openQuickOpen()}
-      title="Quick Open File (Cmd+P)"
-    >
-      <Icon name="search" size={13} />
-      <span class="search-label">
-        {ide.workspace ? `${ide.workspace.name} — Jump to file...` : "Open a project..."}
-      </span>
-      <kbd>⌘P</kbd>
-    </button>
-  </div>
-
   <div class="right" use:reorderable={{ bar: "titleRightBar", axis: "x" }}>
     {#if ide.workspace && !ide.activeProject?.remoteHost}
       <div data-rid="run" class="run-widget">
@@ -461,7 +445,8 @@
   .titlebar {
     height: var(--titlebar-h);
     display: grid;
-    grid-template-columns: 1fr minmax(180px, 340px) 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
     align-items: center;
     padding: 0 10px 0 10px;
     background: var(--bg-elevated);
@@ -475,16 +460,11 @@
   }
 
   .left,
-  .center,
   .right {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
-  }
-
-  .center {
-    justify-content: center;
   }
 
   .right {
@@ -691,45 +671,6 @@
     align-items: center;
     gap: 1px;
     margin-left: 2px;
-  }
-
-  .search-trigger {
-    --wails-draggable: no-drag;
-    width: 100%;
-    height: 22px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 0 8px;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--bg-editor) 65%, transparent);
-    border: 1px solid var(--border-strong);
-    color: var(--text-muted);
-    font-size: 11.5px;
-  }
-
-  .search-trigger:not(:disabled):hover {
-    border-color: var(--border-strong);
-    color: var(--text-secondary);
-  }
-
-  .search-trigger:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  .search-label {
-    flex: 1;
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .search-trigger kbd {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--text-muted);
   }
 
   .run-widget {
