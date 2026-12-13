@@ -1,0 +1,169 @@
+package git
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestParseWorktreePorcelain(t *testing.T) {
+	out := strings.Join([]string{
+		"worktree /Users/me/dev/app",
+		"HEAD 8d8a37c0000000000000000000000000000000000",
+		"branch refs/heads/main",
+		"",
+		"worktree /Users/me/dev/app review",
+		"HEAD 094e1180000000000000000000000000000000000",
+		"branch refs/heads/feat/pr-review",
+		"locked",
+		"",
+		"worktree /tmp/gone",
+		"HEAD 1111111000000000000000000000000000000000",
+		"detached",
+		`locked "moved to\nexternal disk"`,
+		"prunable gitdir file points to non-existent location",
+		"",
+	}, "\n")
+	got := parseWorktreePorcelain(out)
+	if len(got) != 3 {
+		t.Fatalf("want 3 worktrees, got %d: %+v", len(got), got)
+	}
+	if !got[0].IsMain || got[0].Branch != "main" || got[0].Detached {
+		t.Fatalf("main worktree parsed wrong: %+v", got[0])
+	}
+	if got[1].IsMain || got[1].Path != "/Users/me/dev/app review" || got[1].Branch != "feat/pr-review" ||
+		!got[1].Locked || got[1].LockReason != "" {
+		t.Fatalf("second worktree (path with space, locked without reason) parsed wrong: %+v", got[1])
+	}
+	w := got[2]
+	if !w.Detached || w.Branch != "" || !w.Prunable || w.PrunableReason != "gitdir file points to non-existent location" ||
+		w.LockReason != "moved to\nexternal disk" {
+		t.Fatalf("detached/prunable worktree parsed wrong: %+v", w)
+	}
+}
+
+func TestParseWorktreePorcelainBare(t *testing.T) {
+	got := parseWorktreePorcelain("worktree /srv/app.git\nbare\n\nworktree /srv/app-main\nHEAD abc\nbranch refs/heads/main\n")
+	if len(got) != 2 || !got[0].Bare || !got[0].IsMain || got[1].Branch != "main" || got[1].IsMain {
+		t.Fatalf("bare repository parsed wrong: %+v", got)
+	}
+}
+
+// addWorktree creates a linked worktree for a new branch next to repo.
+func addWorktree(t *testing.T, repo, name, branch string) string {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(repo), name)
+	gitT(t, repo, "worktree", "add", "-q", "-b", branch, path)
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		path = r
+	}
+	return path
+}
+
+func TestGetWorktreesFromEitherSide(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+	commitFile(t, repo, "a.txt", "base\n", "base")
+	other := addWorktree(t, repo, filepath.Base(repo)+"-review", "review")
+	writeFile(t, other, "a.txt", "edited\n")
+	writeFile(t, other, "new.txt", "new\n")
+
+	list, err := svc.GetWorktrees(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("want 2 worktrees, got %+v", list)
+	}
+	if !list[0].IsMain || !list[0].IsCurrent || list[0].Changes != 0 {
+		t.Fatalf("main worktree: %+v", list[0])
+	}
+	if list[1].Branch != "review" || list[1].IsCurrent || list[1].Changes != 2 {
+		t.Fatalf("linked worktree should show its branch and 2 changes: %+v", list[1])
+	}
+
+	// Opened from the linked worktree, that one is current and main is still marked main.
+	list, err = svc.GetWorktrees(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !list[0].IsMain || list[0].IsCurrent || !list[1].IsCurrent {
+		t.Fatalf("from the linked side: %+v", list)
+	}
+}
+
+func TestRemoveWorktreeKeepsChangesUnlessForced(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+	commitFile(t, repo, "a.txt", "base\n", "base")
+	other := addWorktree(t, repo, filepath.Base(repo)+"-wip", "wip")
+	writeFile(t, other, "work.txt", "unsaved work\n")
+
+	if err := svc.RemoveWorktree(repo, other, false); err == nil {
+		t.Fatal("removing a worktree with new files must fail without force")
+	}
+	assertFile(t, other, "work.txt", "unsaved work\n")
+
+	if err := svc.RemoveWorktree(repo, other, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Fatalf("worktree folder should be gone, err=%v", err)
+	}
+	// The branch itself stays.
+	gitT(t, repo, "rev-parse", "--verify", "refs/heads/wip")
+}
+
+func TestRemoveWorktreeRefusesWhatIsNotALinkedWorktree(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+	commitFile(t, repo, "a.txt", "base\n", "base")
+	other := addWorktree(t, repo, filepath.Base(repo)+"-x", "x")
+	stranger := t.TempDir()
+	writeFile(t, stranger, "keep.txt", "mine\n")
+
+	if err := svc.RemoveWorktree(repo, stranger, true); err == nil {
+		t.Fatal("a folder that is not a worktree must be refused")
+	}
+	assertFile(t, stranger, "keep.txt", "mine\n")
+	if err := svc.RemoveWorktree(other, repo, true); err == nil {
+		t.Fatal("the main working tree must be refused")
+	}
+	if err := svc.RemoveWorktree(other, other, true); err == nil {
+		t.Fatal("the worktree the project is opened in must be refused")
+	}
+	gitT(t, repo, "worktree", "lock", "--reason", "agent busy", other)
+	if err := svc.RemoveWorktree(repo, other, true); err == nil || !strings.Contains(err.Error(), "agent busy") {
+		t.Fatalf("a locked worktree must be refused with its reason, got %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("locked worktree folder must stay: %v", err)
+	}
+}
+
+func TestPruneWorktreesOnlyDropsMissingFolders(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+	commitFile(t, repo, "a.txt", "base\n", "base")
+	gone := addWorktree(t, repo, filepath.Base(repo)+"-gone", "gone")
+	alive := addWorktree(t, repo, filepath.Base(repo)+"-alive", "alive")
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	pruned, err := svc.PruneWorktrees(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pruned) != 1 || !samePath(pruned[0], gone) && pruned[0] != gone {
+		t.Fatalf("want only %s pruned, got %v", gone, pruned)
+	}
+	list, _ := svc.GetWorktrees(repo)
+	if len(list) != 2 || list[1].Branch != "alive" {
+		t.Fatalf("alive worktree must stay listed: %+v", list)
+	}
+	if _, err := os.Stat(alive); err != nil {
+		t.Fatal(err)
+	}
+}

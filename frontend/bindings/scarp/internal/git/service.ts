@@ -598,6 +598,14 @@ export function GetWebURLs(repoRoot: string, commitHash: string, branch: string)
 }
 
 /**
+ * GetWorktrees lists every working tree of the repository that repoRoot belongs to, with
+ * its branch, lock/prunable flags and how many uncommitted changes it has.
+ */
+export function GetWorktrees(repoRoot: string): $CancellablePromise<$models.WorktreeInfo[] | null> {
+    return $Call.ByID(3199343278, repoRoot);
+}
+
+/**
  * ListPullRequests lists PRs. filter: "open" | "closed" | "all" | "mine" | "review".
  */
 export function ListPullRequests(repoRoot: string, filter: string): $CancellablePromise<$models.PullRequestSummary[] | null> {
@@ -624,6 +632,14 @@ export function MergePullRequest(repoRoot: string, $number: number, method: stri
  */
 export function OpenExternalURL(rawURL: string): $CancellablePromise<void> {
     return $Call.ByID(1456662880, rawURL);
+}
+
+/**
+ * PruneWorktrees removes the records of worktrees whose folders no longer exist and returns
+ * their paths. Folders that still exist are never touched by git here.
+ */
+export function PruneWorktrees(repoRoot: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1995193394, repoRoot);
 }
 
 /**
@@ -686,6 +702,15 @@ export function RemoveStaleIndexLock(repoRoot: string): $CancellablePromise<void
 }
 
 /**
+ * RemoveWorktree deletes a linked worktree's folder and its record; its branch stays. Without
+ * force git refuses when the worktree has uncommitted changes or new files, so they are never
+ * lost unless the user agreed to it. A locked worktree is always refused: unlock it first.
+ */
+export function RemoveWorktree(repoRoot: string, path: string, force: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4024667037, repoRoot, path, force);
+}
+
+/**
  * RenameBranch renames an existing local branch.
  */
 export function RenameBranch(repoRoot: string, oldName: string, newName: string): $CancellablePromise<void> {
@@ -712,6 +737,13 @@ export function ResetBranch(repoRoot: string, targetHash: string, mode: string):
  */
 export function ResolveConflict(repoRoot: string, relPath: string, resolvedContent: string, stageAfter: boolean): $CancellablePromise<void> {
     return $Call.ByID(2648590686, repoRoot, relPath, resolvedContent, stageAfter);
+}
+
+/**
+ * RevealWorktree opens a listed worktree's folder in the system file manager.
+ */
+export function RevealWorktree(repoRoot: string, path: string): $CancellablePromise<void> {
+    return $Call.ByID(1966023072, repoRoot, path);
 }
 
 /**

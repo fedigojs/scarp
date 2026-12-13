@@ -14,7 +14,9 @@
     CommitEntry,
     CommitFileChange,
     TagInfo,
+    WorktreeInfo,
   } from "../../../bindings/scarp/internal/git/models";
+  import { worktreeBadges, worktreeTooltip } from "../git/worktreeView";
 
   const LANE_COLORS = $derived.by(() => {
     const isLight = theme.current.kind === "light";
@@ -36,6 +38,7 @@
   let branchesVisible = $state(true);
   let localOpen = $state(true);
   let remoteOpen = $state(true);
+  let worktreesOpen = $state(true);
   let tagsOpen = $state(true);
   let stashesOpen = $state(true);
   let selectedBranch = $state<BranchInfo | null>(null);
@@ -142,6 +145,16 @@
         .map((b) => [b.upstream, b] as const),
     ),
   );
+  /** Local branch name -> the other worktree it is checked out in (git won't check it out here). */
+  let worktreeOf = $derived(
+    new Map(
+      ide.gitWorktrees
+        .filter((w) => !w.isCurrent && !w.bare && !w.prunable && w.branch)
+        .map((w) => [w.branch, w] as const),
+    ),
+  );
+  /** The section only appears once there is more than the one worktree opened here. */
+  let showWorktrees = $derived(ide.gitWorktrees.length > 1);
   let currentBranchInfo = $derived(ide.gitBranches.find((b) => b.isCurrent && !b.isRemote));
   // Branch ages are shown relative to this clock; a minute is fine-grained enough.
   let nowSec = $state(Math.floor(Date.now() / 1000));
@@ -315,6 +328,7 @@
   function expandAllSections() {
     localOpen = true;
     remoteOpen = true;
+    worktreesOpen = true;
     tagsOpen = true;
     stashesOpen = true;
   }
@@ -322,6 +336,7 @@
   function collapseAllSections() {
     localOpen = false;
     remoteOpen = false;
+    worktreesOpen = false;
     tagsOpen = false;
     stashesOpen = false;
   }
@@ -644,7 +659,13 @@
     e.stopPropagation();
 
     const items: ContextMenuItem[] = [];
-    if (!b.isCurrent) {
+    const elsewhere = b.isRemote ? undefined : worktreeOf.get(b.name);
+    if (elsewhere) {
+      items.push({
+        label: `Open Worktree '${ide.worktreeLabel(elsewhere)}'`,
+        action: () => void ide.openWorktree(elsewhere),
+      });
+    } else if (!b.isCurrent) {
       items.push({
         label: `Checkout '${b.name}'`,
         action: () => void ide.checkoutBranch(b.name),
@@ -671,10 +692,12 @@
         action: () => void ide.rebaseOnto(b.name),
       });
       if (!b.isRemote) {
-        items.push({
-          label: `Checkout and Rebase onto '${currentBranch}'`,
-          action: () => void ide.checkoutAndRebase(b.name, currentBranch),
-        });
+        if (!elsewhere) {
+          items.push({
+            label: `Checkout and Rebase onto '${currentBranch}'`,
+            action: () => void ide.checkoutAndRebase(b.name, currentBranch),
+          });
+        }
       } else {
         items.push({
           label: `Pull into '${currentBranch}' using Rebase`,
@@ -719,7 +742,7 @@
         action: () =>
           ide.settings.gitUpdateStrategy === "merge" ? void ide.pullRebase() : void ide.pullRepo(),
       });
-    } else if (!b.isRemote) {
+    } else if (!b.isRemote && !elsewhere) {
       items.push({
         label: `Update '${b.name}'`,
         action: () => void ide.updateBranch(b.name),
@@ -772,7 +795,13 @@
             onSubmit: (newName) => void ide.renameBranch(b.name, newName),
           }),
       });
-      if (!b.isCurrent) {
+      if (elsewhere) {
+        items.push({
+          label: `Delete Branch (checked out in '${ide.worktreeLabel(elsewhere)}')`,
+          disabled: true,
+          action: () => {},
+        });
+      } else if (!b.isCurrent) {
         items.push({
           label: "Delete Branch",
           danger: true,
@@ -798,6 +827,90 @@
     }
 
     ctxMenu = { x: e.clientX, y: e.clientY, items };
+  }
+
+  function openWorktreeMenu(e: MouseEvent, wt: WorktreeInfo) {
+    e.preventDefault();
+    e.stopPropagation();
+    const items: ContextMenuItem[] = [];
+    const missing = wt.prunable;
+    if (!wt.isCurrent && !wt.bare) {
+      items.push({
+        label: "Open as Project",
+        disabled: missing,
+        action: () => void ide.openWorktree(wt),
+      });
+    }
+    items.push({
+      label: "Reveal in Finder",
+      disabled: missing,
+      action: () => void ide.revealWorktree(wt),
+    });
+    items.push({
+      label: "Show in Log",
+      disabled: !wt.head,
+      action: () => void jumpToWorktree(wt),
+    });
+    items.push({
+      label: "Copy Path",
+      action: () => {
+        void navigator.clipboard?.writeText(wt.path);
+        ide.notify(`Copied ${wt.path}`);
+      },
+    });
+    if (!wt.isMain && !wt.isCurrent) {
+      items.push({ divider: true });
+      if (missing) {
+        items.push({
+          label: "Prune Missing Worktrees...",
+          danger: true,
+          action: () => void ide.pruneWorktrees(),
+        });
+      } else {
+        items.push({
+          label: wt.locked ? "Remove Worktree (locked)" : "Remove Worktree...",
+          danger: true,
+          disabled: wt.locked,
+          action: () => void ide.removeWorktree(wt),
+        });
+      }
+    }
+    ctxMenu = { x: e.clientX, y: e.clientY, items };
+  }
+
+  function openWorktreeSectionMenu(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const missing = ide.gitWorktrees.some((w) => w.prunable && !w.locked);
+    ctxMenu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        {
+          label: "Prune Missing Worktrees...",
+          danger: true,
+          disabled: !missing,
+          action: () => void ide.pruneWorktrees(),
+        },
+      ],
+    };
+  }
+
+  /** Selects the commit a worktree is on and scrolls the log to it. */
+  async function jumpToWorktree(wt: WorktreeInfo) {
+    if (!wt.head) return;
+    selectedBranch = null;
+    let entry = ide.gitLog.find((c) => c.hash === wt.head);
+    if (!entry && activeFilter !== "ALL") {
+      await ide.setGitLogFilter("ALL");
+      entry = ide.gitLog.find((c) => c.hash === wt.head);
+    }
+    if (!entry) {
+      ide.notify(`Commit ${wt.head.slice(0, 7)} is not loaded in the log`);
+      return;
+    }
+    await ide.selectCommit(entry.hash);
+    await revealCommit(entry.hash);
   }
 
   function openCommitMenu(e: MouseEvent, commit: CommitEntry) {
@@ -1319,6 +1432,7 @@
               {currentBranch}
               isRemoteSection={false}
               now={nowSec}
+              {worktreeOf}
               onSelect={selectBranchRow}
               onFilter={filterBranchRow}
               onContextMenu={(e, b) => {
@@ -1326,6 +1440,60 @@
                 openBranchMenu(e, b);
               }}
             />
+          {/if}
+
+          {#if showWorktrees}
+            <button
+              type="button"
+              class="sec-toggle"
+              onclick={() => (worktreesOpen = !worktreesOpen)}
+              oncontextmenu={openWorktreeSectionMenu}
+            >
+              <span class="sec-chev" class:open={worktreesOpen}>▸</span>
+              <span>Worktrees</span>
+              <span class="sec-cnt">{ide.gitWorktrees.length}</span>
+            </button>
+            {#if worktreesOpen}
+              {#each ide.gitWorktrees as wt (wt.path)}
+                <div
+                  class="b-row wt-row"
+                  class:current={wt.isCurrent}
+                  class:missing={wt.prunable}
+                  role="button"
+                  tabindex="0"
+                  title={worktreeTooltip(wt)}
+                  onclick={() => void jumpToWorktree(wt)}
+                  ondblclick={() => {
+                    if (!wt.isCurrent && !wt.prunable && !wt.bare) void ide.openWorktree(wt);
+                  }}
+                  oncontextmenu={(e) => openWorktreeMenu(e, wt)}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") void jumpToWorktree(wt);
+                  }}
+                >
+                  <svg
+                    class="wt-ico"
+                    class:current={wt.isCurrent}
+                    viewBox="0 0 16 16"
+                    width="12"
+                    height="12"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    aria-hidden="true"
+                  >
+                    <path d="M1.5 4.5v8h13v-7H8L6.5 4h-5z" />
+                  </svg>
+                  <span class="b-name">{ide.worktreeLabel(wt)}</span>
+                  <span class="wt-ref">
+                    {wt.bare ? "bare" : wt.branch || `@${wt.head.slice(0, 7)}`}
+                  </span>
+                  {#each worktreeBadges(wt) as badge (badge.kind)}
+                    <span class="wt-pill {badge.kind}" title={badge.title}>{badge.text}</span>
+                  {/each}
+                </div>
+              {/each}
+            {/if}
           {/if}
 
           {#if remoteBranches.length > 0}
@@ -2155,6 +2323,61 @@
   .b-row.active {
     background: var(--bg-active);
     color: var(--text-primary);
+  }
+
+  .wt-row.current {
+    color: var(--text-primary);
+  }
+  .wt-row.missing .b-name,
+  .wt-row.missing .wt-ref {
+    color: var(--text-muted);
+    text-decoration: line-through;
+  }
+  .wt-ico {
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+  .wt-ico.current {
+    color: var(--yellow);
+  }
+  .wt-row .b-name {
+    flex: 0 1 auto;
+    min-width: 56px;
+  }
+  .wt-ref {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--purple);
+  }
+  .wt-pill {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+    white-space: nowrap;
+  }
+  .wt-pill.changes {
+    color: var(--orange);
+    background: color-mix(in srgb, var(--orange) 16%, transparent);
+  }
+  .wt-pill.state {
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 16%, transparent);
+  }
+  .wt-pill.locked,
+  .wt-pill.missing,
+  .wt-pill.here {
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+    font-weight: 400;
   }
 
   .b-icon {

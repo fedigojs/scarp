@@ -900,3 +900,52 @@ export interface WebURLs {
     "commitUrl": string;
     "prUrl": string;
 }
+
+/**
+ * WorktreeInfo is one working tree of the repository (`git worktree list`): the main one and
+ * every linked one, wherever it lives on disk. Another tool may be working in a linked worktree
+ * right now, so the Git panel shows them all next to the branches.
+ */
+export interface WorktreeInfo {
+    "path": string;
+    "head": string;
+
+    /**
+     * Branch is the short branch name ("" when detached or bare).
+     */
+    "branch": string;
+    "detached": boolean;
+    "bare": boolean;
+    "locked": boolean;
+
+    /**
+     * LockReason is the text given to `git worktree lock --reason` ("" if none).
+     */
+    "lockReason": string;
+
+    /**
+     * Prunable: the folder is gone, `git worktree prune` would remove its record.
+     */
+    "prunable": boolean;
+    "prunableReason": string;
+
+    /**
+     * IsMain is the repository's main working tree (listed first by git); it can't be removed.
+     */
+    "isMain": boolean;
+
+    /**
+     * IsCurrent is the worktree this project is opened in.
+     */
+    "isCurrent": boolean;
+
+    /**
+     * Changes counts uncommitted changes (tracked and new files), -1 if it could not be read.
+     */
+    "changes": number;
+
+    /**
+     * State is "normal", "merging", "rebasing", "cherry-picking" or "reverting".
+     */
+    "state": string;
+}

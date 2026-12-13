@@ -43,6 +43,7 @@ var consoleLoggedSubcommands = map[string]bool{
 	"tag":         true,
 	"apply":       true,
 	"restore":     true,
+	"worktree":    true,
 }
 
 func recordGitConsole(repoRoot string, args []string, stdout string, stderr string, err error) {
@@ -58,6 +59,9 @@ func recordGitConsole(repoRoot string, args []string, stdout string, stderr stri
 		return
 	}
 	if sub == "stash" && len(args) > 1 && (args[1] == "list" || args[1] == "show") {
+		return
+	}
+	if sub == "worktree" && len(args) > 1 && args[1] == "list" {
 		return
 	}
 

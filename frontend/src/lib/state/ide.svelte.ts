@@ -86,6 +86,7 @@ import type {
   RepoStatus,
   StashEntry,
   TagInfo,
+  WorktreeInfo,
 } from "../../../bindings/scarp/internal/git/models";
 import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
 import type {
@@ -224,6 +225,8 @@ export interface ProjectSession {
   ciStatus: RepoCIStatus | null;
   gitBranches: BranchInfo[];
   gitTags: TagInfo[];
+  /** Every working tree of the repository (`git worktree list`), main one first. */
+  gitWorktrees: WorktreeInfo[];
   gitLog: CommitEntry[];
   gitStashes: StashEntry[];
   gitAuthors: string[];
@@ -505,6 +508,7 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     ciStatus: null,
     gitBranches: [],
     gitTags: [],
+    gitWorktrees: [],
     gitLog: [],
     gitStashes: [],
     gitAuthors: [],
@@ -1158,6 +1162,7 @@ class IDEStore {
   ciStatus = $derived<RepoCIStatus | null>(this.activeProject?.ciStatus ?? null);
   gitBranches = $derived<BranchInfo[]>(this.activeProject?.gitBranches ?? []);
   gitTags = $derived<TagInfo[]>(this.activeProject?.gitTags ?? []);
+  gitWorktrees = $derived<WorktreeInfo[]>(this.activeProject?.gitWorktrees ?? []);
   gitLog = $derived<CommitEntry[]>(this.activeProject?.gitLog ?? []);
   gitStashes = $derived<StashEntry[]>(this.activeProject?.gitStashes ?? []);
   gitAuthors = $derived<string[]>(this.activeProject?.gitAuthors ?? []);
@@ -3926,6 +3931,7 @@ class IDEStore {
           project.gitBranches = [];
         }
         project.gitTags = [];
+        project.gitWorktrees = [];
         project.gitStashes = [];
         project.gitAuthors = [];
         for (const t of project.tabs) {
@@ -3949,18 +3955,22 @@ class IDEStore {
         void this.noteConflictStop(project);
       }
       if (status?.isRepo) {
-        const [branches, tags, stashes, authors, cctx, consoleEntries] = await Promise.all([
-          GitService.GetBranches(project.info.root),
-          GitService.GetTags(project.info.root),
-          GitService.GetStashList(project.info.root),
-          GitService.GetAuthors(project.info.root),
-          status.state !== "normal"
-            ? GitService.GetConflictContext(project.info.root)
-            : Promise.resolve(null),
-          GitService.GetConsoleLog(),
-        ]);
+        const [branches, tags, worktrees, stashes, authors, cctx, consoleEntries] =
+          await Promise.all([
+            GitService.GetBranches(project.info.root),
+            GitService.GetTags(project.info.root),
+            // An old git without `worktree list --porcelain` must not break the rest.
+            GitService.GetWorktrees(project.info.root).catch(() => [] as WorktreeInfo[]),
+            GitService.GetStashList(project.info.root),
+            GitService.GetAuthors(project.info.root),
+            status.state !== "normal"
+              ? GitService.GetConflictContext(project.info.root)
+              : Promise.resolve(null),
+            GitService.GetConsoleLog(),
+          ]);
         project.gitBranches = branches ?? [];
         project.gitTags = tags ?? [];
+        project.gitWorktrees = worktrees ?? [];
         project.gitStashes = stashes ?? [];
         project.gitAuthors = authors ?? [];
         this.gitConsole = consoleEntries ?? [];
@@ -3971,6 +3981,7 @@ class IDEStore {
       } else {
         project.gitBranches = [];
         project.gitTags = [];
+        project.gitWorktrees = [];
         project.gitStashes = [];
         project.gitAuthors = [];
         if (project.info.root === this.activeProjectRoot) {
@@ -6984,6 +6995,110 @@ class IDEStore {
       });
     } finally {
       this.gitBusyTracker.end(project?.info.root);
+    }
+  }
+
+  /** Short label of a worktree: its folder name. */
+  worktreeLabel(wt: WorktreeInfo): string {
+    return wt.path.split(/[\\/]/).filter(Boolean).pop() || wt.path;
+  }
+
+  /** Opens a worktree as its own project tab. */
+  async openWorktree(wt: WorktreeInfo) {
+    await this.openFolder(wt.path);
+  }
+
+  async revealWorktree(wt: WorktreeInfo) {
+    const project = this.activeProject;
+    if (!project) return;
+    try {
+      await GitService.RevealWorktree(project.info.root, wt.path);
+    } catch (err) {
+      this.notify(`Could not open folder: ${this.cleanErr(err)}`);
+    }
+  }
+
+  /**
+   * Removes a linked worktree's folder (its branch stays). Uncommitted changes there are lost,
+   * so the dialog says how many there are, and git is only forced when the user saw that.
+   */
+  async removeWorktree(wt: WorktreeInfo) {
+    const project = this.activeProject;
+    if (!project || wt.isMain || wt.isCurrent) return;
+    const name = this.worktreeLabel(wt);
+    const dirty = wt.changes > 0;
+    if (
+      !(await confirmDelete({
+        title: "Remove Worktree",
+        message: `Delete the folder of worktree '${name}' from disk? ${
+          wt.branch
+            ? `Branch '${wt.branch}' and its commits stay.`
+            : "Commits stay in the repository."
+        }`,
+        items: [wt.path],
+        detail: dirty
+          ? `It has ${plural(wt.changes, "uncommitted change")}. They will be lost.`
+          : "Git refuses if new changes appear there before removal.",
+        confirmLabel: dirty ? "Remove with Changes" : "Remove",
+      }))
+    )
+      return;
+    this.gitBusyTracker.begin(project.info.root);
+    try {
+      await this.runBackgroundTask(
+        `Removing worktree '${name}'...`,
+        () => GitService.RemoveWorktree(project.info.root, wt.path, dirty),
+        project.info.name,
+      );
+      this.pushNotification({
+        type: "info",
+        title: "Worktree Removed",
+        body: `Removed worktree '${name}'.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Remove Worktree '${name}' Failed`,
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      this.gitBusyTracker.end(project.info.root);
+      await this.refreshGitFor(project);
+    }
+  }
+
+  /** Forgets worktrees whose folders were deleted outside Scarp. */
+  async pruneWorktrees() {
+    const project = this.activeProject;
+    if (!project) return;
+    const stale = project.gitWorktrees.filter((w) => w.prunable && !w.locked);
+    if (stale.length === 0) {
+      this.notify("No missing worktrees to prune");
+      return;
+    }
+    if (
+      !(await confirmDelete({
+        title: "Prune Worktrees",
+        message: "Forget these worktrees? Their folders no longer exist on disk.",
+        items: stale.map((w) => w.path),
+        detail: "Only git's records are removed. Branches stay.",
+        confirmLabel: "Prune",
+      }))
+    )
+      return;
+    try {
+      const pruned = await GitService.PruneWorktrees(project.info.root);
+      this.notify(`Pruned ${plural(pruned?.length ?? 0, "worktree")}`);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Prune Worktrees Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+    } finally {
+      await this.refreshGitFor(project);
     }
   }
 

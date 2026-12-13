@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { BranchInfo } from "../../../bindings/scarp/internal/git/models";
+  import type { BranchInfo, WorktreeInfo } from "../../../bindings/scarp/internal/git/models";
   import BranchTreeList from "./BranchTreeList.svelte";
   import {
     FRESH_SECONDS,
@@ -36,6 +36,8 @@
     now: number;
     /** Remote branch name -> local branch that tracks it. */
     trackedBy?: Map<string, BranchInfo>;
+    /** Local branch name -> another worktree it is checked out in. */
+    worktreeOf?: Map<string, WorktreeInfo>;
     /** Single click: select the branch and jump to its last commit. */
     onSelect: (b: BranchInfo) => void;
     /** Double click / Enter: show only this branch in the log (toggles). */
@@ -52,6 +54,7 @@
     isRemoteSection = false,
     now,
     trackedBy,
+    worktreeOf,
     onSelect,
     onFilter,
     onContextMenu,
@@ -73,6 +76,7 @@
   {@const stale = !b.isCurrent && age >= STALE_SECONDS}
   {@const tracker = isRemoteSection ? trackedBy?.get(b.name) : undefined}
   {@const filtered = activeFilter === b.name}
+  {@const elsewhere = isRemoteSection ? undefined : worktreeOf?.get(b.name)}
   <div
     class="bt-row"
     class:current={b.isCurrent}
@@ -84,7 +88,8 @@
     style:padding-left={`${(node.name === "" ? 12 : 22) + depth * 12}px`}
     role="button"
     tabindex="0"
-    title={branchTooltip(b, currentBranch, now, tracker)}
+    title={branchTooltip(b, currentBranch, now, tracker) +
+      (elsewhere ? `\nChecked out in worktree ${elsewhere.path}` : "")}
     onclick={() => onSelect(b)}
     ondblclick={() => onFilter(b)}
     oncontextmenu={(e) => onContextMenu(e, b)}
@@ -98,6 +103,20 @@
     <span class="bt-name">
       {node.name === "" ? b.name : shortLabel(b)}
     </span>
+    {#if elsewhere}
+      <svg
+        class="bt-wt"
+        viewBox="0 0 16 16"
+        width="11"
+        height="11"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
+        aria-label={`Checked out in worktree ${elsewhere.path}`}
+      >
+        <path d="M1.5 4.5v8h13v-7H8L6.5 4h-5z" />
+      </svg>
+    {/if}
     {#if filtered}
       <svg
         class="bt-funnel"
@@ -184,6 +203,7 @@
       {isRemoteSection}
       {now}
       {trackedBy}
+      {worktreeOf}
       {onSelect}
       {onFilter}
       {onContextMenu}
@@ -334,6 +354,10 @@
   .bt-row.merged .bt-name,
   .bt-row.stale .bt-name {
     color: var(--text-muted);
+  }
+  .bt-wt {
+    flex-shrink: 0;
+    color: var(--purple);
   }
   .bt-funnel {
     flex-shrink: 0;

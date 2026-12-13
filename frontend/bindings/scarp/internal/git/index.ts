@@ -52,5 +52,6 @@ export type {
     RepoStatus,
     StashEntry,
     TagInfo,
-    WebURLs
+    WebURLs,
+    WorktreeInfo
 } from "./models.js";
