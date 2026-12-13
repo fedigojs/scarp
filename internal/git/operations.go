@@ -1,0 +1,173 @@
+package git
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Results of operations that can stop half-way (rebase, merge, pull, cherry-pick, revert).
+// The UI switches on these exact strings.
+const (
+	// ResultConflicts: the operation stopped on conflicts and is still in progress.
+	ResultConflicts = "conflicts"
+	// ResultEmpty: after the conflicts were resolved the current commit has no changes left
+	// (the target already contains them). The operation is still in progress: skip the commit
+	// or abort.
+	ResultEmpty = "empty"
+	// ResultAutostashConflicts: the operation itself finished, but putting the user's
+	// uncommitted changes back (autostash) conflicted. The files now hold conflict markers and
+	// git keeps a copy of the changes in the stash list.
+	ResultAutostashConflicts = "autostash-conflicts"
+	// ResultPaused: git stopped without conflicts and the operation is still in progress
+	// (e.g. a rebase "edit"/"break" step). Continue when ready.
+	ResultPaused = "paused"
+)
+
+// PullArgs builds `git pull` arguments for the chosen update strategy. The strategy is always
+// spelled out, so the user's pull.rebase / pull.ff settings cannot silently turn a merge into a
+// rebase (or the other way round), and diverged branches never fail with "Need to specify how
+// to reconcile divergent branches".
+func PullArgs(strategy string, autoStash bool) []string {
+	args := []string{"pull"}
+	if strategy == "merge" {
+		// --ff: fast-forward when possible, otherwise create a merge commit (overrides pull.ff=only).
+		args = append(args, "--no-rebase", "--ff")
+	} else {
+		args = append(args, "--rebase")
+	}
+	if autoStash {
+		args = append(args, "--autostash")
+	}
+	return args
+}
+
+// hasAutostashConflict reports git's message for a failed autostash re-apply. Git still exits
+// with 0 in that case, so the exit code alone reports success.
+func hasAutostashConflict(output string) bool {
+	return strings.Contains(output, "Applying autostash resulted in conflicts")
+}
+
+// hasUnmergedFiles reports whether the index still holds conflicted (unmerged) paths.
+func hasUnmergedFiles(root string) bool {
+	out, _, err := runGit(root, "", "ls-files", "--unmerged")
+	return err == nil && strings.TrimSpace(out) != ""
+}
+
+// isEmptyCommitStop reports git's messages for "the commit being applied has no changes left".
+func isEmptyCommitStop(output string) bool {
+	for _, m := range []string{
+		"is now empty",
+		"nothing to commit",
+		"No changes - did you forget to use 'git add'?",
+	} {
+		if strings.Contains(output, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// sequencerCommand maps a repository state to the git command that drives it.
+func sequencerCommand(state string) string {
+	switch state {
+	case "rebasing":
+		return "rebase"
+	case "cherry-picking":
+		return "cherry-pick"
+	case "reverting":
+		return "revert"
+	}
+	return ""
+}
+
+// stoppedResult classifies a failed --continue / --skip. While conflicts remain it reports
+// ResultConflicts; if the commit became empty, ResultEmpty; anything else (a failing hook,
+// untracked files in the way, ...) is returned as git's own message instead of being passed
+// off as conflicts.
+func stoppedResult(root string, output string) (string, error) {
+	if hasUnmergedFiles(root) {
+		return ResultConflicts, nil
+	}
+	if isEmptyCommitStop(output) {
+		return ResultEmpty, nil
+	}
+	msg := strings.TrimSpace(output)
+	if msg == "" {
+		msg = "git stopped without a message"
+	}
+	return "", errors.New(msg)
+}
+
+// ContinueOperation finishes the current step of whatever is in progress (rebase, merge,
+// cherry-pick, revert) after the conflicts were resolved, keeping the original commit message.
+// Returns "ok", ResultConflicts (the next step conflicts, or conflicts remain), ResultEmpty or
+// ResultAutostashConflicts.
+func (s *Service) ContinueOperation(repoRoot string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	state := detectRepoState(root)
+	if state == "normal" {
+		return "", errors.New("no rebase, merge, cherry-pick or revert is in progress")
+	}
+	if hasUnmergedFiles(root) {
+		return ResultConflicts, nil
+	}
+	args := []string{"commit", "--no-edit"}
+	if cmd := sequencerCommand(state); cmd != "" {
+		args = []string{cmd, "--continue"}
+	}
+	// GIT_EDITOR=true: keep the commit message git prepared instead of opening an editor.
+	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=true"}, args...)
+	combined := out + "\n" + errOut
+	if err != nil {
+		if detectRepoState(root) != "normal" {
+			return stoppedResult(root, combined)
+		}
+		return "", errors.New(strings.TrimSpace(combined))
+	}
+	if hasAutostashConflict(combined) {
+		return ResultAutostashConflicts, nil
+	}
+	if detectRepoState(root) != "normal" {
+		if hasUnmergedFiles(root) {
+			return ResultConflicts, nil
+		}
+		return ResultPaused, nil
+	}
+	return "ok", nil
+}
+
+// SkipOperation drops the commit currently being applied by a rebase, cherry-pick or revert and
+// goes on with the next one. A merge cannot be skipped, only aborted.
+func (s *Service) SkipOperation(repoRoot string) (string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return "", errors.New("not a git repository")
+	}
+	state := detectRepoState(root)
+	cmd := sequencerCommand(state)
+	if cmd == "" {
+		return "", fmt.Errorf("nothing to skip (state: %s)", state)
+	}
+	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=true"}, cmd, "--skip")
+	combined := out + "\n" + errOut
+	if err != nil {
+		if detectRepoState(root) != "normal" {
+			return stoppedResult(root, combined)
+		}
+		return "", errors.New(strings.TrimSpace(combined))
+	}
+	if hasAutostashConflict(combined) {
+		return ResultAutostashConflicts, nil
+	}
+	if detectRepoState(root) != "normal" {
+		if hasUnmergedFiles(root) {
+			return ResultConflicts, nil
+		}
+		return ResultPaused, nil
+	}
+	return "ok", nil
+}

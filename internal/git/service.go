@@ -26,6 +26,12 @@ func NewService() *Service {
 }
 
 func runGit(repoRoot string, stdin string, args ...string) (string, string, error) {
+	return runGitEnv(repoRoot, stdin, nil, args...)
+}
+
+// runGitEnv is runGit with extra environment variables (e.g. GIT_EDITOR=true for
+// `rebase --continue`), which win over the user's own environment.
+func runGitEnv(repoRoot string, stdin string, extraEnv []string, args ...string) (string, string, error) {
 	if strings.TrimSpace(repoRoot) == "" {
 		return "", "", errors.New("repository root is empty")
 	}
@@ -47,7 +53,7 @@ func runGit(repoRoot string, stdin string, args ...string) (string, string, erro
 	// If git is killed on timeout, don't wait forever for helpers (ssh, credential managers)
 	// that inherited its stdout/stderr pipes.
 	cmd.WaitDelay = 3 * time.Second
-	cmd.Env = gitEnv(accEnv...)
+	cmd.Env = gitEnv(append(accEnv, extraEnv...)...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -567,23 +573,6 @@ func (s *Service) Push(repoRoot string) (string, error) {
 	combined := strings.TrimSpace(out + "\n" + errOut)
 	if combined == "" {
 		combined = "Pushed successfully"
-	}
-	return combined, nil
-}
-
-// Pull pulls changes from the upstream remote.
-func (s *Service) Pull(repoRoot string) (string, error) {
-	root, ok := resolveGitRoot(repoRoot)
-	if !ok {
-		return "", errors.New("not a git repository")
-	}
-	out, errOut, err := runGit(root, "", "pull")
-	if err != nil {
-		return "", errors.New(strings.TrimSpace(errOut + "\n" + out))
-	}
-	combined := strings.TrimSpace(out + "\n" + errOut)
-	if combined == "" {
-		combined = "Already up to date"
 	}
 	return combined, nil
 }

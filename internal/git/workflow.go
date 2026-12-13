@@ -408,22 +408,17 @@ func (s *Service) UpdateBranch(repoRoot string, branch string, strategy string, 
 
 	// Case 1: Updating the currently checked-out branch -> git pull (--rebase or --merge)
 	if target == currentBranch || currentBranch == "HEAD" {
-		args := []string{"pull"}
-		if strategy != "merge" {
-			args = append(args, "--rebase")
-		}
-		if autoStash {
-			args = append(args, "--autostash")
-		}
-		out, errOut, err := runGit(root, "", args...)
+		out, errOut, err := runGit(root, "", PullArgs(strategy, autoStash)...)
+		combined := strings.TrimSpace(out + "\n" + errOut)
 		if err != nil {
-			combined := strings.TrimSpace(out + "\n" + errOut)
 			if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" || detectRepoState(root) == "merging" {
-				return "conflicts", nil
+				return ResultConflicts, nil
 			}
 			return "", errors.New(combined)
 		}
-		combined := strings.TrimSpace(out + "\n" + errOut)
+		if hasAutostashConflict(combined) {
+			return ResultAutostashConflicts, nil
+		}
 		if combined == "" {
 			combined = fmt.Sprintf("Branch '%s' is up to date", target)
 		}

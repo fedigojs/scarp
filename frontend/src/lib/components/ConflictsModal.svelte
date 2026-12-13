@@ -76,8 +76,8 @@
           else requestClose();
         } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && conflictedFiles.length === 0) {
           e.preventDefault();
-          if (repoState === "rebasing") void ide.continueRebase();
-          else if (repoState === "merging") void ide.completeMerge();
+          if (repoState === "merging") void ide.completeMerge();
+          else if (repoState !== "normal") void ide.continueOperation();
         }
       }}
     >
@@ -230,7 +230,7 @@
               type="button"
               class="dlg-btn"
               disabled={ide.gitBusy}
-              onclick={() => void ide.skipRebase()}
+              onclick={() => void ide.skipOperation()}
             >
               Skip Commit
             </button>
@@ -252,6 +252,14 @@
             >
               Abort Cherry-Pick
             </button>
+            <button
+              type="button"
+              class="dlg-btn"
+              disabled={ide.gitBusy}
+              onclick={() => void ide.skipOperation()}
+            >
+              Skip Commit
+            </button>
           {:else if repoState === "reverting"}
             <button
               type="button"
@@ -261,6 +269,14 @@
             >
               Abort Revert
             </button>
+            <button
+              type="button"
+              class="dlg-btn"
+              disabled={ide.gitBusy}
+              onclick={() => void ide.skipOperation()}
+            >
+              Skip Commit
+            </button>
           {/if}
         </div>
 
@@ -268,17 +284,23 @@
           <button type="button" class="dlg-btn" onclick={requestClose}>
             {conflictedFiles.length > 0 ? "Cancel" : "Close"}
           </button>
-          {#if repoState === "rebasing"}
+          {#if repoState === "rebasing" || repoState === "cherry-picking" || repoState === "reverting"}
+            {@const op =
+              repoState === "rebasing"
+                ? "Rebase"
+                : repoState === "cherry-picking"
+                  ? "Cherry-Pick"
+                  : "Revert"}
             <button
               type="button"
               class="dlg-btn primary"
               disabled={conflictedFiles.length > 0 || ide.gitBusy}
               title={conflictedFiles.length > 0
                 ? "Resolve all conflicts first"
-                : "Continue Rebase (⌘Enter)"}
-              onclick={() => void ide.continueRebase()}
+                : `Continue ${op} (⌘Enter)`}
+              onclick={() => void ide.continueOperation()}
             >
-              {ide.gitBusy ? "Continuing..." : "Continue Rebase"}
+              {ide.gitBusy ? "Continuing..." : `Continue ${op}`}
             </button>
           {:else if repoState === "merging"}
             <button

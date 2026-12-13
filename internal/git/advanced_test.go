@@ -312,17 +312,17 @@ func TestRebaseConflictSafetyGateAndContext(t *testing.T) {
 		t.Fatalf("expected ResolveConflict to reject unresolved conflict markers")
 	}
 
-	// Clean resolution succeeds and ContinueRebase completes rebase!
+	// Clean resolution succeeds and ContinueOperation completes the rebase.
 	if err := svc.ResolveConflict(repo, "shared.txt", "main-version\nfeat-version\n", true); err != nil {
 		t.Fatalf("ResolveConflict with clean content failed: %v", err)
 	}
-	contRes, err := svc.ContinueRebase(repo)
+	contRes, err := svc.ContinueOperation(repo)
 	if err != nil || contRes != "ok" {
-		t.Fatalf("ContinueRebase failed: res=%q err=%v", contRes, err)
+		t.Fatalf("ContinueOperation failed: res=%q err=%v", contRes, err)
 	}
 	status, _ := svc.GetStatus(repo)
 	if status.State != "normal" {
-		t.Fatalf("expected normal state after ContinueRebase, got %q", status.State)
+		t.Fatalf("expected normal state after ContinueOperation, got %q", status.State)
 	}
 }
 

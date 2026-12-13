@@ -112,6 +112,19 @@ describe("table grid submit", () => {
   });
 });
 
+describe("accept a conflict side", () => {
+  it("asks before accepting a side that deleted the file", () => {
+    const calls = serviceCalls(/^AcceptConflictSide$/);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      // Modify/delete conflicts: "D" on the chosen side means the file gets removed.
+      expect(c.before, c.where).toMatch(/indexStatus\s*===\s*"D"/);
+      expect(c.before, c.where).toMatch(/workStatus\s*===\s*"D"/);
+      expect(c.confirmed, c.where).toBe(true);
+    }
+  });
+});
+
 describe("confirmDelete", () => {
   it("resolves true only for an explicit confirm, one dialog at a time", async () => {
     const first = confirmDelete({ title: "A", message: "a" });

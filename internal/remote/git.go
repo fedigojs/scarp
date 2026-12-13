@@ -457,10 +457,13 @@ func (s *Service) RemoteGitFetch(alias string, remoteRoot string) (string, error
 }
 
 func (s *Service) RemoteGitPull(alias string, remoteRoot string, rebase bool) (string, error) {
-	args := []string{"pull"}
+	// Name the strategy explicitly: the server's pull.rebase / pull.ff config must not turn the
+	// chosen merge into a rebase, or fail on diverged branches.
+	strategy := "merge"
 	if rebase {
-		args = append(args, "--rebase", "--autostash")
+		strategy = "rebase"
 	}
+	args := git.PullArgs(strategy, rebase)
 	out, errOut, err := s.runRemoteGit(alias, remoteRoot, nil, 60*time.Second, args...)
 	if err != nil {
 		return "", err

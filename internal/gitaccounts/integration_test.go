@@ -77,7 +77,7 @@ func TestUnboundProjectNeverTalksToRemote(t *testing.T) {
 	ops := map[string]func() error{
 		"Push":       func() error { _, err := svc.Push(repo); return err },
 		"PushBranch": func() error { _, err := svc.PushBranch(repo, "main", "origin", "main", false, ""); return err },
-		"Pull":       func() error { _, err := svc.Pull(repo); return err },
+		"Update":     func() error { _, err := svc.UpdateBranch(repo, "", "merge", false); return err },
 		"PullRebase": func() error { _, err := svc.PullRebase(repo, "origin/main"); return err },
 		"Fetch":      func() error { _, err := svc.Fetch(repo); return err },
 		"FetchPrune": func() error { _, err := svc.FetchPrune(repo); return err },

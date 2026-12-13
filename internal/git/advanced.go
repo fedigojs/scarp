@@ -222,12 +222,17 @@ func (s *Service) GetConflictFile(repoRoot string, relPath string) (*ConflictFil
 	}, nil
 }
 
+// hasUnresolvedConflictMarkers reports leftover conflict markers. Every conflict block starts
+// with "<<<<<<<" and ends with ">>>>>>>", and half a block is still a conflict, so those two
+// are enough. A bare "=======" is deliberately not a marker: on its own it is ordinary text,
+// e.g. a Markdown heading underline.
 func hasUnresolvedConflictMarkers(content string) bool {
 	for _, line := range strings.Split(content, "\n") {
-		if strings.HasPrefix(line, "<<<<<<< ") || line == "<<<<<<<" ||
-			line == "=======" ||
-			strings.HasPrefix(line, ">>>>>>> ") || line == ">>>>>>>" {
-			return true
+		line = strings.TrimSuffix(line, "\r")
+		for _, m := range []string{"<<<<<<<", ">>>>>>>"} {
+			if line == m || strings.HasPrefix(line, m+" ") {
+				return true
+			}
 		}
 	}
 	return false
@@ -246,7 +251,16 @@ func (s *Service) ResolveConflict(repoRoot string, relPath string, resolvedConte
 	}
 
 	abs := filepath.Join(root, filepath.FromSlash(relPath))
-	if err := os.WriteFile(abs, []byte(resolvedContent), 0o644); err != nil {
+	// An existing file keeps its mode (os.WriteFile only applies perm when creating). A file
+	// that is missing from the working tree (one side deleted it) is recreated executable when
+	// either side had it executable, so resolving a conflict in a script keeps it runnable.
+	perm := os.FileMode(0o644)
+	for _, mode := range conflictStages(root, relPath) {
+		if mode == "100755" {
+			perm = 0o755
+		}
+	}
+	if err := os.WriteFile(abs, []byte(resolvedContent), perm); err != nil {
 		return fmt.Errorf("write resolved file: %w", err)
 	}
 
@@ -565,27 +579,59 @@ func (s *Service) GetBlame(repoRoot string, relPath string) ([]BlameLine, error)
 	return result, nil
 }
 
+// conflictStages returns the file mode of each index stage of a conflicted path
+// (1 = common base, 2 = ours, 3 = theirs). A side that deleted the file has no stage.
+func conflictStages(root, relPath string) map[int]string {
+	stages := map[int]string{}
+	out, _, err := runGit(root, "", "ls-files", "--unmerged", "--", relPath)
+	if err != nil {
+		return stages
+	}
+	for _, line := range strings.Split(out, "\n") {
+		// "<mode> <object> <stage>\t<path>"
+		meta, _, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(meta)
+		if len(f) != 3 {
+			continue
+		}
+		if n, err := strconv.Atoi(f[2]); err == nil {
+			stages[n] = f[0]
+		}
+	}
+	return stages
+}
+
 // AcceptConflictSide resolves a conflicted file directly using "ours" (yours/local) or "theirs" (incoming) and stages it.
+// When the chosen side deleted the file, accepting it removes the file. The file is only ever
+// removed in that case: any other failure is returned and leaves the file alone.
 func (s *Service) AcceptConflictSide(repoRoot string, relPath string, side string) error {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
 		return errors.New("not a git repository")
 	}
-	flag := "--ours"
+	flag, stage := "", 0
 	switch strings.ToLower(strings.TrimSpace(side)) {
 	case "ours", "yours", "local":
-		flag = "--ours"
+		flag, stage = "--ours", 2
 	case "theirs", "incoming":
-		flag = "--theirs"
+		flag, stage = "--theirs", 3
 	default:
 		return fmt.Errorf("invalid conflict side: %s", side)
 	}
-	if _, _, err := runGit(root, "", "checkout", flag, "--", relPath); err != nil {
-		// Handle modify/delete conflict where the chosen side deleted the file.
-		if _, errRm := runGitOK(root, "rm", "-f", "--", relPath); errRm != nil {
-			return err
-		}
-		return nil
+	stages := conflictStages(root, relPath)
+	if len(stages) == 0 {
+		return fmt.Errorf("%s is not in conflict", relPath)
+	}
+	if _, present := stages[stage]; !present {
+		// Modify/delete conflict and the chosen side is the deletion.
+		_, err := runGitOK(root, "rm", "--quiet", "--force", "--", relPath)
+		return err
+	}
+	if _, err := runGitOK(root, "checkout", flag, "--", relPath); err != nil {
+		return err
 	}
 	_, err := runGitOK(root, "add", "--", relPath)
 	return err
@@ -839,9 +885,12 @@ fi
 	out := string(outBytes)
 	if err != nil {
 		if strings.Contains(out, "CONFLICT") || detectRepoState(root) == "rebasing" {
-			return "conflicts", nil
+			return ResultConflicts, nil
 		}
 		return "", errors.New(strings.TrimSpace(out))
+	}
+	if hasAutostashConflict(out) {
+		return ResultAutostashConflicts, nil
 	}
 	return "ok", nil
 }
@@ -861,9 +910,12 @@ func (s *Service) RebaseOnto(repoRoot string, upstream string) (string, error) {
 	if err != nil {
 		combined := strings.TrimSpace(out + "\n" + errOut)
 		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" {
-			return "conflicts", nil
+			return ResultConflicts, nil
 		}
 		return "", errors.New(combined)
+	}
+	if hasAutostashConflict(out + errOut) {
+		return ResultAutostashConflicts, nil
 	}
 	combined := strings.ToLower(out + "\n" + errOut)
 	if strings.Contains(combined, "is up to date") {
@@ -905,14 +957,16 @@ func (s *Service) PullRebase(repoRoot string, remoteBranch string) (string, erro
 		}
 	}
 	out, errOut, err := runGit(root, "", args...)
+	combined := strings.TrimSpace(out + "\n" + errOut)
 	if err != nil {
-		combined := strings.TrimSpace(out + "\n" + errOut)
 		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" {
-			return "conflicts", nil
+			return ResultConflicts, nil
 		}
 		return "", errors.New(combined)
 	}
-	combined := strings.TrimSpace(out + "\n" + errOut)
+	if hasAutostashConflict(combined) {
+		return ResultAutostashConflicts, nil
+	}
 	if combined == "" {
 		combined = "Already up to date"
 	}
@@ -927,42 +981,6 @@ func (s *Service) AbortRebase(repoRoot string) error {
 	}
 	_, err := runGitOK(root, "rebase", "--abort")
 	return err
-}
-
-// SkipRebase skips the current conflicting patch during an in-progress rebase.
-func (s *Service) SkipRebase(repoRoot string) (string, error) {
-	root, ok := resolveGitRoot(repoRoot)
-	if !ok {
-		return "", errors.New("not a git repository")
-	}
-	out, errOut, err := runGit(root, "", "rebase", "--skip")
-	if err != nil {
-		combined := strings.TrimSpace(out + "\n" + errOut)
-		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" {
-			return "conflicts", nil
-		}
-		return "", errors.New(combined)
-	}
-	return "ok", nil
-}
-
-// ContinueRebase continues an in-progress rebase after conflicts are resolved.
-func (s *Service) ContinueRebase(repoRoot string) (string, error) {
-	root, ok := resolveGitRoot(repoRoot)
-	if !ok {
-		return "", errors.New("not a git repository")
-	}
-	cmd := exec.Command("git", append(restrictedArgs(root), "-C", root, "rebase", "--continue")...)
-	cmd.Env = gitEnv("GIT_EDITOR=true")
-	outBytes, err := cmd.CombinedOutput()
-	out := string(outBytes)
-	if err != nil {
-		if strings.Contains(out, "CONFLICT") || detectRepoState(root) == "rebasing" {
-			return "conflicts", nil
-		}
-		return "", errors.New(strings.TrimSpace(out))
-	}
-	return "ok", nil
 }
 
 func parseConflictChunks(content string) []ConflictChunk {

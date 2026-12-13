@@ -328,31 +328,17 @@
     {#if ide.commitPanelTab === "stashes"}
       <GitStashesView {changeCount} />
     {:else}
-      {#if status.state === "merging"}
+      {#if status.state === "merging" || status.state === "rebasing" || status.state === "cherry-picking" || status.state === "reverting"}
         <div class="state-banner">
-          <span>MERGE IN PROGRESS</span>
-          <div class="sb-acts">
-            {#if conflictedFiles.length > 0}
-              <button
-                type="button"
-                class="sb-btn primary"
-                onclick={() => ide.openConflictsDialog()}
-              >
-                Resolve...
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="sb-btn danger"
-              onclick={() => void ide.abortCurrentOperation()}
-            >
-              Abort
-            </button>
-          </div>
-        </div>
-      {:else if status.state === "rebasing"}
-        <div class="state-banner">
-          <span>REBASE IN PROGRESS</span>
+          <span>
+            {status.state === "merging"
+              ? "MERGE"
+              : status.state === "rebasing"
+                ? "REBASE"
+                : status.state === "cherry-picking"
+                  ? "CHERRY-PICK"
+                  : "REVERT"} IN PROGRESS
+          </span>
           <div class="sb-acts">
             {#if conflictedFiles.length > 0}
               <button
@@ -366,32 +352,22 @@
               <button
                 type="button"
                 class="sb-btn primary"
-                onclick={() => void ide.continueRebase()}
+                disabled={ide.gitBusy}
+                onclick={() =>
+                  void (status.state === "merging" ? ide.completeMerge() : ide.continueOperation())}
               >
-                Continue
+                {status.state === "merging" ? "Commit Merge" : "Continue"}
               </button>
             {/if}
-            <button type="button" class="sb-btn" onclick={() => void ide.skipRebase()}>Skip</button>
-            <button
-              type="button"
-              class="sb-btn danger"
-              onclick={() => void ide.abortCurrentOperation()}
-            >
-              Abort
-            </button>
-          </div>
-        </div>
-      {:else if status.state === "cherry-picking" || status.state === "reverting"}
-        <div class="state-banner">
-          <span>{status.state === "cherry-picking" ? "CHERRY-PICK" : "REVERT"} IN PROGRESS</span>
-          <div class="sb-acts">
-            {#if conflictedFiles.length > 0}
+            {#if status.state !== "merging"}
               <button
                 type="button"
-                class="sb-btn primary"
-                onclick={() => ide.openConflictsDialog()}
+                class="sb-btn"
+                disabled={ide.gitBusy}
+                title="Drop the commit being applied and go on with the next one"
+                onclick={() => void ide.skipOperation()}
               >
-                Resolve...
+                Skip
               </button>
             {/if}
             <button

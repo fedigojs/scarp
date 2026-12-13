@@ -4199,6 +4199,20 @@ class IDEStore {
   async acceptConflictSide(relPath: string, side: "ours" | "theirs") {
     const project = this.activeProject;
     if (!project) return;
+    // Modify/delete conflict: status "DU" = deleted on our side, "UD" = deleted on theirs.
+    // Accepting the deleting side removes the file, so it needs a confirmation.
+    const ch = project.gitStatus?.changes?.find((c) => c.path === relPath && c.conflicted);
+    const deletes = ch && (side === "ours" ? ch.indexStatus === "D" : ch.workStatus === "D");
+    if (
+      deletes &&
+      !(await confirmDelete({
+        title: "Accept Deletion",
+        message: `The ${side === "ours" ? "current" : "incoming"} side deleted this file. Accepting it removes the file from the project.`,
+        items: [relPath],
+        confirmLabel: "Delete File",
+      }))
+    )
+      return;
     this.gitBusy = true;
     try {
       await GitService.AcceptConflictSide(project.info.root, relPath, side);
@@ -4560,6 +4574,9 @@ class IDEStore {
           body: "Resolve the conflicts in the Conflicts window, then click Continue Rebase.",
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else {
         await this.reloadAllTabsFor(project);
         this.pushNotification({
@@ -4585,47 +4602,135 @@ class IDEStore {
     await this.abortCurrentOperation();
   }
 
-  async continueRebase() {
+  /** Continues the rebase, merge, cherry-pick or revert in progress after conflicts were resolved. */
+  async continueOperation() {
     const project = this.activeProject;
     if (!project) return;
+    const op = this.operationLabel(project.gitStatus?.state);
     this.gitBusy = true;
     try {
       const res = await this.runBackgroundTask(
-        "Continuing rebase...",
-        () => GitService.ContinueRebase(project.info.root),
+        `Continuing ${op.toLowerCase()}...`,
+        () => GitService.ContinueOperation(project.info.root),
         project.info.name,
       );
-      await this.refreshGitFor(project);
-      await this.refreshTree();
-      if (res === "conflicts") {
-        this.conflictsDialogOpen = true;
-        this.pushNotification({
-          type: "warning",
-          title: "Next Commit Has Conflicts",
-          body: "Resolve the next set of conflicts to continue rebasing.",
-          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
-        });
-      } else {
-        project.activeConflict = null;
-        this.conflictsDialogOpen = false;
-        await this.reloadAllTabsFor(project);
-        this.pushNotification({
-          type: "success",
-          title: "Rebase Completed",
-          body: `Successfully finished rebasing '${project.gitStatus?.branch || "HEAD"}'.`,
-          actions: [this.actOpenGitLog()],
-        });
-      }
+      await this.afterOperationStep(project, op, res);
     } catch (err) {
       this.pushNotification({
         type: "error",
-        title: "Continue Rebase Failed",
+        title: `Continue ${op} Failed`,
         body: this.cleanErr(err),
-        actions: [this.actOpenGitConsole()],
+        actions: [this.actOpenGitConsole(), this.actAbortOperation(`Abort ${op}`)],
       });
+      await this.refreshGitFor(project);
     } finally {
       this.gitBusy = false;
     }
+  }
+
+  /** Skips the commit a rebase, cherry-pick or revert is stopped on and goes on with the next one. */
+  async skipOperation() {
+    const project = this.activeProject;
+    if (!project) return;
+    const op = this.operationLabel(project.gitStatus?.state);
+    this.gitBusy = true;
+    try {
+      const res = await this.runBackgroundTask(
+        "Skipping commit...",
+        () => GitService.SkipOperation(project.info.root),
+        project.info.name,
+      );
+      await this.afterOperationStep(project, op, res);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: `Skip Failed`,
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+      await this.refreshGitFor(project);
+    } finally {
+      this.gitBusy = false;
+    }
+  }
+
+  private operationLabel(state: string | undefined): string {
+    switch (state) {
+      case "merging":
+        return "Merge";
+      case "cherry-picking":
+        return "Cherry-Pick";
+      case "reverting":
+        return "Revert";
+      default:
+        return "Rebase";
+    }
+  }
+
+  /** Shows the result of Continue / Skip: the next stop, or the finished operation. */
+  private async afterOperationStep(project: ProjectSession, op: string, res: string) {
+    await this.refreshGitFor(project);
+    await this.refreshTree();
+    if (res === "conflicts") {
+      this.conflictsDialogOpen = true;
+      this.pushNotification({
+        type: "warning",
+        title: "Conflicts to Resolve",
+        body: `Resolve the conflicts, then continue the ${op.toLowerCase()}.`,
+        actions: [this.actResolveConflicts(), this.actAbortOperation(`Abort ${op}`)],
+      });
+      return;
+    }
+    if (res === "empty") {
+      this.conflictsDialogOpen = false;
+      this.pushNotification({
+        type: "warning",
+        title: "Nothing Left to Commit",
+        body: "After resolving the conflicts this commit has no changes left: the target already contains them. Skip this commit to go on.",
+        actions: [
+          { label: "Skip Commit", run: () => void this.skipOperation() },
+          this.actAbortOperation(`Abort ${op}`),
+        ],
+      });
+      return;
+    }
+    if (res === "paused") {
+      this.pushNotification({
+        type: "info",
+        title: `${op} Paused`,
+        body: `Git stopped without conflicts. Make your changes, then continue the ${op.toLowerCase()}.`,
+        actions: [this.actAbortOperation(`Abort ${op}`)],
+      });
+      return;
+    }
+    project.activeConflict = null;
+    this.conflictsDialogOpen = false;
+    await this.reloadAllTabsFor(project);
+    if (res === "autostash-conflicts") {
+      this.notifyAutostashConflict();
+      return;
+    }
+    this.pushNotification({
+      type: "success",
+      title: `${op} Completed`,
+      body: `Finished the ${op.toLowerCase()} on '${project.gitStatus?.branch || "HEAD"}'.`,
+      actions: [this.actOpenGitLog()],
+    });
+  }
+
+  /**
+   * The operation finished, but putting the user's uncommitted changes back conflicted with
+   * the new code. Git kept a copy in the stash list and left conflict markers in the files.
+   */
+  private notifyAutostashConflict() {
+    this.sidebarTool = "git";
+    this.sidebarVisible = true;
+    this.pushNotification({
+      type: "warning",
+      title: "Your Changes Conflict with the Update",
+      body: "The update itself finished, but your uncommitted changes clash with the new code. The files now contain both versions: resolve the conflicts in the Commit panel. A copy of your changes is kept in Stashes, so nothing is lost.",
+      actions: [this.actResolveConflicts(), this.actShowStashes()],
+    });
   }
 
   async toggleBlame() {
@@ -5109,6 +5214,9 @@ class IDEStore {
           body: `Dropping ${short} caused conflicts.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else {
         await this.reloadAllTabsFor(project);
         this.pushNotification({
@@ -5540,6 +5648,9 @@ class IDEStore {
           body: "Resolve conflicts or abort rebase.",
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else {
         await this.reloadAllTabsFor(project);
         project.selectedCommitHashes = [];
@@ -5582,6 +5693,9 @@ class IDEStore {
           body: "Resolve conflicts or abort rebase.",
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else {
         await this.reloadAllTabsFor(project);
         project.selectedCommitHashes = [];
@@ -6398,12 +6512,12 @@ class IDEStore {
     }
   }
 
-  async updateBranch(branchName = "") {
+  async updateBranch(branchName = "", strategyOverride?: "merge" | "rebase") {
     const project = this.activeProject;
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
     await this.ensureSavedBeforeGit();
-    const strategy = this.settings.gitUpdateStrategy || "rebase";
+    const strategy = strategyOverride || this.settings.gitUpdateStrategy || "rebase";
     const autoStash = this.settings.gitAutoStash;
     const label = branchName || project.gitStatus?.branch || "HEAD";
     this.gitBusy = true;
@@ -6432,6 +6546,9 @@ class IDEStore {
           body: `Updating '${label}' paused due to merge conflicts.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else if (/up to date|up-to-date/i.test(res)) {
         this.pushNotification({
           type: "info",
@@ -6459,45 +6576,9 @@ class IDEStore {
     }
   }
 
+  /** "Update (Pull --merge)": updates the current branch with a merge, whatever the default strategy. */
   async pullRepo() {
-    const project = this.activeProject;
-    if (!project) return;
-    if (!(await this.ensureGitAccount(project))) return;
-    const cur = project.gitStatus?.branch || "HEAD";
-    this.gitBusy = true;
-    try {
-      const res = await this.runBackgroundTask(
-        `Pulling '${cur}'...`,
-        () => GitService.Pull(project.info.root),
-        project.info.name,
-      );
-      await this.refreshGitFor(project);
-      await this.refreshTree();
-      if (/up to date|up-to-date/i.test(res)) {
-        this.pushNotification({
-          type: "info",
-          title: "All Files Are Up to Date",
-          body: `Branch '${cur}' is already synchronized with remote.`,
-        });
-      } else {
-        await this.reloadAllTabsFor(project);
-        this.pushNotification({
-          type: "success",
-          title: "Pull Successful",
-          body: `Pulled latest changes into '${cur}'.`,
-          actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
-        });
-      }
-    } catch (err) {
-      this.pushNotification({
-        type: "error",
-        title: "Pull Failed",
-        body: this.cleanErr(err),
-        actions: [this.actOpenGitConsole()],
-      });
-    } finally {
-      this.gitBusy = false;
-    }
+    await this.updateBranch("", "merge");
   }
 
   async pullRebase(remoteBranch = "") {
@@ -6526,6 +6607,9 @@ class IDEStore {
           body: `Pull --rebase onto '${remoteBranch || "upstream"}' paused on conflicts.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else if (/up to date|up-to-date/i.test(res)) {
         this.pushNotification({
           type: "info",
@@ -6579,6 +6663,9 @@ class IDEStore {
           body: `Rebasing '${cur}' onto '${target}' hit conflicts. Resolve them to continue.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else if (res === "up-to-date") {
         this.pushNotification({
           type: "info",
@@ -6629,6 +6716,9 @@ class IDEStore {
           body: `Checked out '${branch}', rebase onto '${onto}' paused due to conflicts.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
         });
+      } else if (res === "autostash-conflicts") {
+        await this.reloadAllTabsFor(project);
+        this.notifyAutostashConflict();
       } else if (res === "up-to-date") {
         await this.reloadAllTabsFor(project);
         this.pushNotification({
@@ -6649,48 +6739,6 @@ class IDEStore {
       this.pushNotification({
         type: "error",
         title: "Checkout & Rebase Failed",
-        body: this.cleanErr(err),
-        actions: [this.actOpenGitConsole()],
-      });
-    } finally {
-      this.gitBusy = false;
-    }
-  }
-
-  async skipRebase() {
-    const project = this.activeProject;
-    if (!project) return;
-    this.gitBusy = true;
-    try {
-      const res = await this.runBackgroundTask(
-        "Skipping conflicting commit...",
-        () => GitService.SkipRebase(project.info.root),
-        project.info.name,
-      );
-      await this.refreshGitFor(project);
-      await this.refreshTree();
-      if (res === "conflicts") {
-        this.conflictsDialogOpen = true;
-        this.pushNotification({
-          type: "warning",
-          title: "Next Commit Has Conflicts",
-          body: "Resolve the remaining conflicts to finish rebasing.",
-          actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Rebase")],
-        });
-      } else {
-        this.conflictsDialogOpen = false;
-        await this.reloadAllTabsFor(project);
-        this.pushNotification({
-          type: "success",
-          title: "Rebase Completed",
-          body: "Skipped conflicting commit and finished rebasing.",
-          actions: [this.actOpenGitLog()],
-        });
-      }
-    } catch (err) {
-      this.pushNotification({
-        type: "error",
-        title: "Skip Rebase Failed",
         body: this.cleanErr(err),
         actions: [this.actOpenGitConsole()],
       });

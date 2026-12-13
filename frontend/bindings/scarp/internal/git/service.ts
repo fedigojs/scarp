@@ -46,6 +46,8 @@ export function AbortRebase(repoRoot: string): $CancellablePromise<void> {
 
 /**
  * AcceptConflictSide resolves a conflicted file directly using "ours" (yours/local) or "theirs" (incoming) and stages it.
+ * When the chosen side deleted the file, accepting it removes the file. The file is only ever
+ * removed in that case: any other failure is returned and leaves the file alone.
  */
 export function AcceptConflictSide(repoRoot: string, relPath: string, side: string): $CancellablePromise<void> {
     return $Call.ByID(278735361, repoRoot, relPath, side);
@@ -168,10 +170,13 @@ export function CompleteMerge(repoRoot: string): $CancellablePromise<void> {
 }
 
 /**
- * ContinueRebase continues an in-progress rebase after conflicts are resolved.
+ * ContinueOperation finishes the current step of whatever is in progress (rebase, merge,
+ * cherry-pick, revert) after the conflicts were resolved, keeping the original commit message.
+ * Returns "ok", ResultConflicts (the next step conflicts, or conflicts remain), ResultEmpty or
+ * ResultAutostashConflicts.
  */
-export function ContinueRebase(repoRoot: string): $CancellablePromise<string> {
-    return $Call.ByID(3317259833, repoRoot);
+export function ContinueOperation(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(2758872602, repoRoot);
 }
 
 /**
@@ -552,13 +557,6 @@ export function OpenExternalURL(rawURL: string): $CancellablePromise<void> {
 }
 
 /**
- * Pull pulls changes from the upstream remote.
- */
-export function Pull(repoRoot: string): $CancellablePromise<string> {
-    return $Call.ByID(1806784791, repoRoot);
-}
-
-/**
  * PullRebase runs `git pull --rebase --autostash` (optionally from a specific remote/branch ref like "origin/main").
  */
 export function PullRebase(repoRoot: string, remoteBranch: string): $CancellablePromise<string> {
@@ -689,10 +687,11 @@ export function SetRemoteURL(repoRoot: string, name: string, rawURL: string): $C
 }
 
 /**
- * SkipRebase skips the current conflicting patch during an in-progress rebase.
+ * SkipOperation drops the commit currently being applied by a rebase, cherry-pick or revert and
+ * goes on with the next one. A merge cannot be skipped, only aborted.
  */
-export function SkipRebase(repoRoot: string): $CancellablePromise<string> {
-    return $Call.ByID(1183820491, repoRoot);
+export function SkipOperation(repoRoot: string): $CancellablePromise<string> {
+    return $Call.ByID(4215180844, repoRoot);
 }
 
 /**
