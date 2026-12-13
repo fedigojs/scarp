@@ -6,26 +6,6 @@ import type { Connection, SchemaTable } from "../../../bindings/scarp/internal/d
 import { ide } from "../state/ide.svelte";
 import { confirmDelete } from "../state/confirm.svelte";
 
-const LOCAL_HOSTS = new Set(["", "localhost", "127.0.0.1", "::1", "0.0.0.0"]);
-
-/** Whether a connection's terminal is a local shell (database on this machine). */
-export function terminalIsLocal(conn: Connection): boolean {
-  if (conn.ssh?.enabled && conn.ssh.host.trim()) return false;
-  return conn.driver === "sqlite" || LOCAL_HOSTS.has(conn.host.trim().toLowerCase());
-}
-
-/** ssh arguments to reach a connection's server: the SSH tunnel host with its user, port
- * and key, or else the database host itself. ~/.ssh/config still applies. */
-export function sshArgs(conn: Connection): string[] {
-  const t = conn.ssh;
-  if (!t?.enabled || !t.host.trim()) return [conn.host.trim()];
-  const args: string[] = [];
-  if (t.port > 0) args.push("-p", String(t.port));
-  if (t.auth === "key" && t.keyFile.trim()) args.push("-i", t.keyFile.trim());
-  args.push(t.user.trim() ? `${t.user.trim()}@${t.host.trim()}` : t.host.trim());
-  return args;
-}
-
 /** A console or table tab of the Database tool window. */
 export interface DbTabInfo {
   kind: "console" | "table";
@@ -103,18 +83,6 @@ class DbStore {
     return this.loading;
   }
 
-  /** Opens a terminal on the connection's server: ssh for a remote server, a local shell
-   * (in the SQLite file's folder) for a database on this machine. */
-  openTerminal(conn: Connection) {
-    if (terminalIsLocal(conn)) {
-      const file = conn.driver === "sqlite" ? conn.file.trim() : "";
-      const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
-      ide.openCommandTerminal({ title: `Local: ${conn.name}`, cwd: dir || undefined });
-      return;
-    }
-    ide.openCommandTerminal({ title: `ssh: ${conn.name}`, program: "ssh", args: sshArgs(conn) });
-  }
-
   askPassword(id: string, retry: () => void) {
     const conn = this.conn(id);
     if (!conn || this.unlock) return;
@@ -176,8 +144,14 @@ class DbStore {
     const existing = this.tabs.filter(
       (t) => t.info.kind === "console" && t.info.connId === r.conn.id,
     );
-    const active = existing.find((t) => t.id === this.activeTab);
-    const reuse = r.newTab ? undefined : (active ?? existing[existing.length - 1]);
+    // "Open Console" on a database reuses a console already on that database, else opens
+    // a new one there; on a connection it reuses the active or the last console.
+    const own = r.conn.database ?? "";
+    const pool = r.database
+      ? existing.filter((t) => (t.info.database || own) === r.database)
+      : existing;
+    const active = pool.find((t) => t.id === this.activeTab);
+    const reuse = r.newTab ? undefined : (active ?? pool[pool.length - 1]);
     const info: DbTabInfo = {
       kind: "console",
       connId: r.conn.id,
@@ -193,6 +167,12 @@ class DbStore {
     let n = 1;
     while (used.has(n)) n++;
     this.open(`console:${r.conn.id}:${n}`, n === 1 ? "Console" : `Console ${n}`, info);
+  }
+
+  /** A console switched its database: later "Open Console" calls find it there. */
+  noteConsoleDatabase(id: string, database: string) {
+    const t = this.tabs.find((x) => x.id === id);
+    if (t && t.info.database !== database) t.info = { ...t.info, database };
   }
 
   openTable(r: OpenTableRequest) {

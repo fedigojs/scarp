@@ -174,6 +174,7 @@
     if (session) void DatabaseService.CloseSession(session.id);
     session = null;
     database = next;
+    dbStore.noteConsoleDatabase(tabId, next);
     schema = "";
     schemas = [];
     await openSession();

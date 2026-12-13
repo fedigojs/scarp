@@ -12,7 +12,6 @@
     OpenConsoleRequest as ConsoleRequest,
     OpenTableRequest,
   } from "../database/dbStore.svelte";
-  import { dbStore, terminalIsLocal } from "../database/dbStore.svelte";
   import "../database/dbui.css";
   import * as DatabaseService from "../../../bindings/scarp/internal/database/service";
   import type {
@@ -925,10 +924,6 @@
       items = [
         { label: "Open Console", action: () => consoleFor(r) },
         { label: "New Console", action: () => newConsole(c) },
-        {
-          label: terminalIsLocal(c) ? "Open Terminal" : "Open SSH Terminal",
-          action: () => dbStore.openTerminal(c),
-        },
         { label: "Refresh", action: () => refreshConnection(c) },
         ...(c.driver === "sqlite"
           ? []

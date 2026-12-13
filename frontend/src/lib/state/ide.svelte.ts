@@ -7252,13 +7252,6 @@ class IDEStore {
     }
   }
 
-  /** Opens a new terminal tab: a command (`program`) or, without one, a local shell in `cwd`. */
-  openCommandTerminal(cmd: Omit<PendingTerminalCmd, "seq">) {
-    this.bottomTab = "terminal";
-    this.bottomVisible = true;
-    this.pendingTerminalCmd = { ...cmd, seq: this.termCmdSeq++ };
-  }
-
   openDockerExecTerminal(hostAlias: string, container: string) {
     this.bottomTab = "terminal";
     this.bottomVisible = true;
