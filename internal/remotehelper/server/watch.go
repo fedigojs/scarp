@@ -237,8 +237,15 @@ func (w *workspaceWatcher) startPolling(ctx context.Context, hint string) {
 	w.hint = hint
 	w.mu.Unlock()
 
+	// The baseline is taken before startPolling returns, so it is in place before the
+	// workspace/open reply goes out. Taken inside the goroutine, it could run after the
+	// client already changed files, and those changes were folded into the baseline
+	// and never reported.
+	prev := w.snapshotMtimes()
 	go func() {
-		prev := w.snapshotMtimes()
+		if testHookPollLoopStart != nil {
+			testHookPollLoopStart()
+		}
 		ticker := time.NewTicker(w.pollInterval)
 		defer ticker.Stop()
 		for {
@@ -281,6 +288,9 @@ func (w *workspaceWatcher) startPolling(ctx context.Context, hint string) {
 		}
 	}()
 }
+
+// testHookPollLoopStart, when set by tests, runs at the start of the polling goroutine.
+var testHookPollLoopStart func()
 
 type pollStat struct {
 	modNano int64
