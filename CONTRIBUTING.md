@@ -50,6 +50,16 @@ npm --prefix frontend run format:check
 ### Test Isolation Note
 Any Go test that initializes `workspace.NewService`, `history.NewService`, `remote.NewService`, or `tools.NewService` must isolate `HOME` using `t.Setenv("HOME", t.TempDir())` so tests never touch the developer's local `Application Support/scarp` state.
 
+### Live Database Tests
+Postgres and MySQL tests in `internal/database` skip unless `SCARP_TEST_PG` / `SCARP_TEST_MYSQL` point at a disposable server (they create and drop databases). CI runs them in the `Database Live Tests` job and fails if any of them skip. Locally:
+
+```bash
+docker run -d --rm --name scarp-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 5432:5432 postgres:17
+docker run -d --rm --name scarp-mysql -e MYSQL_ALLOW_EMPTY_PASSWORD=1 -p 3306:3306 mysql:8
+SCARP_TEST_PG=postgres://postgres@127.0.0.1:5432/postgres \
+SCARP_TEST_MYSQL=mysql://root@127.0.0.1:3306/ go test -count=1 ./internal/database/
+```
+
 ## Commit Style
 
 We use [Conventional Commits](https://www.conventionalcommits.org/) in English (`feat:`, `fix:`, `perf:`, `style:`, `refactor:`, `docs:`, `chore:`).

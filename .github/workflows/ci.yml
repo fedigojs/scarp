@@ -46,6 +46,47 @@ jobs:
       - name: Go test (with race detector)
         run: go test -race -count=1 ./internal/...
 
+  db-live-tests:
+    name: Database Live Tests
+    # Service containers only run on Linux runners. internal/database has no cgo deps.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "1"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      SCARP_TEST_PG: postgres://postgres@127.0.0.1:5432/postgres
+      SCARP_TEST_MYSQL: mysql://root@127.0.0.1:3306/
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Live tests skip themselves when the env vars are missing; here a skip means
+      # the servers were not wired up, so it fails the job instead of passing silently.
+      - name: Go test against Postgres and MySQL
+        run: |
+          go test -race -count=1 -v ./internal/database/ | tee db-test.log
+          if grep -q -- "--- SKIP" db-test.log; then
+            echo "::error::Live database tests were skipped"
+            exit 1
+          fi
+
   frontend-check:
     name: Lint, Svelte Check & Production Build
     runs-on: ubuntu-latest
