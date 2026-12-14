@@ -296,6 +296,11 @@ func TestReviewStatement(t *testing.T) {
 		"WITH x AS (SELECT 1) DELETE FROM t":       true,
 		"SELECT 'drop table x'":                    false,
 		"/* DROP */ INSERT INTO t VALUES ('DROP')": false,
+		// A WHERE in a subquery or a CTE does not limit the rows changed.
+		"UPDATE users SET plan = (SELECT id FROM plans WHERE name = 'pro')":            true,
+		"WITH old AS (SELECT id FROM t WHERE d < now()) DELETE FROM t":                 true,
+		"DELETE FROM t WHERE id IN (SELECT id FROM u WHERE flag)":                      false,
+		"UPDATE t SET a = (SELECT max(b) FROM u WHERE u.id = t.id) WHERE t.kind = 'x'": false,
 	}
 	for q, want := range cases {
 		if got := reviewStatement(q) != ""; got != want {

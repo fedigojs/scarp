@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { destructiveReason } from "../database/review";
   // A query console in a tab of the Database tool window: one database session, a database
   // and schema picker, auto-commit or manual transactions, and a result tab for every
   // statement that returns rows plus an Output log for the rest.
@@ -267,12 +268,7 @@
     if (statements.length === 0) return;
     if (conn.confirmDestructive) {
       for (const st of statements) {
-        let reason = "";
-        try {
-          reason = await DatabaseService.ReviewStatement(st);
-        } catch {
-          /* run without the check rather than block the console */
-        }
+        const reason = await destructiveReason(st, (q) => DatabaseService.ReviewStatement(q));
         if (!reason) continue;
         const ok = await confirmDelete({
           title: "Run Destructive Statement",

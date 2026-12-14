@@ -54,11 +54,11 @@ func reviewOne(stmt string) string {
 	case "truncate":
 		return "TRUNCATE deletes every row of the table."
 	case "delete":
-		if !whereRe.MatchString(text) {
+		if !whereRe.MatchString(topLevel(text)) {
 			return "DELETE without WHERE deletes every row of the table."
 		}
 	case "update":
-		if !whereRe.MatchString(text) {
+		if !whereRe.MatchString(topLevel(text)) {
 			return "UPDATE without WHERE changes every row of the table."
 		}
 	case "alter":
@@ -67,4 +67,27 @@ func reviewOne(stmt string) string {
 		}
 	}
 	return ""
+}
+
+// topLevel keeps only the text outside parentheses: a WHERE inside a subquery or a WITH clause
+// (UPDATE t SET a = (SELECT b FROM u WHERE ...)) does not limit the rows of the statement.
+// Quoted text and comments are already removed.
+func topLevel(text string) string {
+	var b strings.Builder
+	depth := 0
+	for _, r := range text {
+		switch {
+		case r == '(':
+			depth++
+			b.WriteByte(' ')
+		case r == ')':
+			if depth > 0 {
+				depth--
+			}
+			b.WriteByte(' ')
+		case depth == 0:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
