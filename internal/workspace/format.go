@@ -35,6 +35,17 @@ func (s *Service) FormatContent(workspaceRoot string, filePath string, language 
 		lang = DetectLanguage(filePath)
 	}
 
+	// Formatters run from the file's folder and prefer the nearest sub-project's own tools, so a
+	// monorepo package (apps/web/node_modules, backend/.venv) is formatted with its own version
+	// and config.
+	fileDir := ""
+	if filePath != "" && !strings.HasPrefix(filePath, "ssh://") && filepath.IsAbs(filePath) {
+		fileDir = filepath.Dir(filePath)
+	}
+	runStdinFormatter := func(workspaceRoot, content string, cands []formatterCandidate, hint string) (*FormatResult, error) {
+		return runStdinFormatterIn(workspaceRoot, fileDir, content, cands, hint)
+	}
+
 	switch lang {
 	case "json":
 		return formatJSON(content)
@@ -44,13 +55,14 @@ func (s *Service) FormatContent(workspaceRoot string, filePath string, language 
 			{name: "gofmt", bin: "gofmt", args: []string{}},
 		}, "Install Go toolchain (gofmt)")
 	case "python":
-		fname := filepath.Base(filePath)
-		if fname == "" || fname == "." {
+		// The full path lets ruff/black find the sub-project's pyproject.toml.
+		fname := filePath
+		if fileDir == "" {
 			fname = "stdin.py"
 		}
 		return runStdinFormatter(workspaceRoot, content, []formatterCandidate{
 			{name: "ruff", bin: "ruff", args: []string{"format", "--stdin-filename", fname, "-"}},
-			{name: "black", bin: "black", args: []string{"--quiet", "-"}},
+			{name: "black", bin: "black", args: []string{"--quiet", "--stdin-filename", fname, "-"}},
 		}, "Install ruff (`brew install ruff`) or black (`pip install black`)")
 	case "rust":
 		return runStdinFormatter(workspaceRoot, content, []formatterCandidate{
@@ -88,19 +100,23 @@ type formatterCandidate struct {
 	args []string
 }
 
-func runStdinFormatter(workspaceRoot string, content string, candidates []formatterCandidate, installHint string) (*FormatResult, error) {
+func runStdinFormatterIn(workspaceRoot, fileDir, content string, candidates []formatterCandidate, installHint string) (*FormatResult, error) {
 	env := formatterEnv()
 	for _, cand := range candidates {
-		binPath := resolveFormatterBin(workspaceRoot, cand.bin, env)
+		binPath := resolveFormatterBin(workspaceRoot, fileDir, cand.bin, env)
 		if binPath == "" {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		cmd := exec.CommandContext(ctx, binPath, cand.args...)
 		cmd.Env = env
-		if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") {
-			if st, err := os.Stat(workspaceRoot); err == nil && st.IsDir() {
-				cmd.Dir = workspaceRoot
+		for _, dir := range []string{fileDir, workspaceRoot} {
+			if dir == "" || strings.HasPrefix(dir, "ssh://") {
+				continue
+			}
+			if st, err := os.Stat(dir); err == nil && st.IsDir() {
+				cmd.Dir = dir
+				break
 			}
 		}
 		cmd.Stdin = strings.NewReader(content)
@@ -126,16 +142,20 @@ func runStdinFormatter(workspaceRoot string, content string, candidates []format
 	return nil, errors.New("formatter not installed — " + installHint)
 }
 
-func resolveFormatterBin(workspaceRoot string, bin string, env []string) string {
+func resolveFormatterBin(workspaceRoot string, fileDir string, bin string, env []string) string {
 	// Prefer project-local node_modules/.bin or .venv/bin if present — but only in trusted
-	// projects: those binaries are code shipped by the repository (Workspace Trust).
+	// projects: those binaries are code shipped by the repository (Workspace Trust). The
+	// nearest one wins: from the file's folder up to the project root (monorepo packages).
 	if workspaceRoot != "" && !strings.HasPrefix(workspaceRoot, "ssh://") && trust.Shared().IsTrusted(workspaceRoot) {
-		localChecks := []string{
-			filepath.Join(workspaceRoot, "node_modules", ".bin", bin),
-			filepath.Join(workspaceRoot, "frontend", "node_modules", ".bin", bin),
-			filepath.Join(workspaceRoot, ".venv", "bin", bin),
-			filepath.Join(workspaceRoot, "venv", "bin", bin),
+		var localChecks []string
+		for _, dir := range dirsUpTo(fileDir, workspaceRoot) {
+			localChecks = append(localChecks,
+				filepath.Join(dir, "node_modules", ".bin", bin),
+				filepath.Join(dir, ".venv", "bin", bin),
+				filepath.Join(dir, "venv", "bin", bin),
+			)
 		}
+		localChecks = append(localChecks, filepath.Join(workspaceRoot, "frontend", "node_modules", ".bin", bin))
 		for _, p := range localChecks {
 			if st, err := os.Stat(p); err == nil && !st.IsDir() {
 				return p
@@ -160,6 +180,24 @@ func resolveFormatterBin(workspaceRoot string, bin string, env []string) string 
 		}
 	}
 	return ""
+}
+
+// dirsUpTo lists dir and its parents up to root (inclusive), nearest first. A dir outside root
+// (or empty) yields just root.
+func dirsUpTo(dir, root string) []string {
+	root = filepath.Clean(root)
+	rel, err := filepath.Rel(root, filepath.Clean(dir))
+	if dir == "" || err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return []string{root}
+	}
+	var out []string
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		out = append(out, d)
+		if d == root || d == filepath.Dir(d) {
+			break
+		}
+	}
+	return out
 }
 
 func formatterEnv() []string {
