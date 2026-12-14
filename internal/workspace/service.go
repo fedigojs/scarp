@@ -634,7 +634,8 @@ func (s *Service) RenamePath(workspaceRoot string, oldPath string, newName strin
 	if err != nil {
 		return nil, err
 	}
-	resolvedOld, err := resolveInsideRoot(root, oldPath)
+	// The entry itself is renamed: a symlink stays a symlink, its target keeps its name.
+	resolvedOld, err := resolveEntryInsideRoot(root, oldPath)
 	if err != nil {
 		return nil, err
 	}
@@ -643,8 +644,12 @@ func (s *Service) RenamePath(workspaceRoot string, oldPath string, newName strin
 	}
 
 	newPath := filepath.Join(filepath.Dir(resolvedOld), cleanName)
-	if _, err := os.Stat(newPath); err == nil {
-		return nil, fmt.Errorf("target already exists: %s", cleanName)
+	if existing, err := os.Lstat(newPath); err == nil {
+		// On a case-insensitive disk (macOS) "readme.md" -> "README.md" finds the file itself.
+		oldInfo, oerr := os.Lstat(resolvedOld)
+		if oerr != nil || !os.SameFile(oldInfo, existing) {
+			return nil, fmt.Errorf("target already exists: %s", cleanName)
+		}
 	}
 
 	if err := os.Rename(resolvedOld, newPath); err != nil {
@@ -672,7 +677,8 @@ func (s *Service) DeletePath(workspaceRoot string, targetPath string) error {
 	if err != nil {
 		return err
 	}
-	resolved, err := resolveInsideRoot(root, targetPath)
+	// Delete the entry itself: for a symlink that is the link, never the folder it points to.
+	resolved, err := resolveEntryInsideRoot(root, targetPath)
 	if err != nil {
 		return err
 	}
@@ -1064,6 +1070,30 @@ func resolveParentDirIn(root string, parentDir string) (string, error) {
 		return filepath.Dir(resolved), nil
 	}
 	return resolved, nil
+}
+
+// resolveEntryInsideRoot is resolveInsideRoot for operations on the directory entry itself
+// (delete, rename): symlinks in the parent folders are resolved, the last element is not, so a
+// symlink names the link and not its target. The link may point anywhere; only where the link
+// lives has to be inside root.
+func resolveEntryInsideRoot(root string, target string) (string, error) {
+	clean := target
+	if !filepath.IsAbs(clean) {
+		clean = filepath.Join(root, clean)
+	}
+	abs, err := filepath.Abs(clean)
+	if err != nil {
+		return "", fmt.Errorf("invalid path: %w", err)
+	}
+	if abs == filepath.Clean(root) {
+		return abs, nil
+	}
+	base := filepath.Base(abs)
+	parent, err := resolveInsideRoot(root, filepath.Dir(abs))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, base), nil
 }
 
 func resolveInsideRoot(root string, target string) (string, error) {
