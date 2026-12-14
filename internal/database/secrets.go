@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"sync"
@@ -158,7 +159,13 @@ func (k *keychainStore) Delete(key string) error {
 	defer k.mu.Unlock()
 	delete(k.cache, key)
 	// With no keychain at all there is nothing to delete there; the file below still counts.
-	_ = k.kr.Delete(keyringService, key)
+	// But a keychain that has the password and refuses to remove it is an error: the
+	// connection would be gone and its password left behind.
+	if err := k.kr.Delete(keyringService, key); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		if _, gerr := k.kr.Get(keyringService, key); gerr == nil {
+			return fmt.Errorf("remove the saved password from the keychain: %w", err)
+		}
+	}
 	m, p, err := k.readFile()
 	if err != nil {
 		return err

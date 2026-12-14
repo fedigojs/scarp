@@ -83,8 +83,9 @@ func TestDuplicateAndMove(t *testing.T) {
 }
 
 type fakeKeyring struct {
-	m    map[string]string
-	fail bool
+	m          map[string]string
+	fail       bool
+	deleteFail bool // the keychain refuses to remove an item it has
 }
 
 func (f *fakeKeyring) Get(_, u string) (string, error) {
@@ -106,6 +107,9 @@ func (f *fakeKeyring) Set(_, u, p string) error {
 }
 
 func (f *fakeKeyring) Delete(_, u string) error {
+	if f.deleteFail {
+		return errors.New("user interaction is not allowed")
+	}
 	if _, ok := f.m[u]; !ok {
 		return keyring.ErrNotFound
 	}
@@ -456,5 +460,38 @@ func TestSSHTunnelForwardsAndPinsHostKey(t *testing.T) {
 	_, err = mk("hunter2").DialContext(ctx, "tcp", echo.Addr().String())
 	if err == nil || !strings.Contains(err.Error(), "CHANGED") {
 		t.Fatalf("changed host key: %v", err)
+	}
+}
+
+// Deleting a connection used to ignore a keychain that refused to remove the password: the
+// connection was gone and its password stayed in the keychain for good.
+func TestDeleteConnectionKeepsItWhenPasswordCannotBeRemoved(t *testing.T) {
+	dir := t.TempDir()
+	kr := &fakeKeyring{m: map[string]string{}}
+	s := NewService()
+	s.store.dir = dir
+	ks := newKeychainStore(func() (string, error) { return filepath.Join(dir, "db-secrets.json"), nil })
+	ks.kr = kr
+	s.store.sec = ks
+	c, err := s.SaveConnection(SaveConnectionInput{
+		Connection: Connection{Name: "prod", Driver: "postgres", Host: "h", Port: 5432, PasswordMode: PasswordSave},
+		Password:   "secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kr.deleteFail = true
+	if err := s.DeleteConnection(c.ID); err == nil {
+		t.Fatal("delete reported success while the password stayed in the keychain")
+	}
+	if list, _ := s.ListConnections(); len(list) != 1 {
+		t.Fatalf("connection should be kept for a retry, got %d", len(list))
+	}
+	kr.deleteFail = false
+	if err := s.DeleteConnection(c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(kr.m) != 0 {
+		t.Fatalf("password left in the keychain: %v", kr.m)
 	}
 }

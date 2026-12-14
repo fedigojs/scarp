@@ -95,6 +95,9 @@ func (s *Service) PutLabel(workspaceRoot string, relPath string, label string) e
 }
 
 // RecordSnapshot saves a deduplicated snapshot of content for (workspaceRoot, relPath).
+// writeSnapshotFile writes snapshot blobs (a seam for tests).
+var writeSnapshotFile = os.WriteFile
+
 func (s *Service) RecordSnapshot(workspaceRoot string, relPath string, content string, label string) error {
 	return s.recordSnapshotInternal(workspaceRoot, relPath, content, label, false)
 }
@@ -135,7 +138,7 @@ func (s *Service) recordSnapshotInternal(workspaceRoot string, relPath string, c
 		Hash:      contentHash,
 	}
 
-	if err := os.WriteFile(filepath.Join(bucket, id+".blob"), []byte(content), 0o644); err != nil {
+	if err := writeSnapshotFile(filepath.Join(bucket, id+".blob"), []byte(content), 0o644); err != nil {
 		return err
 	}
 	rawMeta, _ := json.Marshal(meta)
@@ -253,8 +256,11 @@ func (s *Service) RestoreSnapshot(workspaceRoot string, relPath string, snapshot
 	}
 
 	absPath := filepath.Join(workspaceRoot, filepath.FromSlash(relPath))
+	// The dialog promises the current content is kept: no restore without that copy.
 	if curBytes, err := os.ReadFile(absPath); err == nil {
-		_ = s.RecordSnapshot(workspaceRoot, relPath, string(curBytes), "Before restore")
+		if err := s.RecordSnapshot(workspaceRoot, relPath, string(curBytes), "Before restore"); err != nil {
+			return "", fmt.Errorf("could not save the current content to Local History first, nothing was restored: %w", err)
+		}
 	}
 
 	s.mu.Lock()

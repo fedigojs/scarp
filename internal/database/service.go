@@ -260,15 +260,21 @@ func (s *Service) DeleteConnection(id string) error {
 	if err != nil {
 		return err
 	}
+	// Passwords first: if one can't be removed, keep the connection so the user can retry
+	// instead of leaving an orphaned password behind.
+	sec := s.store.secrets()
+	if err := sec.Delete(secretKeyDB(id)); err != nil {
+		return err
+	}
+	if err := sec.Delete(secretKeySSH(id)); err != nil {
+		return err
+	}
 	out := conns[:0]
 	for _, c := range conns {
 		if c.ID != id {
 			out = append(out, c)
 		}
 	}
-	sec := s.store.secrets()
-	_ = sec.Delete(secretKeyDB(id))
-	_ = sec.Delete(secretKeySSH(id))
 	s.closePool(id)
 	s.mu.Lock()
 	delete(s.asked, id)

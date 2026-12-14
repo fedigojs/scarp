@@ -89,3 +89,33 @@ func TestPruneBucketRetention(t *testing.T) {
 		t.Fatal("labelled checkpoint must be kept")
 	}
 }
+
+// "Revert to Local History" promises the current content is saved first. When that copy
+// can't be written (disk full, permissions), the file must not be overwritten: the restore
+// used to go ahead and the content that was not in history yet was gone.
+func TestRestoreSnapshotRefusesWithoutSafetyCopy(t *testing.T) {
+	ws := t.TempDir()
+	svc := newServiceWithDir(t.TempDir())
+	target := filepath.Join(ws, "main.go")
+	if err := svc.RecordSnapshot(ws, "main.go", "v1\n", "Saved"); err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := svc.ListSnapshots(ws, "main.go")
+	if err != nil || len(snaps) != 1 {
+		t.Fatalf("snapshots: %v %v", snaps, err)
+	}
+	if err := os.WriteFile(target, []byte("work not in history\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	orig := writeSnapshotFile
+	writeSnapshotFile = func(string, []byte, os.FileMode) error { return fmt.Errorf("disk full") }
+	defer func() { writeSnapshotFile = orig }()
+
+	if _, err := svc.RestoreSnapshot(ws, "main.go", snaps[0].ID); err == nil {
+		t.Fatal("restore went ahead without saving the current content")
+	}
+	if disk, _ := os.ReadFile(target); string(disk) != "work not in history\n" {
+		t.Fatalf("file overwritten: %q", disk)
+	}
+}
