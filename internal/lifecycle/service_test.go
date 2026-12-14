@@ -66,3 +66,31 @@ func runsSleep(term *terminal.Service) bool {
 	}
 	return false
 }
+
+// Quitting with unsaved editor tabs (SSH tabs are never auto-saved) used to go through without
+// a word: only running terminals held it.
+func TestAllowQuitAsksWhileTabsAreUnsaved(t *testing.T) {
+	term := terminal.NewService()
+	defer term.CloseAll()
+	s := NewService(term)
+	var asked, quit atomic.Int32
+	SetHooks(s, func() { quit.Add(1) }, func() { asked.Add(1) })
+
+	s.SetUnsavedFiles(2)
+	if AllowQuit(s) {
+		t.Fatal("quit must be held while tabs have unsaved changes")
+	}
+	if asked.Load() != 1 {
+		t.Fatalf("UI asked %d times, want 1", asked.Load())
+	}
+	s.SetUnsavedFiles(0)
+	if !AllowQuit(s) {
+		t.Fatal("everything saved: quit should be allowed")
+	}
+	s.SetUnsavedFiles(1)
+	s.ConfirmQuit()
+	time.Sleep(50 * time.Millisecond)
+	if quit.Load() != 1 || !AllowQuit(s) {
+		t.Fatalf("after confirm: quit=%d", quit.Load())
+	}
+}

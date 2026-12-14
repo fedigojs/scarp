@@ -24,3 +24,11 @@ export function ConfirmQuit(): $CancellablePromise<void> {
 export function RequestQuit(): $CancellablePromise<void> {
     return $Call.ByID(1261494190);
 }
+
+/**
+ * SetUnsavedFiles tells the quit guard how many editor tabs have unsaved changes. While any
+ * do, quitting (Cmd+Q, closing the window) is held and the UI asks first.
+ */
+export function SetUnsavedFiles(n: number): $CancellablePromise<void> {
+    return $Call.ByID(1723085197, n);
+}

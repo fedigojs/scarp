@@ -1,6 +1,6 @@
-// Package lifecycle guards quitting Scarp while terminals still run something: the quit is
-// held back and the UI is asked to confirm (it lists what is running) before every process
-// is stopped.
+// Package lifecycle guards quitting Scarp while terminals still run something or editor tabs
+// hold unsaved changes: the quit is held back and the UI is asked to confirm (it saves what it
+// can, lists what is left and what is running) before anything is lost.
 package lifecycle
 
 import (
@@ -22,6 +22,8 @@ type Service struct {
 	confirmed atomic.Bool
 	quit      func()
 	emit      func()
+	// unsaved is the number of editor tabs with unsaved changes, reported by the UI.
+	unsaved atomic.Int32
 
 	mu        sync.Mutex
 	lastAsked time.Time
@@ -40,7 +42,7 @@ func SetHooks(s *Service, quit func(), emit func()) {
 // AllowQuit reports whether the app may quit/close now. When something is still running it
 // asks the UI to confirm instead and returns false. Not meant to be called from the UI.
 func AllowQuit(s *Service) bool {
-	if s.confirmed.Load() || len(s.term.BusySessions()) == 0 {
+	if s.confirmed.Load() || (s.unsaved.Load() == 0 && len(s.term.BusySessions()) == 0) {
 		return true
 	}
 	s.mu.Lock()
@@ -54,6 +56,15 @@ func AllowQuit(s *Service) bool {
 		s.emit()
 	}
 	return false
+}
+
+// SetUnsavedFiles tells the quit guard how many editor tabs have unsaved changes. While any
+// do, quitting (Cmd+Q, closing the window) is held and the UI asks first.
+func (s *Service) SetUnsavedFiles(n int) {
+	if n < 0 {
+		n = 0
+	}
+	s.unsaved.Store(int32(min(n, 1<<20)))
 }
 
 // ConfirmQuit stops every terminal process and quits (called after the user confirmed).

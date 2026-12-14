@@ -126,6 +126,7 @@ import {
   type GitNetOp,
 } from "./gitProgress";
 import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
+import { canAutoSave, settleUnsavedTabs } from "./unsaved";
 import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
@@ -2454,8 +2455,10 @@ class IDEStore {
     return true;
   }
 
-  /** Quitting with processes still running (Cmd+Q, closing the window, tray Quit). */
+  /** Quitting with unsaved tabs or processes still running (Cmd+Q, closing the window, tray Quit). */
   async confirmQuitWithRunningProcesses() {
+    // Unsaved tabs first: saved (auto-save) or explicitly dropped by the user, or no quit.
+    if (!(await this.settleUnsavedFor(this.unsavedTabs, "Quit"))) return;
     const items = await this.runningTerminalItems(null);
     if (items.length === 0) {
       // Everything finished in the meantime (or the sessions were never registered here).
@@ -2482,9 +2485,18 @@ class IDEStore {
   }
 
   async closeProject(root: string) {
+    const proj = this.projects.find((p) => p.info.root === root);
+    if (
+      proj &&
+      !(await this.settleUnsavedFor(
+        proj.tabs.map((tab) => ({ project: proj, tab })),
+        "Close",
+      ))
+    ) {
+      return;
+    }
     if (!(await this.stopProjectProcesses(root))) return;
     this.cancelAutoFetch(root);
-    const proj = this.projects.find((p) => p.info.root === root);
     if (proj?.remoteHost || root === "__remote__") {
       const ordered = this.orderedProjects;
       const idx = ordered.findIndex((p) => p.info.root === root);
@@ -2497,15 +2509,6 @@ class IDEStore {
       this.persistOpenRemoteProjects();
       this.forgetProjectTab(root);
       return;
-    }
-    if (this.settings.autoSaveOnFocusChange) {
-      if (proj) {
-        for (const tab of proj.tabs) {
-          if (tab.dirty && !tab.isBinary && !tab.remoteHost) {
-            await this.saveTab(proj, tab.id, true);
-          }
-        }
-      }
     }
     try {
       const snap = await WorkspaceService.CloseWorkspace(root);
@@ -3150,10 +3153,9 @@ class IDEStore {
     for (const p of this.projects) {
       for (const tab of p.tabs) {
         if (tab.dirty && !tab.isBinary) {
-          // Never silently auto-save remote SSH files on focus loss or idle timer (avoid half-edited server configs).
-          if (silent && tab.remoteHost) continue;
-          await this.saveTab(p, tab.id, silent);
-          count++;
+          // Auto-save skips SSH files and files changed on disk meanwhile (see canAutoSave).
+          if (silent && !canAutoSave(tab)) continue;
+          if (await this.saveTab(p, tab.id, silent)) count++;
         }
       }
     }
@@ -3199,9 +3201,13 @@ class IDEStore {
     }
   }
 
-  private async saveTab(project: ProjectSession, tabId: string, silent = false) {
+  /** Writes a tab to disk. Resolves true when it was saved. */
+  private async saveTab(project: ProjectSession, tabId: string, silent = false): Promise<boolean> {
     const tab = project.tabs.find((t) => t.id === tabId);
-    if (!tab || tab.isBinary) return;
+    if (!tab || tab.isBinary) return false;
+    // An automatic save never overwrites a file that changed on disk while the tab had edits:
+    // the Reload / Overwrite banner (or an explicit save) decides.
+    if (silent && tab.externalChange && !tab.remoteHost) return false;
 
     let toWrite = tab.content;
     // Never mutate editor buffer mid-typing during silent auto-save (keeps cursor & focus 100% stable!)
@@ -3244,7 +3250,7 @@ class IDEStore {
           });
         }
         await this.refreshSSHHosts();
-        return;
+        return true;
       }
 
       // Handle remote SSH file tab
@@ -3263,7 +3269,7 @@ class IDEStore {
               ),
             rpath,
           );
-          if (!saved) return;
+          if (!saved) return false;
           tab.savedContent = saved.content;
           tab.remoteContentSha = saved.contentSha || "";
           tab.dirty = tab.content !== tab.savedContent;
@@ -3307,15 +3313,15 @@ class IDEStore {
                 },
               ],
             });
-            return;
+            return false;
           }
           throw saveErr;
         }
-        return;
+        return true;
       }
 
       const saved = await WorkspaceService.WriteFile(project.info.root, tab.id, toWrite);
-      if (!saved) return;
+      if (!saved) return false;
       tab.savedContent = saved.content;
       tab.dirty = tab.content !== tab.savedContent;
       tab.externalChange = false;
@@ -3333,11 +3339,13 @@ class IDEStore {
       void LSPService.DidSave(project.info.root, tab.language, tab.id);
       if (tab.relPath === ".scarp/lsp.json") void LSPService.ReloadProject(project.info.root);
       void LSPService.UpdateFileIndex(project.info.root, tab.id);
+      return true;
     } catch (err) {
       if (!silent) {
         this.notify(`Save failed: ${String(err)}`);
       }
       this.log("error", `WriteFile(${tab.relPath}): ${String(err)}`);
+      return false;
     }
   }
 
@@ -3417,16 +3425,69 @@ class IDEStore {
   closeTab(tabId: string) {
     const project = this.activeProject;
     if (!project) return;
-    this.closeTabFor(project, tabId);
+    void this.closeTabsFor(project, [tabId]);
   }
 
-  private closeTabFor(project: ProjectSession, tabId: string) {
+  /** Every editor tab with unsaved changes, in all projects (the quit guard counts them). */
+  get unsavedTabs(): Array<{ project: ProjectSession; tab: OpenTab }> {
+    return this.projects.flatMap((project) =>
+      project.tabs.filter((t) => t.dirty && !t.isBinary).map((tab) => ({ project, tab })),
+    );
+  }
+
+  /**
+   * Asks before unsaved edits in `tabs` are dropped. With auto-save on, local tabs are saved
+   * first; SSH tabs, failed saves and files changed on disk are listed. True = go on.
+   */
+  private async settleUnsavedFor(
+    items: Array<{ project: ProjectSession; tab: OpenTab }>,
+    action: "Close" | "Quit",
+  ): Promise<boolean> {
+    const projectOf = new Map(items.map((i) => [i.tab, i.project]));
+    return settleUnsavedTabs(
+      items.map((i) => i.tab),
+      {
+        autoSave: this.settings.autoSaveOnFocusChange,
+        save: (t) => this.saveTab(projectOf.get(t)!, t.id, true),
+        confirmDiscard: (left) =>
+          confirmDelete({
+            title: "Unsaved Changes",
+            message: `${plural(left.length, "file")} ${left.length === 1 ? "has" : "have"} unsaved changes. ${action} without saving them? The changes are lost.`,
+            items: left.map((t) =>
+              t.remoteHost === "__ssh_config__"
+                ? "~/.ssh/config"
+                : t.remoteHost
+                  ? `[${t.remoteHost}] ${t.remotePath ?? t.relPath}`
+                  : t.relPath,
+            ),
+            detail: left.some((t) => t.externalChange)
+              ? "Some of these files also changed on disk since you started editing."
+              : "Cancel, then save with ⌘S to keep them.",
+            confirmLabel: `${action} Without Saving`,
+          }),
+      },
+    );
+  }
+
+  /** Closes tabs the user asked to close; unsaved edits are saved or the user is asked first. */
+  private async closeTabsFor(project: ProjectSession, tabIds: string[]): Promise<boolean> {
+    const tabs = project.tabs.filter((t) => tabIds.includes(t.id));
+    if (
+      !(await this.settleUnsavedFor(
+        tabs.map((tab) => ({ project, tab })),
+        "Close",
+      ))
+    ) {
+      return false;
+    }
+    for (const id of tabIds) this.dropTabFor(project, id);
+    return true;
+  }
+
+  /** Removes a tab without saving it (its file is gone, or it is a diff/view tab). */
+  private dropTabFor(project: ProjectSession, tabId: string) {
     const idx = project.tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return;
-    const closing = project.tabs[idx];
-    if (this.settings.autoSaveOnFocusChange && closing && closing.dirty && !closing.isBinary) {
-      void this.saveTab(project, closing.id, true);
-    }
     const nextTabs = project.tabs.filter((t) => t.id !== tabId);
     project.tabs = nextTabs;
 
@@ -3470,9 +3531,8 @@ class IDEStore {
   closeUnpinnedTabs(keepTabId?: string) {
     const project = this.activeProject;
     if (!project) return;
-    for (const t of [...project.tabs]) {
-      if (!t.pinned && t.id !== keepTabId) this.closeTabFor(project, t.id);
-    }
+    const ids = project.tabs.filter((t) => !t.pinned && t.id !== keepTabId).map((t) => t.id);
+    void this.closeTabsFor(project, ids);
   }
 
   closeActiveTab() {
@@ -3491,7 +3551,7 @@ class IDEStore {
       this.notify("This tab is pinned. Unpin it or use Close Tab in its menu.");
       return;
     }
-    if (active) this.closeTabFor(project, active.id);
+    if (active) void this.closeTabsFor(project, [active.id]);
   }
 
   startInlineCreate(kind: "file" | "dir", parentDir?: string) {
@@ -3641,7 +3701,8 @@ class IDEStore {
         await this.loadDirFor(project, parentDirOf(targetPath));
         const prefix = targetPath + "/";
         const toClose = project.tabs.filter((t) => t.id === targetPath || t.id.startsWith(prefix));
-        for (const t of toClose) this.closeTabFor(project, t.id);
+        // The files are deleted: drop their tabs, never save (that would bring them back).
+        for (const t of toClose) this.dropTabFor(project, t.id);
         this.scheduleGitRefresh(project);
       } catch (err) {
         this.notify(`Remote delete failed: ${this.cleanErr(err)}`);
@@ -3654,7 +3715,8 @@ class IDEStore {
 
       const prefix = targetPath + "/";
       const toClose = project.tabs.filter((t) => t.id === targetPath || t.id.startsWith(prefix));
-      for (const t of toClose) this.closeTabFor(project, t.id);
+      // The files are deleted: drop their tabs, never save (that would bring them back).
+      for (const t of toClose) this.dropTabFor(project, t.id);
       this.log("fs", `[${project.info.name}] Deleted ${targetPath.split("/").pop()}`);
       this.scheduleGitRefresh(project);
     } catch (err) {
@@ -4157,7 +4219,7 @@ class IDEStore {
   private closeDiffTabsByKind(project: ProjectSession, kind: ActiveDiffTab["kind"]) {
     const toClose = project.tabs.filter((t) => t.diffTab?.kind === kind).map((t) => t.id);
     for (const id of toClose) {
-      this.closeTabFor(project, id);
+      this.dropTabFor(project, id);
     }
   }
 
@@ -4654,7 +4716,7 @@ class IDEStore {
     }
     const cur = project.tabs.find((t) => t.id === project.activeTabId);
     if (cur?.diffTab) {
-      this.closeTabFor(project, cur.id);
+      this.dropTabFor(project, cur.id);
     }
   }
 

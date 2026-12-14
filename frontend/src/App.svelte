@@ -2,6 +2,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { ide } from "./lib/state/ide.svelte";
+  import * as LifecycleService from "../bindings/scarp/internal/lifecycle/service";
   import {
     BOTTOM_TOOL_TABS,
     SIDE_PANE_TOOL,
@@ -99,6 +100,12 @@
     if (saved) return saved;
     if (activePreviewKind === "svg") return "preview";
     return "split";
+  });
+
+  // The quit guard (Cmd+Q, closing the window) holds the quit while tabs have unsaved changes.
+  $effect(() => {
+    const n = ide.unsavedTabs.length;
+    void LifecycleService.SetUnsavedFiles(n).catch(() => undefined);
   });
 
   // Sending from an .http file (gutter ▶ / ⌘↵) needs the HTTP Client pane to be visible.
