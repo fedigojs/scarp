@@ -133,6 +133,8 @@ func (s *Service) OpenExternalURL(rawURL string) error {
 		cmd = exec.Command("open", rawURL)
 	case "linux":
 		cmd = exec.Command("xdg-open", rawURL)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL)
 	default:
 		return fmt.Errorf("open URL not supported on %s", runtime.GOOS)
 	}
