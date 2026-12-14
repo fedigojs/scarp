@@ -208,7 +208,7 @@
       <button
         type="button"
         class="act"
-        onclick={() => void ide.openRelFile(activeDiff.relPath)}
+        onclick={() => void ide.openDiffFile(activeDiff)}
         title="Open file for editing in a separate editor tab"
       >
         Edit File ↗

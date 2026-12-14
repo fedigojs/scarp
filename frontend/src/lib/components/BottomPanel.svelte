@@ -458,7 +458,7 @@
                 <button
                   type="button"
                   class="hist-row"
-                  onclick={() => void ide.openCommitDiff(entry.hash, ide.fileHistoryPath!)}
+                  onclick={() => void ide.openFileHistoryCommit(entry.hash)}
                   title="Open Side-by-Side Diff for this revision"
                 >
                   <span class="h-hash">{entry.shortHash}</span>

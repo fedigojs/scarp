@@ -572,8 +572,6 @@
   function openRightFileMenu(e: MouseEvent, relPath: string) {
     e.preventDefault();
     e.stopPropagation();
-    const project = ide.activeProject;
-    const absPath = project ? `${project.remoteRoot || project.info.root}/${relPath}` : relPath;
     const items: ContextMenuItem[] = [
       {
         label: "Open Diff",
@@ -581,7 +579,7 @@
       },
       {
         label: "Open Current File in Editor",
-        action: () => void ide.openFile(absPath),
+        action: () => void ide.openGitFile(relPath),
       },
       {
         label: "Copy File Path",

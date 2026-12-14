@@ -127,6 +127,7 @@ import {
 } from "./gitProgress";
 import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
 import { canAutoSave, settleUnsavedTabs } from "./unsaved";
+import { absFromGitPath, gitPrefix, toGitPath } from "../git/repoPaths";
 import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
@@ -1360,10 +1361,14 @@ class IDEStore {
     return n;
   });
 
+  /** Git changes keyed by project-relative path (file tree marks). */
   gitStatusByRelPath = $derived.by<Record<string, FileChange>>(() => {
     const map: Record<string, FileChange> = {};
-    for (const ch of this.activeProject?.gitStatus?.changes ?? []) {
-      map[ch.path] = ch;
+    const project = this.activeProject;
+    const prefix = project ? gitPrefix(project.info.root, project.gitStatus?.root) : "";
+    for (const ch of project?.gitStatus?.changes ?? []) {
+      if (!ch.path.startsWith(prefix)) continue; // outside this sub-project
+      map[ch.path.slice(prefix.length)] = ch;
     }
     return map;
   });
@@ -3107,6 +3112,31 @@ class IDEStore {
     }
   }
 
+  /** Opens a file named by its git (repository-relative) path, e.g. from a diff. */
+  async openGitFile(gitRel: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    if (project.remoteHost && project.remoteRoot) {
+      await this.openRelFile(gitRel);
+      return;
+    }
+    await this.openFile(this.absOfGitPath(project, gitRel));
+  }
+
+  /** Opens a diff tab's file for editing. */
+  async openDiffFile(diff: ActiveDiffTab) {
+    // Local History diffs use project paths; working tree and commit diffs use git paths.
+    if (diff.kind === "local") await this.openRelFile(diff.relPath);
+    else await this.openGitFile(diff.relPath);
+  }
+
+  /** Opens the diff of a commit from the file history (project path -> git path). */
+  async openFileHistoryCommit(hash: string) {
+    const project = this.activeProject;
+    if (!project?.fileHistoryPath) return;
+    await this.openCommitDiff(hash, this.gitPathOf(project, project.fileHistoryPath));
+  }
+
   async openRelFile(relPath: string) {
     const project = this.activeProject;
     if (!project) return;
@@ -3405,7 +3435,7 @@ class IDEStore {
     if (!id) return;
     const target = project.tabs.find((t) => t.id === id);
     if (target?.diffTab) {
-      void this.openRelFile(target.relPath);
+      void this.openDiffFile(target.diffTab);
       return;
     }
     if (project.splitTabId === id && !tabId) {
@@ -4754,7 +4784,7 @@ class IDEStore {
       await GitService.ResolveConflict(project.info.root, relPath, resolvedContent, stageAfter);
       project.activeConflict = null;
       await this.refreshGitFor(project);
-      const abs = `${project.info.root}/${relPath}`;
+      const abs = this.absOfGitPath(project, relPath);
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
       const st = project.gitStatus?.state;
@@ -4805,7 +4835,7 @@ class IDEStore {
         project.activeConflict = null;
       }
       await this.refreshGitFor(project);
-      const abs = `${project.info.root}/${relPath}`;
+      const abs = this.absOfGitPath(project, relPath);
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
       const remaining = (project.gitStatus?.changes ?? []).filter((c) => c.conflicted).length;
@@ -5327,10 +5357,27 @@ class IDEStore {
     }
   }
 
+  /** A project-relative path (editor, file tree) as git sees it: see lib/git/repoPaths.ts. */
+  private gitPathOf(project: ProjectSession, rel: string): string {
+    return toGitPath(project.info.root, project.gitStatus?.root, rel);
+  }
+
+  /** Like gitPathOf, but loads the git status first when the repository root isn't known yet. */
+  private async gitPathFor(project: ProjectSession, rel: string): Promise<string> {
+    if (!project.gitStatus && !project.remoteHost) await this.refreshGitStatusFor(project);
+    return this.gitPathOf(project, rel);
+  }
+
+  /** The absolute path of a git (repository-relative) path, e.g. from git status. */
+  private absOfGitPath(project: ProjectSession, gitRel: string): string {
+    return absFromGitPath(project.info.root, project.gitStatus?.root, gitRel);
+  }
+
   private async loadGutterFor(project: ProjectSession, relPath: string) {
     if (!project.gitStatus?.isRepo && !project.info.isGitRepo) return;
     try {
-      const hunks = await GitService.GetFileGutter(project.info.root, relPath);
+      const gitPath = await this.gitPathFor(project, relPath);
+      const hunks = await GitService.GetFileGutter(project.info.root, gitPath);
       project.gutterByRelPath = { ...project.gutterByRelPath, [relPath]: hunks ?? [] };
     } catch {
       // ignore
@@ -5372,7 +5419,9 @@ class IDEStore {
     let lines = project.blameEnabled ? project.blameByRelPath[relPath] : undefined;
     if (!lines) {
       try {
-        lines = (await GitService.GetBlame(project.info.root, relPath)) ?? [];
+        lines =
+          (await GitService.GetBlame(project.info.root, await this.gitPathFor(project, relPath))) ??
+          [];
       } catch (err) {
         this.notify(`Git blame failed: ${String(err)}`);
         return null;
@@ -5401,7 +5450,10 @@ class IDEStore {
   private async loadBlameFor(project: ProjectSession, relPath: string) {
     if (!project.gitStatus?.isRepo) return;
     try {
-      const lines = await GitService.GetBlame(project.info.root, relPath);
+      const lines = await GitService.GetBlame(
+        project.info.root,
+        await this.gitPathFor(project, relPath),
+      );
       project.blameByRelPath = { ...project.blameByRelPath, [relPath]: lines ?? [] };
     } catch (err) {
       this.log("error", `Blame(${relPath}): ${String(err)}`);
@@ -5422,7 +5474,11 @@ class IDEStore {
           return;
         }
         try {
-          const entries = await GitService.GetFileHistory(project.info.root, relPath, 150);
+          const entries = await GitService.GetFileHistory(
+            project.info.root,
+            this.gitPathOf(project, relPath),
+            150,
+          );
           project.fileHistoryEntries = entries ?? [];
         } catch {
           project.fileHistoryEntries = [];
@@ -5531,7 +5587,7 @@ class IDEStore {
       }
       await this.refreshGitStatusFor(project);
       for (const rel of paths) {
-        const abs = `${project.info.root}/${rel}`;
+        const abs = this.absOfGitPath(project, rel);
         const tab = project.tabs.find((t) => t.id === abs);
         if (tab) await this.reloadTabFor(project, tab.id);
       }
