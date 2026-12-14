@@ -32,10 +32,20 @@ func (s *Service) StashAndCheckout(repoRoot string, branch string) (string, erro
 	}
 	cur := currentBranchName(root)
 	msg := fmt.Sprintf("Changes on '%s' before switching to '%s'", cur, branch)
+	before := stashTop(root)
 	if _, err := runGitOK(root, "stash", "push", "--include-untracked", "-m", msg); err != nil {
 		return "", err
 	}
+	// Status can list changes git stash doesn't save (a dirty submodule): then nothing was
+	// stashed, and a "pop" below would apply an older, unrelated stash entry.
+	stashed := stashTop(root) != before
+	if !stashed {
+		msg = ""
+	}
 	if _, err := runGitOK(root, "checkout", branch); err != nil {
+		if !stashed {
+			return "", err
+		}
 		if _, popErr := runGitOK(root, "stash", "pop", "--index"); popErr != nil {
 			return "", fmt.Errorf("%w\n\nYour changes are kept in Stashes as \"%s\"", err, msg)
 		}

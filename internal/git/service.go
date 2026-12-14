@@ -1009,8 +1009,7 @@ func (s *Service) StashSave(repoRoot string, message string, includeUntracked bo
 	if m := strings.TrimSpace(message); m != "" {
 		args = append(args, "-m", m)
 	}
-	_, err := runGitOK(root, args...)
-	return err
+	return stashPush(root, includeUntracked, args)
 }
 
 // StashPop applies and removes a stash entry.

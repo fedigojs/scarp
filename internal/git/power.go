@@ -457,13 +457,31 @@ func (s *Service) CherryPickCommits(repoRoot string, hashes []string) (res strin
 		return "", errors.New("no commits selected")
 	}
 	args := append([]string{"cherry-pick"}, ordered...)
+	before := headCommit(root)
 	out, errOut, err := runGit(root, "", args...)
+	skipped := 0
 	if err != nil {
 		combined := strings.TrimSpace(errOut + "\n" + out)
-		if strings.Contains(combined, "CONFLICT") || strings.Contains(combined, "could not apply") {
+		if !hasUnmergedFiles(root) && detectRepoState(root) == "cherry-picking" {
+			// Commits already on the branch stop git with an empty cherry-pick: skip them and
+			// go on with the rest instead of leaving the repository half-way.
+			skipped, err = skipEmptyCherryPicks(root, len(ordered))
+			if err != nil {
+				return "", err
+			}
+		}
+		if hasUnmergedFiles(root) {
 			return "CONFLICT", nil
 		}
-		return "", errors.New(combined)
+		if skipped == 0 || detectRepoState(root) != "normal" {
+			return "", errors.New(combined)
+		}
+	}
+	if skipped > 0 && headCommit(root) == before {
+		return ResultAlreadyApplied, nil
+	}
+	if skipped > 0 {
+		return fmt.Sprintf("Cherry-picked %d commit(s); %d already on this branch were skipped", len(ordered)-skipped, skipped), nil
 	}
 	return fmt.Sprintf("Cherry-picked %d commit(s)", len(ordered)), nil
 }
@@ -671,8 +689,26 @@ func (s *Service) StashSaveOptions(repoRoot string, message string, includeUntra
 		args = append(args, "--")
 		args = append(args, cleanPaths...)
 	}
-	_, err := runGitOK(root, args...)
-	return err
+	return stashPush(root, includeUntracked, args)
+}
+
+// stashPush runs `git stash push ...` and fails when nothing was stashed: git says "No local
+// changes to save" and exits 0, which the UI used to report as "Changes Stashed" (e.g. only
+// new files changed and Include untracked was off).
+func stashPush(root string, includeUntracked bool, args []string) error {
+	before := stashTop(root)
+	if _, err := runGitOK(root, args...); err != nil {
+		return err
+	}
+	if stashTop(root) != before {
+		return nil
+	}
+	if !includeUntracked {
+		if out, _, err := runGit(root, "", "ls-files", "--others", "--exclude-standard"); err == nil && strings.TrimSpace(out) != "" {
+			return errors.New("nothing was stashed: only new (untracked) files changed. Turn on \"Include untracked files\" to stash them")
+		}
+	}
+	return errors.New("nothing was stashed: there are no local changes to save")
 }
 
 // CreatePatch returns a unified diff patch for the given paths (or all working/staged changes if paths is empty).
@@ -1040,4 +1076,32 @@ func rejectOptionLikeArgs(values ...string) error {
 		}
 	}
 	return nil
+}
+
+// headCommit returns the commit HEAD points to, or "" (no commits yet).
+func headCommit(root string) string {
+	out, _, err := runGit(root, "", "rev-parse", "-q", "--verify", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// skipEmptyCherryPicks skips cherry-picks that stopped only because the commit has nothing
+// left to apply (it is already on the branch), at most max times, and returns how many it
+// skipped. It stops at conflicts or when the cherry-pick is over.
+func skipEmptyCherryPicks(root string, maxSkips int) (int, error) {
+	skipped := 0
+	for skipped < maxSkips && detectRepoState(root) == "cherry-picking" && !hasUnmergedFiles(root) {
+		// Something staged means the user's resolution, not an empty commit: leave it.
+		if _, _, err := runGit(root, "", "diff", "--cached", "--quiet"); err != nil {
+			break
+		}
+		_, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=true"}, "cherry-pick", "--skip")
+		skipped++
+		if err != nil && detectRepoState(root) == "normal" {
+			return skipped, errors.New(strings.TrimSpace(errOut))
+		}
+	}
+	return skipped, nil
 }

@@ -4887,6 +4887,12 @@ class IDEStore {
           body: `Merging '${targetBranch}' into '${cur}' paused due to conflicts.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Merge")],
         });
+      } else if (res === "up-to-date") {
+        this.pushNotification({
+          type: "info",
+          title: "Already Up to Date",
+          body: `'${cur}' already contains '${targetBranch}'. Nothing was merged.`,
+        });
       } else {
         await this.refreshTree();
         await this.reloadAllTabsFor(project);
@@ -5021,6 +5027,12 @@ class IDEStore {
           title: "Cherry-Pick Conflicts",
           body: `Cherry-pick of ${short} paused due to conflicts.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Cherry-Pick")],
+        });
+      } else if (res === "already-applied") {
+        this.pushNotification({
+          type: "info",
+          title: "Already Applied",
+          body: `'${project.gitStatus?.branch || "HEAD"}' already has the changes of ${short}. Nothing changed.`,
         });
       } else {
         await this.reloadAllTabsFor(project);
@@ -6530,6 +6542,12 @@ class IDEStore {
           body: "Resolve merge conflicts to finish cherry-picking.",
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Cherry-Pick")],
         });
+      } else if (res === "already-applied") {
+        this.pushNotification({
+          type: "info",
+          title: "Already Applied",
+          body: "The branch already has the changes of these commits. Nothing changed.",
+        });
       } else {
         await this.reloadAllTabsFor(project);
         this.pushNotification({
@@ -7740,6 +7758,14 @@ class IDEStore {
           title: "Merge Conflicts",
           body: `Bringing '${preview.sourceLabel}' into '${preview.target}' stopped at conflicts. Resolve them, or abort to go back.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort Merge")],
+        });
+        return;
+      }
+      if (res === "up-to-date") {
+        this.pushNotification({
+          type: "info",
+          title: "Nothing to Bring In",
+          body: `'${preview.target}' already contains the work from '${name}'. Nothing changed.`,
         });
         return;
       }

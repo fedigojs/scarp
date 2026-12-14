@@ -22,6 +22,12 @@ const (
 	// ResultPaused: git stopped without conflicts and the operation is still in progress
 	// (e.g. a rebase "edit"/"break" step). Continue when ready.
 	ResultPaused = "paused"
+	// ResultUpToDate: a merge found nothing to merge (the branch already contains it): nothing
+	// changed.
+	ResultUpToDate = "up-to-date"
+	// ResultAlreadyApplied: every commit to cherry-pick is already on the branch: nothing
+	// changed.
+	ResultAlreadyApplied = "already-applied"
 )
 
 // PullArgs builds `git pull` arguments for the chosen update strategy. The strategy is always

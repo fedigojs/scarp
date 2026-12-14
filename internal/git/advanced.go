@@ -348,6 +348,7 @@ func (s *Service) MergeBranch(repoRoot string, targetBranch string) (res string,
 	}
 	done := beginOp(root, "Merge")
 	defer func() { done(res, err) }()
+	before := headCommit(root)
 	out, errOut, err := runGit(root, "", "merge", targetBranch)
 	if err != nil {
 		combined := out + "\n" + errOut
@@ -355,6 +356,10 @@ func (s *Service) MergeBranch(repoRoot string, targetBranch string) (res string,
 			return "conflicts", nil
 		}
 		return "", errors.New(strings.TrimSpace(combined))
+	}
+	// "Already up to date": git succeeds without doing anything. Don't call that a merge.
+	if before != "" && headCommit(root) == before {
+		return ResultUpToDate, nil
 	}
 	return "merged", nil
 }
@@ -383,7 +388,14 @@ func (s *Service) CherryPick(repoRoot string, hash string) (res string, err erro
 	out, errOut, err := runGit(root, "", "cherry-pick", hash)
 	if err != nil {
 		combined := out + "\n" + errOut
-		if strings.Contains(combined, "CONFLICT") {
+		if strings.Contains(combined, "CONFLICT") || hasUnmergedFiles(root) {
+			return "conflicts", nil
+		}
+		// The commit is already on the branch: git stops with an empty cherry-pick in progress.
+		if skipped, serr := skipEmptyCherryPicks(root, 1); serr == nil && skipped > 0 {
+			if detectRepoState(root) == "normal" {
+				return ResultAlreadyApplied, nil
+			}
 			return "conflicts", nil
 		}
 		return "", errors.New(strings.TrimSpace(combined))
