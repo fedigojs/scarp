@@ -160,8 +160,10 @@ func (s *Service) ContinueOperation(repoRoot string) (res string, err error) {
 		args = []string{cmd, "--continue"}
 	}
 	autostashFailed := autostashGuard(root)
-	// GIT_EDITOR=true: keep the commit message git prepared instead of opening an editor.
-	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=true"}, args...)
+	// Never open an editor: keep the message git prepared, or the one typed for Reword /
+	// Squash when this is a rebase Scarp started (rebase_messages.go).
+	defer cleanupRebaseMessages(root)
+	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=" + rebaseEditor(root)}, args...)
 	combined := out + "\n" + errOut
 	if err != nil {
 		if detectRepoState(root) != "normal" {
@@ -199,7 +201,8 @@ func (s *Service) SkipOperation(repoRoot string) (res string, err error) {
 		return "", fmt.Errorf("nothing to skip (state: %s)", state)
 	}
 	autostashFailed := autostashGuard(root)
-	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=true"}, cmd, "--skip")
+	defer cleanupRebaseMessages(root)
+	out, errOut, err := runGitEnv(root, "", []string{"GIT_EDITOR=" + rebaseEditor(root)}, cmd, "--skip")
 	combined := out + "\n" + errOut
 	if err != nil {
 		if detectRepoState(root) != "normal" {

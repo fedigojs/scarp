@@ -315,6 +315,7 @@ func (s *Service) AbortOperation(repoRoot string) (res string, err error) {
 		if _, err := runGitOK(root, "rebase", "--abort"); err != nil {
 			return "", err
 		}
+		cleanupRebaseMessages(root)
 		return "Rebase aborted — restored original branch and files", nil
 	case "merging":
 		if _, err := runGitOK(root, "merge", "--abort"); err != nil {
@@ -770,21 +771,15 @@ func (s *Service) executeInteractiveRebase(repoRoot string, opName string, ontoH
 	defer os.RemoveAll(tmpDir)
 
 	var todoBuf strings.Builder
-	var msgFiles []string
-	msgIdx := 0
-
-	enqueueMsg := func(msg string) error {
+	// Commit -> message for the reword commits and the last squash of each group: git asks the
+	// editor for exactly those (see rebase_messages.go).
+	msgs := map[string]string{}
+	setMsg := func(hash, msg string) {
 		m := strings.TrimSpace(msg)
 		if m == "" {
 			m = "rebased commit"
 		}
-		msgFile := filepath.Join(tmpDir, fmt.Sprintf("msg_%03d.txt", msgIdx))
-		msgIdx++
-		if err := os.WriteFile(msgFile, []byte(m+"\n"), 0o644); err != nil {
-			return err
-		}
-		msgFiles = append(msgFiles, msgFile)
-		return nil
+		msgs[hash] = m
 	}
 
 	// Emit todo lines with exact 1-to-1 GIT_EDITOR alignment for contiguous squash/fixup chains.
@@ -823,9 +818,7 @@ func (s *Service) executeInteractiveRebase(repoRoot string, opName string, ontoH
 				if msg == "" {
 					msg = it.Subject
 				}
-				if err := enqueueMsg(msg); err != nil {
-					return "", err
-				}
+				setMsg(it.Hash, msg)
 			}
 			for k := i + 1; k < j; k++ {
 				todoBuf.WriteString(fmt.Sprintf("%s %s %s\n", normalized[k].Action, normalized[k].Hash, normalized[k].Subject))
@@ -859,9 +852,7 @@ func (s *Service) executeInteractiveRebase(repoRoot string, opName string, ontoH
 					if finalMsg == "" {
 						finalMsg = strings.Join(defaultCombined, "\n\n")
 					}
-					if err := enqueueMsg(finalMsg); err != nil {
-						return "", err
-					}
+					setMsg(cur.Hash, finalMsg)
 				}
 			}
 		}
@@ -879,23 +870,12 @@ func (s *Service) executeInteractiveRebase(repoRoot string, opName string, ontoH
 		return "", err
 	}
 
-	// Queue file for sequential GIT_EDITOR invocations (for reword / squash messages).
-	queueFile := filepath.Join(tmpDir, "msg_queue.txt")
-	if err := os.WriteFile(queueFile, []byte(strings.Join(msgFiles, "\n")+"\n"), 0o644); err != nil {
+	// The messages outlive this call: a Continue after a conflict still needs them.
+	msgEditorScript, err := prepareRebaseMessages(root, msgs)
+	if err != nil {
 		return "", err
 	}
-
-	msgEditorScript := filepath.Join(tmpDir, "msg-editor.sh")
-	msgEditorBody := fmt.Sprintf(`#!/bin/sh
-NEXT=$(head -n 1 %q)
-if [ -n "$NEXT" ] && [ -f "$NEXT" ]; then
-  tail -n +2 %q > %q.tmp && mv %q.tmp %q
-  cp "$NEXT" "$1"
-fi
-`, queueFile, queueFile, queueFile, queueFile, queueFile)
-	if err := os.WriteFile(msgEditorScript, []byte(msgEditorBody), 0o755); err != nil {
-		return "", err
-	}
+	defer cleanupRebaseMessages(root)
 
 	args := []string{"-C", root, "rebase", "-i", "--autostash"}
 	if strings.TrimSpace(ontoHash) == "" || ontoHash == "--root" {
@@ -1025,6 +1005,7 @@ func (s *Service) AbortRebase(repoRoot string) error {
 	_, err := runGitOK(root, "rebase", "--abort")
 	if err == nil {
 		opAborted(root)
+		cleanupRebaseMessages(root)
 	}
 	return err
 }
