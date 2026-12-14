@@ -58,7 +58,7 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 	// never shows them.
 	accArgs, accEnv, accErr := gitaccounts.GitOptions(repoRoot, talksToRemote(args))
 	if accErr != nil {
-		recordGitConsole(repoRoot, args, "", accErr.Error(), accErr)
+		recordGitConsole(repoRoot, args, "", accErr.Error(), accErr, 0)
 		return "", accErr.Error(), accErr
 	}
 	// The untrusted-repository options go first so the account's own -c options win.
@@ -69,7 +69,7 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 	unlock, lockErr := lockRepo(ctx, repoRoot, repoLockFor(args))
 	if lockErr != nil {
 		err := gitCtxError(ctx, args, timeout)
-		recordGitConsole(repoRoot, args, "", err.Error(), err)
+		recordGitConsole(repoRoot, args, "", err.Error(), err, 0)
 		return "", err.Error(), err
 	}
 	defer unlock()
@@ -87,7 +87,9 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 	if emit != nil {
 		cmd.Stderr = io.MultiWriter(&stderr, newProgressWriter(emit, repoRoot, sub, sub == "push" && hasPrePushHook(ctx, repoRoot)))
 	}
+	started := time.Now()
 	err := cmd.Run()
+	took := time.Since(started)
 	outStr := stdout.String()
 	errStr := stderr.String()
 	if emit != nil {
@@ -97,7 +99,7 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 		err = gitCtxError(ctx, args, timeout)
 		errStr = strings.TrimSpace(errStr + "\n" + err.Error())
 	}
-	recordGitConsole(repoRoot, args, outStr, errStr, err)
+	recordGitConsole(repoRoot, args, outStr, errStr, err, took)
 	return outStr, errStr, err
 }
 

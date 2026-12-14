@@ -953,6 +953,12 @@
 
     const isHead =
       !!headHash && (headHash === commit.hash || headHash.startsWith(commit.shortHash));
+    // Drop / Edit Message / Squash / Interactive Rebase rewrite the current branch only: a
+    // commit from another branch (log in "All" mode) can't be rewritten from here.
+    const onBranch = commit.onHead;
+    const selectionOnBranch = selectedHashes.every(
+      (h) => ide.gitLog.find((c) => c.hash === h)?.onHead ?? false,
+    );
     const items: ContextMenuItem[] = [];
 
     if (isInMulti) {
@@ -963,6 +969,7 @@
       });
       items.push({
         label: `Squash ${n} Selected Commits...`,
+        disabled: !selectionOnBranch,
         action: () =>
           openPrompt({
             title: `Squash ${n} Commits`,
@@ -974,6 +981,7 @@
       });
       items.push({
         label: `Drop ${n} Selected Commits`,
+        disabled: !selectionOnBranch,
         danger: true,
         action: () => void ide.dropCommits([...selectedHashes]),
       });
@@ -1037,6 +1045,7 @@
       {
         label: "Edit Commit Message...",
         shortcut: "F2",
+        disabled: !onBranch,
         action: () =>
           openPrompt({
             title: `Edit Commit Message (${commit.shortHash})`,
@@ -1049,6 +1058,7 @@
       {
         label: "Drop Commit",
         danger: true,
+        disabled: !onBranch,
         action: () => void ide.dropCommit(commit.hash),
       },
       {
@@ -1058,6 +1068,7 @@
       },
       {
         label: "Interactively Rebase from Here...",
+        disabled: !onBranch,
         action: () => void ide.openInteractiveRebase(commit.hash, commit.shortHash),
       },
       {

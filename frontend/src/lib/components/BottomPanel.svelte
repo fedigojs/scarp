@@ -238,6 +238,14 @@
       <div class="console-view">
         <div class="hist-hdr">
           <span class="h-path">Git Command Output (stdout / stderr)</span>
+          <button
+            type="button"
+            class="lbl-btn"
+            title="Show the git log file: every command with exit code, kept across restarts"
+            onclick={() => void ide.revealGitCommandLog()}
+          >
+            Open Log File
+          </button>
           <button type="button" class="lbl-btn" onclick={() => void ide.clearGitConsole()}>
             Clear
           </button>

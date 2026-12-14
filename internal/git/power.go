@@ -487,6 +487,9 @@ func (s *Service) DropCommits(repoRoot string, hashes []string) (string, error) 
 		return "", errors.New("cannot drop the root commit")
 	}
 	onto := strings.TrimSpace(ontoOut)
+	if err := checkRewritable(root, onto, ordered...); err != nil {
+		return "", err
+	}
 	todo, err := s.GetRebaseTodo(root, onto)
 	if err != nil {
 		return "", err
@@ -508,7 +511,11 @@ func (s *Service) DropCommits(repoRoot string, hashes []string) (string, error) 
 	if dropped == 0 {
 		return "", errors.New("selected commits are not on the current branch")
 	}
-	return s.executeInteractiveRebase(root, "Drop Commits", onto, todo)
+	res, err := s.executeInteractiveRebase(root, "Drop Commits", onto, todo)
+	if err == nil && res == "ok" {
+		err = checkDropped(root, ordered...)
+	}
+	return res, err
 }
 
 // SquashCommits squashes multiple selected commits on the current branch into one commit with newMessage.
@@ -530,6 +537,9 @@ func (s *Service) SquashCommits(repoRoot string, hashes []string, newMessage str
 		return "", errors.New("cannot squash across the root commit")
 	}
 	onto := strings.TrimSpace(ontoOut)
+	if err := checkRewritable(root, onto, ordered...); err != nil {
+		return "", err
+	}
 	todo, err := s.GetRebaseTodo(root, onto)
 	if err != nil {
 		return "", err

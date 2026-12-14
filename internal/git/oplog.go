@@ -42,6 +42,8 @@ func beginOp(root, name string) func(result string, err error) {
 		Time:   time.Now().Unix(),
 	}
 	return func(result string, err error) {
+		after, _ := runGitOK(root, "rev-parse", "HEAD")
+		logOperation(root, name, op.Before, strings.TrimSpace(after), result, err)
 		if err != nil {
 			return
 		}

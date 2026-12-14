@@ -8063,6 +8063,14 @@ class IDEStore {
     }
   }
 
+  async revealGitCommandLog() {
+    try {
+      await GitService.RevealCommandLog();
+    } catch (err) {
+      this.notify(`Cannot open the git log file: ${String(err)}`);
+    }
+  }
+
   async inspectStash(ref: string, label: string) {
     const project = this.activeProject;
     if (!project) return;

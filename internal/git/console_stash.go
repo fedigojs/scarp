@@ -46,7 +46,9 @@ var consoleLoggedSubcommands = map[string]bool{
 	"worktree":    true,
 }
 
-func recordGitConsole(repoRoot string, args []string, stdout string, stderr string, err error) {
+// recordGitConsole adds a history-changing command to the Git Console and the command log file
+// (cmdlog.go). Read-only commands are left out of both.
+func recordGitConsole(repoRoot string, args []string, stdout string, stderr string, err error, took time.Duration) {
 	if len(args) == 0 {
 		return
 	}
@@ -64,6 +66,7 @@ func recordGitConsole(repoRoot string, args []string, stdout string, stderr stri
 	if sub == "worktree" && len(args) > 1 && args[1] == "list" {
 		return
 	}
+	logGitCommand(repoRoot, args, stdout, stderr, err, took)
 
 	consoleMu.Lock()
 	defer consoleMu.Unlock()

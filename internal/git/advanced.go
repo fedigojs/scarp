@@ -915,8 +915,11 @@ fi
 		"GIT_SEQUENCE_EDITOR="+seqScript,
 		"GIT_EDITOR="+msgEditorScript,
 	)
+	started := time.Now()
 	outBytes, err := cmd.CombinedOutput()
 	out := string(outBytes)
+	// The todo list goes into the Git Console / log too: it is what Scarp asked git to do.
+	recordGitConsole(root, args[2:], "todo:\n"+todoBuf.String()+"\n"+out, "", err, time.Since(started))
 	if err != nil {
 		if strings.Contains(out, "CONFLICT") || detectRepoState(root) == "rebasing" {
 			return ResultConflicts, nil

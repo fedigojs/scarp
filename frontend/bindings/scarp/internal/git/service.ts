@@ -153,6 +153,13 @@ export function ClearConsoleLog(): $CancellablePromise<void> {
 }
 
 /**
+ * CommandLogPath is the current log file ("" when the log is off).
+ */
+export function CommandLogPath(): $CancellablePromise<string> {
+    return $Call.ByID(529405998);
+}
+
+/**
  * CommentOnPullRequest adds a conversation comment.
  */
 export function CommentOnPullRequest(repoRoot: string, $number: number, body: string): $CancellablePromise<void> {
@@ -848,6 +855,13 @@ export function ResolveConflict(repoRoot: string, relPath: string, resolvedConte
  */
 export function ResolvePullRequestConflictsLocally(repoRoot: string, $number: number, strategy: string): $CancellablePromise<$models.UpdatePullRequestBranchResult | null> {
     return $Call.ByID(934715973, repoRoot, $number, strategy);
+}
+
+/**
+ * RevealCommandLog shows the log file in the file manager.
+ */
+export function RevealCommandLog(): $CancellablePromise<void> {
+    return $Call.ByID(1125457008);
 }
 
 /**

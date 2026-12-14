@@ -97,21 +97,37 @@ func (s *Service) DropCommit(repoRoot string, hash string) (string, error) {
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
-	parentOut, err := runGitOK(root, "rev-parse", hash+"^")
+	full, err := resolveCommit(root, hash)
+	if err != nil {
+		return "", err
+	}
+	parentOut, err := runGitOK(root, "rev-parse", full+"^")
 	if err != nil {
 		return "", errors.New("cannot drop root commit")
 	}
 	parent := strings.TrimSpace(parentOut)
+	if err := checkRewritable(root, parent, full); err != nil {
+		return "", err
+	}
 	todo, err := s.GetRebaseTodo(root, parent)
 	if err != nil {
 		return "", err
 	}
+	dropped := 0
 	for i := range todo {
-		if strings.HasPrefix(todo[i].Hash, hash) || strings.HasPrefix(hash, todo[i].Hash) {
+		if todo[i].Hash == full {
 			todo[i].Action = "drop"
+			dropped++
 		}
 	}
-	return s.executeInteractiveRebase(root, "Drop Commit", parent, todo)
+	if dropped == 0 {
+		return "", fmt.Errorf("commit %s is not on %s", shortHash(full), currentBranchName(root))
+	}
+	res, err := s.executeInteractiveRebase(root, "Drop Commit", parent, todo)
+	if err == nil && res == "ok" {
+		err = checkDropped(root, full)
+	}
+	return res, err
 }
 
 // RewordCommit updates the commit message of HEAD (via amend) or an ancestor commit (via interactive rebase).
@@ -135,10 +151,18 @@ func (s *Service) RewordCommit(repoRoot string, hash string, newMessage string) 
 		return "ok", nil
 	}
 
+	full, err := resolveCommit(root, hash)
+	if err != nil {
+		return "", err
+	}
+	hash = full
 	parentOut, err := runGitOK(root, "rev-parse", hash+"^")
 	onto := "--root"
 	if err == nil {
 		onto = strings.TrimSpace(parentOut)
+	}
+	if err := checkRewritable(root, onto, hash); err != nil {
+		return "", err
 	}
 	todo, err := s.GetRebaseTodo(root, onto)
 	if err != nil {

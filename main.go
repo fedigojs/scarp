@@ -191,6 +191,8 @@ func main() {
 		ShouldQuit: func() bool { return lifecycle.AllowQuit(lifecycleService) },
 	})
 	git.SetProgressEmitter(func(ev git.ProgressEvent) { app.Event.Emit(git.EventProgress, ev) })
+	// History-changing git commands and their outcome go to a log file that survives restarts.
+	git.SetCommandLogFile(git.DefaultCommandLogPath())
 	lifecycle.SetHooks(lifecycleService, app.Quit, lifecycle.Emitter())
 
 	app.OnShutdown(func() {
