@@ -1365,7 +1365,7 @@ class IDEStore {
   gitStatusByRelPath = $derived.by<Record<string, FileChange>>(() => {
     const map: Record<string, FileChange> = {};
     const project = this.activeProject;
-    const prefix = project ? gitPrefix(project.info.root, project.gitStatus?.root) : "";
+    const prefix = project ? gitPrefix(this.gitBaseOf(project), project.gitStatus?.root) : "";
     for (const ch of project?.gitStatus?.changes ?? []) {
       if (!ch.path.startsWith(prefix)) continue; // outside this sub-project
       map[ch.path.slice(prefix.length)] = ch;
@@ -3117,7 +3117,8 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     if (project.remoteHost && project.remoteRoot) {
-      await this.openRelFile(gitRel);
+      const path = absFromGitPath(project.remoteRoot, project.gitStatus?.root, gitRel);
+      await this.openRemoteFile(project.remoteHost, path);
       return;
     }
     await this.openFile(this.absOfGitPath(project, gitRel));
@@ -5359,7 +5360,12 @@ class IDEStore {
 
   /** A project-relative path (editor, file tree) as git sees it: see lib/git/repoPaths.ts. */
   private gitPathOf(project: ProjectSession, rel: string): string {
-    return toGitPath(project.info.root, project.gitStatus?.root, rel);
+    return toGitPath(this.gitBaseOf(project), project.gitStatus?.root, rel);
+  }
+
+  /** The project folder as git status names it (the server path for SSH projects). */
+  private gitBaseOf(project: ProjectSession): string {
+    return project.remoteHost && project.remoteRoot ? project.remoteRoot : project.info.root;
   }
 
   /** Like gitPathOf, but loads the git status first when the repository root isn't known yet. */
@@ -5370,7 +5376,9 @@ class IDEStore {
 
   /** The absolute path of a git (repository-relative) path, e.g. from git status. */
   private absOfGitPath(project: ProjectSession, gitRel: string): string {
-    return absFromGitPath(project.info.root, project.gitStatus?.root, gitRel);
+    const abs = absFromGitPath(this.gitBaseOf(project), project.gitStatus?.root, gitRel);
+    // SSH tabs are keyed ssh://<host><server path>.
+    return project.remoteHost && project.remoteRoot ? `ssh://${project.remoteHost}${abs}` : abs;
   }
 
   private async loadGutterFor(project: ProjectSession, relPath: string) {

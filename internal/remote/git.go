@@ -25,6 +25,21 @@ func (s *Service) runRemoteGit(alias, remoteRoot string, stdin []byte, timeout t
 	return s.runSSH(context.Background(), alias, stdin, strings.Join(quoted, " "), timeout)
 }
 
+// remoteGitTop returns the top folder of the repository containing remoteRoot. Paths in git
+// status are relative to it, so every call that takes such paths must run there: the project
+// can be a sub-folder of the repository (a monorepo package opened on its own).
+func (s *Service) remoteGitTop(alias, remoteRoot string) (string, error) {
+	out, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	top := strings.TrimSpace(out)
+	if top == "" {
+		return "", errors.New("not a git repository")
+	}
+	return top, nil
+}
+
 // RemoteGitStatus inspects Git status in remoteRoot on an SSH host.
 func (s *Service) RemoteGitStatus(alias string, remoteRoot string) (*git.RepoStatus, error) {
 	out, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, "rev-parse", "--show-toplevel")
@@ -353,6 +368,11 @@ func (s *Service) RemoteGitCommitDetail(alias string, remoteRoot string, hash st
 
 // RemoteGitWorkingDiff returns side-by-side before/after file content for a working/staged change on the remote host.
 func (s *Service) RemoteGitWorkingDiff(alias string, remoteRoot string, relPath string, staged bool) (*git.FileDiff, error) {
+	top, err := s.remoteGitTop(alias, remoteRoot)
+	if err != nil {
+		return nil, err
+	}
+	remoteRoot = top
 	oldRef := "HEAD:" + relPath
 	oldLabel := "HEAD"
 	if !staged {
@@ -408,32 +428,80 @@ func (s *Service) RemoteGitCommitFileDiff(alias string, remoteRoot string, hash 
 }
 
 func (s *Service) RemoteGitStage(alias string, remoteRoot string, paths []string) error {
+	top, err := s.remoteGitTop(alias, remoteRoot)
+	if err != nil {
+		return err
+	}
+	remoteRoot = top
 	if len(paths) == 0 {
 		_, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, "add", "-A")
 		return err
 	}
 	args := append([]string{"add", "--"}, paths...)
-	_, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, args...)
+	_, _, err = s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, args...)
 	return err
 }
 
 func (s *Service) RemoteGitUnstage(alias string, remoteRoot string, paths []string) error {
+	top, err := s.remoteGitTop(alias, remoteRoot)
+	if err != nil {
+		return err
+	}
+	remoteRoot = top
 	if len(paths) == 0 {
 		_, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, "reset", "HEAD")
 		return err
 	}
 	args := append([]string{"reset", "HEAD", "--"}, paths...)
-	_, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, args...)
+	_, _, err = s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, args...)
 	return err
 }
 
+// RemoteGitDiscard rolls back changes like the local DiscardFiles: tracked files go back to
+// their index version, new (untracked) files are deleted. Paths are relative to the repository
+// top folder, as git status reports them.
 func (s *Service) RemoteGitDiscard(alias string, remoteRoot string, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	args := append([]string{"checkout", "--"}, paths...)
-	_, _, err := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second, args...)
-	return err
+	top, err := s.remoteGitTop(alias, remoteRoot)
+	if err != nil {
+		return err
+	}
+	// `git checkout --` fails on a path git doesn't know, and then rolls back nothing at all.
+	lsArgs := append([]string{"ls-files", "-z", "--"}, paths...)
+	out, _, err := s.runRemoteGit(alias, top, nil, 15*time.Second, lsArgs...)
+	if err != nil {
+		return err
+	}
+	known := map[string]bool{}
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			known[p] = true
+		}
+	}
+	var tracked, untracked []string
+	for _, p := range paths {
+		if known[p] {
+			tracked = append(tracked, p)
+		} else {
+			untracked = append(untracked, p)
+		}
+	}
+	if len(tracked) > 0 {
+		args := append([]string{"checkout", "--"}, tracked...)
+		if _, _, err := s.runRemoteGit(alias, top, nil, 15*time.Second, args...); err != nil {
+			return err
+		}
+	}
+	if len(untracked) > 0 {
+		// git clean only removes untracked, non-ignored files: never a tracked or ignored one.
+		args := append([]string{"clean", "-f", "-q", "--"}, untracked...)
+		if _, _, err := s.runRemoteGit(alias, top, nil, 15*time.Second, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) RemoteGitCommit(alias string, remoteRoot string, message string, amend bool) (string, error) {
