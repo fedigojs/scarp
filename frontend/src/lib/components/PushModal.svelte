@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HooksOffNote from "../ui/HooksOffNote.svelte";
   import { draggable } from "../actions/draggable";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
@@ -481,6 +482,7 @@
         </div>
 
         <div class="btns">
+          <HooksOffNote action="push" />
           <button type="button" class="btn cancel" onclick={() => ide.closePushDialog()}>
             Cancel
           </button>

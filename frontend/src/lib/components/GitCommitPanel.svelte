@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HooksOffNote from "../ui/HooksOffNote.svelte";
   import { ide } from "../state/ide.svelte";
   import type { FileChange } from "../../../bindings/scarp/internal/git/models";
   import FileIcon from "./FileIcon.svelte";
@@ -721,10 +722,13 @@
       <!-- Bottom Commit composer -->
       {#if ide.activeProject}
         <div class="composer">
-          <label class="amend-row">
-            <input type="checkbox" bind:checked={ide.activeProject.commitAmend} />
-            <span>Amend</span>
-          </label>
+          <div class="amend-line">
+            <label class="amend-row">
+              <input type="checkbox" bind:checked={ide.activeProject.commitAmend} />
+              <span>Amend</span>
+            </label>
+            <HooksOffNote action="commit" />
+          </div>
 
           <textarea
             bind:value={ide.activeProject.commitMessage}
@@ -1202,6 +1206,13 @@
 
   textarea:focus {
     border-color: var(--accent);
+  }
+
+  .amend-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
   }
 
   .commit-btns {

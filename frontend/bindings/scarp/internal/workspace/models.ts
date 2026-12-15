@@ -74,6 +74,26 @@ export interface AppSettings {
     "gitBranchShowCounts": boolean;
 
     /**
+     * fetch --prune (default on, as before)
+     */
+    "gitPruneOnFetch": boolean;
+
+    /**
+     * "" (follow git config) | "always" | "never"
+     */
+    "gitSignCommits": string;
+
+    /**
+     * commit/push --no-verify (default off)
+     */
+    "gitSkipHooks": boolean;
+
+    /**
+     * Git Log: --first-parent
+     */
+    "gitLogFirstParent": boolean;
+
+    /**
      * pass --autostash on rebase/pull
      */
     "gitAutoStash": boolean;

@@ -39,12 +39,16 @@ type AppSettings struct {
 	// Folders inside a remote (origin/feat/...) in the Git Log branch tree start collapsed.
 	GitCollapseRemoteFolders bool `json:"gitCollapseRemoteFolders"`
 	// Git Log branch tree extras (off by default: the rows stay quiet, the tooltip has it all).
-	GitBranchShowAge    bool `json:"gitBranchShowAge"`    // last-commit age + fresh dot
-	GitBranchShowCounts bool `json:"gitBranchShowCounts"` // merged ✓ / +N vs HEAD, branches per folder
-	GitAutoStash        bool `json:"gitAutoStash"`        // pass --autostash on rebase/pull
-	GitAutoFetchMinutes int  `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
-	GitLogLimit         int  `json:"gitLogLimit"`         // 100, 200, 500, 1000
-	GitBlameByDefault   bool `json:"gitBlameByDefault"`
+	GitBranchShowAge    bool   `json:"gitBranchShowAge"`    // last-commit age + fresh dot
+	GitBranchShowCounts bool   `json:"gitBranchShowCounts"` // merged ✓ / +N vs HEAD, branches per folder
+	GitPruneOnFetch     bool   `json:"gitPruneOnFetch"`     // fetch --prune (default on, as before)
+	GitSignCommits      string `json:"gitSignCommits"`      // "" (follow git config) | "always" | "never"
+	GitSkipHooks        bool   `json:"gitSkipHooks"`        // commit/push --no-verify (default off)
+	GitLogFirstParent   bool   `json:"gitLogFirstParent"`   // Git Log: --first-parent
+	GitAutoStash        bool   `json:"gitAutoStash"`        // pass --autostash on rebase/pull
+	GitAutoFetchMinutes int    `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
+	GitLogLimit         int    `json:"gitLogLimit"`         // 100, 200, 500, 1000
+	GitBlameByDefault   bool   `json:"gitBlameByDefault"`
 	// Merge window: apply non-conflicting changes as soon as it opens
 	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
 
@@ -216,6 +220,7 @@ func DefaultSettings() AppSettings {
 		GitMergeAutoApply:   true,
 
 		GitCollapseRemoteFolders: true,
+		GitPruneOnFetch:          true,
 
 		ShowHiddenFiles:  true,
 		MultiRowTabs:     true,
@@ -268,6 +273,9 @@ func (cfg *AppSettings) normalize() {
 		}
 	default:
 		cfg.GitUpdateStrategy = def.GitUpdateStrategy
+	}
+	if cfg.GitSignCommits != "always" && cfg.GitSignCommits != "never" {
+		cfg.GitSignCommits = ""
 	}
 	if cfg.GitAutoFetchMinutes < 0 || cfg.GitAutoFetchMinutes > 60 {
 		cfg.GitAutoFetchMinutes = 0

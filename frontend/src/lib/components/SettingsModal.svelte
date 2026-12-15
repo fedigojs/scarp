@@ -362,6 +362,68 @@
 
             <div class="row">
               <div class="r-info">
+                <div class="r-lbl">Prune on Fetch</div>
+                <div class="r-desc">
+                  Remove remote branches that were deleted on the server when fetching (<code>
+                    --prune
+                  </code>).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitPruneOnFetch}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitPruneOnFetch: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Sign Commits &amp; Tags</div>
+                <div class="r-desc">
+                  Follow Git Config uses <code>commit.gpgSign</code> / <code>tag.gpgSign</code>.
+                  Always needs a signing key set up in Git (<code>user.signingKey</code>).
+                </div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={s.gitSignCommits}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitSignCommits: (e.currentTarget as HTMLSelectElement).value,
+                  })}
+              >
+                <option value="">Follow Git Config</option>
+                <option value="always">Always</option>
+                <option value="never">Never</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Skip Git Hooks</div>
+                <div class="r-desc">
+                  Commit and push without running pre-commit, commit-msg and pre-push hooks (<code>
+                    --no-verify
+                  </code>). The Commit panel and Push dialog show a warning while this is on.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitSkipHooks}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitSkipHooks: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
                 <div class="r-lbl">Git Log Commit Limit</div>
                 <div class="r-desc">Maximum number of commits loaded in the Git Log graph.</div>
               </div>
@@ -378,6 +440,26 @@
                 <option value="500">500 commits</option>
                 <option value="1000">1000 commits</option>
               </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Git Log: First-Parent History Only</div>
+                <div class="r-desc">
+                  Hide commits that merges brought in, so each branch shows its main line (<code>
+                    --first-parent
+                  </code>).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitLogFirstParent}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitLogFirstParent: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
             </div>
 
             <div class="row">

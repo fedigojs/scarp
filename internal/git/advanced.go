@@ -902,7 +902,7 @@ func (s *Service) executeInteractiveRebase(repoRoot string, opName string, ontoH
 		return "", err
 	}
 	defer unlock()
-	cmd := exec.Command("git", append(restrictedArgs(root), args...)...)
+	cmd := exec.Command("git", append(append(restrictedArgs(root), signingArgs(currentPreferences())...), args...)...)
 	cmd.Env = gitEnv(
 		"GIT_SEQUENCE_EDITOR="+seqScript,
 		"GIT_EDITOR="+msgEditorScript,

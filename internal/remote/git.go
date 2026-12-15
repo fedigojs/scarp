@@ -517,7 +517,7 @@ func (s *Service) RemoteGitCommit(alias string, remoteRoot string, message strin
 }
 
 func (s *Service) RemoteGitFetch(alias string, remoteRoot string) (string, error) {
-	out, errOut, err := s.runRemoteGit(alias, remoteRoot, nil, 45*time.Second, "fetch", "--all", "--prune")
+	out, errOut, err := s.runRemoteGit(alias, remoteRoot, nil, 45*time.Second, git.FetchArgs()...)
 	if err != nil {
 		return "", err
 	}

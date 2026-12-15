@@ -90,10 +90,14 @@ func main() {
 	wsService := workspace.NewService(historyService)
 	if cfg, err := wsService.GetSettings(); err == nil {
 		applyLogging(appLog, cfg.DiagnosticLogging)
+		applyGitPreferences(*cfg)
 	} else {
 		applyLogging(appLog, true)
 	}
-	workspace.SetSettingsObserver(func(cfg workspace.AppSettings) { applyLogging(appLog, cfg.DiagnosticLogging) })
+	workspace.SetSettingsObserver(func(cfg workspace.AppSettings) {
+		applyLogging(appLog, cfg.DiagnosticLogging)
+		applyGitPreferences(cfg)
+	})
 	logStartup()
 	gitService := git.NewService()
 	termService := terminal.NewService()
@@ -447,4 +451,14 @@ func buildMenu(app *application.App) *application.Menu {
 	})
 
 	return menu
+}
+
+// applyGitPreferences passes the Git options from Settings to every git command Scarp runs.
+func applyGitPreferences(cfg workspace.AppSettings) {
+	git.SetPreferences(git.Preferences{
+		PruneOnFetch:   cfg.GitPruneOnFetch,
+		Signing:        cfg.GitSignCommits,
+		SkipHooks:      cfg.GitSkipHooks,
+		FirstParentLog: cfg.GitLogFirstParent,
+	})
 }

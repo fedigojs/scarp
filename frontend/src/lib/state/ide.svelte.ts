@@ -1220,6 +1220,10 @@ class IDEStore {
     gitCollapseRemoteFolders: true,
     gitBranchShowAge: false,
     gitBranchShowCounts: false,
+    gitPruneOnFetch: true,
+    gitSignCommits: "",
+    gitSkipHooks: false,
+    gitLogFirstParent: false,
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
     gitLogLimit: 200,
@@ -2145,6 +2149,7 @@ class IDEStore {
   async saveSettings(patch: Partial<AppSettings>) {
     const prevShowHidden = this.settings.showHiddenFiles;
     const prevLogLimit = this.settings.gitLogLimit;
+    const prevFirstParent = this.settings.gitLogFirstParent;
     const next: AppSettings = { ...this.settings, ...patch };
     try {
       const saved = await WorkspaceService.SaveSettings(next);
@@ -2153,7 +2158,10 @@ class IDEStore {
         if (saved.showHiddenFiles !== prevShowHidden) {
           await this.refreshTree();
         }
-        if (saved.gitLogLimit !== prevLogLimit && this.activeProject?.gitStatus?.isRepo) {
+        if (
+          (saved.gitLogLimit !== prevLogLimit || saved.gitLogFirstParent !== prevFirstParent) &&
+          this.activeProject?.gitStatus?.isRepo
+        ) {
           await this.refreshGitLogFor(this.activeProject);
         }
       }

@@ -44,6 +44,8 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 	if strings.TrimSpace(repoRoot) == "" {
 		return "", "", errors.New("repository root is empty")
 	}
+	prefs := currentPreferences()
+	args = withNoVerify(prefs, args)
 	sub := firstGitSubcommand(args)
 	runArgs := args
 	emit := currentProgressEmitter()
@@ -63,7 +65,7 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 		return "", accErr.Error(), accErr
 	}
 	// The untrusted-repository options go first so the account's own -c options win.
-	cmdArgs = append(append(restrictedArgs(repoRoot), accArgs...), cmdArgs...)
+	cmdArgs = append(append(append(restrictedArgs(repoRoot), signingArgs(prefs)...), accArgs...), cmdArgs...)
 	timeout := gitTimeoutFor(args)
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -86,7 +88,7 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if emit != nil {
-		cmd.Stderr = io.MultiWriter(&stderr, newProgressWriter(emit, repoRoot, sub, sub == "push" && hasPrePushHook(ctx, repoRoot)))
+		cmd.Stderr = io.MultiWriter(&stderr, newProgressWriter(emit, repoRoot, sub, sub == "push" && !prefs.SkipHooks && hasPrePushHook(ctx, repoRoot)))
 	}
 	started := time.Now()
 	err := cmd.Run()
@@ -640,7 +642,7 @@ func (s *Service) Fetch(ctx context.Context, repoRoot string) (string, error) {
 	if !ok {
 		return "", errors.New("not a git repository")
 	}
-	out, errOut, err := runGitCtx(ctx, root, "", nil, "fetch", "--all", "--prune")
+	out, errOut, err := runGitCtx(ctx, root, "", nil, FetchArgs()...)
 	if err != nil {
 		return "", errors.New(strings.TrimSpace(errOut + "\n" + out))
 	}
@@ -713,6 +715,9 @@ func (s *Service) GetLog(
 		"--date-order",
 		fmt.Sprintf("-n%d", limit),
 		"--format=" + format,
+	}
+	if currentPreferences().FirstParentLog {
+		args = append(args, "--first-parent")
 	}
 
 	q := strings.TrimSpace(searchQuery)
