@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"scarp/internal/appearance"
+	"scarp/internal/applog"
 	"scarp/internal/database"
 	"scarp/internal/debug"
 	"scarp/internal/diag"
@@ -71,6 +73,7 @@ func init() {
 }
 
 func main() {
+	appLog := startLogging()
 	tuneRuntimeMemory()
 	startPprofServer()
 	// GUI launches get a minimal PATH; load the login shell's PATH while the
@@ -85,6 +88,13 @@ func main() {
 	// Apply Local History retention in the background so old autosave snapshots don't pile up.
 	go historyService.PruneAll()
 	wsService := workspace.NewService(historyService)
+	if cfg, err := wsService.GetSettings(); err == nil {
+		applyLogging(appLog, cfg.DiagnosticLogging)
+	} else {
+		applyLogging(appLog, true)
+	}
+	workspace.SetSettingsObserver(func(cfg workspace.AppSettings) { applyLogging(appLog, cfg.DiagnosticLogging) })
+	logStartup()
 	gitService := git.NewService()
 	termService := terminal.NewService()
 	terminal.SetShellPreference(termService, func() string {
@@ -117,6 +127,7 @@ func main() {
 	databaseService := database.NewService()
 	pathPickService := pathpick.NewService()
 	appearanceService := appearance.NewService()
+	logService := applog.NewService(appLog, updaterService.GetCurrentVersion)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
 	// Skip macOS LaunchServices flags like `-psn_0_12345`.
@@ -169,7 +180,10 @@ func main() {
 			application.NewService(databaseService),
 			application.NewService(pathPickService),
 			application.NewService(appearanceService),
+			application.NewService(logService),
 		},
+		Logger:       appSlogLogger(),
+		PanicHandler: logPanic,
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {
 				staticHandler := application.AssetFileServerFS(assets)
@@ -191,11 +205,17 @@ func main() {
 		ShouldQuit: func() bool { return lifecycle.AllowQuit(lifecycleService) },
 	})
 	git.SetProgressEmitter(func(ev git.ProgressEvent) { app.Event.Emit(git.EventProgress, ev) })
-	// History-changing git commands and their outcome go to a log file that survives restarts.
-	git.SetCommandLogFile(git.DefaultCommandLogPath())
+	// History-changing git commands go to git.log (turned on/off with the other logs in applyLogging).
 	lifecycle.SetHooks(lifecycleService, app.Quit, lifecycle.Emitter())
 
+	watchdogCtx, stopWatchdog := context.WithCancel(context.Background())
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		go watchMainThread(watchdogCtx)
+	})
+
 	app.OnShutdown(func() {
+		stopWatchdog()
+		applog.Info("start", "Scarp quitting")
 		testRunnerService.StopTestRun()
 		debugService.StopDebug()
 		profilerService.StopProfile()
@@ -204,6 +224,7 @@ func main() {
 		lspService.CloseAll()
 		remoteService.CloseAll()
 		databaseService.CloseAll()
+		appLog.Flush()
 	})
 
 	app.Menu.SetApplicationMenu(buildMenu(app))
@@ -294,6 +315,8 @@ func main() {
 
 	<-shellEnvReady
 	if err := app.Run(); err != nil {
+		applog.Error("start", "app stopped with an error", "error", err)
+		appLog.Flush()
 		log.Fatal(err)
 	}
 }
@@ -408,6 +431,14 @@ func buildMenu(app *application.App) *application.Menu {
 	})
 
 	menu.AddRole(application.WindowMenu)
+
+	helpMenu := menu.AddSubmenu("Help")
+	helpMenu.Add("Export Logs...").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "export-logs")
+	})
+	helpMenu.Add("Reveal Log File").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "reveal-log")
+	})
 
 	return menu
 }

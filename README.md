@@ -140,6 +140,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Project Tabs, Dialogs & Path Fields** — The open project tab is tinted with the project's color; dialogs share one look and move by their title bar; every file or folder path field has a button for the **native picker**; and **every delete, discard and reset asks for confirmation** in one consistent dialog.
 - **Workspace Trust & Security Hardening** — Newly opened folders start in **Restricted Mode** (blocking automatic execution of project-local binaries like `node_modules/.bin` or `.venv/bin`, and every program a repository names in its own `.git/config` or hooks) until explicitly trusted (with parent-directory trust inheritance); strict HTML/SVG sanitization for previews and PR comments; atomic file writes; and HTTPS host/redirect/identity/SHA-256 verification on self-updates.
 - **Memory & Storage Diagnostics (`Settings → Memory & Storage`)** — Live clickable StatusBar RAM meter with total footprint breakdown (Go backend, WebKit helper processes, LSP servers, terminal shells — accurately excluding user programs running inside terminals), 15-minute memory history chart & peaks, Go heap breakdown (symbol indexes, live heap, stacks, runtime, free held), actionable memory-freeing hints (`Run GC`, `Drop Inactive Indexes`), disk storage cleanup, and opt-in `SCARP_PPROF=127.0.0.1:6060` runtime profiling.
+- **Diagnostic Log & Export Logs** — Local `scarp.log` (on by default, one switch in Settings) with errors, crashes, UI freezes and slow clicks plus what was busy at that moment, process lifecycle and slow git commands; secrets are masked. **Help → Export Logs…** packs every log and a short system description into one zip to send with a bug report.
 
 ---
 
@@ -394,6 +395,7 @@ Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts.
 | Your icon packs ([format](docs/THEMES.md)) | `<ConfigDir>/scarp/icons/<pack>/` |
 | Project language servers (trusted projects only) | `<project>/.scarp/lsp.json` |
 | SSH ControlMaster sockets (temporary) | `$TMPDIR/scarp-ssh-ctl/` |
+| Diagnostic logs (`scarp.log`, `git.log`, `crash.log`) | `~/Library/Logs/Scarp/` |
 
 Every cache can be inspected and cleared directly inside **`Settings → Memory & Storage`**.
 

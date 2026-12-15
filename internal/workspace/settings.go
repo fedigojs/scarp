@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 )
 
 // AppSettings holds persistent user preferences for Scarp (stored in settings.json).
@@ -57,6 +58,9 @@ type AppSettings struct {
 
 	// Privacy: send PlantUML/Graphviz sources to plantuml.com / kroki.io when no local renderer is installed.
 	AllowOnlineDiagramRendering bool `json:"allowOnlineDiagramRendering"`
+
+	// Diagnostics: write scarp.log, git.log and crash.log (~/Library/Logs/Scarp). On by default.
+	DiagnosticLogging bool `json:"diagnosticLogging"`
 
 	// Appearance
 	ThemeMode        string      `json:"themeMode"`        // "system" | "light" | "dark"
@@ -211,6 +215,8 @@ func DefaultSettings() AppSettings {
 		EditorKeymap: "default",
 
 		AllowOnlineDiagramRendering: false,
+
+		DiagnosticLogging: true,
 
 		ThemeMode:  "dark",
 		LightTheme: "default-light",
@@ -405,7 +411,18 @@ func (s *Service) SaveSettings(cfg AppSettings) (*AppSettings, error) {
 			return nil, err
 		}
 	}
+	if fn := settingsObserver.Load(); fn != nil {
+		(*fn)(cfg)
+	}
 	return &cfg, nil
+}
+
+var settingsObserver atomic.Pointer[func(AppSettings)]
+
+// SetSettingsObserver registers fn to run after settings are saved (the log switch takes effect
+// at once). A package function so the frontend bindings don't expose it.
+func SetSettingsObserver(fn func(AppSettings)) {
+	settingsObserver.Store(&fn)
 }
 
 // ResetSettings restores DefaultSettings and persists them.

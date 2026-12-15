@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"scarp/internal/applog"
 	"scarp/internal/trust"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -257,6 +258,7 @@ func (s *Service) watchExit(key string, cl *client, done chan<- struct{}) {
 	err := cl.cmd.Wait()
 	close(done)
 	if cl.closed.Load() {
+		applog.Info("lsp", "language server stopped", "server", cl.serverName, "root", cl.serverRoot)
 		return
 	}
 	why := "Exited unexpectedly"
@@ -274,6 +276,12 @@ func (s *Service) watchExit(key string, cl *client, done chan<- struct{}) {
 	loop := s.recordFailureLocked(key, msg)
 	s.mu.Unlock()
 	cl.closed.Store(true)
+	level := applog.LevelWarn
+	if loop {
+		level = applog.LevelError
+	}
+	applog.Default().Log(level, "lsp", "language server crashed", "server", cl.serverName, "root", cl.serverRoot,
+		"crashLoop", loop, "error", msg)
 
 	st := ServerStatus{
 		ServerID: cl.serverID, ServerName: cl.serverName, Command: cl.commandPath(),

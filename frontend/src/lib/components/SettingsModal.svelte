@@ -788,6 +788,40 @@
               />
             </div>
 
+            <div class="sec-title sub">Diagnostics</div>
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Diagnostic Logging</div>
+                <div class="r-desc">
+                  Keep a local log of errors, UI freezes, slow clicks and background work (Scarp,
+                  Git and crash logs, up to about 25 MB). Nothing is sent anywhere: use Export Logs
+                  to save them into one file you can share. Passwords and tokens are masked.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.diagnosticLogging}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    diagnosticLogging: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+            <div class="row">
+              <div class="r-info">
+                <div class="r-desc">Also in the Help menu.</div>
+              </div>
+              <div class="log-actions">
+                <button type="button" class="copy-btn" onclick={() => void ide.revealLogFile()}>
+                  Reveal Log File
+                </button>
+                <button type="button" class="copy-btn" onclick={() => void ide.exportLogs()}>
+                  Export Logs...
+                </button>
+              </div>
+            </div>
+
             <div class="info-box">
               <div class="ib-hdr">Key Shortcuts</div>
               <div class="kv"><span>Go to Declaration / Usages</span><kbd>⌘Click / ⌘B</kbd></div>
@@ -1747,6 +1781,11 @@
     color: var(--text-muted);
   }
 
+  .log-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
   .copy-btn {
     height: 20px;
     padding: 0 7px;

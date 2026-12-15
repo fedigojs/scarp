@@ -201,3 +201,40 @@ func TestProjectTabOrderAndPinsPersist(t *testing.T) {
 		t.Fatalf("pinned = %v", loaded.PinnedProjects)
 	}
 }
+
+// Users upgrading from a version without the log switch have no "diagnosticLogging" key: they
+// must get logging on (the point is to have a log when they report a problem), and turning it
+// off in Settings must reach the logger at once.
+func TestDiagnosticLoggingDefaultAndSwitch(t *testing.T) {
+	dir := t.TempDir()
+	svc := newServiceWithStatePath(filepath.Join(dir, "projects.json"))
+	defer svc.Close()
+	if err := os.MkdirAll(filepath.Dir(svc.settingsPath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(svc.settingsPath(), []byte(`{"editorFontSize": 14}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := svc.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.DiagnosticLogging {
+		t.Fatal("old settings file without the key: logging is off, want on")
+	}
+
+	var seen []bool
+	SetSettingsObserver(func(c AppSettings) { seen = append(seen, c.DiagnosticLogging) })
+	t.Cleanup(func() { SetSettingsObserver(func(AppSettings) {}) })
+	cfg.DiagnosticLogging = false
+	if _, err := svc.SaveSettings(*cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] {
+		t.Fatalf("observer saw %v, want [false]", seen)
+	}
+	again, _ := svc.GetSettings()
+	if again.DiagnosticLogging {
+		t.Error("turning logging off did not persist")
+	}
+}

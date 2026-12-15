@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"scarp/internal/applog"
 	"scarp/internal/trust"
 
 	"github.com/creack/pty"
@@ -430,6 +431,19 @@ func (s *Service) BusySessions() []SessionActivity {
 }
 
 func (s *Service) readLoop(sess *ptySession) {
+	started := time.Now()
+	program := filepath.Base(sess.cmd.Path)
+	if sess.kind == "run" {
+		// The command line can carry tokens; its first word is enough to tell runs apart.
+		if f := strings.Fields(sess.label); len(f) > 0 {
+			program = filepath.Base(f[0])
+		}
+	}
+	pid := 0
+	if sess.cmd.Process != nil {
+		pid = sess.cmd.Process.Pid
+	}
+	applog.Info("term", "process started", "id", sess.info.ID, "kind", sess.kind, "program", program, "pid", pid)
 	out := newOutputBatcher(func(chunk string) {
 		s.sendData(DataEvent{SessionID: sess.info.ID, Data: chunk})
 	})
@@ -465,6 +479,8 @@ func (s *Service) readLoop(sess *ptySession) {
 		}
 	}
 	_ = sess.ptmx.Close()
+	applog.Info("term", "process exited", "id", sess.info.ID, "kind", sess.kind, "program", program,
+		"exit", exitCode, "ran", time.Since(started))
 
 	s.mu.Lock()
 	delete(s.sessions, sess.info.ID)

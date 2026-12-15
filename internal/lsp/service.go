@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"scarp/internal/applog"
 	"scarp/internal/tools"
 	"scarp/internal/trust"
 
@@ -468,8 +469,10 @@ func (s *Service) EnsureServer(workspaceRoot string, language string, filePath s
 
 	if err := cmd.Start(); err != nil {
 		st.Error = "Failed to start: " + err.Error()
+		applog.Warn("lsp", "language server failed to start", "server", st.ServerName, "root", serverRoot, "error", err)
 		return st
 	}
+	started := time.Now()
 
 	cl := newClient(workspaceRoot, st.ServerName, stdout, stdin, cmd, s.dispatchDiagnostics)
 	cl.serverID = srv.ID
@@ -490,8 +493,12 @@ func (s *Service) EnsureServer(workspaceRoot string, language string, filePath s
 		s.mu.Lock()
 		st.Crashed = s.recordFailureLocked(key, st.Error)
 		s.mu.Unlock()
+		applog.Warn("lsp", "language server failed to initialize", "server", st.ServerName, "root", serverRoot,
+			"crashLoop", st.Crashed, "error", st.Error)
 		return st
 	}
+	applog.Info("lsp", "language server started", "server", st.ServerName, "root", serverRoot,
+		"pid", cmd.Process.Pid, "init", time.Since(started))
 
 	s.mu.Lock()
 	s.clients[key] = cl

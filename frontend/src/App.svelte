@@ -2,6 +2,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { ide } from "./lib/state/ide.svelte";
+  import { installDiagnostics, work } from "./lib/diag/diagnostics";
   import * as LifecycleService from "../bindings/scarp/internal/lifecycle/service";
   import {
     BOTTOM_TOOL_TABS,
@@ -485,6 +486,12 @@
       case "toggle-terminal":
         toggleTerminal();
         break;
+      case "export-logs":
+        void ide.exportLogs();
+        break;
+      case "reveal-log":
+        void ide.revealLogFile();
+        break;
       case "activity-log":
         ide.toggleBottomTool("activity");
         break;
@@ -806,6 +813,7 @@
   }
 
   onMount(() => {
+    unsubs.push(installDiagnostics());
     void ide.init();
 
     const onWindowBlur = () => {
@@ -853,6 +861,7 @@
 
     unsubs.push(
       Events.On("workspace:fs-change", (ev: { data?: FileChangeEvent }) => {
+        work.event("workspace:fs-change");
         if (ev?.data) {
           void ide.handleFSChange(ev.data);
         }
@@ -869,6 +878,7 @@
 
     unsubs.push(
       Events.On("lsp:diagnostics", (ev: { data?: DiagnosticsEvent }) => {
+        work.event("lsp:diagnostics");
         if (ev?.data) {
           ide.handleLSPDiagnostics(ev.data);
         }
@@ -877,6 +887,7 @@
 
     unsubs.push(
       Events.On("lsp:status", (ev: { data?: ServerStatusEvent }) => {
+        work.event("lsp:status");
         if (ev?.data) ide.handleLSPServerStatus(ev.data);
       }),
       Events.On("lsp:configChanged", (ev: { data?: ConfigChangedEvent }) => {
@@ -886,6 +897,7 @@
 
     unsubs.push(
       Events.On("lsp:index-progress", (ev: { data?: IndexProgressEvent }) => {
+        work.event("lsp:index-progress");
         if (ev?.data) {
           ide.handleIndexProgress(ev.data);
         }
@@ -894,6 +906,7 @@
 
     unsubs.push(
       Events.On("remote:docker-log", (ev: { data?: DockerLogEvent }) => {
+        work.event("remote:docker-log");
         if (ev?.data) {
           ide.handleDockerLogEvent(ev.data);
         }
@@ -902,6 +915,7 @@
 
     unsubs.push(
       Events.On("git:progress", (ev: { data?: GitProgressEvent }) => {
+        work.event("git:progress");
         if (ev?.data) {
           ide.handleGitProgress(ev.data);
         }
@@ -918,6 +932,7 @@
 
     unsubs.push(
       Events.On("remote:fs-change", (ev: { data?: RemoteFSChangeEvent }) => {
+        work.event("remote:fs-change");
         if (ev?.data) {
           void ide.handleRemoteFSChange(ev.data);
         }
@@ -926,6 +941,7 @@
 
     unsubs.push(
       Events.On("tools:progress", (ev: { data?: ToolProgressEvent }) => {
+        work.event("tools:progress");
         if (ev?.data) {
           ide.handleToolProgress(ev.data);
         }
@@ -942,6 +958,7 @@
 
     unsubs.push(
       Events.On("testrunner:event", (ev: { data?: TestEvent }) => {
+        work.event("testrunner:event");
         if (ev?.data) {
           ide.handleTestEvent(ev.data);
         }
@@ -950,6 +967,7 @@
 
     unsubs.push(
       Events.On("debug:event", (ev: { data?: DebugEvent }) => {
+        work.event("debug:event");
         if (ev?.data) {
           void ide.handleDebugEvent(ev.data);
         }

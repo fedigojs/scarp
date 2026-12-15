@@ -125,6 +125,11 @@ export interface AppSettings {
     "allowOnlineDiagramRendering": boolean;
 
     /**
+     * Diagnostics: write scarp.log, git.log and crash.log (~/Library/Logs/Scarp). On by default.
+     */
+    "diagnosticLogging": boolean;
+
+    /**
      * Appearance
      * "system" | "light" | "dark"
      */

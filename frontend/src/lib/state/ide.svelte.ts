@@ -6,6 +6,7 @@ import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
+import { appLog, logEntry, work } from "../diag/diagnostics";
 import { confirmDelete, confirmDeleteWithOption, plural } from "./confirm.svelte";
 import { openProjectRootFor, samePath, worktreeName } from "../git/worktreeView";
 import { branchPrCheckDue } from "../git/pullRequests";
@@ -19,6 +20,7 @@ import * as DebugService from "../../../bindings/scarp/internal/debug/service";
 import * as ProfilerService from "../../../bindings/scarp/internal/profiler/service";
 import * as TrustService from "../../../bindings/scarp/internal/trust/service";
 import * as PathPickService from "../../../bindings/scarp/internal/pathpick/service";
+import * as LogService from "../../../bindings/scarp/internal/applog/service";
 import * as GitAccountsService from "../../../bindings/scarp/internal/gitaccounts/service";
 import type { Account as GitAccount } from "../../../bindings/scarp/internal/gitaccounts/models";
 import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/service";
@@ -1203,6 +1205,7 @@ class IDEStore {
     terminalShell: "",
     editorKeymap: "default",
     allowOnlineDiagramRendering: false,
+    diagnosticLogging: true,
     themeMode: "dark",
     lightTheme: "default-light",
     darkTheme: "default-dark",
@@ -1437,6 +1440,7 @@ class IDEStore {
   }
 
   log(kind: ActivityItem["kind"], message: string) {
+    if (kind === "error") logEntry("error", "ui", message);
     this.activity = [
       { id: this.nextActivityId++, time: nowStamp(), kind, message },
       ...this.activity.slice(0, 149),
@@ -1444,11 +1448,49 @@ class IDEStore {
   }
 
   notify(message: string) {
+    logEntry("info", "toast", message);
     this.toast = message;
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       this.toast = null;
     }, 3200);
+  }
+
+  /** Saves every log file and a short system description into one zip the user can send. */
+  async exportLogs() {
+    try {
+      const date = new Date().toISOString().slice(0, 10);
+      const dest = await PathPickService.PickSave({
+        title: "Export Logs",
+        fileName: `scarp-logs-${date}.zip`,
+        startDir: "~/Desktop",
+      });
+      if (!dest) return;
+      appLog.flush();
+      const path = await LogService.ExportLogs(dest);
+      this.pushNotification({
+        type: "success",
+        group: "Diagnostics",
+        title: "Logs Exported",
+        body: `Saved to ${path}. Send this file to whoever is looking into the problem.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        group: "Diagnostics",
+        title: "Export Logs Failed",
+        body: this.cleanErr(err),
+      });
+    }
+  }
+
+  async revealLogFile() {
+    try {
+      appLog.flush();
+      await LogService.RevealLogFile();
+    } catch (err) {
+      this.notify(`Cannot show the log file: ${this.cleanErr(err)}`);
+    }
   }
 
   pushNotification(opts: {
@@ -1878,6 +1920,7 @@ class IDEStore {
 
   private applySettingsLocally(cfg: AppSettings) {
     this.settings = { ...cfg };
+    appLog.setEnabled(cfg.diagnosticLogging);
     this.showHidden = cfg.showHiddenFiles;
     const layout = normalizeToolLayout(cfg.toolWindowLayout);
     if (!sameLayout(layout, this.toolLayout)) {
@@ -2187,7 +2230,11 @@ class IDEStore {
     }
   }
 
-  private async ensureProjectLoaded(project: ProjectSession) {
+  private ensureProjectLoaded(project: ProjectSession) {
+    return work.run("load-project", () => this.runEnsureProjectLoaded(project));
+  }
+
+  private async runEnsureProjectLoaded(project: ProjectSession) {
     project.loaded = true;
     if (project.remoteHost && project.remoteRoot) {
       await Promise.all([this.loadDirFor(project, project.info.root), this.refreshGitFor(project)]);
@@ -2563,7 +2610,11 @@ class IDEStore {
     await this.loadDirFor(this.activeProject, dirPath);
   }
 
-  private async loadDirFor(project: ProjectSession, dirPath: string) {
+  private loadDirFor(project: ProjectSession, dirPath: string) {
+    return work.run("list-folder", () => this.runLoadDirFor(project, dirPath));
+  }
+
+  private async runLoadDirFor(project: ProjectSession, dirPath: string) {
     try {
       if (project.remoteHost && project.remoteRoot) {
         const remoteDir = remotePathOf(project, dirPath);
@@ -2630,7 +2681,11 @@ class IDEStore {
     ].slice(0, 40);
   }
 
-  async openFile(filePath: string) {
+  openFile(filePath: string) {
+    return work.run("open-file", () => this.runOpenFile(filePath));
+  }
+
+  private async runOpenFile(filePath: string) {
     const project = this.activeProject;
     if (!project) return;
 
@@ -4142,12 +4197,13 @@ class IDEStore {
   }
 
   private diagnosticsBatcher = createDiagnosticsBatcher(
-    (root, files) => {
-      const project = this.projects.find((p) => p.info.root === root);
-      if (!project) return;
-      const next = mergeDiagnostics(project.diagnosticsByFile, files);
-      if (next !== project.diagnosticsByFile) project.diagnosticsByFile = next;
-    },
+    (root, files) =>
+      work.run("lsp-diagnostics", () => {
+        const project = this.projects.find((p) => p.info.root === root);
+        if (!project) return;
+        const next = mergeDiagnostics(project.diagnosticsByFile, files);
+        if (next !== project.diagnosticsByFile) project.diagnosticsByFile = next;
+      }),
     (flush) => setTimeout(flush, 50),
   );
 
@@ -4357,7 +4413,11 @@ class IDEStore {
     }, 100);
   }
 
-  private async applyFSChanges(events: FileChangeEvent[]) {
+  private applyFSChanges(events: FileChangeEvent[]) {
+    return work.run("fs-events", () => this.runApplyFSChanges(events));
+  }
+
+  private async runApplyFSChanges(events: FileChangeEvent[]) {
     for (const [root, batch] of groupFsEvents(events)) {
       const project = this.projects.find((p) => p.info.root === root);
       if (!project) continue;
@@ -4426,7 +4486,11 @@ class IDEStore {
    * the full refresh (about ten git processes and new arrays for every git view) every few
    * seconds kept slower machines busy enough that clicks waited seconds for their turn.
    */
-  private async pollGitStatusFor(project: ProjectSession) {
+  private pollGitStatusFor(project: ProjectSession) {
+    return work.run("git-poll", () => this.runPollGitStatusFor(project));
+  }
+
+  private async runPollGitStatusFor(project: ProjectSession) {
     let status: RepoStatus | null;
     try {
       status = await GitService.GetStatus(project.info.root);
@@ -4437,7 +4501,11 @@ class IDEStore {
     await this.refreshGitStatusFor(project, status);
   }
 
-  private async refreshGitStatusFor(project: ProjectSession, knownStatus?: RepoStatus | null) {
+  private refreshGitStatusFor(project: ProjectSession, knownStatus?: RepoStatus | null) {
+    return work.run("git-refresh", () => this.runRefreshGitStatusFor(project, knownStatus));
+  }
+
+  private async runRefreshGitStatusFor(project: ProjectSession, knownStatus?: RepoStatus | null) {
     try {
       if (project.remoteHost && project.remoteRoot) {
         const status = await RemoteService.RemoteGitStatus(project.remoteHost, project.remoteRoot);
@@ -4552,7 +4620,11 @@ class IDEStore {
     ]);
   }
 
-  private async refreshGitLogFor(project: ProjectSession) {
+  private refreshGitLogFor(project: ProjectSession) {
+    return work.run("git-log", () => this.runRefreshGitLogFor(project));
+  }
+
+  private async runRefreshGitLogFor(project: ProjectSession) {
     if (!project.info.isGitRepo && !project.gitStatus?.isRepo) return;
     void this.refreshCIStatusFor(project, false);
     try {

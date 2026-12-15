@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"scarp/internal/applog"
 	"scarp/internal/gitaccounts"
 	"scarp/internal/workspace"
 )
@@ -100,7 +101,21 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 		errStr = strings.TrimSpace(errStr + "\n" + err.Error())
 	}
 	recordGitConsole(repoRoot, args, outStr, errStr, err, took)
+	logSlowGit(repoRoot, sub, talksToRemote(args), took, ctx.Err())
 	return outStr, errStr, err
+}
+
+// slowGitThreshold: a git command running this long shows up in scarp.log. Background refreshes
+// run several at once, so slow ones explain a sluggish UI on a busy or slow machine.
+const slowGitThreshold = time.Second
+
+func logSlowGit(repoRoot, sub string, network bool, took time.Duration, ctxErr error) {
+	switch {
+	case errors.Is(ctxErr, context.DeadlineExceeded):
+		applog.Warn("git", "git command timed out", "cmd", sub, "repo", repoRoot, "took", took)
+	case took >= slowGitThreshold && !network: // fetch/push/pull are slow by nature
+		applog.Warn("git", "slow git command", "cmd", sub, "repo", repoRoot, "took", took)
+	}
 }
 
 // gitCtxError explains why a git command stopped early: its own timeout or a cancelled call.

@@ -17,6 +17,7 @@
   import { loadNerdSymbols, withNerdSymbols } from "../terminal/fonts";
   import { glyphAtlasRefresher } from "../terminal/atlas";
   import { isExternalHttpUrl } from "../security/sanitize";
+  import { work } from "../diag/diagnostics";
 
   export interface RunSpec {
     command: string;
@@ -404,6 +405,7 @@
     unsubs.push(
       Events.On("terminal:data", (ev: { data?: DataEvent }) => {
         if (ev?.data && ev.data.sessionId === sessionId) {
+          work.event("terminal:data");
           const raw = ev.data.data;
           term?.write(
             ide.settings.terminalSmartHighlight && highlighter ? highlighter.transform(raw) : raw,
