@@ -2054,7 +2054,7 @@
                     class:ok={cci.status === "success"}
                     class:fail={cci.status === "failure"}
                     class:pend={cci.status === "pending"}
-                    title={`CI: ${cci.summary} — click to open in GitHub Actions`}
+                    title={`CI: ${cci.summary} — click to open the run`}
                     onclick={(e) => {
                       e.stopPropagation();
                       void ide.openExternalURL(cci.url);

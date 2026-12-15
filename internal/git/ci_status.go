@@ -61,7 +61,8 @@ type ghRunsResponse struct {
 	WorkflowRuns []ghWorkflowRun `json:"workflow_runs"`
 }
 
-// GetCIStatus fetches latest CI workflow status (GitHub Actions) for branches and commits in repoRoot.
+// GetCIStatus fetches the latest CI status for branches and commits in repoRoot: GitHub Actions
+// and, with a token, commit statuses posted by outside CI such as Woodpecker.
 func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error) {
 	if strings.TrimSpace(repoRoot) == "" {
 		return &RepoCIStatus{ByCommit: map[string]CICheckInfo{}, ByBranch: map[string]CICheckInfo{}}, nil
@@ -97,7 +98,7 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 	}
 	ciCacheMu.Unlock()
 
-	res, err := fetchGitHubCIStatus("https://api.github.com", owner, repo, resolveGitHubToken(repoRoot))
+	res, err := fetchCIStatus(ciAPIBase, owner, repo, resolveGitHubToken(repoRoot))
 	if err != nil {
 		// Return stale cached data if available so UI doesn't flicker on transient offline errors.
 		ciCacheMu.Lock()
@@ -119,6 +120,29 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 	ciCache[slug] = ciCacheEntry{data: res, at: time.Now()}
 	ciCacheMu.Unlock()
 	return res, nil
+}
+
+// ciAPIBase is a variable so tests can point it at httptest.
+var ciAPIBase = "https://api.github.com"
+
+// fetchCIStatus reads the status check rollup when there is a token, which covers outside CI
+// systems as well as Actions, and falls back to the anonymous Actions runs list otherwise or
+// when the rollup fails (a token without access to statuses, a GraphQL outage). A rate limit
+// is not retried on the other API: both count against the same account.
+func fetchCIStatus(apiBase, owner, repo, token string) (*RepoCIStatus, error) {
+	if token != "" {
+		res, err := fetchGitHubCIRollup(apiBase, owner, repo, token, time.Now())
+		if err == nil {
+			return res, nil
+		}
+		ciCacheMu.Lock()
+		limited := time.Now().Before(ciRateLimitedUntil)
+		ciCacheMu.Unlock()
+		if limited {
+			return nil, err
+		}
+	}
+	return fetchGitHubCIStatus(apiBase, owner, repo, token)
 }
 
 // OpenExternalURL opens an http(s) URL in the OS default browser.
@@ -163,18 +187,7 @@ func fetchGitHubCIStatus(apiBase string, owner string, repo string, token string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-		backoffUntil := time.Now().Add(5 * time.Minute)
-		if resetStr := strings.TrimSpace(resp.Header.Get("X-RateLimit-Reset")); resetStr != "" {
-			if unixSec, err := strconv.ParseInt(resetStr, 10, 64); err == nil {
-				resetAt := time.Unix(unixSec, 0)
-				if resetAt.After(time.Now()) && resetAt.Before(time.Now().Add(65*time.Minute)) {
-					backoffUntil = resetAt
-				}
-			}
-		}
-		ciCacheMu.Lock()
-		ciRateLimitedUntil = backoffUntil
-		ciCacheMu.Unlock()
+		noteCIRateLimit(resp.Header.Get("X-RateLimit-Reset"))
 		return nil, fmt.Errorf("github actions API rate limited (HTTP %d)", resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -191,6 +204,23 @@ func fetchGitHubCIStatus(apiBase string, owner string, repo string, token string
 	}
 
 	return aggregateGitHubRuns(owner+"/"+repo, parsed.WorkflowRuns), nil
+}
+
+// noteCIRateLimit stops CI polling until GitHub's reset time (X-RateLimit-Reset, Unix seconds)
+// or, without a usable one, for five minutes.
+func noteCIRateLimit(resetHeader string) {
+	backoffUntil := time.Now().Add(5 * time.Minute)
+	if resetStr := strings.TrimSpace(resetHeader); resetStr != "" {
+		if unixSec, err := strconv.ParseInt(resetStr, 10, 64); err == nil {
+			resetAt := time.Unix(unixSec, 0)
+			if resetAt.After(time.Now()) && resetAt.Before(time.Now().Add(65*time.Minute)) {
+				backoffUntil = resetAt
+			}
+		}
+	}
+	ciCacheMu.Lock()
+	ciRateLimitedUntil = backoffUntil
+	ciCacheMu.Unlock()
 }
 
 func aggregateGitHubRuns(slug string, runs []ghWorkflowRun) *RepoCIStatus {
@@ -272,38 +302,64 @@ func statePriority(st string) int {
 	}
 }
 
-func collapseWorkflowRuns(wfMap map[string]ghWorkflowRun, order []string) CICheckInfo {
-	var best ghWorkflowRun
-	bestState := ""
-	bestPrio := -1
-	parts := make([]string, 0, len(order))
+// ciItem is one CI signal on a commit, whatever reported it: a GitHub Actions run or job, or a
+// commit status posted by an outside CI such as Woodpecker.
+type ciItem struct {
+	Name      string // what the user knows it by: workflow name, or Woodpecker workflow
+	State     string // success | failure | pending | cancelled
+	Label     string // raw state shown in the summary
+	URL       string
+	UpdatedAt string
+}
 
+func collapseWorkflowRuns(wfMap map[string]ghWorkflowRun, order []string) CICheckInfo {
+	items := make([]ciItem, 0, len(order))
 	for _, wf := range order {
 		r := wfMap[wf]
-		st := normalizeRunState(r)
 		label := r.Conclusion
 		if r.Status != "completed" || label == "" {
 			label = r.Status
 		}
-		parts = append(parts, fmt.Sprintf("%s: %s", wf, label))
+		items = append(items, ciItem{Name: r.Name, State: normalizeRunState(r), Label: label, URL: r.HTMLURL, UpdatedAt: r.UpdatedAt})
+	}
+	return collapseCIItems(items)
+}
 
-		p := statePriority(st)
-		if p > bestPrio {
-			bestPrio = p
-			bestState = st
-			best = r
+// collapseCIItems folds the signals of one commit into one badge. Items sharing a name (the jobs
+// of one workflow) become one entry carrying the worst state; the badge takes the worst entry,
+// and the summary lists every entry in the order first seen.
+func collapseCIItems(items []ciItem) CICheckInfo {
+	byName := map[string]ciItem{}
+	order := make([]string, 0, len(items))
+	for _, it := range items {
+		if it.Name == "" {
+			it.Name = "Workflow"
+		}
+		prev, seen := byName[it.Name]
+		if !seen {
+			order = append(order, it.Name)
+		}
+		if !seen || statePriority(it.State) > statePriority(prev.State) {
+			byName[it.Name] = it
 		}
 	}
 
-	conc := best.Conclusion
-	if best.Status != "completed" || conc == "" {
-		conc = best.Status
+	var best ciItem
+	bestPrio := -1
+	parts := make([]string, 0, len(order))
+	for _, name := range order {
+		it := byName[name]
+		parts = append(parts, fmt.Sprintf("%s: %s", name, it.Label))
+		if p := statePriority(it.State); p > bestPrio {
+			bestPrio = p
+			best = it
+		}
 	}
 	return CICheckInfo{
-		Status:     bestState,
+		Status:     best.State,
 		Workflow:   best.Name,
-		Conclusion: conc,
-		URL:        best.HTMLURL,
+		Conclusion: best.Label,
+		URL:        best.URL,
 		UpdatedAt:  best.UpdatedAt,
 		Summary:    strings.Join(parts, " · "),
 	}

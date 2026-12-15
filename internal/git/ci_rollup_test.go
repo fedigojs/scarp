@@ -1,0 +1,153 @@
+package git
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+var rollupNow = time.Date(2026, 12, 15, 15, 0, 0, 0, time.UTC)
+
+// rollupFixture is a repository built by Woodpecker on master and by GitHub Actions on feat/x.
+const rollupFixture = `{"data":{"repository":{"refs":{"nodes":[
+ {"name":"master","target":{"history":{"nodes":[
+  {"oid":"aaa111","statusCheckRollup":{"contexts":{"nodes":[
+   {"__typename":"StatusContext","context":"ci/woodpecker/push/build-staff","state":"SUCCESS","targetUrl":"https://ci.example/repos/1/pipeline/9/1","createdAt":"2026-12-15T14:00:00Z"},
+   {"__typename":"StatusContext","context":"ci/woodpecker/push/build-chat","state":"FAILURE","targetUrl":"https://ci.example/repos/1/pipeline/9/2","createdAt":"2026-12-15T14:01:00Z"},
+   {"__typename":"StatusContext","context":"ci/woodpecker/deployment/deploy-staff","state":"PENDING","targetUrl":"https://ci.example/repos/1/pipeline/10/1","createdAt":"2026-12-15T14:30:00Z"}
+  ]}}},
+  {"oid":"aaa000","statusCheckRollup":{"contexts":{"nodes":[
+   {"__typename":"StatusContext","context":"ci/woodpecker/push/build-staff","state":"PENDING","targetUrl":"https://ci.example/repos/1/pipeline/3/1","createdAt":"2026-09-23T13:45:25Z"}
+  ]}}},
+  {"oid":"nostatus","statusCheckRollup":null}
+ ]}}},
+ {"name":"feat/x","target":{"history":{"nodes":[
+  {"oid":"bbb222","statusCheckRollup":{"contexts":{"nodes":[
+   {"__typename":"CheckRun","name":"Go Lint","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/5/job/1","completedAt":"2026-12-15T14:10:00Z","checkSuite":{"workflowRun":{"workflow":{"name":"CI"}}}},
+   {"__typename":"CheckRun","name":"Go Tests","status":"IN_PROGRESS","conclusion":null,"detailsUrl":"https://github.com/o/r/actions/runs/5/job/2","startedAt":"2026-12-15T14:05:00Z","checkSuite":{"workflowRun":{"workflow":{"name":"CI"}}}},
+   {"__typename":"StatusContext","context":"ci/woodpecker/pr/build","state":"SUCCESS","targetUrl":"https://ci.example/repos/1/pipeline/11/1","createdAt":"2026-12-15T14:00:00Z"}
+  ]}}}
+ ]}}}
+]}}}}`
+
+func TestFetchGitHubCIRollupReadsOutsideCIStatuses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/graphql" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("unexpected request %s %s auth=%q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, rollupFixture)
+	}))
+	defer srv.Close()
+
+	res, err := fetchGitHubCIRollup(srv.URL, "o", "r", "tok", rollupNow)
+	if err != nil {
+		t.Fatalf("fetchGitHubCIRollup: %v", err)
+	}
+
+	head := res.ByCommit["aaa111"]
+	if head.Status != "failure" || head.Workflow != "build-chat" || head.URL != "https://ci.example/repos/1/pipeline/9/2" {
+		t.Errorf("a failed Woodpecker workflow must decide the badge and its link, got %+v", head)
+	}
+	if want := "build-staff: success · build-chat: failure · deploy-staff: pending"; head.Summary != want {
+		t.Errorf("summary = %q, want %q", head.Summary, want)
+	}
+	if res.ByBranch["master"] != head {
+		t.Errorf("branch badge must be its head commit's, got %+v", res.ByBranch["master"])
+	}
+
+	// A status pending for months will never finish; reporting it as pending keeps the UI polling.
+	if old := res.ByCommit["aaa000"]; old.Status != "cancelled" {
+		t.Errorf("stale pending status = %+v, want cancelled", old)
+	}
+	if _, ok := res.ByCommit["nostatus"]; ok {
+		t.Errorf("a commit without CI must have no badge")
+	}
+
+	feat := res.ByCommit["bbb222"]
+	if feat.Status != "pending" || feat.Workflow != "CI" {
+		t.Errorf("an unfinished job must keep its workflow pending, got %+v", feat)
+	}
+	if want := "CI: in_progress · pr/build: success"; feat.Summary != want {
+		t.Errorf("jobs must fold into their workflow and PR statuses keep their event: summary = %q, want %q", feat.Summary, want)
+	}
+}
+
+func resetCIRateLimit(t *testing.T) {
+	t.Helper()
+	ciCacheMu.Lock()
+	ciRateLimitedUntil = time.Time{}
+	ciCacheMu.Unlock()
+	t.Cleanup(func() {
+		ciCacheMu.Lock()
+		ciRateLimitedUntil = time.Time{}
+		ciCacheMu.Unlock()
+	})
+}
+
+const runsFixture = `{"workflow_runs":[{"name":"CI","head_branch":"main","head_sha":"ccc333","status":"completed","conclusion":"success","html_url":"https://github.com/o/r/actions/runs/1"}]}`
+
+func TestFetchCIStatusWithoutTokenUsesActionsRuns(t *testing.T) {
+	resetCIRateLimit(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			t.Errorf("anonymous polling must not call GraphQL, which refuses it")
+		}
+		_, _ = io.WriteString(w, runsFixture)
+	}))
+	defer srv.Close()
+
+	res, err := fetchCIStatus(srv.URL, "o", "r", "")
+	if err != nil || res.ByCommit["ccc333"].Status != "success" {
+		t.Fatalf("fetchCIStatus = %+v, %v", res, err)
+	}
+}
+
+func TestFetchCIStatusFallsBackWhenRollupFails(t *testing.T) {
+	resetCIRateLimit(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			// GraphQL errors come with HTTP 200.
+			_, _ = io.WriteString(w, `{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, runsFixture)
+	}))
+	defer srv.Close()
+
+	res, err := fetchCIStatus(srv.URL, "o", "r", "tok")
+	if err != nil || res.ByCommit["ccc333"].Status != "success" {
+		t.Fatalf("a failed rollup must fall back to the runs list, got %+v, %v", res, err)
+	}
+}
+
+func TestFetchCIStatusRateLimitedRollupDoesNotHitRunsList(t *testing.T) {
+	resetCIRateLimit(t)
+	var restCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			_, _ = io.WriteString(w, `{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`)
+			return
+		}
+		restCalls.Add(1)
+		_, _ = io.WriteString(w, runsFixture)
+	}))
+	defer srv.Close()
+
+	_, err := fetchCIStatus(srv.URL, "o", "r", "tok")
+	if err == nil || !strings.Contains(err.Error(), "rate limit") {
+		t.Fatalf("want the rate limit error, got %v", err)
+	}
+	if n := restCalls.Load(); n != 0 {
+		t.Errorf("a rate-limited account must not be spent on the runs list too (%d calls)", n)
+	}
+	ciCacheMu.Lock()
+	limited := time.Now().Before(ciRateLimitedUntil)
+	ciCacheMu.Unlock()
+	if !limited {
+		t.Errorf("a GraphQL rate limit must pause CI polling")
+	}
+}
