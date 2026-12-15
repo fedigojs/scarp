@@ -14,8 +14,8 @@ import (
 var rollupNow = time.Date(2026, 12, 15, 15, 0, 0, 0, time.UTC)
 
 // rollupFixture is a repository built by Woodpecker on master and by GitHub Actions on feat/x.
-const rollupFixture = `{"data":{"repository":{"refs":{"nodes":[
- {"name":"master","target":{"history":{"nodes":[
+const rollupFixture = `{"data":{"repository":{
+ "b0":{"name":"master","target":{"history":{"nodes":[
   {"oid":"aaa111","statusCheckRollup":{"contexts":{"nodes":[
    {"__typename":"StatusContext","context":"ci/woodpecker/push/build-staff","state":"SUCCESS","targetUrl":"https://ci.example/repos/1/pipeline/9/1","createdAt":"2026-12-15T14:00:00Z"},
    {"__typename":"StatusContext","context":"ci/woodpecker/push/build-chat","state":"FAILURE","targetUrl":"https://ci.example/repos/1/pipeline/9/2","createdAt":"2026-12-15T14:01:00Z"},
@@ -26,25 +26,35 @@ const rollupFixture = `{"data":{"repository":{"refs":{"nodes":[
   ]}}},
   {"oid":"nostatus","statusCheckRollup":null}
  ]}}},
- {"name":"feat/x","target":{"history":{"nodes":[
+ "b1":null,
+ "b2":{"name":"feat/x","target":{"history":{"nodes":[
   {"oid":"bbb222","statusCheckRollup":{"contexts":{"nodes":[
    {"__typename":"CheckRun","name":"Go Lint","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/5/job/1","completedAt":"2026-12-15T14:10:00Z","checkSuite":{"workflowRun":{"workflow":{"name":"CI"}}}},
    {"__typename":"CheckRun","name":"Go Tests","status":"IN_PROGRESS","conclusion":null,"detailsUrl":"https://github.com/o/r/actions/runs/5/job/2","startedAt":"2026-12-15T14:05:00Z","checkSuite":{"workflowRun":{"workflow":{"name":"CI"}}}},
    {"__typename":"StatusContext","context":"ci/woodpecker/pr/build","state":"SUCCESS","targetUrl":"https://ci.example/repos/1/pipeline/11/1","createdAt":"2026-12-15T14:00:00Z"}
   ]}}}
  ]}}}
-]}}}}`
+}}}`
 
 func TestFetchGitHubCIRollupReadsOutsideCIStatuses(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/graphql" || r.Header.Get("Authorization") != "Bearer tok" {
 			t.Errorf("unexpected request %s %s auth=%q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
 		}
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		// Branch names travel as variables, never spliced into the query.
+		if req.Variables["r2"] != "refs/heads/feat/x" || strings.Contains(req.Query, "feat/x") {
+			t.Errorf("branches must be passed as variables: vars=%v", req.Variables)
+		}
 		_, _ = io.WriteString(w, rollupFixture)
 	}))
 	defer srv.Close()
 
-	res, err := fetchGitHubCIRollup(srv.URL, "o", "r", "tok", rollupNow)
+	res, err := fetchGitHubCIRollup(srv.URL, "o", "r", "tok", []string{"master", "gone", "feat/x"}, rollupNow)
 	if err != nil {
 		t.Fatalf("fetchGitHubCIRollup: %v", err)
 	}
@@ -101,7 +111,7 @@ func TestFetchCIStatusWithoutTokenUsesActionsRuns(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := fetchCIStatus(srv.URL, "o", "r", "", true)
+	res, err := fetchCIStatus(srv.URL, "o", "r", "", true, []string{"main"})
 	if err != nil || res.ByCommit["ccc333"].Status != "success" {
 		t.Fatalf("fetchCIStatus = %+v, %v", res, err)
 	}
@@ -119,7 +129,7 @@ func TestFetchCIStatusFallsBackWhenRollupFails(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := fetchCIStatus(srv.URL, "o", "r", "tok", true)
+	res, err := fetchCIStatus(srv.URL, "o", "r", "tok", true, []string{"main"})
 	if err != nil || res.ByCommit["ccc333"].Status != "success" {
 		t.Fatalf("a failed rollup must fall back to the runs list, got %+v, %v", res, err)
 	}
@@ -138,7 +148,7 @@ func TestFetchCIStatusRateLimitedRollupDoesNotHitRunsList(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchCIStatus(srv.URL, "o", "r", "tok", true)
+	_, err := fetchCIStatus(srv.URL, "o", "r", "tok", true, []string{"main"})
 	if err == nil || !strings.Contains(err.Error(), "rate limit") {
 		t.Fatalf("want the rate limit error, got %v", err)
 	}
@@ -163,7 +173,7 @@ func TestFetchCIStatusSwitchedOffStaysOnActionsRuns(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := fetchCIStatus(srv.URL, "o", "r", "tok", false)
+	res, err := fetchCIStatus(srv.URL, "o", "r", "tok", false, []string{"main"})
 	if err != nil || res.ByCommit["ccc333"].Status != "success" {
 		t.Fatalf("fetchCIStatus = %+v, %v", res, err)
 	}
@@ -197,5 +207,51 @@ func TestRollupAwaitingApprovalIsNeitherRunningNorAbandoned(t *testing.T) {
 	info, _ = rollupCommitInfo(commit(held), rollupNow)
 	if info.Status != "approval" || info.Summary != "Release: awaiting approval" {
 		t.Errorf("Actions job waiting for review = %+v", info)
+	}
+}
+
+// Pushing a commit dev already built to another branch posts "pending approval" over dev's green
+// status; GitHub's rollup keeps only that newest one. The badge must still say it was built.
+func TestRollupApprovalOverFinishedBuildShowsTheBuild(t *testing.T) {
+	lookbackCache = &settledCache{m: map[string][]ciItem{}}
+	var historyCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/graphql":
+			_, _ = io.WriteString(w, `{"data":{"repository":{"b0":{"name":"dev","target":{"history":{"nodes":[
+			 {"oid":"c67a","statusCheckRollup":{"contexts":{"nodes":[
+			  {"__typename":"StatusContext","context":"ci/woodpecker/push/build-staff","state":"PENDING","description":"Pipeline is pending approval","targetUrl":"https://ci/1157","createdAt":"2026-12-14T13:41:05Z"},
+			  {"__typename":"StatusContext","context":"ci/woodpecker/push/build-chat","state":"PENDING","description":"Pipeline is pending approval","targetUrl":"https://ci/1157","createdAt":"2026-12-14T13:41:04Z"}
+			 ]}}}]}}}}}}`)
+		case "/repos/o/r/commits/c67a/statuses":
+			historyCalls.Add(1)
+			_, _ = io.WriteString(w, `[
+			 {"context":"ci/woodpecker/push/build-staff","state":"pending","description":"Pipeline is pending approval","target_url":"https://ci/1157","created_at":"2026-12-14T13:41:05Z"},
+			 {"context":"ci/woodpecker/push/build-chat","state":"pending","description":"Pipeline is pending approval","target_url":"https://ci/1157","created_at":"2026-12-14T13:41:04Z"},
+			 {"context":"ci/woodpecker/push/build-staff","state":"success","description":"Pipeline was successful","target_url":"https://ci/1151","created_at":"2026-12-10T18:21:52Z"},
+			 {"context":"ci/woodpecker/push/build-staff","state":"pending","description":"Pipeline is running","target_url":"https://ci/1151","created_at":"2026-12-10T18:18:58Z"}
+			]`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	for range 2 {
+		res, err := fetchGitHubCIRollup(srv.URL, "o", "r", "tok", []string{"dev"}, rollupNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := res.ByCommit["c67a"]
+		// build-chat never finished on this commit, so it still waits; build-staff was built.
+		if want := "build-staff: success, rerun awaiting approval · build-chat: awaiting approval"; got.Summary != want {
+			t.Errorf("summary = %q, want %q", got.Summary, want)
+		}
+		if got.Status != "approval" {
+			t.Errorf("a workflow that never ran still waits: status = %q", got.Status)
+		}
+	}
+	if n := historyCalls.Load(); n != 1 {
+		t.Errorf("the status history must be read once and kept, read %d times", n)
 	}
 }

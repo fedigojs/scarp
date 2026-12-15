@@ -98,7 +98,12 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 	}
 	ciCacheMu.Unlock()
 
-	res, err := fetchCIStatus(ciAPIBase, owner, repo, resolveGitHubToken(repoRoot), currentPreferences().CIOutsideStatuses)
+	var branches []string
+	outside := currentPreferences().CIOutsideStatuses
+	if outside {
+		branches = recentRemoteBranches(repoRoot, rollupBranches)
+	}
+	res, err := fetchCIStatus(ciAPIBase, owner, repo, resolveGitHubToken(repoRoot), outside, branches)
 	if err != nil {
 		// Return stale cached data if available so UI doesn't flicker on transient offline errors.
 		ciCacheMu.Lock()
@@ -130,9 +135,9 @@ var ciAPIBase = "https://api.github.com"
 // Actions runs list otherwise or when the rollup fails (a token without access to statuses, a
 // GraphQL outage). A rate limit is not retried on the other API: both count against the same
 // account.
-func fetchCIStatus(apiBase, owner, repo, token string, outside bool) (*RepoCIStatus, error) {
-	if outside && token != "" {
-		res, err := fetchGitHubCIRollup(apiBase, owner, repo, token, time.Now())
+func fetchCIStatus(apiBase, owner, repo, token string, outside bool, branches []string) (*RepoCIStatus, error) {
+	if outside && token != "" && len(branches) > 0 {
+		res, err := fetchGitHubCIRollup(apiBase, owner, repo, token, branches, time.Now())
 		if err == nil {
 			return res, nil
 		}
