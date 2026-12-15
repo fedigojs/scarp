@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"scarp/internal/applog"
@@ -26,6 +27,10 @@ type Service struct{}
 func NewService() *Service {
 	return &Service{}
 }
+
+// gitProcesses counts the git processes started: each one costs a fork of this large
+// process, so code that runs on every refresh is tested against it.
+var gitProcesses atomic.Int64
 
 func runGit(repoRoot string, stdin string, args ...string) (string, string, error) {
 	return runGitEnv(repoRoot, stdin, nil, args...)
@@ -91,6 +96,7 @@ func runGitCtx(parent context.Context, repoRoot string, stdin string, extraEnv [
 		cmd.Stderr = io.MultiWriter(&stderr, newProgressWriter(emit, repoRoot, sub, sub == "push" && !prefs.SkipHooks && hasPrePushHook(ctx, repoRoot)))
 	}
 	started := time.Now()
+	gitProcesses.Add(1)
 	err := cmd.Run()
 	took := time.Since(started)
 	outStr := stdout.String()
@@ -302,10 +308,8 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 		return []BranchInfo{}, nil
 	}
 
-	mergedSet := getMergedBranchesSet(root)
-
 	const sep = "\x1f"
-	format := strings.Join([]string{
+	fields := []string{
 		"%(HEAD)",
 		"%(refname:short)",
 		"%(refname)",
@@ -314,11 +318,24 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 		"%(objectname:short)",
 		"%(subject)",
 		"%(committerdate:unix)",
-	}, sep)
+	}
+	args := func(fields []string) []string {
+		return []string{"for-each-ref", "--sort=-committerdate", "--format=" + strings.Join(fields, sep), "refs/heads", "refs/remotes"}
+	}
 
-	out, err := runGitOK(root, "for-each-ref", "--sort=-committerdate", "--format="+format, "refs/heads", "refs/remotes")
-	if err != nil {
-		return nil, err
+	// One git process for the whole list: %(ahead-behind:HEAD) (git 2.41+) gives every
+	// branch's distance from HEAD. Counting it with a `rev-list` per branch spawned one
+	// process per unmerged branch on every refresh, which kept busy machines lagging.
+	// An older git, or a HEAD that names no commit yet, falls back to the per-branch count.
+	out, err := runGitOK(root, args(append(fields, branchDistanceField))...)
+	withDistance := err == nil
+	var mergedSet map[string]bool
+	if !withDistance {
+		mergedSet = getMergedBranchesSet(root)
+		out, err = runGitOK(root, args(fields)...)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var branches []BranchInfo
@@ -339,9 +356,19 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 		ahead, behind, gone := parseUpstreamTrack(parts[4])
 
 		aheadOfHead := 0
-		merged := mergedSet[parts[1]]
-		if !isRemote && !isCurrent && !merged {
-			aheadOfHead = countCommitsAhead(root, "HEAD", parts[1])
+		var merged bool
+		if withDistance {
+			// `git branch --merged HEAD` lists local branches only, and so does this.
+			n, ok := parseAheadOfHead(parts)
+			merged = !isRemote && ok && n == 0
+			if !isRemote && !isCurrent && !merged {
+				aheadOfHead = n
+			}
+		} else {
+			merged = mergedSet[parts[1]]
+			if !isRemote && !isCurrent && !merged {
+				aheadOfHead = countCommitsAhead(root, "HEAD", parts[1])
+			}
 		}
 
 		branches = append(branches, BranchInfo{
@@ -361,6 +388,27 @@ func (s *Service) GetBranches(repoRoot string) ([]BranchInfo, error) {
 		})
 	}
 	return branches, nil
+}
+
+// branchDistanceField is the for-each-ref field GetBranches reads each branch's distance
+// from HEAD from; a variable so tests can make git refuse it, like a git older than 2.41.
+var branchDistanceField = "%(ahead-behind:HEAD)"
+
+// parseAheadOfHead reads the trailing "%(ahead-behind:HEAD)" field: the commits on the
+// branch that HEAD lacks. ok is false when the field is missing or not two numbers.
+func parseAheadOfHead(parts []string) (int, bool) {
+	if len(parts) < 9 {
+		return 0, false
+	}
+	f := strings.Fields(parts[len(parts)-1])
+	if len(f) != 2 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(f[0])
+	if err != nil {
+		return 0, false
+	}
+	return n, true
 }
 
 // parseUnix parses a Unix timestamp printed by git, returning 0 when it is not a number.
