@@ -317,3 +317,24 @@ func TestGitBehindNoticeSettingsPersistAndRejectJunk(t *testing.T) {
 		t.Fatalf("an oversized value must be dropped, got %d bytes (%v)", len(saved.GitWatchedBranches), err)
 	}
 }
+
+func TestBranchCleanupSettingsDefaultsAndBounds(t *testing.T) {
+	svc := newServiceWithStatePath(filepath.Join(t.TempDir(), "projects.json"))
+	defer svc.Close()
+	cfg, err := svc.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GitCleanupStaleDays != 90 || cfg.GitCleanupBases == "" || !cfg.GitWebLinks {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	cfg.GitCleanupStaleDays = -5
+	cfg.GitCleanupExclude = "release/*\nhotfix/*"
+	saved, err := svc.SaveSettings(*cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.GitCleanupStaleDays != 90 || saved.GitCleanupExclude != "" {
+		t.Fatalf("bad values must fall back: %+v", saved)
+	}
+}

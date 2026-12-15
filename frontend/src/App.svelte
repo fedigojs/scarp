@@ -29,6 +29,7 @@
   import PushModal from "./lib/components/PushModal.svelte";
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
   import GitReflogModal from "./lib/components/GitReflogModal.svelte";
+  import BranchCleanupModal from "./lib/components/BranchCleanupModal.svelte";
   import GitRemotesModal from "./lib/components/GitRemotesModal.svelte";
   import GitBranchCompareModal from "./lib/components/GitBranchCompareModal.svelte";
   import BringInDialog from "./lib/components/BringInDialog.svelte";
@@ -1328,6 +1329,7 @@
   <PushModal />
   <ConflictsModal />
   <GitReflogModal />
+  <BranchCleanupModal />
   <GitRemotesModal />
   <GitBranchCompareModal />
   <BringInDialog />

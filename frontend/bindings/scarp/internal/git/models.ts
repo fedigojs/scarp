@@ -210,6 +210,49 @@ export interface CICheckInfo {
 }
 
 /**
+ * CleanupBranch is a local branch that may no longer be needed, with the reasons why.
+ */
+export interface CleanupBranch {
+    "name": string;
+    "hash": string;
+    "subject": string;
+    "author": string;
+    "commitTime": number;
+    "upstream": string;
+
+    /**
+     * MergedInto is the base branch it is fully merged into ("" when it is not).
+     */
+    "mergedInto": string;
+
+    /**
+     * Gone: its remote branch was deleted (usually after the pull request was merged).
+     */
+    "gone": boolean;
+
+    /**
+     * Stale: no commit for longer than the chosen number of days.
+     */
+    "stale": boolean;
+
+    /**
+     * Unmerged counts commits that are in no base branch: what deleting it would lose.
+     */
+    "unmerged": number;
+}
+
+/**
+ * CleanupOptions says what counts as done with: merged into one of Bases (e.g. "main, dev";
+ * the remote copy is used when there is one), no commit for StaleDays (0: off), and which
+ * branches never to offer (Exclude: globs such as "release/*").
+ */
+export interface CleanupOptions {
+    "bases": string[] | null;
+    "staleDays": number;
+    "exclude": string[] | null;
+}
+
+/**
  * CommitDetail holds full commit metadata and its changed files list.
  */
 export interface CommitDetail {
@@ -363,6 +406,16 @@ export interface CreatePullRequestOptions {
 export interface CreatePullRequestResult {
     "pr": PullRequestSummary;
     "warnings": string[] | null;
+}
+
+/**
+ * DeletedBranch reports one branch of DeleteBranches: the commit it pointed at (to restore it)
+ * or why it was not deleted.
+ */
+export interface DeletedBranch {
+    "name": string;
+    "hash": string;
+    "error": string;
 }
 
 /**

@@ -460,6 +460,7 @@
       items: [
         { label: "Undo Last Operation...", action: () => void ide.undoLastOperation() },
         { label: "Reflog (Recover Lost Commits)...", action: () => void ide.openReflogModal() },
+        { label: "Clean Up Branches...", action: () => void ide.openBranchCleanup() },
         {
           label: `${rerere === "on" ? "✓ " : ""}Remember Conflict Resolutions`,
           action: () => void ide.setRerere(rerere === "on" ? "off" : "on"),

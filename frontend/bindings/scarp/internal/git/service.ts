@@ -279,6 +279,15 @@ export function DeleteBranch(repoRoot: string, name: string, force: boolean): $C
 }
 
 /**
+ * DeleteBranches deletes local branches, each only if it still points at the commit the user
+ * saw in the preview (expected[name]): a branch that got new commits meanwhile is kept. The
+ * current branch is never deleted (git refuses it too).
+ */
+export function DeleteBranches(repoRoot: string, expected: { [_ in string]?: string } | null): $CancellablePromise<$models.DeletedBranch[] | null> {
+    return $Call.ByID(525883179, repoRoot, expected);
+}
+
+/**
  * DeleteLocalTag deletes a local Git tag (`git tag -d <tag>`).
  */
 export function DeleteLocalTag(repoRoot: string, tagName: string): $CancellablePromise<void> {
@@ -456,6 +465,15 @@ export function GetBranches(repoRoot: string): $CancellablePromise<$models.Branc
  */
 export function GetCIStatus(repoRoot: string, force: boolean): $CancellablePromise<$models.RepoCIStatus | null> {
     return $Call.ByID(2933492750, repoRoot, force);
+}
+
+/**
+ * GetCleanupBranches lists local branches that are merged, whose remote is gone, or that are
+ * stale. Never listed: the current branch, branches checked out in a worktree, the base
+ * branches themselves and excluded ones. Nothing is deleted here.
+ */
+export function GetCleanupBranches(repoRoot: string, opts: $models.CleanupOptions): $CancellablePromise<$models.CleanupBranch[] | null> {
+    return $Call.ByID(4233514844, repoRoot, opts);
 }
 
 /**

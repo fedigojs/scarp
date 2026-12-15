@@ -58,6 +58,11 @@ type AppSettings struct {
 	GitCurrentLineBlame bool `json:"gitCurrentLineBlame"`
 	// "Open in Browser" / "Copy Web Link" for lines in the editor menus (on by default).
 	GitWebLinks bool `json:"gitWebLinks"`
+	// Clean Up Branches dialog: base branches ("main, dev"), days without commits that make a
+	// branch stale (0: off), and globs of branches never offered ("release/*").
+	GitCleanupBases     string `json:"gitCleanupBases"`
+	GitCleanupStaleDays int    `json:"gitCleanupStaleDays"`
+	GitCleanupExclude   string `json:"gitCleanupExclude"`
 	// Merge window: apply non-conflicting changes as soon as it opens
 	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
 
@@ -230,6 +235,9 @@ func DefaultSettings() AppSettings {
 		GitBlameByDefault:   false,
 		GitCurrentLineBlame: false,
 		GitWebLinks:         true,
+		GitCleanupBases:     "main, master, develop, dev",
+		GitCleanupStaleDays: 90,
+		GitCleanupExclude:   "",
 		GitMergeAutoApply:   true,
 
 		GitCollapseRemoteFolders: true,
@@ -296,6 +304,11 @@ func (cfg *AppSettings) normalize() {
 	cfg.GitWatchedBranches = strings.TrimSpace(cfg.GitWatchedBranches)
 	if len(cfg.GitWatchedBranches) > maxWatchedBranchesLen || strings.ContainsAny(cfg.GitWatchedBranches, "\x00\r\n") {
 		cfg.GitWatchedBranches = ""
+	}
+	cfg.GitCleanupBases = boundedListSetting(cfg.GitCleanupBases)
+	cfg.GitCleanupExclude = boundedListSetting(cfg.GitCleanupExclude)
+	if cfg.GitCleanupStaleDays < 0 || cfg.GitCleanupStaleDays > 3650 {
+		cfg.GitCleanupStaleDays = def.GitCleanupStaleDays
 	}
 	if cfg.GitLogLimit < 50 || cfg.GitLogLimit > 2000 {
 		cfg.GitLogLimit = def.GitLogLimit
@@ -401,6 +414,16 @@ func normalizePinnedBranches(in map[string][]string) map[string][]string {
 		}
 	}
 	return out
+}
+
+// boundedListSetting trims a one-line list setting and drops it when it is not one line or is
+// far longer than a handful of names.
+func boundedListSetting(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) > maxWatchedBranchesLen || strings.ContainsAny(v, "\x00\r\n") {
+		return ""
+	}
+	return v
 }
 
 // maxWatchedBranchesLen bounds the watched-branches setting (a handful of branch names).

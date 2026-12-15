@@ -77,6 +77,7 @@ import type {
 } from "../../../bindings/scarp/internal/workspace/models";
 import type {
   BlameLine,
+  CleanupBranch,
   BranchCompareResult,
   BranchInfo,
   CICheckInfo,
@@ -1137,6 +1138,9 @@ class IDEStore {
 
   // Git power modals (Reflog, Remotes, Branch Compare, Stash/Patch)
   reflogModalOpen = $state<boolean>(false);
+  branchCleanupOpen = $state<boolean>(false);
+  branchCleanupList = $state<CleanupBranch[]>([]);
+  branchCleanupLoading = $state<boolean>(false);
   reflogEntries = $state<ReflogEntry[]>([]);
   reflogLoading = $state<boolean>(false);
   remotesModalOpen = $state<boolean>(false);
@@ -1232,6 +1236,9 @@ class IDEStore {
     gitLogLimit: 200,
     gitBlameByDefault: false,
     gitWebLinks: true,
+    gitCleanupBases: "main, master, develop, dev",
+    gitCleanupStaleDays: 90,
+    gitCleanupExclude: "",
     gitCurrentLineBlame: false,
     gitMergeAutoApply: true,
     showHiddenFiles: true,
@@ -7088,6 +7095,93 @@ class IDEStore {
     } catch (err) {
       this.notify(`Branch diff error: ${String(err)}`);
     }
+  }
+
+  /** Git Log → More → Clean Up Branches: merged, remote-deleted and stale local branches. */
+  async openBranchCleanup() {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo || project.remoteHost) return;
+    this.branchCleanupList = [];
+    this.branchCleanupOpen = true;
+    await this.loadBranchCleanup();
+  }
+
+  async loadBranchCleanup() {
+    const project = this.activeProject;
+    if (!project || !project.gitStatus?.isRepo || project.remoteHost) return;
+    this.branchCleanupLoading = true;
+    try {
+      const list = await GitService.GetCleanupBranches(project.info.root, {
+        bases: parseWatchedBranches(this.settings.gitCleanupBases ?? ""),
+        staleDays: this.settings.gitCleanupStaleDays ?? 0,
+        exclude: parseWatchedBranches(this.settings.gitCleanupExclude ?? ""),
+      });
+      this.branchCleanupList = list ?? [];
+    } catch (err) {
+      this.notify(`Clean Up Branches: ${this.cleanErr(err)}`);
+      this.branchCleanupList = [];
+    } finally {
+      this.branchCleanupLoading = false;
+    }
+  }
+
+  /**
+   * Deletes the chosen branches after a confirmation. A branch that got new commits since the
+   * list was loaded is kept. The result offers Restore, which recreates each deleted branch at
+   * the commit it pointed at.
+   */
+  async deleteCleanupBranches(selected: CleanupBranch[], warning: string): Promise<boolean> {
+    const project = this.activeProject;
+    if (!project || selected.length === 0) return false;
+    if (
+      !(await confirmDelete({
+        title: "Delete Branches",
+        message: `Delete ${plural(selected.length, "local branch", "local branches")}? Remote branches are not touched.`,
+        items: selected.map((b) => b.name),
+        detail: warning || undefined,
+        confirmLabel: `Delete ${plural(selected.length, "Branch", "Branches")}`,
+      }))
+    )
+      return false;
+    const expected: Record<string, string> = {};
+    for (const b of selected) expected[b.name] = b.hash;
+    let res: { name: string; hash: string; error: string }[];
+    try {
+      res = (await GitService.DeleteBranches(project.info.root, expected)) ?? [];
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Delete Branches Failed",
+        body: this.cleanErr(err),
+      });
+      return false;
+    }
+    await this.refreshGitFor(project);
+    const deleted = res.filter((r) => !r.error);
+    const failed = res.filter((r) => r.error);
+    const restore = async () => {
+      for (const d of deleted) {
+        try {
+          await GitService.CreateBranch(project.info.root, d.name, d.hash, false);
+        } catch (err) {
+          this.notify(`Restore '${d.name}': ${this.cleanErr(err)}`);
+        }
+      }
+      await this.refreshGitFor(project);
+      this.notify(`Restored ${plural(deleted.length, "branch", "branches")}`);
+    };
+    this.pushNotification({
+      type: failed.length ? "warning" : "success",
+      group: "Git",
+      title: "Branches Cleaned Up",
+      body:
+        `Deleted ${plural(deleted.length, "branch", "branches")}.` +
+        (failed.length ? ` Kept: ${failed.map((f) => `${f.name} (${f.error})`).join("; ")}.` : ""),
+      sticky: deleted.length > 0,
+      actions: deleted.length ? [{ label: "Restore", run: () => void restore() }] : [],
+    });
+    await this.loadBranchCleanup();
+    return true;
   }
 
   async openReflogModal() {

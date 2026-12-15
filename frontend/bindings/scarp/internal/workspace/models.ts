@@ -131,6 +131,14 @@ export interface AppSettings {
     "gitWebLinks": boolean;
 
     /**
+     * Clean Up Branches dialog: base branches ("main, dev"), days without commits that make a
+     * branch stale (0: off), and globs of branches never offered ("release/*").
+     */
+    "gitCleanupBases": string;
+    "gitCleanupStaleDays": number;
+    "gitCleanupExclude": string;
+
+    /**
      * Merge window: apply non-conflicting changes as soon as it opens
      */
     "gitMergeAutoApply": boolean;
