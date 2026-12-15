@@ -14,6 +14,7 @@
   import DatabasePanel from "./DatabasePanel.svelte";
   import ToolWindowIcon from "./ToolWindowIcon.svelte";
   import RunPanel from "./RunPanel.svelte";
+  import LogsPanel from "./LogsPanel.svelte";
   import WorktreeStrip from "./WorktreeStrip.svelte";
   import {
     BOTTOM_TAB_LABELS,
@@ -523,6 +524,8 @@
       <div class="tab-pane">
         <TodoPanel />
       </div>
+    {:else if current === "logs"}
+      <LogsPanel />
     {:else if current === "activity"}
       <div class="activity-scroll">
         <div class="log-list">

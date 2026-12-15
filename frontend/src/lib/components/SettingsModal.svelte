@@ -813,6 +813,16 @@
                 <div class="r-desc">Also in the Help menu.</div>
               </div>
               <div class="log-actions">
+                <button
+                  type="button"
+                  class="copy-btn"
+                  onclick={() => {
+                    ide.closeSettings();
+                    ide.showLogs();
+                  }}
+                >
+                  Show Logs
+                </button>
                 <button type="button" class="copy-btn" onclick={() => void ide.revealLogFile()}>
                   Reveal Log File
                 </button>

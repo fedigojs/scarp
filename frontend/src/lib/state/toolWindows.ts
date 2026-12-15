@@ -34,7 +34,8 @@ export type BottomTab =
   | "todo"
   | "prs"
   | "database"
-  | "activity";
+  | "activity"
+  | "logs";
 
 /** Tools that open in the bottom panel. */
 export type BottomTool =
@@ -49,7 +50,7 @@ export const BOTTOM_TOOL_TABS: Record<BottomTool, BottomTab[]> = {
   docker: ["docker"],
   database: ["database"],
   problems: ["problems", "todo"],
-  activity: ["activity"],
+  activity: ["activity", "logs"],
 };
 
 export const BOTTOM_TAB_LABELS: Record<BottomTab, string> = {
@@ -67,6 +68,7 @@ export const BOTTOM_TAB_LABELS: Record<BottomTab, string> = {
   todo: "TODO",
   terminal: "Terminal",
   activity: "Activity",
+  logs: "Logs",
 };
 
 /** Short names shown in the bottom panel header. */
@@ -120,7 +122,7 @@ export const TOOL_TITLES: Record<ToolWindowId, string> = {
   docker: "Docker: Containers & Images, Local or Remote SSH (Cmd+8)",
   database: "Database: PostgreSQL, MySQL, SQLite (Cmd+7)",
   problems: "Problems & TODO (Cmd+6)",
-  activity: "Activity Log (from Notifications or View → Activity Log)",
+  activity: "Activity Log and Logs (from Notifications, View → Activity Log or View → Logs)",
 };
 
 /** The side-pane content of a panel tool; bottom tools are absent. */

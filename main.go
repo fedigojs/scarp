@@ -409,6 +409,9 @@ func buildMenu(app *application.App) *application.Menu {
 	viewMenu.Add("Activity Log").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "activity-log")
 	})
+	viewMenu.Add("Logs").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "show-logs")
+	})
 	viewMenu.AddSeparator()
 	viewMenu.AddRole(application.ToggleFullscreen)
 
@@ -433,6 +436,9 @@ func buildMenu(app *application.App) *application.Menu {
 	menu.AddRole(application.WindowMenu)
 
 	helpMenu := menu.AddSubmenu("Help")
+	helpMenu.Add("Show Logs").OnClick(func(_ *application.Context) {
+		app.Event.Emit(eventMenuCommand, "show-logs")
+	})
 	helpMenu.Add("Export Logs...").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "export-logs")
 	})

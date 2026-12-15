@@ -117,11 +117,42 @@ func (s *Service) ExportLogs(dest string) (string, error) {
 	return Export(s.log.Dir(), dest, FactsText(SystemFacts(version)))
 }
 
+// ReadLog returns log file `name` (scarp.log, git.log or crash.log) for the Logs view: the tail
+// when ident is "", else what was appended after offset.
+func (s *Service) ReadLog(name, ident string, offset int64) (LogChunk, error) {
+	if name == FileName {
+		s.log.Flush()
+	}
+	return ReadLogFile(s.log.Dir(), name, ident, offset)
+}
+
+// ClearLogs deletes scarp.log, git.log and crash.log with their rotated copies.
+// The UI confirms first.
+func (s *Service) ClearLogs() error {
+	if err := s.log.RemoveFiles(); err != nil {
+		return err
+	}
+	reopenCrashFile()
+	s.log.Log(LevelInfo, "log", "logs cleared")
+	return nil
+}
+
 // ---- crash output ----
 
 var crash struct {
-	mu sync.Mutex
-	f  *os.File
+	mu   sync.Mutex
+	f    *os.File
+	path string
+}
+
+// reopenCrashFile points crash output at a fresh crash.log after the old one was deleted.
+func reopenCrashFile() {
+	crash.mu.Lock()
+	path := crash.path
+	crash.mu.Unlock()
+	if path != "" {
+		SetCrashFile(path)
+	}
 }
 
 // SetCrashFile makes the Go runtime write the report of a fatal crash (an unrecovered panic in
@@ -135,6 +166,7 @@ func SetCrashFile(path string) {
 		_ = crash.f.Close()
 		crash.f = nil
 	}
+	crash.path = path
 	if path == "" {
 		return
 	}

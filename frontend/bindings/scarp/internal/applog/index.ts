@@ -8,5 +8,6 @@ export {
 
 export type {
     FrontendEntry,
-    FrontendField
+    FrontendField,
+    LogChunk
 } from "./models.js";

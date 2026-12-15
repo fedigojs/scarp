@@ -21,3 +21,34 @@ export interface FrontendField {
     "key": string;
     "value": string;
 }
+
+/**
+ * LogChunk is a piece of a log file for the Logs view: the whole tail on the first read, then
+ * only what was appended since.
+ */
+export interface LogChunk {
+    /**
+     * Text holds complete lines only; a line still being written comes with the next read.
+     */
+    "text": string;
+
+    /**
+     * Offset is where the next read continues.
+     */
+    "offset": number;
+
+    /**
+     * Ident tells files apart: it changes when the file is rotated or deleted and recreated.
+     */
+    "ident": string;
+
+    /**
+     * Reset: Text replaces what the view shows (first read, rotation, or too much to catch up).
+     */
+    "reset": boolean;
+
+    /**
+     * Missing: the file does not exist (nothing logged yet, or logging is off).
+     */
+    "missing": boolean;
+}

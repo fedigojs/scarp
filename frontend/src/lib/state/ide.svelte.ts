@@ -1484,6 +1484,31 @@ class IDEStore {
     }
   }
 
+  /** Deletes scarp.log, git.log and crash.log after a confirmation. True when cleared. */
+  async clearLogs(): Promise<boolean> {
+    if (
+      !(await confirmDelete({
+        title: "Clear Logs",
+        message:
+          "Delete scarp.log, git.log and crash.log with their older copies? Export them first if someone may still need them.",
+        confirmLabel: "Clear Logs",
+      }))
+    )
+      return false;
+    try {
+      appLog.flush();
+      await LogService.ClearLogs();
+      return true;
+    } catch (err) {
+      this.notify(`Cannot clear the logs: ${this.cleanErr(err)}`);
+      return false;
+    }
+  }
+
+  showLogs() {
+    this.showBottomTab("logs");
+  }
+
   async revealLogFile() {
     try {
       appLog.flush();

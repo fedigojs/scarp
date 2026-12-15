@@ -74,6 +74,7 @@ type Logger struct {
 	dropped atomic.Int64
 	queue   chan []byte
 	flushes chan chan struct{}
+	ctl     chan func()
 	now     func() time.Time
 
 	// writer goroutine state
@@ -91,6 +92,7 @@ func New(dir string, opts Options) *Logger {
 		sink:     opts.sink,
 		queue:    make(chan []byte, queueSize),
 		flushes:  make(chan chan struct{}),
+		ctl:      make(chan func()),
 		now:      time.Now,
 	}
 	if l.maxBytes <= 0 {
@@ -139,6 +141,40 @@ func (l *Logger) Flush() {
 	done := make(chan struct{})
 	l.flushes <- done
 	<-done
+}
+
+// RemoveFiles deletes every log file in the folder (see Export for which) once the lines queued
+// so far are written. It runs on the writer goroutine, so no write races the delete.
+func (l *Logger) RemoveFiles() error {
+	l.Flush()
+	errc := make(chan error, 1)
+	l.ctl <- func() {
+		if l.f != nil {
+			_ = l.f.Close()
+			l.f = nil
+		}
+		errc <- removeLogFiles(l.dir)
+	}
+	return <-errc
+}
+
+func removeLogFiles(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var first error
+	for _, e := range entries {
+		if e.Type().IsRegular() && exportable.MatchString(e.Name()) {
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && first == nil {
+				first = err
+			}
+		}
+	}
+	return first
 }
 
 func (l *Logger) format(level Level, component, msg string, kv []any) []byte {
@@ -214,6 +250,8 @@ func (l *Logger) run() {
 		select {
 		case line := <-l.queue:
 			l.write(line)
+		case fn := <-l.ctl:
+			fn()
 		case done := <-l.flushes:
 			for {
 				select {

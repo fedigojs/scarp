@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ClearLogs deletes scarp.log, git.log and crash.log with their rotated copies.
+ * The UI confirms first.
+ */
+export function ClearLogs(): $CancellablePromise<void> {
+    return $Call.ByID(11242959);
+}
+
+/**
  * ExportLogs writes all log files and a short machine description into one zip at dest and
  * returns the path written. It works with logging turned off too (older files are still sent).
  */
@@ -27,6 +35,14 @@ export function ExportLogs(dest: string): $CancellablePromise<string> {
  */
 export function LogFilePath(): $CancellablePromise<string> {
     return $Call.ByID(2469587526);
+}
+
+/**
+ * ReadLog returns log file `name` (scarp.log, git.log or crash.log) for the Logs view: the tail
+ * when ident is "", else what was appended after offset.
+ */
+export function ReadLog(name: string, ident: string, offset: number): $CancellablePromise<$models.LogChunk> {
+    return $Call.ByID(3588047887, name, ident, offset);
 }
 
 /**

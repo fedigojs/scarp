@@ -489,6 +489,9 @@
       case "export-logs":
         void ide.exportLogs();
         break;
+      case "show-logs":
+        ide.showLogs();
+        break;
       case "reveal-log":
         void ide.revealLogFile();
         break;
