@@ -2,10 +2,34 @@
 
 package terminal
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
-type processTree struct{ root int }
+// processTree is a session's program together with its job object.
+type processTree struct{ p *conPTY }
 
-func snapshotTree(root int) processTree               { return processTree{root: root} }
-func terminateTrees(_ []processTree, _ time.Duration) {}
-func runningChildren(_ int) []string                  { return nil }
+// terminateTrees gives each program grace to exit after its console was closed, then ends its
+// whole job: the program and everything it started.
+func terminateTrees(trees []processTree, grace time.Duration) {
+	var wg sync.WaitGroup
+	for _, t := range trees {
+		if t.p == nil {
+			continue
+		}
+		wg.Add(1)
+		go func(p *conPTY) {
+			defer wg.Done()
+			p.waitExited(grace)
+			p.killJob()
+		}(t.p)
+	}
+	wg.Wait()
+}
+
+// runningChildren returns the names of the programs running under the shell with this pid.
+func runningChildren(pid int) []string {
+	names, _ := childProcessNames(pid)
+	return names
+}

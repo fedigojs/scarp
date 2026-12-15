@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,7 +16,6 @@ import (
 	"scarp/internal/applog"
 	"scarp/internal/trust"
 
-	"github.com/creack/pty"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -47,11 +47,11 @@ type SessionInfo struct {
 }
 
 type ptySession struct {
-	info  SessionInfo
-	ptmx  *os.File
-	cmd   *exec.Cmd
-	kind  string // "shell" | "command" (ssh / docker exec) | "run" (Run Configuration)
-	label string // what to show in "still running" warnings for command/run sessions
+	info    SessionInfo
+	proc    ptyProcess
+	program string // executable path, for logs
+	kind    string // "shell" | "command" (ssh / docker exec) | "run" (Run Configuration)
+	label   string // what to show in "still running" warnings for command/run sessions
 }
 
 // SessionActivity tells the UI whether closing a session would stop something.
@@ -116,7 +116,7 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 		rows = 24
 	}
 
-	cmd := exec.Command(shell, "-l")
+	cmd := shellCommand(shell, "")
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(),
 		"TERM=xterm-256color",
@@ -124,10 +124,7 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 		"TERM_PROGRAM=scarp",
 	)
 
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{
-		Rows: uint16(rows),
-		Cols: uint16(cols),
-	})
+	proc, err := startPTY(cmd, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("start pty: %w", err)
 	}
@@ -141,10 +138,10 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 	}
 
 	sess := &ptySession{
-		info: info,
-		ptmx: ptmx,
-		cmd:  cmd,
-		kind: "shell",
+		info:    info,
+		proc:    proc,
+		program: cmd.Path,
+		kind:    "shell",
 	}
 
 	s.mu.Lock()
@@ -184,10 +181,7 @@ func (s *Service) CreateCommandSession(cwd string, program string, args []string
 		"TERM_PROGRAM=scarp",
 	)
 
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{
-		Rows: uint16(rows),
-		Cols: uint16(cols),
-	})
+	proc, err := startPTY(cmd, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("start %s pty: %w", program, err)
 	}
@@ -200,11 +194,11 @@ func (s *Service) CreateCommandSession(cwd string, program string, args []string
 	}
 
 	sess := &ptySession{
-		info:  info,
-		ptmx:  ptmx,
-		cmd:   cmd,
-		kind:  "command",
-		label: strings.TrimSpace(program + " " + strings.Join(args, " ")),
+		info:    info,
+		proc:    proc,
+		program: cmd.Path,
+		kind:    "command",
+		label:   strings.TrimSpace(program + " " + strings.Join(args, " ")),
 	}
 
 	s.mu.Lock()
@@ -216,8 +210,8 @@ func (s *Service) CreateCommandSession(cwd string, program string, args []string
 	return &info, nil
 }
 
-// CreateRunSession runs a Run Configuration command (`<shell> -lc <command>` with the shell
-// chosen in Settings) in a PTY so the program gets a real terminal (colors, progress bars,
+// CreateRunSession runs a Run Configuration command (`<shell> -lc <command>`, or the
+// equivalent for PowerShell, cmd and WSL, with the shell chosen in Settings) in a PTY so the program gets a real terminal (colors, progress bars,
 // Ctrl+C). env entries override the inherited environment. The project must be trusted:
 // Run Configurations can come from the repository itself (.scarp/run.json).
 func (s *Service) CreateRunSession(cwd string, command string, env map[string]string, cols int, rows int) (*SessionInfo, error) {
@@ -236,7 +230,7 @@ func (s *Service) CreateRunSession(cwd string, command string, env map[string]st
 		rows = 24
 	}
 	shell, warning := s.resolveShell()
-	cmd := exec.Command(shell, "-lc", command)
+	cmd := shellCommand(shell, command)
 	cmd.Dir = cwd
 	cmd.Env = append(augmentedTermEnv(),
 		"TERM=xterm-256color",
@@ -251,13 +245,13 @@ func (s *Service) CreateRunSession(cwd string, command string, env map[string]st
 		}
 	}
 
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)})
+	proc, err := startPTY(cmd, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("start run pty: %w", err)
 	}
 	id := fmt.Sprintf("term-%d", s.seq.Add(1))
 	info := SessionInfo{ID: id, Cwd: cwd, Shell: shell, Warning: warning}
-	sess := &ptySession{info: info, ptmx: ptmx, cmd: cmd, kind: "run", label: command}
+	sess := &ptySession{info: info, proc: proc, program: cmd.Path, kind: "run", label: command}
 	s.mu.Lock()
 	s.sessions[id] = sess
 	s.mu.Unlock()
@@ -267,6 +261,10 @@ func (s *Service) CreateRunSession(cwd string, command string, env map[string]st
 
 func augmentedTermEnv() []string {
 	env := os.Environ()
+	if runtime.GOOS == "windows" {
+		// The extra folders are macOS/Linux package-manager locations.
+		return env
+	}
 	home, _ := os.UserHomeDir()
 	extra := strings.Join([]string{
 		"/opt/homebrew/bin",
@@ -306,7 +304,7 @@ func (s *Service) Write(sessionID string, data string) error {
 	if !ok {
 		return errors.New("terminal session not found")
 	}
-	_, err := io.WriteString(sess.ptmx, data)
+	_, err := io.WriteString(sess.proc, data)
 	return err
 }
 
@@ -321,10 +319,7 @@ func (s *Service) Resize(sessionID string, cols int, rows int) error {
 	if !ok {
 		return nil
 	}
-	return pty.Setsize(sess.ptmx, &pty.Winsize{
-		Rows: uint16(rows),
-		Cols: uint16(cols),
-	})
+	return sess.proc.Resize(cols, rows)
 }
 
 // CloseSession terminates a PTY session together with every process started in it (dev
@@ -368,12 +363,10 @@ func (s *Service) detach(ids []string) []processTree {
 	s.mu.Unlock()
 	trees := make([]processTree, 0, len(list))
 	for _, sess := range list {
-		if sess.cmd != nil && sess.cmd.Process != nil {
-			trees = append(trees, snapshotTree(sess.cmd.Process.Pid))
-		}
+		trees = append(trees, sess.proc.snapshot())
 	}
 	for _, sess := range list {
-		_ = sess.ptmx.Close()
+		_ = sess.proc.Close()
 	}
 	return trees
 }
@@ -399,17 +392,13 @@ func (s *Service) GetSessionActivity(sessionIDs []string) []SessionActivity {
 	out := make([]SessionActivity, 0, len(list))
 	for _, sess := range list {
 		a := SessionActivity{ID: sess.info.ID, Kind: sess.kind, Cwd: sess.info.Cwd, Processes: []string{}}
-		if sess.cmd == nil || sess.cmd.Process == nil {
-			out = append(out, a)
-			continue
-		}
 		switch sess.kind {
 		case "run", "command":
 			// The session itself is the running program.
 			a.Busy = true
 			a.Processes = []string{sess.label}
 		default:
-			if names := runningChildren(sess.cmd.Process.Pid); len(names) > 0 {
+			if names := runningChildren(sess.proc.Pid()); len(names) > 0 {
 				a.Busy = true
 				a.Processes = names
 			}
@@ -432,17 +421,14 @@ func (s *Service) BusySessions() []SessionActivity {
 
 func (s *Service) readLoop(sess *ptySession) {
 	started := time.Now()
-	program := filepath.Base(sess.cmd.Path)
+	program := filepath.Base(sess.program)
 	if sess.kind == "run" {
 		// The command line can carry tokens; its first word is enough to tell runs apart.
 		if f := strings.Fields(sess.label); len(f) > 0 {
 			program = filepath.Base(f[0])
 		}
 	}
-	pid := 0
-	if sess.cmd.Process != nil {
-		pid = sess.cmd.Process.Pid
-	}
+	pid := sess.proc.Pid()
 	applog.Info("term", "process started", "id", sess.info.ID, "kind", sess.kind, "program", program, "pid", pid)
 	out := newOutputBatcher(func(chunk string) {
 		s.sendData(DataEvent{SessionID: sess.info.ID, Data: chunk})
@@ -450,7 +436,7 @@ func (s *Service) readLoop(sess *ptySession) {
 	buf := make([]byte, 32*1024)
 	var carry []byte
 	for {
-		n, err := sess.ptmx.Read(buf)
+		n, err := sess.proc.Read(buf)
 		if n > 0 {
 			data := buf[:n]
 			if len(carry) > 0 {
@@ -470,15 +456,8 @@ func (s *Service) readLoop(sess *ptySession) {
 	out.write(carry)
 	out.close()
 
-	exitCode := 0
-	if err := sess.cmd.Wait(); err != nil {
-		exitCode = -1
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		}
-	}
-	_ = sess.ptmx.Close()
+	exitCode := sess.proc.Wait()
+	_ = sess.proc.Close()
 	applog.Info("term", "process exited", "id", sess.info.ID, "kind", sess.kind, "program", program,
 		"exit", exitCode, "ran", time.Since(started))
 
@@ -559,14 +538,14 @@ func (s *Service) SnapshotRunningSessions() []SessionProc {
 	defer s.mu.Unlock()
 	out := make([]SessionProc, 0, len(s.sessions))
 	for _, sess := range s.sessions {
-		if sess == nil || sess.cmd == nil || sess.cmd.Process == nil {
+		if sess == nil || sess.proc == nil {
 			continue
 		}
 		out = append(out, SessionProc{
 			ID:    sess.info.ID,
 			Shell: sess.info.Shell,
 			Cwd:   sess.info.Cwd,
-			PID:   sess.cmd.Process.Pid,
+			PID:   sess.proc.Pid(),
 		})
 	}
 	return out

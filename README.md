@@ -310,7 +310,7 @@ Download from **[GitHub Releases](https://github.com/fedigojs/scarp/releases/lat
 - **Installer:** `Scarp-windows-amd64-setup.exe` installs Scarp for the current user (no admin rights) with Start menu and desktop shortcuts, and installs the WebView2 runtime if it is missing.
 - **Portable:** unpack `Scarp-windows-amd64.zip` anywhere and run `Scarp\scarp.exe`.
 
-Windows builds are a preview: the built-in **Terminal** and **Run configurations** are not available on Windows yet, and updates are not installed automatically (Scarp tells you when a new version is out). The binaries are not code-signed yet, so Windows may show an "unknown publisher" warning on first launch.
+Both get one-click **Update & Restart** inside Scarp. The terminal uses PowerShell 7 when installed, else Windows PowerShell; cmd, Git Bash and WSL can be picked in **Settings → Terminal**. Windows builds are a preview, and the binaries are not code-signed yet, so Windows may show an "unknown publisher" warning on first launch.
 
 ---
 

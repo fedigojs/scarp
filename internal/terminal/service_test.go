@@ -95,7 +95,7 @@ func TestCloseSessionStopsChildProcesses(t *testing.T) {
 		if len(act) == 1 && act[0].Busy {
 			procs, _ := listProcesses()
 			s.mu.Lock()
-			root := s.sessions[info.ID].cmd.Process.Pid
+			root := s.sessions[info.ID].proc.Pid()
 			s.mu.Unlock()
 			pids = nil
 			for _, p := range descendants(procs, root) {

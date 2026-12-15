@@ -79,10 +79,14 @@ func withPythonEnv(env map[string]string, settings any, venv string) (map[string
 	if _, ok := out["VIRTUAL_ENV"]; !ok {
 		out["VIRTUAL_ENV"] = venv
 	}
-	if _, ok := out["PATH"]; !ok {
-		out["PATH"] = filepath.Join(venv, "bin") + string(os.PathListSeparator) + "$PATH"
+	pythonPath := pyenv.PythonIn(venv)
+	if pythonPath == "" {
+		pythonPath = filepath.Join(venv, "bin", "python")
 	}
-	pythonPath := filepath.Join(venv, "bin", "python")
+	if _, ok := out["PATH"]; !ok {
+		// bin/ on macOS and Linux, Scripts\ on Windows.
+		out["PATH"] = filepath.Dir(pythonPath) + string(os.PathListSeparator) + "$PATH"
+	}
 	switch s := settings.(type) {
 	case nil:
 		settings = map[string]any{"python": map[string]any{"pythonPath": pythonPath}}

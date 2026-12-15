@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/creack/pty"
 )
 
 func TestOutputBatcherKeepsOrderAndContent(t *testing.T) {
@@ -53,11 +51,11 @@ func TestReadLoopBatchesNoisyOutput(t *testing.T) {
 		close(done)
 	})
 	cmd := exec.Command("seq", "1", "200000")
-	ptmx, err := pty.Start(cmd)
+	proc, err := startPTY(cmd, 80, 24)
 	if err != nil {
 		t.Skipf("pty unavailable: %v", err)
 	}
-	go s.readLoop(&ptySession{info: SessionInfo{ID: "t"}, ptmx: ptmx, cmd: cmd})
+	go s.readLoop(&ptySession{info: SessionInfo{ID: "t"}, proc: proc, program: cmd.Path})
 	<-done
 	// 200000 lines of `seq` output, with CRLF translation by the PTY.
 	if total < 1_288_895 {

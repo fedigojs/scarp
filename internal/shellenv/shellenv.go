@@ -94,8 +94,12 @@ func ApplyLoginShellPATH(timeout time.Duration) {
 
 // UserShell returns the user's login shell: $SHELL, then the account's shell
 // from Directory Services on macOS (launchd may not set $SHELL), then the
-// first of /bin/zsh, /bin/bash and /bin/sh that exists.
+// first of /bin/zsh, /bin/bash and /bin/sh that exists. On Windows it is
+// PowerShell 7 when installed, else Windows PowerShell, else cmd.
 func UserShell() string {
+	if runtime.GOOS == "windows" {
+		return windowsShell(exec.LookPath, os.Getenv, fileExists)
+	}
 	if sh := os.Getenv("SHELL"); sh != "" {
 		return sh
 	}
@@ -115,4 +119,28 @@ func UserShell() string {
 		}
 	}
 	return "/bin/sh"
+}
+
+// windowsShell picks the default Windows shell. $SHELL is ignored there: Git Bash and MSYS
+// set it to a Unix-style path (/usr/bin/bash) that Windows can't start.
+func windowsShell(lookPath func(string) (string, error), getenv func(string) string, exists func(string) bool) string {
+	if p, err := lookPath("pwsh.exe"); err == nil {
+		return p
+	}
+	root := getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	if ps := root + `\System32\WindowsPowerShell\v1.0\powershell.exe`; exists(ps) {
+		return ps
+	}
+	if c := getenv("ComSpec"); c != "" {
+		return c
+	}
+	return root + `\System32\cmd.exe`
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
 }

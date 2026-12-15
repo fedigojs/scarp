@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"scarp/internal/pyenv"
 	"scarp/internal/tools"
 )
 
@@ -805,11 +806,8 @@ func parseV8HeapProfile(data []byte, wsRoot string) ([]ProfileHotspot, float64) 
 }
 
 func findPythonBin(wsRoot string) string {
-	for _, p := range []string{
-		filepath.Join(wsRoot, ".venv", "bin", "python"),
-		filepath.Join(wsRoot, "venv", "bin", "python"),
-	} {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+	for _, venv := range []string{".venv", "venv"} {
+		if p := pyenv.PythonIn(filepath.Join(wsRoot, venv)); p != "" {
 			return p
 		}
 	}

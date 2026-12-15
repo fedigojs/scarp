@@ -86,6 +86,7 @@ type Service struct {
 	// Test seams; nil means the real install target and relaunch.
 	findInstallTarget func() (string, error)
 	relaunch          func(installTarget string)
+	goos              string // "" = runtime.GOOS
 }
 
 var (
@@ -116,11 +117,23 @@ func resolveGitHubToken() string {
 
 // NewService creates an updater Service pointing at fedigojs/scarp GitHub Releases.
 func NewService() *Service {
+	if runtime.GOOS == "windows" {
+		if exe, err := os.Executable(); err == nil {
+			removeReplacedExe(exe)
+		}
+	}
 	return &Service{
 		apiBaseURL: fmt.Sprintf("https://api.github.com/repos/%s/%s", defaultOwner, defaultRepo),
 		webBaseURL: fmt.Sprintf("https://github.com/%s/%s", defaultOwner, defaultRepo),
 		httpClient: &http.Client{Timeout: 15 * time.Second},
 	}
+}
+
+func (s *Service) platform() string {
+	if s.goos != "" {
+		return s.goos
+	}
+	return runtime.GOOS
 }
 
 // GetCurrentVersion returns the running Scarp version string (without leading "v").
@@ -219,6 +232,11 @@ func expectedPlatformAssetName(goos, goarch string) string {
 			return "Scarp-linux-arm64.tar.gz"
 		}
 		return "Scarp-linux-amd64.tar.gz"
+	case "windows":
+		if goarch == "arm64" {
+			return "Scarp-windows-arm64.zip"
+		}
+		return "Scarp-windows-amd64.zip"
 	default:
 		return ""
 	}
@@ -327,10 +345,12 @@ func (s *Service) checkViaWebRedirect(ctx context.Context, cur string) (*UpdateI
 }
 
 // DownloadAndInstallUpdate downloads the release archive, verifies SHA-256 checksum,
-// atomically replaces the running Scarp app (macOS .app bundle or writable Linux binary), and relaunches Scarp.
+// atomically replaces the running Scarp app (macOS .app bundle, writable Linux binary or
+// Windows scarp.exe), and relaunches Scarp.
 func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, checksumsURL string) error {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		return errors.New("automatic in-app replacement is supported on macOS and Linux; please download from GitHub Releases")
+	goos := s.platform()
+	if goos != "darwin" && goos != "linux" && goos != "windows" {
+		return errors.New("automatic in-app replacement is not supported on this system; please download from GitHub Releases")
 	}
 	if strings.TrimSpace(assetURL) == "" || strings.TrimSpace(assetName) == "" {
 		return errors.New("missing release asset URL")
@@ -355,10 +375,10 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 	switch {
 	case s.findInstallTarget != nil:
 		installTarget, err = s.findInstallTarget()
-	case runtime.GOOS == "darwin":
+	case goos == "darwin":
 		installTarget, err = detectInstalledAppBundle()
 	default:
-		installTarget, err = detectWritableLinuxBinary()
+		installTarget, err = detectWritableBinary()
 	}
 	if err != nil {
 		return err
@@ -427,7 +447,33 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 		return err
 	}
 
-	if runtime.GOOS == "darwin" {
+	if goos == "windows" {
+		s.emit(UpdateProgressEvent{
+			Stage:   "extracting",
+			Percent: 90,
+			Message: "Extracting scarp.exe...",
+		})
+		newExe := filepath.Join(extractDir, "scarp.exe")
+		if err := extractZipFile(archivePath, "scarp.exe", newExe); err != nil {
+			s.emitError(err)
+			return err
+		}
+		s.emit(UpdateProgressEvent{
+			Stage:   "installing",
+			Percent: 96,
+			Message: fmt.Sprintf("Installing into %s...", installTarget),
+		})
+		if err := replaceRunningExe(installTarget, newExe); err != nil {
+			s.emitError(err)
+			return err
+		}
+		s.emit(UpdateProgressEvent{
+			Stage:   "restarting",
+			Percent: 100,
+			Message: "Restarting Scarp...",
+			Done:    true,
+		})
+	} else if goos == "darwin" {
 		s.emit(UpdateProgressEvent{
 			Stage:   "extracting",
 			Percent: 90,
@@ -517,11 +563,7 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 		s.relaunch(installTarget)
 		return nil
 	}
-	relaunchCmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && nohup %q >/dev/null 2>&1 &", installTarget))
-	if runtime.GOOS == "darwin" {
-		relaunchCmd = exec.Command("sh", "-c", fmt.Sprintf("sleep 0.7 && open -n %q", installTarget))
-	}
-	_ = relaunchCmd.Start()
+	_ = relaunchCommand(installTarget).Start()
 
 	go func() {
 		time.Sleep(250 * time.Millisecond)
@@ -702,7 +744,9 @@ func detectInstalledAppBundle() (string, error) {
 	return "", errors.New("Scarp.app bundle not found (install to /Applications/Scarp.app first)")
 }
 
-func detectWritableLinuxBinary() (string, error) {
+// detectWritableBinary returns the running executable when its folder is writable (Linux
+// portable install, Windows per-user install or portable zip).
+func detectWritableBinary() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -713,6 +757,9 @@ func detectWritableLinuxBinary() (string, error) {
 	parent := filepath.Dir(exe)
 	probe, err := os.CreateTemp(parent, ".scarp-update-probe-*")
 	if err != nil {
+		if runtime.GOOS == "windows" {
+			return "", fmt.Errorf("folder %s is not writable; download the new version from GitHub Releases", parent)
+		}
 		return "", fmt.Errorf("binary location %s is not writable (update via .deb/.rpm package or install portable tar.gz in ~/.local/bin)", parent)
 	}
 	probeName := probe.Name()
@@ -774,8 +821,8 @@ func canSelfUpdateCurrentApp() bool {
 		_, err := detectInstalledAppBundle()
 		return err == nil
 	}
-	if runtime.GOOS == "linux" {
-		_, err := detectWritableLinuxBinary()
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
+		_, err := detectWritableBinary()
 		return err == nil
 	}
 	return false

@@ -47,9 +47,10 @@ jobs:
         run: go test -race -count=1 ./internal/...
 
   windows-build:
-    name: Windows Build
-    # Release builds a Windows exe; this keeps unix-only code from breaking it unnoticed.
-    runs-on: ubuntu-latest
+    name: Windows Build & Tests
+    # Release ships a Windows exe: keep unix-only code from breaking it, and run the parts that
+    # only exist on Windows (ConPTY terminal, exe self-update, shell choice) for real.
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -59,14 +60,17 @@ jobs:
 
       # main.go embeds frontend/dist, which only exists after a frontend build.
       - name: Stub frontend bundle
+        shell: bash
         run: mkdir -p frontend/dist && touch frontend/dist/.keep
 
-      - name: Go build for windows/amd64
-        env:
-          GOOS: windows
-          GOARCH: amd64
-          CGO_ENABLED: "0"
+      - name: Go build
         run: go build . ./cmd/... ./internal/...
+
+      - name: Go test (Windows-specific packages, with race detector)
+        shell: bash
+        run: |
+          go test -race -count=1 ./internal/terminal/ ./internal/updater/ ./internal/shellenv/
+          go test -race -count=1 -run Windows ./internal/lsp/
 
   db-live-tests:
     name: Database Live Tests
