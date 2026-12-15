@@ -49,6 +49,8 @@ type AppSettings struct {
 	GitAutoFetchMinutes int    `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
 	GitLogLimit         int    `json:"gitLogLimit"`         // 100, 200, 500, 1000
 	GitBlameByDefault   bool   `json:"gitBlameByDefault"`
+	// Author, date and commit subject of the caret line, greyed out at the end of that line.
+	GitCurrentLineBlame bool `json:"gitCurrentLineBlame"`
 	// Merge window: apply non-conflicting changes as soon as it opens
 	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
 
@@ -217,6 +219,7 @@ func DefaultSettings() AppSettings {
 		GitAutoFetchMinutes: 0,
 		GitLogLimit:         200,
 		GitBlameByDefault:   false,
+		GitCurrentLineBlame: false,
 		GitMergeAutoApply:   true,
 
 		GitCollapseRemoteFolders: true,

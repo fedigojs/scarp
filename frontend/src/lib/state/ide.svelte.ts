@@ -1228,6 +1228,7 @@ class IDEStore {
     gitAutoFetchMinutes: 0,
     gitLogLimit: 200,
     gitBlameByDefault: false,
+    gitCurrentLineBlame: false,
     gitMergeAutoApply: true,
     showHiddenFiles: true,
     multiRowTabs: true,
@@ -1343,6 +1344,17 @@ class IDEStore {
       ? (this.activeProject.blameByRelPath[this.activeTab.relPath] ?? [])
       : [],
   );
+  /** Blame for the caret-line annotation (Settings → Git → Current Line Blame). */
+  activeTabLineBlame = $derived<BlameLine[]>(
+    this.activeProject && this.settings.gitCurrentLineBlame && this.activeTab
+      ? (this.activeProject.blameByRelPath[this.activeTab.relPath] ?? [])
+      : [],
+  );
+
+  /** Whether blame of opened files is needed: the Annotate gutter or the caret-line blame. */
+  private wantsBlame(project: ProjectSession): boolean {
+    return project.blameEnabled || this.settings.gitCurrentLineBlame;
+  }
 
   activeTabGutter = $derived<GutterHunk[]>(
     this.activeProject && this.activeTab && !this.activeTab.isBinary
@@ -1448,7 +1460,7 @@ class IDEStore {
         this.activeProject.activeConflict = null;
         const t = this.activeProject.tabs.find((tab) => tab.id === val);
         if (t && !t.isBinary && !t.diffTab) {
-          if (this.activeProject.blameEnabled) {
+          if (this.wantsBlame(this.activeProject)) {
             void this.loadBlameFor(this.activeProject, t.relPath);
           }
           void this.syncLSPForTab(this.activeProject, t);
@@ -2150,6 +2162,7 @@ class IDEStore {
     const prevShowHidden = this.settings.showHiddenFiles;
     const prevLogLimit = this.settings.gitLogLimit;
     const prevFirstParent = this.settings.gitLogFirstParent;
+    const prevLineBlame = this.settings.gitCurrentLineBlame;
     const next: AppSettings = { ...this.settings, ...patch };
     try {
       const saved = await WorkspaceService.SaveSettings(next);
@@ -2163,6 +2176,16 @@ class IDEStore {
           this.activeProject?.gitStatus?.isRepo
         ) {
           await this.refreshGitLogFor(this.activeProject);
+        }
+        const tab = this.activeTab;
+        if (
+          saved.gitCurrentLineBlame &&
+          !prevLineBlame &&
+          this.activeProject &&
+          tab &&
+          !tab.isBinary
+        ) {
+          void this.loadBlameFor(this.activeProject, tab.relPath);
         }
       }
     } catch (err) {
@@ -2791,7 +2814,7 @@ class IDEStore {
         path: existing.id,
         relPath: existing.relPath,
       });
-      if (project.blameEnabled) void this.loadBlameFor(project, existing.relPath);
+      if (this.wantsBlame(project)) void this.loadBlameFor(project, existing.relPath);
       if (!existing.isBinary && !existing.remoteHost) {
         void this.syncLSPForTab(project, existing);
         void this.loadGutterFor(project, existing.relPath);
@@ -2876,7 +2899,7 @@ class IDEStore {
       });
       this.persistTabsFor(project);
       if (!tab.isBinary) {
-        if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
+        if (this.wantsBlame(project)) void this.loadBlameFor(project, tab.relPath);
         void this.syncLSPForTab(project, tab);
         void this.loadGutterFor(project, tab.relPath);
       }
@@ -3532,7 +3555,7 @@ class IDEStore {
       }
       this.scheduleGitRefresh(project);
       void this.loadGutterFor(project, tab.relPath);
-      if (project.blameEnabled) void this.loadBlameFor(project, tab.relPath);
+      if (this.wantsBlame(project)) void this.loadBlameFor(project, tab.relPath);
       if (project.fileHistoryPath === tab.relPath) {
         void this.loadLocalHistoryFor(project, tab.relPath);
       }
@@ -5676,7 +5699,7 @@ class IDEStore {
   private async blameLineFor(relPath: string, line: number): Promise<BlameLine | null> {
     const project = this.activeProject;
     if (!project?.gitStatus?.isRepo) return null;
-    let lines = project.blameEnabled ? project.blameByRelPath[relPath] : undefined;
+    let lines = this.wantsBlame(project) ? project.blameByRelPath[relPath] : undefined;
     if (!lines) {
       try {
         lines =

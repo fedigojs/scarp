@@ -65,6 +65,7 @@
   import { indentGuidesExtension } from "./indentGuides";
   import ContextMenu, { type ContextMenuItem } from "../components/ContextMenu.svelte";
   import { buildGutterMenu, isBreakpointClick } from "./gutterMenu";
+  import { lineBlameExtension, lineBlameField, setLineBlame } from "./lineBlame";
   import type { BlameLine, GutterHunk } from "../../../bindings/scarp/internal/git/models";
   import type { CompletionItem, Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
   import { ide, type EditorJump } from "../state/ide.svelte";
@@ -91,6 +92,11 @@
     docRev?: number;
     blameLines?: BlameLine[];
     blameEnabled?: boolean;
+    /** Blame for the caret-line annotation; empty while that setting is off. */
+    lineBlameLines?: BlameLine[];
+    lineBlameEnabled?: boolean;
+    /** The document has unsaved edits, so blame of the file on disk does not fit it. */
+    lineBlameDirty?: boolean;
     gutterHunks?: GutterHunk[];
     diagnostics?: Diagnostic[];
     pendingJump?: EditorJump | null;
@@ -124,6 +130,9 @@
     docRev = 0,
     blameLines = [],
     blameEnabled = false,
+    lineBlameLines = [],
+    lineBlameEnabled = false,
+    lineBlameDirty = false,
     gutterHunks = [],
     diagnostics = [],
     pendingJump = null,
@@ -145,6 +154,7 @@
   let view: EditorView | null = null;
 
   const blameCompartment = new Compartment();
+  const lineBlameCompartment = new Compartment();
   const vcsGutterCompartment = new Compartment();
   const runDebugCompartment = new Compartment();
   const settingsCompartment = new Compartment();
@@ -1029,6 +1039,8 @@
       doc,
       extensions: [
         blameCompartment.of(buildBlameExtension(blameEnabled, blameLines)),
+        lineBlameField,
+        lineBlameCompartment.of(lineBlameEnabled ? lineBlameExtension(onBlameClick) : []),
         settingsCompartment.of(buildSettingsExtension(forTabId)),
         runDebugCompartment.of(
           buildRunDebugExtension(
@@ -1297,7 +1309,11 @@
     suppressChange = true;
     view.setState(nextState);
     view.dispatch({
-      effects: blameCompartment.reconfigure(buildBlameExtension(blameEnabled, blameLines)),
+      effects: [
+        blameCompartment.reconfigure(buildBlameExtension(blameEnabled, blameLines)),
+        lineBlameCompartment.reconfigure(lineBlameEnabled ? lineBlameExtension(onBlameClick) : []),
+        ...lineBlameEffects(lineBlameLines, lineBlameDirty),
+      ],
     });
     suppressChange = false;
     mountedTabId = nextTabId;
@@ -1419,6 +1435,32 @@
     view.dispatch({
       effects: vcsGutterCompartment.reconfigure(buildVCSGutterExtension(hunks)),
     });
+  });
+
+  /**
+   * Blame describes the file on disk. With unsaved edits its line numbers would point at the
+   * wrong lines, so it is applied only to a clean document; the field keeps mapping the blame it
+   * already has through the edits, and saving loads a fresh one.
+   */
+  function lineBlameEffects(lines: BlameLine[], dirty: boolean) {
+    return dirty ? [] : [setLineBlame.of(lines)];
+  }
+
+  $effect(() => {
+    const enabled = lineBlameEnabled;
+    if (!view) return;
+    view.dispatch({
+      effects: lineBlameCompartment.reconfigure(enabled ? lineBlameExtension(onBlameClick) : []),
+    });
+  });
+
+  $effect(() => {
+    const lines = lineBlameLines;
+    const dirty = lineBlameDirty;
+    const id = tabId;
+    if (!view || id !== mountedTabId) return;
+    const effects = lineBlameEffects(lines, dirty);
+    if (effects.length) view.dispatch({ effects });
   });
 
   $effect(() => {
@@ -1555,6 +1597,21 @@
     line-height: 1.45;
     white-space: pre-wrap;
     color: var(--text-primary);
+  }
+
+  .editor-host :global(.cm-scarp-line-blame) {
+    margin-left: 3em;
+    color: var(--text-muted);
+    opacity: 0.75;
+    font-style: italic;
+    white-space: pre;
+    user-select: none;
+  }
+
+  .editor-host :global(.cm-scarp-line-blame.clickable:hover) {
+    opacity: 1;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   .editor-host :global(.cm-scarp-blame) {

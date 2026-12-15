@@ -1097,6 +1097,9 @@
                       docRev={ide.activeTab.docRev}
                       blameLines={ide.activeTabBlame}
                       blameEnabled={ide.blameEnabled}
+                      lineBlameLines={ide.activeTabLineBlame}
+                      lineBlameEnabled={ide.settings.gitCurrentLineBlame}
+                      lineBlameDirty={ide.activeTab?.dirty ?? false}
                       gutterHunks={ide.activeTabGutter}
                       diagnostics={ide.activeTabDiagnostics}
                       pendingJump={ide.pendingJump}

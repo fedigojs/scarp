@@ -110,6 +110,11 @@ export interface AppSettings {
     "gitBlameByDefault": boolean;
 
     /**
+     * Author, date and commit subject of the caret line, greyed out at the end of that line.
+     */
+    "gitCurrentLineBlame": boolean;
+
+    /**
      * Merge window: apply non-conflicting changes as soon as it opens
      */
     "gitMergeAutoApply": boolean;
