@@ -1,5 +1,6 @@
 import type { Action } from "svelte/action";
 import { ide } from "../state/ide.svelte";
+import { reorderMoveAction } from "./reorderGesture";
 
 export interface ReorderableOptions {
   /** Toolbar id the order is stored under in settings (`toolbarOrders`). */
@@ -7,8 +8,6 @@ export interface ReorderableOptions {
   /** Direction the buttons run in. Default "y" (a vertical rail). */
   axis?: "x" | "y";
 }
-
-const DRAG_THRESHOLD = 4;
 
 /**
  * Lets the user rearrange a toolbar's buttons by dragging them, and remembers
@@ -61,13 +60,20 @@ export const reorderable: Action<HTMLElement, ReorderableOptions> = (node, initi
     if (!el || el.parentElement !== node) return;
     press = { el, id: el.dataset.rid!, x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp, { once: true });
+    // Capture phase, so a handler that stops the event further down can't hide the release.
+    window.addEventListener("pointerup", onPointerUp, { capture: true });
+    window.addEventListener("pointercancel", onPointerUp, { capture: true });
   }
 
   function onPointerMove(e: PointerEvent) {
     if (!press) return;
+    const action = reorderMoveAction(press, e);
+    if (action === "cancel") {
+      onPointerUp();
+      return;
+    }
     if (!dragging) {
-      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_THRESHOLD) return;
+      if (action === "wait") return;
       dragging = true;
       liveIds = orderedIds();
       press.el.classList.add("reorder-dragging");
@@ -94,6 +100,8 @@ export const reorderable: Action<HTMLElement, ReorderableOptions> = (node, initi
 
   function onPointerUp() {
     window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp, { capture: true });
+    window.removeEventListener("pointercancel", onPointerUp, { capture: true });
     if (press && dragging) {
       press.el.classList.remove("reorder-dragging");
       node.classList.remove("reorder-active");
@@ -128,6 +136,8 @@ export const reorderable: Action<HTMLElement, ReorderableOptions> = (node, initi
       observer.disconnect();
       node.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp, { capture: true });
+      window.removeEventListener("pointercancel", onPointerUp, { capture: true });
     },
   };
 };
