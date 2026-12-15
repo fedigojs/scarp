@@ -9,9 +9,15 @@ export interface Hint {
 
     /**
      * Action is what the hint's button does: "convert-python" (open the configuration
-     * converted to a Python one), "edit" (open the configuration), or "" (no button).
+     * converted to a Python one), "edit" (open the configuration), "port-in-use" (show who
+     * holds Port and offer to stop it), or "" (no button).
      */
     "action": string;
+
+    /**
+     * Port is the busy port of a "port-in-use" hint.
+     */
+    "port"?: number;
 }
 
 /**
