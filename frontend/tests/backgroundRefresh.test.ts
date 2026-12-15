@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import {
+  createDiagnosticsBatcher,
+  groupFsEvents,
+  keepIfSame,
+  mergeDiagnostics,
+  shouldPollGitStatus,
+} from "../src/lib/state/backgroundRefresh";
+import type { Diagnostic } from "../bindings/scarp/internal/lsp/models";
+
+const diag = (line: number, message = "x"): Diagnostic =>
+  ({
+    line,
+    col: 1,
+    endLine: line,
+    endCol: 2,
+    severity: "error",
+    message,
+    source: "",
+  }) as Diagnostic;
+
+describe("git polling keeps unchanged data", () => {
+  it("returns the previous value when the data is the same", () => {
+    const prev = [{ name: "main", current: true }];
+    expect(keepIfSame(prev, [{ name: "main", current: true }])).toBe(prev);
+  });
+
+  it("takes the new value when anything changed", () => {
+    const next = [{ name: "main", current: false }];
+    expect(keepIfSame([{ name: "main", current: true }], next)).toBe(next);
+    expect(keepIfSame(null, next)).toBe(next);
+    expect(keepIfSame(next, null)).toBe(null);
+  });
+
+  it("polls only while the window is in front", () => {
+    const base = { hidden: false, focused: true, busy: false, remote: false, isRepo: true };
+    expect(shouldPollGitStatus(base)).toBe(true);
+    expect(shouldPollGitStatus({ ...base, focused: false })).toBe(false);
+    expect(shouldPollGitStatus({ ...base, hidden: true })).toBe(false);
+    expect(shouldPollGitStatus({ ...base, busy: true })).toBe(false);
+    expect(shouldPollGitStatus({ ...base, remote: true })).toBe(false);
+    expect(shouldPollGitStatus({ ...base, isRepo: false })).toBe(false);
+  });
+});
+
+describe("LSP diagnostics bursts", () => {
+  it("applies a burst once per project, the latest publish of a file winning", () => {
+    const applied: Array<[string, Map<string, Diagnostic[]>]> = [];
+    const queued: Array<() => void> = [];
+    const b = createDiagnosticsBatcher(
+      (root, files) => applied.push([root, files]),
+      (flush) => queued.push(flush),
+    );
+    for (let i = 0; i < 300; i++) {
+      b.push({ workspaceRoot: "/p", filePath: `/p/f${i}.py`, diagnostics: [diag(i)] });
+    }
+    b.push({ workspaceRoot: "/p", filePath: "/p/f0.py", diagnostics: [] });
+    b.push({ workspaceRoot: "/q", filePath: "/q/a.ts", diagnostics: null });
+
+    expect(queued).toHaveLength(1);
+    expect(applied).toHaveLength(0);
+    queued[0]();
+    expect(applied.map(([root]) => root)).toEqual(["/p", "/q"]);
+    expect(applied[0][1].size).toBe(300);
+    expect(applied[0][1].get("/p/f0.py")).toEqual([]);
+    expect(applied[1][1].get("/q/a.ts")).toEqual([]);
+
+    b.push({ workspaceRoot: "/p", filePath: "/p/f1.py", diagnostics: [] });
+    expect(queued).toHaveLength(2); // a new burst schedules a new flush
+  });
+
+  it("keeps the same map when a batch changes nothing", () => {
+    const list = [diag(3)];
+    const current = { "/p/a.py": list };
+    const files = new Map([
+      ["/p/clean.py", []],
+      ["/p/a.py", [diag(3)]],
+    ]);
+    const next = mergeDiagnostics(current, files);
+    expect(next).toBe(current);
+    expect(next["/p/a.py"]).toBe(list);
+  });
+
+  it("adds, replaces and clears files in one copy", () => {
+    const keep = [diag(1)];
+    const current = { "/p/keep.py": keep, "/p/fixed.py": [diag(2)] };
+    const next = mergeDiagnostics(
+      current,
+      new Map([
+        ["/p/fixed.py", []],
+        ["/p/new.py", [diag(5, "new")]],
+      ]),
+    );
+    expect(next).not.toBe(current);
+    expect(Object.keys(next).sort()).toEqual(["/p/keep.py", "/p/new.py"]);
+    expect(next["/p/keep.py"]).toBe(keep);
+    expect(current["/p/fixed.py"]).toHaveLength(1); // the old map is not modified
+  });
+});
+
+describe("file watcher bursts", () => {
+  it("lists every folder once and keeps all operations of a path", () => {
+    const ev = (path: string, op: string, workspaceRoot = "/p") => ({ workspaceRoot, path, op });
+    const events = [
+      ...Array.from({ length: 500 }, (_, i) => ev(`/p/node_modules/x/f${i}.js`, "create")),
+      ev("/p/src/a.ts", "write"),
+      ev("/p/src/a.ts", "create"),
+      ev("/p/src/b.ts", "remove"),
+      ev("/q/readme.md", "write", "/q"),
+    ];
+    const g = groupFsEvents(events);
+    const p = g.get("/p")!;
+    expect([...p.dirs].sort()).toEqual(["/p/node_modules/x", "/p/src"]);
+    expect(p.ops.size).toBe(502);
+    expect([...p.ops.get("/p/src/a.ts")!]).toEqual(["write", "create"]);
+    expect([...g.get("/q")!.dirs]).toEqual(["/q"]);
+  });
+});

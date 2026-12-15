@@ -127,6 +127,13 @@ import {
 } from "./gitProgress";
 import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
 import { canAutoSave, settleUnsavedTabs } from "./unsaved";
+import {
+  createDiagnosticsBatcher,
+  groupFsEvents,
+  keepIfSame,
+  mergeDiagnostics,
+  shouldPollGitStatus,
+} from "./backgroundRefresh";
 import { absFromGitPath, gitPrefix, toGitPath } from "../git/repoPaths";
 import {
   DEFAULT_TOOL_LAYOUT,
@@ -495,6 +502,9 @@ function normalizeRecentMap(
   }
   return out;
 }
+
+/** Problems view order per published list; a list keeps its identity until the server republishes it. */
+const sortedDiagnostics = new WeakMap<Diagnostic[], Diagnostic[]>();
 
 function parentDirOf(filePath: string): string {
   const normalized = filePath.replace(/\/+$/, "");
@@ -1336,10 +1346,14 @@ class IDEStore {
         : filePath;
       const idx = relPath.lastIndexOf("/");
       const fileName = idx === -1 ? relPath : relPath.slice(idx + 1);
-      const sorted = [...list].sort((a, b) => {
-        const rank = (s: string) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
-        return rank(a.severity) - rank(b.severity) || a.line - b.line || a.col - b.col;
-      });
+      let sorted = sortedDiagnostics.get(list);
+      if (!sorted) {
+        sorted = [...list].sort((a, b) => {
+          const rank = (s: string) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
+          return rank(a.severity) - rank(b.severity) || a.line - b.line || a.col - b.col;
+        });
+        sortedDiagnostics.set(list, sorted);
+      }
       groups.push({ filePath, relPath, fileName, items: sorted });
     }
     return groups.sort((a, b) => a.relPath.localeCompare(b.relPath));
@@ -1807,11 +1821,20 @@ class IDEStore {
       );
       if (this.gitSyncTimer) clearInterval(this.gitSyncTimer);
       this.gitSyncTimer = setInterval(() => {
-        if (typeof document !== "undefined" && document.hidden) return;
         const p = this.activeProject;
-        if (!p || p.remoteHost || this.isGitBusy(p) || (!p.info.isGitRepo && !p.gitStatus?.isRepo))
+        if (
+          !p ||
+          typeof document === "undefined" ||
+          !shouldPollGitStatus({
+            hidden: document.hidden,
+            focused: document.hasFocus(),
+            busy: this.isGitBusy(p),
+            remote: !!p.remoteHost,
+            isRepo: !!(p.info.isGitRepo || p.gitStatus?.isRepo),
+          })
+        )
           return;
-        void this.refreshGitStatusFor(p);
+        void this.pollGitStatusFor(p);
       }, 8_000);
       this.defaultFolder = defDir || "";
       if (loadedSettings) {
@@ -4118,13 +4141,18 @@ class IDEStore {
     setCustomLanguages(map);
   }
 
+  private diagnosticsBatcher = createDiagnosticsBatcher(
+    (root, files) => {
+      const project = this.projects.find((p) => p.info.root === root);
+      if (!project) return;
+      const next = mergeDiagnostics(project.diagnosticsByFile, files);
+      if (next !== project.diagnosticsByFile) project.diagnosticsByFile = next;
+    },
+    (flush) => setTimeout(flush, 50),
+  );
+
   handleLSPDiagnostics(ev: DiagnosticsEvent) {
-    const project = this.projects.find((p) => p.info.root === ev.workspaceRoot);
-    if (!project) return;
-    project.diagnosticsByFile = {
-      ...project.diagnosticsByFile,
-      [ev.filePath]: ev.diagnostics ?? [],
-    };
+    this.diagnosticsBatcher.push(ev);
   }
 
   async lspComplete(
@@ -4314,31 +4342,59 @@ class IDEStore {
 
   // ===================== External FS Watcher =====================
 
-  async handleFSChange(ev: FileChangeEvent) {
-    const project = this.projects.find((p) => p.info.root === ev.workspaceRoot);
-    if (!project) return;
+  private fsQueue: FileChangeEvent[] = [];
+  private fsFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
-    this.log("fs", `[${project.info.name}] External ${ev.op}: ${ev.relPath}`);
+  /** Watcher events arrive one by one; they are handled in batches (see groupFsEvents). */
+  handleFSChange(ev: FileChangeEvent) {
+    this.fsQueue.push(ev);
+    if (this.fsFlushTimer) return;
+    this.fsFlushTimer = setTimeout(() => {
+      this.fsFlushTimer = null;
+      const events = this.fsQueue;
+      this.fsQueue = [];
+      void this.applyFSChanges(events);
+    }, 100);
+  }
 
-    const parent = parentDirOf(ev.path);
-    if (project.expandedDirs[parent] || parent === project.info.root) {
-      await this.loadDirFor(project, parent);
-    }
+  private async applyFSChanges(events: FileChangeEvent[]) {
+    for (const [root, batch] of groupFsEvents(events)) {
+      const project = this.projects.find((p) => p.info.root === root);
+      if (!project) continue;
 
-    this.scheduleGitRefresh(project);
-    void LSPService.UpdateFileIndex(project.info.root, ev.path);
-
-    const tab = project.tabs.find((t) => t.id === ev.path);
-    if (!tab) return;
-
-    if (ev.op === "write") {
-      if (!tab.dirty) {
-        await this.reloadTabFor(project, tab.id);
+      const prefix = root.endsWith("/") ? root : `${root}/`;
+      if (batch.ops.size === 1) {
+        const [[path, ops]] = [...batch.ops];
+        const rel = path.startsWith(prefix) ? path.slice(prefix.length) : path;
+        this.log("fs", `[${project.info.name}] External ${[...ops].join("+")}: ${rel}`);
       } else {
-        tab.externalChange = true;
+        this.log("fs", `[${project.info.name}] External changes: ${batch.ops.size} files`);
       }
-    } else if (ev.op === "remove") {
-      tab.externalChange = true;
+
+      for (const dir of batch.dirs) {
+        if (project.expandedDirs[dir] || dir === project.info.root) {
+          await this.loadDirFor(project, dir);
+        }
+      }
+
+      this.scheduleGitRefresh(project);
+
+      for (const [path, ops] of batch.ops) {
+        void LSPService.UpdateFileIndex(project.info.root, path);
+
+        const tab = project.tabs.find((t) => t.id === path);
+        if (!tab) continue;
+        if (ops.has("write")) {
+          if (!tab.dirty) {
+            await this.reloadTabFor(project, tab.id);
+          } else {
+            tab.externalChange = true;
+          }
+        }
+        if (ops.has("remove")) {
+          tab.externalChange = true;
+        }
+      }
     }
   }
 
@@ -4365,7 +4421,23 @@ class IDEStore {
     await Promise.all([this.refreshGitStatusFor(project), this.refreshGitLogFor(project)]);
   }
 
-  private async refreshGitStatusFor(project: ProjectSession) {
+  /**
+   * The periodic poll: one `git status`, and the full refresh only when it changed. Running
+   * the full refresh (about ten git processes and new arrays for every git view) every few
+   * seconds kept slower machines busy enough that clicks waited seconds for their turn.
+   */
+  private async pollGitStatusFor(project: ProjectSession) {
+    let status: RepoStatus | null;
+    try {
+      status = await GitService.GetStatus(project.info.root);
+    } catch {
+      return;
+    }
+    if (keepIfSame(project.gitStatus, status) === project.gitStatus) return;
+    await this.refreshGitStatusFor(project, status);
+  }
+
+  private async refreshGitStatusFor(project: ProjectSession, knownStatus?: RepoStatus | null) {
     try {
       if (project.remoteHost && project.remoteRoot) {
         const status = await RemoteService.RemoteGitStatus(project.remoteHost, project.remoteRoot);
@@ -4398,9 +4470,10 @@ class IDEStore {
         }
         return;
       }
-      const status = await GitService.GetStatus(project.info.root);
+      const status =
+        knownStatus !== undefined ? knownStatus : await GitService.GetStatus(project.info.root);
       const hadConflicts = (project.gitStatus?.changes ?? []).some((c) => c.conflicted);
-      project.gitStatus = status;
+      project.gitStatus = keepIfSame(project.gitStatus, status);
       if (!hadConflicts && (status?.changes ?? []).some((c) => c.conflicted)) {
         void this.noteConflictStop(project);
       }
@@ -4418,14 +4491,15 @@ class IDEStore {
               : Promise.resolve(null),
             GitService.GetConsoleLog(),
           ]);
-        project.gitBranches = branches ?? [];
-        project.gitTags = tags ?? [];
-        project.gitWorktrees = worktrees ?? [];
-        project.gitStashes = stashes ?? [];
-        project.gitAuthors = authors ?? [];
-        this.gitConsole = consoleEntries ?? [];
+        // Unchanged data keeps the old value, so the views that show it don't re-render.
+        project.gitBranches = keepIfSame(project.gitBranches, branches ?? []);
+        project.gitTags = keepIfSame(project.gitTags, tags ?? []);
+        project.gitWorktrees = keepIfSame(project.gitWorktrees, worktrees ?? []);
+        project.gitStashes = keepIfSame(project.gitStashes, stashes ?? []);
+        project.gitAuthors = keepIfSame(project.gitAuthors, authors ?? []);
+        this.gitConsole = keepIfSame(this.gitConsole, consoleEntries ?? []);
         if (project.info.root === this.activeProjectRoot) {
-          this.conflictContext = cctx ?? null;
+          this.conflictContext = keepIfSame(this.conflictContext, cctx ?? null);
         }
         void this.refreshCIStatusFor(project, false);
       } else {
@@ -4443,7 +4517,8 @@ class IDEStore {
         if (t.diffTab?.kind === "working") {
           const cur = t.diffTab;
           const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
-          if (fresh) t.diffTab = { ...cur, diff: fresh };
+          if (fresh && keepIfSame(cur.diff, fresh) !== cur.diff)
+            t.diffTab = { ...cur, diff: fresh };
         }
       }
       if (status?.isRepo && project.activeTabId) {
@@ -4633,7 +4708,7 @@ class IDEStore {
     try {
       const ci = await GitService.GetCIStatus(key, force);
       if (!ci) return;
-      project.ciStatus = ci;
+      project.ciStatus = keepIfSame(project.ciStatus, ci);
 
       // If any workflow run is still in progress/queued, auto-poll every 12s until it finishes.
       const hasPending =
@@ -5398,6 +5473,8 @@ class IDEStore {
     try {
       const gitPath = await this.gitPathFor(project, relPath);
       const hunks = await GitService.GetFileGutter(project.info.root, gitPath);
+      const prev = project.gutterByRelPath[relPath];
+      if (prev && keepIfSame(prev, hunks ?? []) === prev) return;
       project.gutterByRelPath = { ...project.gutterByRelPath, [relPath]: hunks ?? [] };
     } catch {
       // ignore

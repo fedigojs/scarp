@@ -1,0 +1,134 @@
+/**
+ * Background refreshes (git polling, LSP diagnostics, file watcher events) run all the time.
+ * Every value they assign to the store re-renders whatever reads it, so on a slow machine
+ * a stream of "new but identical" values keeps the main thread busy and clicks wait in line.
+ * These helpers keep that work proportional to what actually changed.
+ */
+
+import type { Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
+
+/** `prev` when `next` holds the same data, else `next`: assigning `prev` back notifies nobody. */
+export function keepIfSame<T>(prev: T, next: T): T {
+  if (prev === next) return prev;
+  if (prev == null || next == null) return next;
+  return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+}
+
+/**
+ * The periodic git status poll runs only while the window is in front: when the user comes
+ * back, the focus refresh catches up anyway.
+ */
+export function shouldPollGitStatus(opts: {
+  hidden: boolean;
+  focused: boolean;
+  busy: boolean;
+  remote: boolean;
+  isRepo: boolean;
+}): boolean {
+  return !opts.hidden && opts.focused && !opts.busy && !opts.remote && opts.isRepo;
+}
+
+export interface DiagnosticsUpdate {
+  workspaceRoot: string;
+  filePath: string;
+  diagnostics: Diagnostic[] | null | undefined;
+}
+
+/**
+ * Collects `lsp:diagnostics` events and hands them over once per tick, grouped by project.
+ * A language server publishes for hundreds of files in a burst (project open, save); applying
+ * each event on its own copied the whole map and re-sorted every problem each time.
+ */
+export function createDiagnosticsBatcher(
+  apply: (workspaceRoot: string, files: Map<string, Diagnostic[]>) => void,
+  schedule: (flush: () => void) => void,
+) {
+  let pending = new Map<string, Map<string, Diagnostic[]>>();
+  let scheduled = false;
+
+  function flush() {
+    scheduled = false;
+    const batch = pending;
+    pending = new Map();
+    for (const [root, files] of batch) apply(root, files);
+  }
+
+  return {
+    push(ev: DiagnosticsUpdate) {
+      let files = pending.get(ev.workspaceRoot);
+      if (!files) {
+        files = new Map();
+        pending.set(ev.workspaceRoot, files);
+      }
+      files.set(ev.filePath, ev.diagnostics ?? []); // the latest publish for a file wins
+      if (!scheduled) {
+        scheduled = true;
+        schedule(flush);
+      }
+    },
+    flush,
+  };
+}
+
+/**
+ * The next diagnostics map after a batch, or `current` itself when nothing changes
+ * (servers publish an empty list for every clean file, again and again).
+ */
+export function mergeDiagnostics(
+  current: Record<string, Diagnostic[]>,
+  files: Map<string, Diagnostic[]>,
+): Record<string, Diagnostic[]> {
+  let next: Record<string, Diagnostic[]> | null = null;
+  for (const [path, list] of files) {
+    const prev = current[path];
+    if (list.length === 0 && (!prev || prev.length === 0)) continue;
+    if (prev && keepIfSame(prev, list) === prev) continue;
+    next ??= { ...current };
+    if (list.length === 0) delete next[path];
+    else next[path] = list;
+  }
+  return next ?? current;
+}
+
+export interface FsChange {
+  workspaceRoot: string;
+  path: string;
+  op: string;
+}
+
+/** One batch of file watcher events of a project, reduced to the work it needs. */
+export interface FsBatch {
+  /** Folders to list again, once each. */
+  dirs: Set<string>;
+  /** Every changed path with all the operations seen on it (an atomic save is several). */
+  ops: Map<string, Set<string>>;
+}
+
+function parentDir(path: string): string {
+  const p = path.replace(/\/+$/, "");
+  const i = p.lastIndexOf("/");
+  return i <= 0 ? "/" : p.slice(0, i);
+}
+
+/**
+ * Groups watcher events by project. A build or `npm install` in an open folder produces
+ * thousands of events; handling each one listed the same folder again every time.
+ */
+export function groupFsEvents(events: FsChange[]): Map<string, FsBatch> {
+  const out = new Map<string, FsBatch>();
+  for (const ev of events) {
+    let b = out.get(ev.workspaceRoot);
+    if (!b) {
+      b = { dirs: new Set(), ops: new Map() };
+      out.set(ev.workspaceRoot, b);
+    }
+    b.dirs.add(parentDir(ev.path));
+    let ops = b.ops.get(ev.path);
+    if (!ops) {
+      ops = new Set();
+      b.ops.set(ev.path, ops);
+    }
+    ops.add(ev.op);
+  }
+  return out;
+}
