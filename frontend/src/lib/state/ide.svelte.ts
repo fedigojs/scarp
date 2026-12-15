@@ -6006,7 +6006,11 @@ class IDEStore {
       this.pushNotification({
         type: "success",
         title: "Checked Out Branch",
-        body: `Switched to '${name}'.`,
+        // A remote branch is checked out as its local branch (origin/feat → feat).
+        body:
+          project.gitStatus?.branch && project.gitStatus.branch !== name
+            ? `Switched to '${project.gitStatus.branch}' (tracks '${name}').`
+            : `Switched to '${name}'.`,
         actions: [this.actOpenGitLog()],
       });
     } catch (err) {

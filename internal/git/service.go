@@ -378,7 +378,55 @@ func (s *Service) CheckoutBranch(repoRoot string, name string) error {
 	if !ok {
 		return errors.New("not a git repository")
 	}
+	if local, ok := remoteBranchLocalName(root, name); ok {
+		return checkoutRemoteBranch(root, name, local)
+	}
 	_, err := runGitOK(root, "checkout", name)
+	return err
+}
+
+// remoteBranchLocalName tells whether name is a remote-tracking branch such as "origin/feat"
+// (and no local branch has that exact name), and returns the local name it maps to ("feat").
+func remoteBranchLocalName(root string, name string) (string, bool) {
+	if strings.HasPrefix(name, "-") || refExists(root, "refs/heads/"+name) || !refExists(root, "refs/remotes/"+name) {
+		return "", false
+	}
+	out, err := runGitOK(root, "remote")
+	if err != nil {
+		return "", false
+	}
+	best := ""
+	for _, r := range strings.Split(strings.TrimSpace(out), "\n") {
+		r = strings.TrimSpace(r)
+		if r != "" && strings.HasPrefix(name, r+"/") && len(r) > len(best) {
+			best = r
+		}
+	}
+	if best == "" {
+		return "", false
+	}
+	local := strings.TrimPrefix(name, best+"/")
+	if local == "" || local == "HEAD" || strings.HasPrefix(local, "-") {
+		return "", false
+	}
+	return local, true
+}
+
+// checkoutRemoteBranch switches to the local branch for a remote one, the way checking out a
+// remote branch works in IDEs: `git checkout origin/feat` alone would leave HEAD detached, and
+// commits made there would belong to no branch. A local branch that already tracks it is
+// reused; a missing one is created to track it; a local branch of that name that tracks
+// something else is left alone.
+func checkoutRemoteBranch(root string, remoteName string, local string) error {
+	if refExists(root, "refs/heads/"+local) {
+		up, _ := runGitOK(root, "rev-parse", "--abbrev-ref", local+"@{upstream}")
+		if strings.TrimSpace(up) != remoteName {
+			return fmt.Errorf("a local branch '%s' already exists and does not track '%s'; check out '%s', or use New Branch from '%s' with another name", local, remoteName, local, remoteName)
+		}
+		_, err := runGitOK(root, "checkout", local)
+		return err
+	}
+	_, err := runGitOK(root, "checkout", "-b", local, "--track", remoteName)
 	return err
 }
 
