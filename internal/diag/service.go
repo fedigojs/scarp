@@ -136,7 +136,10 @@ type Service struct {
 // diskSnapshot holds the on-disk sizes, which need directory walks: the status bar
 // polls usage every few seconds, while these sizes change rarely.
 type diskSnapshot struct {
-	at          time.Time
+	at time.Time
+	// histMu guards projectHist: the snapshot is shared by every GetResourceUsage call
+	// running at once, and each one fills in the projects it has not seen yet.
+	histMu      sync.Mutex
 	projectHist map[string][2]int64 // root -> {bytes, snapshots}
 	totalBytes  int64
 	totalSnaps  int
@@ -256,11 +259,8 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 
 				var histBytes int64
 				var histSnaps int
-				if h, ok := disk.projectHist[cleanRoot]; ok {
-					histBytes, histSnaps = h[0], int(h[1])
-				} else if s.hist != nil {
-					histBytes, histSnaps = s.hist.ProjectDiskUsage(cleanRoot)
-					disk.projectHist[cleanRoot] = [2]int64{histBytes, int64(histSnaps)}
+				if s.hist != nil {
+					histBytes, histSnaps = disk.projectHistory(cleanRoot, s.hist.ProjectDiskUsage)
 				}
 				openHistoryBytes += histBytes
 				openHistorySnaps += histSnaps
@@ -721,6 +721,18 @@ func (s *Service) diskUsage() *diskSnapshot {
 	d.caches = s.collectCaches(d.histBaseDir, d.totalBytes, d.totalSnaps)
 	s.disk = d
 	return d
+}
+
+// projectHistory returns the Local History size of root, measuring it once per snapshot.
+func (d *diskSnapshot) projectHistory(root string, measure func(string) (int64, int)) (int64, int) {
+	d.histMu.Lock()
+	defer d.histMu.Unlock()
+	if h, ok := d.projectHist[root]; ok {
+		return h[0], int(h[1])
+	}
+	bytes, snaps := measure(root)
+	d.projectHist[root] = [2]int64{bytes, int64(snaps)}
+	return bytes, snaps
 }
 
 func (s *Service) invalidateDisk() {

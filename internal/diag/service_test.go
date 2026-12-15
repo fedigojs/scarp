@@ -3,6 +3,7 @@ package diag
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"scarp/internal/history"
@@ -90,5 +91,51 @@ func TestGetResourceUsageEndToEnd(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected open temp project %s in usage.Projects: %+v", info.Root, usage.Projects)
+	}
+}
+
+// The status bar and the memory panel ask for usage at the same time. Both calls share one
+// cached disk snapshot and fill in its per-project history sizes; unguarded, that was a
+// concurrent map write, which Go turns into a crash of the whole app.
+func TestGetResourceUsageConcurrentCallsShareDiskSnapshot(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	histSvc := history.NewService()
+	wsSvc := workspace.NewService(histSvc)
+	lspSvc := lsp.NewService()
+	termSvc := terminal.NewService()
+	defer wsSvc.Close()
+	defer lspSvc.CloseAll()
+	defer termSvc.CloseAll()
+
+	for i := 0; i < 4; i++ {
+		if _, err := wsSvc.OpenFolder(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	diagSvc := NewService(wsSvc, lspSvc, histSvc, termSvc, tools.NewService())
+
+	// Each round starts from a fresh snapshot, so its map is still being filled in.
+	for round := 0; round < 10; round++ {
+		diagSvc.invalidateDisk()
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errs := make(chan error, 8)
+		for i := 0; i < 8; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if _, err := diagSvc.GetResourceUsage(); err != nil {
+					errs <- err
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatal(err)
+		}
 	}
 }
