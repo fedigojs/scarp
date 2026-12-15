@@ -820,6 +820,7 @@
 
   onMount(() => {
     ci.startWatching();
+    ci.startBranchStatus();
     unsubs.push(installDiagnostics());
     void ide.init();
 

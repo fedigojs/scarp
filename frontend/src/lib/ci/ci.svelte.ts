@@ -245,6 +245,63 @@ class CIState {
   }
 
   /** The user's previous pipeline on the branch failed: a pass now is worth telling. */
+  /** The latest pipeline of the checked-out branch, for the status bar (Settings → Git). */
+  branchLatest = $state<Pipeline | null>(null);
+  private branchTimer: ReturnType<typeof setTimeout> | null = null;
+  private branchKey = "";
+
+  /** Keeps branchLatest current: faster while it runs, and only with the setting on. */
+  startBranchStatus() {
+    if (this.branchTimer) return;
+    const run = async () => {
+      let wait = 60_000;
+      try {
+        wait = await this.branchStatusOnce();
+      } catch {
+        // offline or a server down: try again later
+      } finally {
+        this.branchTimer = setTimeout(run, wait);
+      }
+    };
+    this.branchTimer = setTimeout(run, 3000);
+  }
+
+  /** Re-reads the branch's latest pipeline soon (the branch changed, the setting was turned on). */
+  refreshBranchStatus() {
+    if (!this.branchTimer) return;
+    clearTimeout(this.branchTimer);
+    this.branchTimer = null;
+    this.startBranchStatus();
+  }
+
+  private async branchStatusOnce(): Promise<number> {
+    const root = this.root;
+    const branch = this.branch;
+    if (!root || !branch || !ide.settings.ciStatusBar) {
+      this.branchLatest = null;
+      this.branchKey = "";
+      return 10_000;
+    }
+    const key = `${root}\n${branch}`;
+    if (key !== this.branchKey) {
+      this.branchKey = key;
+      this.branchLatest = null;
+    }
+    if (document.hidden) return 30_000;
+    const project = await this.watchProject(root);
+    if (!project?.found) {
+      this.branchLatest = null;
+      return 60_000;
+    }
+    const list = (await CIService.Pipelines(root, { status: "", event: "", branch }, 1)) ?? [];
+    if (key !== `${this.root}\n${this.branch}`) return 1000;
+    // A deploy of the branch is not its build: show the newest pipeline that is not one.
+    this.branchLatest = list.find((p) => p.event !== "deployment") ?? null;
+    const gh = project.provider === "github";
+    const moving = !!this.branchLatest && isOpen(this.branchLatest.status);
+    return moving ? (gh ? 15_000 : 5000) : gh ? 120_000 : 60_000;
+  }
+
   private watchProjects = new Map<string, { info: ProjectCI; at: number }>();
 
   /**

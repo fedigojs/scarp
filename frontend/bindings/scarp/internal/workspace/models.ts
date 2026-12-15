@@ -107,6 +107,11 @@ export interface AppSettings {
     "ciNotifyFailures": boolean;
 
     /**
+     * Status bar: the state of the current branch's latest pipeline (off by default).
+     */
+    "ciStatusBar": boolean;
+
+    /**
      * pass --autostash on rebase/pull
      */
     "gitAutoStash": boolean;

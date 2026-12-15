@@ -50,8 +50,10 @@ type AppSettings struct {
 	GitCIOutsideStatuses bool `json:"gitCIOutsideStatuses"`
 	// CI tool window: allow Approve, Decline, Cancel, Restart and Deploy (off: read only), and
 	// notify when one of the user's own pipelines fails (off: no background checks).
-	CIAllowActions      bool `json:"ciAllowActions"`
-	CINotifyFailures    bool `json:"ciNotifyFailures"`
+	CIAllowActions   bool `json:"ciAllowActions"`
+	CINotifyFailures bool `json:"ciNotifyFailures"`
+	// Status bar: the state of the current branch's latest pipeline (off by default).
+	CIStatusBar         bool `json:"ciStatusBar"`
 	GitAutoStash        bool `json:"gitAutoStash"`        // pass --autostash on rebase/pull
 	GitAutoFetchMinutes int  `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
 	// After a background fetch: say when the current branch's remote got commits it lacks.

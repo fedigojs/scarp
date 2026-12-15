@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ide } from "../state/ide.svelte";
+  import { ci } from "../ci/ci.svelte";
+  import { CI_GLYPH, CI_STATE_LABEL, ciAgo, ciDuration, ciKind } from "../ci/ciView";
   import { getLanguageMeta } from "../editor/languages";
   import type { CursorInfo } from "../editor/CodeEditor.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
@@ -48,6 +50,28 @@
       ? ide.prReviewRequested.items
       : [],
   );
+  // The current branch's latest pipeline (Settings → Git → CI Tool Window → Status Bar).
+  $effect(() => {
+    void ide.gitStatus?.branch;
+    void ide.activeProject?.info.root;
+    if (ide.settings.ciStatusBar) ci.refreshBranchStatus();
+  });
+  const branchCI = $derived(ide.settings.ciStatusBar ? ci.branchLatest : null);
+  const branchCIKind = $derived(branchCI ? ciKind(branchCI.status) : "off");
+  const branchCITitle = $derived.by(() => {
+    const p = branchCI;
+    if (!p) return "";
+    const now = Math.floor(Date.now() / 1000);
+    const took = ciDuration(p.started, p.finished, now);
+    const lines = [
+      `CI: ${p.name ? `${p.name} ` : ""}#${p.seq || p.number} ${CI_STATE_LABEL[p.status] ?? p.status}${took ? ` · ${took}` : ""}`,
+      (p.message ?? "").split("\n")[0],
+      `${p.branch} · ${p.commit.slice(0, 8)} · ${p.author} · ${ciAgo(p.created, now)}`,
+      "Click to open it in the CI tool window",
+    ];
+    return lines.filter(Boolean).join("\n");
+  });
+
   const branchPrState = $derived(
     branchPr ? (branchPr.state === "open" && branchPr.draft ? "draft" : branchPr.state) : "",
   );
@@ -176,6 +200,19 @@
         onclick={() => ide.showPullRequest({ number: branchPr.number })}
       >
         PR #{branchPr.number}
+      </button>
+    {/if}
+    {#if branchCI}
+      <button
+        type="button"
+        class="status-item ci-chip"
+        title={branchCITitle}
+        onclick={() => branchCI && void ci.show(branchCI.number)}
+      >
+        <span class="ci-ico {branchCIKind}">
+          {branchCIKind === "run" ? "" : CI_GLYPH[branchCIKind]}
+        </span>
+        #{branchCI.seq || branchCI.number}
       </button>
     {/if}
     {#if reviewRequestedPrs.length > 0}
@@ -438,6 +475,61 @@
   }
   .pr-merged {
     color: #a371f7;
+  }
+
+  .ci-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+  .ci-chip:hover {
+    background: var(--bg-hover);
+  }
+  .ci-ico {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 7px;
+    font-weight: 700;
+    color: var(--text-muted);
+    box-sizing: border-box;
+  }
+  .ci-ico.ok {
+    color: #0b1911;
+    background: #4ec97d;
+  }
+  .ci-ico.fail {
+    color: #fff;
+    background: #e0535c;
+  }
+  .ci-ico.queued {
+    color: #e5c07b;
+    box-shadow: inset 0 0 0 1px #e5c07b;
+  }
+  .ci-ico.wait,
+  .ci-ico.off {
+    box-shadow: inset 0 0 0 1px var(--text-muted);
+  }
+  .ci-ico.run {
+    border: 2px solid color-mix(in srgb, #e5c07b 30%, transparent);
+    border-top-color: #e5c07b;
+    animation: ci-spin 0.9s linear infinite;
+  }
+  @keyframes ci-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ci-ico.run {
+      animation: none;
+      border-color: #e5c07b;
+    }
   }
 
   .pr-review-req {

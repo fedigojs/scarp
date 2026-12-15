@@ -64,6 +64,23 @@
   />
 </div>
 
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Show in Status Bar</div>
+    <div class="r-desc">
+      The state of the current branch's latest pipeline next to the branch; click it to open the
+      pipeline in the CI tool window.
+    </div>
+  </div>
+  <input
+    type="checkbox"
+    class="ctrl-check"
+    checked={ide.settings.ciStatusBar}
+    onchange={(e) =>
+      void ide.saveSettings({ ciStatusBar: (e.currentTarget as HTMLInputElement).checked })}
+  />
+</div>
+
 <div class="sec-title sub">CI Servers</div>
 <p class="desc">
   Woodpecker servers whose pipelines the CI tool window shows. Scarp asks each server for the
