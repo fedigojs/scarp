@@ -1305,10 +1305,14 @@
     color: #fff;
     background: #e0535c;
   }
+  /* Running: a turning ring, not a dot inside a pulsing disc (which read as a broken icon). */
   .dot.run {
-    color: #1c1608;
-    background: #e5c07b;
-    animation: ci-pulse 1.4s ease-in-out infinite;
+    box-sizing: border-box;
+    font-size: 0;
+    background: transparent;
+    border: 2px solid color-mix(in srgb, #e5c07b 30%, transparent);
+    border-top-color: #e5c07b;
+    animation: ci-spin 0.9s linear infinite;
   }
   .dot.queued {
     color: #e5c07b;
@@ -1318,9 +1322,15 @@
     color: var(--text-primary);
     box-shadow: inset 0 0 0 1px var(--text-muted);
   }
-  @keyframes ci-pulse {
-    50% {
-      opacity: 0.45;
+  @keyframes ci-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dot.run {
+      animation: none;
+      border-color: #e5c07b;
     }
   }
 </style>
