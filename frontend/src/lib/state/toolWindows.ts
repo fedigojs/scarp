@@ -2,7 +2,7 @@
 // four stripes (left top / left bottom / right top / right bottom) and can be
 // dragged between them. Panel tools (Project, Search, Commit, Remote) open in
 // the side pane of the stripe's side; bottom tools (Terminal, Run, Debug, Git,
-// Docker, Database, Problems, Activity) open in the bottom panel, which then
+// Docker, Database, Problems, Ports, Activity) open in the bottom panel, which then
 // shows only that tool's own tabs.
 
 export type ToolWindowId =
@@ -17,6 +17,7 @@ export type ToolWindowId =
   | "docker"
   | "database"
   | "problems"
+  | "ports"
   | "activity";
 
 /** A tab of the bottom panel. Each one belongs to exactly one bottom tool. */
@@ -35,11 +36,20 @@ export type BottomTab =
   | "prs"
   | "database"
   | "activity"
-  | "logs";
+  | "logs"
+  | "ports";
 
 /** Tools that open in the bottom panel. */
 export type BottomTool =
-  "terminal" | "run" | "debug" | "gitLog" | "docker" | "database" | "problems" | "activity";
+  | "terminal"
+  | "run"
+  | "debug"
+  | "gitLog"
+  | "docker"
+  | "database"
+  | "problems"
+  | "ports"
+  | "activity";
 
 /** The tabs of each bottom tool, in the order they are shown. */
 export const BOTTOM_TOOL_TABS: Record<BottomTool, BottomTab[]> = {
@@ -50,6 +60,7 @@ export const BOTTOM_TOOL_TABS: Record<BottomTool, BottomTab[]> = {
   docker: ["docker"],
   database: ["database"],
   problems: ["problems", "todo"],
+  ports: ["ports"],
   activity: ["activity", "logs"],
 };
 
@@ -69,6 +80,7 @@ export const BOTTOM_TAB_LABELS: Record<BottomTab, string> = {
   terminal: "Terminal",
   activity: "Activity",
   logs: "Logs",
+  ports: "Ports",
 };
 
 /** Short names shown in the bottom panel header. */
@@ -80,6 +92,7 @@ export const BOTTOM_TOOL_NAMES: Record<BottomTool, string> = {
   docker: "Docker",
   database: "Database",
   problems: "Problems",
+  ports: "Ports",
   activity: "Activity",
 };
 
@@ -122,6 +135,7 @@ export const TOOL_TITLES: Record<ToolWindowId, string> = {
   docker: "Docker: Containers & Images, Local or Remote SSH (Cmd+8)",
   database: "Database: PostgreSQL, MySQL, SQLite (Cmd+7)",
   problems: "Problems & TODO (Cmd+6)",
+  ports: "Ports: Listening TCP Ports and the Processes Behind Them",
   activity: "Activity Log and Logs (from Notifications, View → Activity Log or View → Logs)",
 };
 
@@ -136,7 +150,7 @@ export const SIDE_PANE_TOOL: Partial<Record<ToolWindowId, SidePaneTool>> = {
 export const DEFAULT_TOOL_LAYOUT: ToolLayout = {
   leftTop: ["project", "search", "commit", "remote"],
   // Activity is not on a stripe: it opens from the Notifications drawer and View menu.
-  leftBottom: ["terminal", "run", "debug", "gitLog", "docker", "database", "problems"],
+  leftBottom: ["terminal", "run", "debug", "gitLog", "docker", "database", "problems", "ports"],
   rightTop: [],
   rightBottom: [],
 };

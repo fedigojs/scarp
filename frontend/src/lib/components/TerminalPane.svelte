@@ -35,8 +35,8 @@
     /** Project the session belongs to; defaults to the enclosing TerminalPanel's project. */
     projectKey?: string;
     onFocus?: () => void;
-    /** Called when a process starts and when it exits (with its exit code). */
-    onStart?: () => void;
+    /** Called when a process starts (with its terminal session id) and when it exits (with its exit code). */
+    onStart?: (sessionId: string) => void;
     /** output: the last screenful or so of plain text, for explaining failures. */
     onExit?: (code: number, output?: string) => void;
     /** Replaces the built-in Rerun of a finished run (the Run tool window reruns the config). */
@@ -214,7 +214,7 @@
       if (info) {
         if (info.warning) term.writeln(`\x1b[33m⚠ ${info.warning}\x1b[0m`);
         trackSession(info.id);
-        onStart?.();
+        onStart?.(info.id);
       }
       term.focus();
     } catch (err) {

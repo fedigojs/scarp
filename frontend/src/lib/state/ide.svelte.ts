@@ -27,6 +27,8 @@ import * as GitAccountsService from "../../../bindings/scarp/internal/gitaccount
 import type { Account as GitAccount } from "../../../bindings/scarp/internal/gitaccounts/models";
 import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/service";
 import type { Hint, RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
+import * as PortsService from "../../../bindings/scarp/internal/ports/service";
+import type { Listener as PortListener } from "../../../bindings/scarp/internal/ports/models";
 import type { EditorConfig } from "../../../bindings/scarp/internal/workspace/models";
 import type { ResourceUsage } from "../../../bindings/scarp/internal/diag/models";
 import type {
@@ -449,6 +451,10 @@ export interface RunSession {
   exitCode: number | null;
   /** Plain-words explanation of the last failure, when Scarp recognized it. */
   hint: Hint | null;
+  /** The terminal session running it (null before it starts and after it ends). */
+  sessionId: string | null;
+  /** Who holds the port of a "port-in-use" hint, when Scarp could find it. */
+  portBlocker: PortListener | null;
 }
 
 export interface PendingTerminalCmd {
@@ -1928,7 +1934,7 @@ class IDEStore {
     };
   }
 
-  private cleanErr(err: unknown): string {
+  cleanErr(err: unknown): string {
     const raw = stripAnsi(String(err ?? "Unknown error"))
       .replace(/^Error:\s*/i, "")
       .trim();
@@ -3279,6 +3285,7 @@ class IDEStore {
           running: true,
           exitCode: null,
           hint: null,
+          portBlocker: null,
         });
       } else {
         this.runSessions.push({
@@ -3293,6 +3300,8 @@ class IDEStore {
           running: true,
           exitCode: null,
           hint: null,
+          sessionId: null,
+          portBlocker: null,
         });
       }
       this.activeRunKey = key;
@@ -3310,10 +3319,56 @@ class IDEStore {
     const seq = r.seq;
     try {
       const hint = await RunConfigService.ExplainFailure(r.projectRoot, r.configId, output);
-      if (r.seq === seq && !r.running) r.hint = hint ?? null;
+      if (r.seq !== seq || r.running) return;
+      r.hint = hint ?? null;
+      r.portBlocker = null;
+      if (hint?.action === "port-in-use" && hint.port) {
+        const blocker = await PortsService.ListenerOnPort(hint.port);
+        if (r.seq === seq && !r.running) r.portBlocker = blocker ?? null;
+      }
     } catch {
       // A hint is a nicety: never let it get in the way of the output.
     }
+  }
+
+  /** Run tabs register how to stop them, so the Ports tool window can stop a run by its key. */
+  private runStoppers = new Map<string, () => Promise<void>>();
+
+  registerRunStopper(key: string, stop: (() => Promise<void>) | null) {
+    if (stop) this.runStoppers.set(key, stop);
+    else this.runStoppers.delete(key);
+  }
+
+  /** Stops a run configuration the way its Stop button does (the tab keeps its output). */
+  async stopRunSession(key: string) {
+    await this.runStoppers.get(key)?.();
+  }
+
+  /** The run session whose terminal session is sessionId. */
+  runSessionBySessionId(sessionId: string): RunSession | null {
+    return this.runSessions.find((r) => r.sessionId === sessionId) ?? null;
+  }
+
+  /** Shows a run configuration's tab in the Run tool window. */
+  showRunSession(key: string) {
+    this.activeRunKey = key;
+    this.showBottomTab("run");
+  }
+
+  /** Ports tool window: the port to highlight when it opens (from a "port in use" hint). */
+  portsFocus = $state<{ port: number; seq: number } | null>(null);
+
+  showPortsPanel(port?: number) {
+    if (port) this.portsFocus = { port, seq: (this.portsFocus?.seq ?? 0) + 1 };
+    this.showBottomTab("ports");
+  }
+
+  /** Docker tool window: the container to select when it opens (from the Ports tool window). */
+  dockerFocus = $state<{ name: string; seq: number } | null>(null);
+
+  showDockerContainer(name: string) {
+    this.dockerFocus = { name, seq: (this.dockerFocus?.seq ?? 0) + 1 };
+    this.openDockerPanel("");
   }
 
   editRunConfig(id: string) {

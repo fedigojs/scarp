@@ -139,6 +139,13 @@
         run: () => ide.openDockerPanel(),
       },
       {
+        id: "act:ports",
+        kind: "action",
+        title: "Open Ports",
+        subtitle: "Listening TCP ports: who holds a port, open it in the browser or stop it",
+        run: () => ide.showPortsPanel(),
+      },
+      {
         id: "act:reindex",
         kind: "action",
         title: "Reindex Project Symbols",

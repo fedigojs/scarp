@@ -3,6 +3,7 @@
   import { ide } from "../state/ide.svelte";
   import TerminalPane from "./TerminalPane.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
+  import { ports } from "../ports/ports.svelte";
 
   interface Props {
     /** The Run output tab is the one on screen. */
@@ -31,6 +32,7 @@
   function setRef(key: string, ref: ReturnType<typeof TerminalPane> | undefined) {
     if (ref) paneRefs[key] = ref;
     else delete paneRefs[key];
+    ide.registerRunStopper(key, ref ? () => ref.stop() : null);
   }
 
   function stop(key: string) {
@@ -191,7 +193,38 @@
               stroke-linecap="round"
             />
           </svg>
-          <span class="hint-msg">{hint.message}</span>
+          <span class="hint-msg">
+            {#if hint.action === "port-in-use" && active.portBlocker}
+              {@const b = active.portBlocker}
+              Port {hint.port} is used by <strong>{b.process || "an unknown process"}</strong>
+              {#if b.pid}(pid {b.pid}){/if}{#if b.owner.label}
+                · {b.owner.kind === "run"
+                  ? "Run"
+                  : b.owner.kind === "docker"
+                    ? "container"
+                    : "terminal"}
+                {b.owner.label}{/if}.
+            {:else}
+              {hint.message}
+            {/if}
+          </span>
+          {#if hint.action === "port-in-use"}
+            {@const key = active.key}
+            {@const port = hint.port ?? 0}
+            <button type="button" class="hint-btn" onclick={() => ide.showPortsPanel(port)}>
+              Show in Ports
+            </button>
+            {#if active.portBlocker && !active.portBlocker.protected}
+              {@const blocker = active.portBlocker}
+              <button
+                type="button"
+                class="hint-btn primary"
+                onclick={() => void ports.stopListener(blocker, { rerunKey: key })}
+              >
+                Stop It &amp; Rerun
+              </button>
+            {/if}
+          {/if}
           {#if hint.action === "convert-python"}
             <button
               type="button"
@@ -201,7 +234,7 @@
               Convert to Python Configuration...
             </button>
           {/if}
-          {#if hint.action}
+          {#if hint.action && hint.action !== "port-in-use"}
             <button type="button" class="hint-btn" onclick={() => ide.editRunConfig(cfgId)}>
               Edit Configuration...
             </button>
@@ -228,13 +261,15 @@
                 run={{ command: r.command, env: r.env }}
                 projectKey={r.projectRoot || "__default__"}
                 active={panelActive && r.key === active?.key}
-                onStart={() => {
+                onStart={(sessionId) => {
                   r.running = true;
                   r.exitCode = null;
+                  r.sessionId = sessionId;
                 }}
                 onExit={(code, output) => {
                   r.running = false;
                   r.exitCode = code;
+                  r.sessionId = null;
                   if (code !== 0 && output) void ide.explainRunFailure(r.key, output);
                 }}
                 onRerun={() => ide.rerunSession(r.key)}

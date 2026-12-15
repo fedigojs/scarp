@@ -121,6 +121,20 @@
     });
   });
 
+  // "Show Container" from the Ports tool window: select it once the list has it.
+  let focusedSeq = 0;
+  $effect(() => {
+    const focus = ide.dockerFocus;
+    const list = containers;
+    if (!focus || focus.seq === focusedSeq) return;
+    untrack(() => {
+      if (!list.some((c) => c.name === focus.name)) return;
+      focusedSeq = focus.seq;
+      filterText = "";
+      selectContainer(focus.name);
+    });
+  });
+
   // Auto-select first running container when resources load and nothing valid is selected.
   $effect(() => {
     const list = containers;
