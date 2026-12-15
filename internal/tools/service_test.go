@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLatestNvmNodeBinPicksHighestSemver(t *testing.T) {
@@ -30,6 +31,11 @@ func TestManagedToolInspectAndUninstall(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
+	// The fake tool below is a brand-new script. Under the full -race run its first
+	// start can take over the 2s production limit, which made this test flaky.
+	prevTimeout := versionTimeout
+	versionTimeout = 30 * time.Second
+	t.Cleanup(func() { versionTimeout = prevTimeout })
 
 	svc := NewService()
 	packDir := filepath.Join(PacksDir(), "python-lsp")

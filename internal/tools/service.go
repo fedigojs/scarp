@@ -469,6 +469,11 @@ func (s *Service) checkPrereq(kind installKind) bool {
 	}
 }
 
+// versionTimeout bounds a tool's `--version` run. Tests raise it: on a loaded
+// machine (the race-enabled suite, macOS scanning a freshly written script on
+// first run) a fake tool can take longer than this to start.
+var versionTimeout = 2 * time.Second
+
 func (s *Service) detectVersion(sp toolSpec, binPath string) string {
 	if len(sp.versionArgs) == 0 {
 		return ""
@@ -480,7 +485,7 @@ func (s *Service) detectVersion(sp toolSpec, binPath string) string {
 	}
 	s.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, sp.versionArgs...)
 	cmd.Env = AugmentedEnv()
