@@ -431,7 +431,7 @@
                     <span class="dot {kind}">{CI_GLYPH[kind]}</span>
                     <span class="pl-main">
                       <span class="pl-title">
-                        <span class="dep-kind">{k === 0 ? "Running now" : "Last attempt"}</span>
+                        <span class="dep-kind">{k === 0 ? "Deployed" : "Last attempt"}</span>
                         {#if p.number}<span class="num">#{num(p)}</span>{/if}
                         {(p.message ?? "").split("\n")[0]}
                       </span>
