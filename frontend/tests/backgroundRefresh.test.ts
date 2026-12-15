@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendLogLines,
   createDiagnosticsBatcher,
+  createLogLineBatcher,
+  LOG_KEEP_LINES,
+  LOG_MAX_LINES,
   FULL_GIT_REFRESH_EVERY_MS,
   gitPollRefresh,
   groupFsEvents,
@@ -156,5 +160,55 @@ describe("git status poll picks the smallest refresh", () => {
     expect(gitPollRefresh(base, edited, now - FULL_GIT_REFRESH_EVERY_MS, now)).toBe("full");
     expect(gitPollRefresh(base, edited, undefined, now)).toBe("full");
     expect(gitPollRefresh(null, edited, now - 1000, now)).toBe("full");
+  });
+});
+
+describe("streamed log lines arrive in batches", () => {
+  // `docker logs -f` sends one event per line; applying each one copied and re-rendered the
+  // whole log, and a burst of a few hundred lines froze the UI for most of a second.
+  it("applies a burst of lines once, in order", () => {
+    const applied: [string, string[]][] = [];
+    let pending: (() => void) | null = null;
+    let scheduled = 0;
+    const b = createLogLineBatcher(
+      (id, lines) => applied.push([id, lines]),
+      (flush) => {
+        scheduled++;
+        pending = flush;
+      },
+    );
+    for (let i = 0; i < 200; i++) b.push("s1", `line ${i}`);
+    expect(applied).toHaveLength(0);
+    expect(scheduled).toBe(1);
+    pending!();
+    expect(applied).toHaveLength(1);
+    expect(applied[0][0]).toBe("s1");
+    expect(applied[0][1]).toHaveLength(200);
+    expect(applied[0][1][0]).toBe("line 0");
+    expect(applied[0][1][199]).toBe("line 199");
+  });
+
+  it("flushes on demand and starts a new batch afterwards", () => {
+    const applied: string[][] = [];
+    let scheduled = 0;
+    const b = createLogLineBatcher(
+      (_id, lines) => applied.push(lines),
+      () => scheduled++,
+    );
+    b.push("s1", "a");
+    b.flush();
+    b.push("s1", "b");
+    expect(applied).toEqual([["a"]]);
+    expect(scheduled).toBe(2);
+  });
+
+  it("keeps the newest lines once the log is too long", () => {
+    const full = Array.from({ length: LOG_MAX_LINES }, (_, i) => `l${i}`);
+    const next = appendLogLines(full, ["new"]);
+    expect(next).toHaveLength(LOG_KEEP_LINES);
+    expect(next[next.length - 1]).toBe("new");
+    const short = ["a"];
+    expect(appendLogLines(short, [])).toBe(short);
+    expect(appendLogLines(short, ["b", "c"])).toEqual(["a", "b", "c"]);
   });
 });

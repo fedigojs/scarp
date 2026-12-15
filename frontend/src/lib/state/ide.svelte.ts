@@ -138,7 +138,9 @@ import {
 import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
 import { canAutoSave, settleUnsavedTabs } from "./unsaved";
 import {
+  appendLogLines,
   createDiagnosticsBatcher,
+  createLogLineBatcher,
   groupFsEvents,
   gitPollRefresh,
   keepIfSame,
@@ -10118,19 +10120,29 @@ class IDEStore {
     }
   }
 
+  private dockerLogBatcher = createLogLineBatcher(
+    (streamId, lines) =>
+      work.run("docker-log", () => {
+        const cur = this.dockerLogStream;
+        if (!cur || cur.streamId !== streamId) return;
+        cur.lines = appendLogLines(cur.lines, lines);
+      }),
+    (flush) => setTimeout(flush, 50),
+  );
+
   handleDockerLogEvent(ev: DockerLogEvent) {
     const cur = this.dockerLogStream;
     if (!cur || cur.streamId !== ev.streamId) return;
     if (ev.closed) {
+      this.dockerLogBatcher.flush(); // lines that came before the close stay before it
       cur.closed = true;
       if (ev.error) {
-        cur.lines = [...cur.lines, `[stream closed: ${ev.error}]`];
+        cur.lines = appendLogLines(cur.lines, [`[stream closed: ${ev.error}]`]);
       }
       return;
     }
     if (cur.paused) return;
-    const next = cur.lines.length >= 4000 ? cur.lines.slice(-3000) : cur.lines;
-    cur.lines = [...next, ev.line];
+    this.dockerLogBatcher.push(ev.streamId, ev.line);
   }
 
   // ==================== Diagnostics: Memory & Storage ====================

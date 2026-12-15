@@ -75,6 +75,54 @@ export function gitPollRefresh(
   return sameRefs ? "status" : "full";
 }
 
+/** A live log keeps this many lines; past that it drops the oldest down to LOG_KEEP_LINES. */
+export const LOG_MAX_LINES = 4000;
+export const LOG_KEEP_LINES = 3000;
+
+/** `lines` with `add` appended, trimmed to the newest LOG_KEEP_LINES once past LOG_MAX_LINES. */
+export function appendLogLines(lines: string[], add: string[]): string[] {
+  if (add.length === 0) return lines;
+  const next = lines.concat(add);
+  return next.length > LOG_MAX_LINES ? next.slice(-LOG_KEEP_LINES) : next;
+}
+
+/**
+ * Collects streamed log lines and hands them over once per tick. `docker logs -f` sends one
+ * event per line, hundreds in a burst (the tail on start, a chatty container); appending
+ * each one copied the whole log, re-rendered it and scrolled to the end, which froze the
+ * UI for most of a second while the mouse and clicks waited.
+ */
+export function createLogLineBatcher(
+  apply: (streamId: string, lines: string[]) => void,
+  schedule: (flush: () => void) => void,
+) {
+  let pending = new Map<string, string[]>();
+  let scheduled = false;
+
+  function flush() {
+    scheduled = false;
+    const batch = pending;
+    pending = new Map();
+    for (const [id, lines] of batch) apply(id, lines);
+  }
+
+  return {
+    push(streamId: string, line: string) {
+      let lines = pending.get(streamId);
+      if (!lines) {
+        lines = [];
+        pending.set(streamId, lines);
+      }
+      lines.push(line);
+      if (!scheduled) {
+        scheduled = true;
+        schedule(flush);
+      }
+    },
+    flush,
+  };
+}
+
 export interface DiagnosticsUpdate {
   workspaceRoot: string;
   filePath: string;
