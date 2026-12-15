@@ -94,6 +94,12 @@ export interface AppSettings {
     "gitLogFirstParent": boolean;
 
     /**
+     * Git Log CI column: also read commit statuses that outside CI (Woodpecker…) posts to
+     * GitHub. Off by default: it needs a token and a heavier GraphQL request.
+     */
+    "gitCIOutsideStatuses": boolean;
+
+    /**
      * pass --autostash on rebase/pull
      */
     "gitAutoStash": boolean;

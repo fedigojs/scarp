@@ -1247,6 +1247,7 @@ class IDEStore {
     gitSignCommits: "",
     gitSkipHooks: false,
     gitLogFirstParent: false,
+    gitCIOutsideStatuses: false,
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
     gitBehindNotify: false,
@@ -2327,6 +2328,7 @@ class IDEStore {
     const prevShowHidden = this.settings.showHiddenFiles;
     const prevLogLimit = this.settings.gitLogLimit;
     const prevFirstParent = this.settings.gitLogFirstParent;
+    const prevCIOutside = this.settings.gitCIOutsideStatuses;
     const prevLineBlame = this.settings.gitCurrentLineBlame;
     const next: AppSettings = { ...this.settings, ...patch };
     try {
@@ -2341,6 +2343,9 @@ class IDEStore {
           this.activeProject?.gitStatus?.isRepo
         ) {
           await this.refreshGitLogFor(this.activeProject);
+        }
+        if (saved.gitCIOutsideStatuses !== prevCIOutside && this.activeProject) {
+          void this.refreshCIStatusFor(this.activeProject, true);
         }
         const tab = this.activeTab;
         if (

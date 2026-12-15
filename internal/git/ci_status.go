@@ -98,7 +98,7 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 	}
 	ciCacheMu.Unlock()
 
-	res, err := fetchCIStatus(ciAPIBase, owner, repo, resolveGitHubToken(repoRoot))
+	res, err := fetchCIStatus(ciAPIBase, owner, repo, resolveGitHubToken(repoRoot), currentPreferences().CIOutsideStatuses)
 	if err != nil {
 		// Return stale cached data if available so UI doesn't flicker on transient offline errors.
 		ciCacheMu.Lock()
@@ -125,12 +125,13 @@ func (s *Service) GetCIStatus(repoRoot string, force bool) (*RepoCIStatus, error
 // ciAPIBase is a variable so tests can point it at httptest.
 var ciAPIBase = "https://api.github.com"
 
-// fetchCIStatus reads the status check rollup when there is a token, which covers outside CI
-// systems as well as Actions, and falls back to the anonymous Actions runs list otherwise or
-// when the rollup fails (a token without access to statuses, a GraphQL outage). A rate limit
-// is not retried on the other API: both count against the same account.
-func fetchCIStatus(apiBase, owner, repo, token string) (*RepoCIStatus, error) {
-	if token != "" {
+// fetchCIStatus reads the status check rollup when outside statuses are switched on and there is
+// a token, which covers outside CI systems as well as Actions, and falls back to the anonymous
+// Actions runs list otherwise or when the rollup fails (a token without access to statuses, a
+// GraphQL outage). A rate limit is not retried on the other API: both count against the same
+// account.
+func fetchCIStatus(apiBase, owner, repo, token string, outside bool) (*RepoCIStatus, error) {
+	if outside && token != "" {
 		res, err := fetchGitHubCIRollup(apiBase, owner, repo, token, time.Now())
 		if err == nil {
 			return res, nil

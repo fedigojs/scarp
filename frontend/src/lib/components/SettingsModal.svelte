@@ -716,6 +716,25 @@
 
               <div class="row">
                 <div class="r-info">
+                  <div class="r-lbl">Git Log: CI Statuses From Outside CI</div>
+                  <div class="r-desc">
+                    Besides GitHub Actions, show the statuses that other CI systems (Woodpecker,
+                    Jenkins…) post to GitHub commits. Needs a GitHub token.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitCIOutsideStatuses}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitCIOutsideStatuses: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
                   <div class="r-lbl">Collapse Remote Branch Folders</div>
                   <div class="r-desc">
                     In the Git Log branch tree, folders inside a remote (<code>origin/feat/…</code>)

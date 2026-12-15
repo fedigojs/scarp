@@ -17,6 +17,9 @@ type Preferences struct {
 	SkipHooks bool
 	// FirstParentLog shows only the first-parent chain of each branch in the Git Log.
 	FirstParentLog bool
+	// CIOutsideStatuses reads the status check rollup for the CI column, so commit statuses from
+	// outside CI (Woodpecker, Jenkins…) show next to GitHub Actions. Off: Actions runs only.
+	CIOutsideStatuses bool
 }
 
 // DefaultPreferences matches what Scarp did before the settings existed.

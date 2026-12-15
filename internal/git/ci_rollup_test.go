@@ -100,7 +100,7 @@ func TestFetchCIStatusWithoutTokenUsesActionsRuns(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := fetchCIStatus(srv.URL, "o", "r", "")
+	res, err := fetchCIStatus(srv.URL, "o", "r", "", true)
 	if err != nil || res.ByCommit["ccc333"].Status != "success" {
 		t.Fatalf("fetchCIStatus = %+v, %v", res, err)
 	}
@@ -118,7 +118,7 @@ func TestFetchCIStatusFallsBackWhenRollupFails(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := fetchCIStatus(srv.URL, "o", "r", "tok")
+	res, err := fetchCIStatus(srv.URL, "o", "r", "tok", true)
 	if err != nil || res.ByCommit["ccc333"].Status != "success" {
 		t.Fatalf("a failed rollup must fall back to the runs list, got %+v, %v", res, err)
 	}
@@ -137,7 +137,7 @@ func TestFetchCIStatusRateLimitedRollupDoesNotHitRunsList(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchCIStatus(srv.URL, "o", "r", "tok")
+	_, err := fetchCIStatus(srv.URL, "o", "r", "tok", true)
 	if err == nil || !strings.Contains(err.Error(), "rate limit") {
 		t.Fatalf("want the rate limit error, got %v", err)
 	}
@@ -149,5 +149,21 @@ func TestFetchCIStatusRateLimitedRollupDoesNotHitRunsList(t *testing.T) {
 	ciCacheMu.Unlock()
 	if !limited {
 		t.Errorf("a GraphQL rate limit must pause CI polling")
+	}
+}
+
+func TestFetchCIStatusSwitchedOffStaysOnActionsRuns(t *testing.T) {
+	resetCIRateLimit(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			t.Errorf("with outside statuses switched off the rollup must not be requested, even with a token")
+		}
+		_, _ = io.WriteString(w, runsFixture)
+	}))
+	defer srv.Close()
+
+	res, err := fetchCIStatus(srv.URL, "o", "r", "tok", false)
+	if err != nil || res.ByCommit["ccc333"].Status != "success" {
+		t.Fatalf("fetchCIStatus = %+v, %v", res, err)
 	}
 }

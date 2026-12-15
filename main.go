@@ -459,9 +459,10 @@ func buildMenu(app *application.App) *application.Menu {
 // applyGitPreferences passes the Git options from Settings to every git command Scarp runs.
 func applyGitPreferences(cfg workspace.AppSettings) {
 	git.SetPreferences(git.Preferences{
-		PruneOnFetch:   cfg.GitPruneOnFetch,
-		Signing:        cfg.GitSignCommits,
-		SkipHooks:      cfg.GitSkipHooks,
-		FirstParentLog: cfg.GitLogFirstParent,
+		PruneOnFetch:      cfg.GitPruneOnFetch,
+		Signing:           cfg.GitSignCommits,
+		SkipHooks:         cfg.GitSkipHooks,
+		FirstParentLog:    cfg.GitLogFirstParent,
+		CIOutsideStatuses: cfg.GitCIOutsideStatuses,
 	})
 }
