@@ -25,13 +25,16 @@ type Service struct {
 	// unsaved is the number of editor tabs with unsaved changes, reported by the UI.
 	unsaved atomic.Int32
 
+	// busy tells whether a terminal runs something; it lists processes, which can take a while.
+	busy func() bool
+
 	mu        sync.Mutex
 	lastAsked time.Time
 }
 
 // NewService creates the quit guard.
 func NewService(term *terminal.Service) *Service {
-	return &Service{term: term}
+	return &Service{term: term, busy: func() bool { return len(term.BusySessions()) > 0 }}
 }
 
 // SetHooks wires the app's Quit and the event emitter (main.go; not exposed to the UI).
@@ -42,12 +45,15 @@ func SetHooks(s *Service, quit func(), emit func()) {
 // AllowQuit reports whether the app may quit/close now. When something is still running it
 // asks the UI to confirm instead and returns false. Not meant to be called from the UI.
 func AllowQuit(s *Service) bool {
-	if s.confirmed.Load() || (s.unsaved.Load() == 0 && len(s.term.BusySessions()) == 0) {
+	// The time of the request, taken before the process listing: a slow listing must not stretch
+	// two back-to-back requests past the debounce below.
+	at := time.Now()
+	if s.confirmed.Load() || (s.unsaved.Load() == 0 && !s.busy()) {
 		return true
 	}
 	s.mu.Lock()
 	// The window close and the app terminate request can arrive back to back: ask once.
-	ask := time.Since(s.lastAsked) > time.Second
+	ask := at.Sub(s.lastAsked) > time.Second
 	if ask {
 		s.lastAsked = time.Now()
 	}

@@ -94,3 +94,25 @@ func TestAllowQuitAsksWhileTabsAreUnsaved(t *testing.T) {
 		t.Fatalf("after confirm: quit=%d", quit.Load())
 	}
 }
+
+// The window close and the app terminate request come back to back, but each lists the
+// terminals' processes first, which took over a second on a loaded machine (the release run):
+// the second request then asked again. The debounce counts from when a request came in.
+func TestAllowQuitAsksOnceWhenListingProcessesIsSlow(t *testing.T) {
+	term := terminal.NewService()
+	defer term.CloseAll()
+	s := NewService(term)
+	s.busy = func() bool {
+		time.Sleep(1200 * time.Millisecond)
+		return true
+	}
+	var asked atomic.Int32
+	SetHooks(s, func() {}, func() { asked.Add(1) })
+
+	if AllowQuit(s) || AllowQuit(s) {
+		t.Fatal("quit must be held while a command runs")
+	}
+	if asked.Load() != 1 {
+		t.Fatalf("UI asked %d times, want 1 (debounced)", asked.Load())
+	}
+}
