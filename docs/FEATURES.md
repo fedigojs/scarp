@@ -50,7 +50,7 @@ This guide documents every major feature and workflow built into **Scarp**, incl
   - `⌥⌘M` — Extract Function / Method (with parameter & return-value inference)
   - `⌥⌘V` — Extract Variable
   - `F6` — Move Symbol to File (with automatic import updates)
-- **TODO Panel:** scans the active workspace (local or Remote SSH) for `TODO`, `FIXME`, `HACK`, `XXX`, `BUG`, and `NOTE` markers with tag toggles, text filtering, grouped file tree, and click-to-jump.
+- **TODO Panel:** scans the active workspace (local or Remote SSH) for `TODO`, `FIXME`, `HACK`, `XXX`, `BUG`, and `NOTE` markers in comments (Markdown: `<!-- -->` or a line starting with `TODO:`; prose and string literals that only mention a tag are skipped) with tag toggles, text filtering, grouped file tree, and click-to-jump.
 
 ---
 

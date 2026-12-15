@@ -5,11 +5,12 @@
   import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
   import type { SearchResponse } from "../../../bindings/scarp/internal/workspace/models";
 
-  const TAGS = ["TODO", "FIXME", "HACK", "XXX", "BUG", "NOTE"] as const;
-  type Tag = (typeof TAGS)[number];
-  // Word-bounded, upper-case markers as used in comments: "TODO:", "FIXME(igor)", "// XXX".
-  const QUERY = `\\b(${TAGS.join("|")})\\b`;
-  const TAG_RE = new RegExp(QUERY);
+  import {
+    TODO_QUERY as QUERY,
+    TODO_TAGS as TAGS,
+    findTodoMarker,
+    type TodoTag as Tag,
+  } from "../todo/markers";
 
   interface TodoItem {
     path: string;
@@ -69,36 +70,27 @@
               3000,
             );
       truncated = !!resp?.truncated;
-      files = (resp?.files ?? []).map((f) => ({
-        path: f.path,
-        relPath: f.relPath,
-        name: f.name,
-        items: (f.matches ?? []).map((m) => {
-          const tag = (m.lineText.slice(m.matchStart, m.matchEnd).match(TAG_RE)?.[1] ??
-            "TODO") as Tag;
-          return {
-            path: f.path,
-            line: m.line,
-            col: m.col,
-            tag,
-            text: cleanText(m.lineText, m.matchStart),
-          };
-        }),
-      }));
+      files = (resp?.files ?? [])
+        .map((f) => ({
+          path: f.path,
+          relPath: f.relPath,
+          name: f.name,
+          // The search matches bare words; keep only real marker comments.
+          items: (f.matches ?? []).flatMap((m): TodoItem[] => {
+            const hit = findTodoMarker(f.relPath || f.path, m.lineText);
+            if (!hit) return [];
+            return [
+              { path: f.path, line: m.line, col: hit.index + 1, tag: hit.tag, text: hit.text },
+            ];
+          }),
+        }))
+        .filter((f) => f.items.length > 0);
     } catch (err) {
       error = String(err);
       files = [];
     } finally {
       busy = false;
     }
-  }
-
-  // Show the comment from the marker onward, without comment leaders/closers.
-  function cleanText(line: string, start: number): string {
-    return line
-      .slice(start)
-      .replace(/\s*(\*\/|-->|#\})\s*$/, "")
-      .trim();
   }
 
   const visible = $derived.by(() => {
@@ -192,7 +184,7 @@
             >
               <span class="badge tag-{it.tag.toLowerCase()}">{it.tag}</span>
               <span class="text">
-                {it.text.replace(TAG_RE, "").replace(/^[\s:(\-]+/, "") || it.tag}
+                {it.text || it.tag}
               </span>
               <span class="ln">:{it.line}</span>
             </button>
