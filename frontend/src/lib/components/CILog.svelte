@@ -239,7 +239,12 @@
     {:else}
       {#if ci.logError}<div class="note">{ci.logError}</div>{/if}
       {#if ci.logLoading}<div class="empty">Loading…</div>{/if}
-      {#if !ci.logLoading && !ci.log.length && !ci.logError}
+      {#if ci.logPlan === "wait"}
+        <div class="empty">
+          GitHub shares a job's log only after the whole job has finished. It will load here by
+          itself.
+        </div>
+      {:else if !ci.logLoading && !ci.log.length && !ci.logError}
         <div class="empty">
           {ci.step.state === "pending" || ci.step.state === "blocked"
             ? "The step has not started."

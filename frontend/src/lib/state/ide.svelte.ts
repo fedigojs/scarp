@@ -123,9 +123,9 @@ import type {
 import { setCustomLanguages } from "../editor/languages";
 import { isUncommittedHash } from "../editor/gutterMenu";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
-import { stripAnsi } from "../terminal/ansi";
 import { diffPullRequestActivity } from "../git/prNotifications";
 import { BusyCounts, LatestCall } from "./busy";
+import { cleanErr } from "./errorText";
 import type { ProgressEvent as GitProgressEvent } from "../../../bindings/scarp/internal/git/models";
 import {
   addToHistory,
@@ -1948,14 +1948,7 @@ class IDEStore {
   }
 
   cleanErr(err: unknown): string {
-    const raw = stripAnsi(String(err ?? "Unknown error"))
-      .replace(/^Error:\s*/i, "")
-      .trim();
-    const lines = raw
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    return lines.slice(0, 3).join(" · ") || "Operation failed";
+    return cleanErr(err);
   }
 
   async init() {

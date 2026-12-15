@@ -48,7 +48,8 @@ type ReplaceResult struct {
 
 // SearchInWorkspace runs a fast concurrent text/regex search across workspaceRoot. ctx is the
 // call's context: when the frontend cancels the call (the user typed a newer query), the walk
-// and the workers stop and ctx.Err() is returned.
+// and the workers stop and nothing is returned, with no error: Wails reports a cancelled call
+// that still fails as an unhandled rejection, and nobody waits for this answer anymore.
 func (s *Service) SearchInWorkspace(
 	ctx context.Context,
 	workspaceRoot string,
@@ -217,7 +218,9 @@ feed:
 	}
 	close(jobs)
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); errors.Is(err, context.Canceled) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 

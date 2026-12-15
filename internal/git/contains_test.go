@@ -90,6 +90,19 @@ func TestGetCommitBranchesRejectsNonHash(t *testing.T) {
 	}
 }
 
+// Selecting another commit cancels the lookup. Wails reports a cancelled call that still
+// fails as an unhandled rejection (it was logged as "RuntimeError: git for-each-ref
+// cancelled"), so a cancelled lookup must answer nothing, without an error.
+func TestGetCommitBranchesCancelledIsQuiet(t *testing.T) {
+	repo, base, _ := branchRepo(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := NewService().GetCommitBranches(ctx, repo, base)
+	if err != nil || got != nil {
+		t.Fatalf("cancelled lookup: got %v, %v; want nil, nil", refNames(got), err)
+	}
+}
+
 // A local branch with a slash ("feat/x") used to be labelled as a remote branch
 // in the log, origin/HEAD showed up as a branch, and a stash showed as "stash".
 func TestLogDecorationsTellLocalFromRemote(t *testing.T) {

@@ -58,8 +58,9 @@ func TestSearchAndReplaceInWorkspace(t *testing.T) {
 	}
 }
 
-// A search the frontend cancelled (the user typed a newer query) must stop and say so instead
-// of scanning the whole project and returning results nobody will show.
+// A search the frontend cancelled (the user typed a newer query) must stop instead of scanning
+// the whole project, and answer nothing without an error: Wails reports a cancelled call that
+// still fails as an unhandled rejection in the app log.
 func TestSearchInWorkspaceStopsWhenCancelled(t *testing.T) {
 	root := evalTempDir(t)
 	svc := newServiceWithStatePath("")
@@ -70,10 +71,13 @@ func TestSearchInWorkspaceStopsWhenCancelled(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := svc.OpenFolder(root); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	resp, err := svc.SearchInWorkspace(ctx, root, "needle", false, false, "", 100)
-	if err == nil {
-		t.Fatalf("cancelled search returned %d files and no error", len(resp.Files))
+	if err != nil || resp != nil {
+		t.Fatalf("cancelled search: got %+v, %v; want nil, nil", resp, err)
 	}
 }

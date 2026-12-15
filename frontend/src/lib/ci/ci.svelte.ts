@@ -23,8 +23,11 @@ import {
   DEFAULT_CI_FILTERS,
   filterPipelines,
   githubRunLink,
+  findStep,
   isOpen,
   mergeFirstPage,
+  stepLogPlan,
+  type StepLogPlan,
   woodpeckerLink,
   type CIFilters,
 } from "./ciView";
@@ -133,6 +136,8 @@ class CIState {
   log = $state<LogLine[]>([]);
   logError = $state("");
   logLoading = $state(false);
+  /** How the chosen step's log is shown; "wait" while GitHub holds the job's log back. */
+  logPlan = $state<StepLogPlan>("none");
   /** The log is streaming (the step is running). */
   following = $state(false);
   private streamId = "";
@@ -480,14 +485,13 @@ class CIState {
       const p = await CIService.Pipeline(root, open.number);
       if (call !== this.openCall || !p) return;
       this.open = p;
-      // A step that was waiting has started (follow it now), or one whose log GitHub held back
-      // has finished (load it now).
+      // A step that was waiting has started (follow it now), or the job whose log GitHub held
+      // back has finished (load it now). GitHub's job can end long after the chosen step did.
       const cur = this.step;
       if (cur && !this.following && !this.log.length) {
-        const now = p.workflows?.flatMap((w) => w.steps ?? []).find((s) => s.id === cur.id);
-        const gh = this.project?.provider === "github";
-        if (now && now.state !== cur.state && (gh ? !isOpen(now.state) : now.state === "running"))
-          void this.openStep(now);
+        const now = findStep(p.workflows, cur.id);
+        const plan = now && stepLogPlan(this.project?.provider, now.step, now.job);
+        if (now && plan !== "none" && plan !== this.logPlan) void this.openStep(now.step);
       }
     } catch {
       // keep what is shown; the next refresh tries again
@@ -508,6 +512,7 @@ class CIState {
     this.log = [];
     this.logError = "";
     this.logLoading = false;
+    this.logPlan = "none";
   }
 
   private stopFollow() {
@@ -522,12 +527,14 @@ class CIState {
     if (!root || !open) return;
     this.clearStep();
     this.step = step;
+    const job = findStep(open.workflows, step.id)?.job;
+    const plan = stepLogPlan(this.project?.provider, step, job);
+    this.logPlan = plan;
+    if (plan === "none" || plan === "wait") return;
     const call = this.logCall;
     this.logLoading = true;
     try {
-      if (step.state === "running" && this.project?.provider === "github") {
-        this.logError = "GitHub gives a job's log once the job has finished; it shows here then.";
-      } else if (step.state === "running") {
+      if (plan === "follow") {
         const id = await CIService.FollowStepLog(root, open.number, step.id);
         if (call !== this.logCall) {
           void CIService.StopFollow(id);
@@ -535,7 +542,7 @@ class CIState {
         }
         this.streamId = id;
         this.following = true;
-      } else if (step.state !== "pending" && step.state !== "blocked") {
+      } else {
         const lines = await CIService.StepLog(root, open.number, step.id);
         if (call !== this.logCall) return;
         this.log = (lines ?? []).slice(-MAX_LOG_LINES);

@@ -9,6 +9,7 @@ import {
   isErrorLine,
   logPieces,
   mergeFirstPage,
+  stepLogPlan,
   stripAnsi,
   woodpeckerLink,
   type CIFilters,
@@ -194,5 +195,31 @@ describe("githubRunLink", () => {
       id: 123,
     });
     expect(githubRunLink("https://ci.ksu.ks.ua/repos/2/pipeline/5")).toBeNull();
+  });
+});
+
+describe("stepLogPlan", () => {
+  // GitHub gives a job's log only once the whole job has finished. A finished step of a running
+  // job was asked for its log anyway and showed "RuntimeError: GitHub gives a job's log once…".
+  it("waits on GitHub while the step's job runs, even for a finished step", () => {
+    const job = { state: "running" };
+    for (const state of ["success", "failure", "running", "skipped"])
+      expect(stepLogPlan("github", { state }, job)).toBe("wait");
+  });
+  // The log never loaded after the job ended: the refresh looked only for a change of the
+  // step's own state, and a finished step does not change.
+  it("loads on GitHub once the job has finished, so the plan changes and the log reloads", () => {
+    const step = { state: "success" };
+    expect(stepLogPlan("github", step, { state: "running" })).toBe("wait");
+    expect(stepLogPlan("github", step, { state: "success" })).toBe("load");
+    expect(stepLogPlan("github", step, { state: "failure" })).toBe("load");
+  });
+  it("shows nothing for a step that has not started", () => {
+    expect(stepLogPlan("github", { state: "pending" }, { state: "running" })).toBe("none");
+    expect(stepLogPlan("woodpecker", { state: "blocked" }, undefined)).toBe("none");
+  });
+  it("follows a running Woodpecker step and loads a finished one", () => {
+    expect(stepLogPlan("woodpecker", { state: "running" }, { state: "running" })).toBe("follow");
+    expect(stepLogPlan("woodpecker", { state: "success" }, { state: "running" })).toBe("load");
   });
 });

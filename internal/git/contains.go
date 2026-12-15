@@ -13,7 +13,9 @@ import (
 // then remote ones, each alphabetically. A remote's HEAD symref is left out.
 //
 // On a big repository --contains can take seconds, so the call is bound to ctx:
-// the frontend cancels it when another commit is selected.
+// the frontend cancels it when another commit is selected. A cancelled call answers
+// nothing, with no error: Wails reports a cancelled call that still fails as an
+// unhandled rejection, and nobody waits for this answer anymore.
 func (s *Service) GetCommitBranches(ctx context.Context, repoRoot string, hash string) ([]CommitRef, error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
@@ -28,6 +30,9 @@ func (s *Service) GetCommitBranches(ctx context.Context, repoRoot string, hash s
 	out, errOut, err := runGitCtx(ctx, root, "", nil,
 		"for-each-ref", "--contains="+hash, "--format=%(HEAD)"+sep+"%(refname)",
 		"refs/heads", "refs/remotes")
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return nil, nil
+	}
 	if err != nil {
 		if msg := strings.TrimSpace(errOut); msg != "" {
 			return nil, errors.New(msg)

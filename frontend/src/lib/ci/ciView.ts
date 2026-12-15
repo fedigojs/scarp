@@ -78,6 +78,37 @@ export function isOpen(state: string): boolean {
   return state === "running" || state === "pending";
 }
 
+/**
+ * What the log pane does for a step: nothing yet (it has not started), wait (GitHub holds a
+ * job's log back until the whole job has finished, even for its finished steps), follow (a
+ * running Woodpecker step streams), or load the log as it is.
+ */
+export type StepLogPlan = "none" | "wait" | "follow" | "load";
+
+export function stepLogPlan(
+  provider: string | undefined,
+  step: { state: string },
+  job: { state: string } | undefined,
+): StepLogPlan {
+  if (step.state === "pending" || step.state === "blocked") return "none";
+  if (provider === "github") {
+    return job && (isOpen(job.state) || job.state === "blocked") ? "wait" : "load";
+  }
+  return step.state === "running" ? "follow" : "load";
+}
+
+/** The step and the job (workflow) it belongs to, in a freshly read pipeline. */
+export function findStep<W extends { steps: { id: number }[] | null }>(
+  workflows: W[] | null | undefined,
+  id: number,
+): { step: NonNullable<W["steps"]>[number]; job: W } | null {
+  for (const job of workflows ?? []) {
+    const step = job.steps?.find((s) => s.id === id);
+    if (step) return { step, job };
+  }
+  return null;
+}
+
 /** Terminal colour and cursor codes, which build tools print and a plain log view cannot show. */
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 
