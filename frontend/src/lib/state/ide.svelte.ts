@@ -140,6 +140,7 @@ import { canAutoSave, settleUnsavedTabs } from "./unsaved";
 import {
   createDiagnosticsBatcher,
   groupFsEvents,
+  gitPollRefresh,
   keepIfSame,
   mergeDiagnostics,
   shouldPollGitStatus,
@@ -155,6 +156,7 @@ import { checkCommitMessage } from "../git/commitMessage";
 import {
   effectiveGit,
   fetchDue,
+  fetchUpdatedRefs,
   withProjectGit,
   type EffectiveGit,
   type ProjectGitKey,
@@ -2083,6 +2085,8 @@ class IDEStore {
 
   /** When each project last fetched in the background (or its clock started), by root. */
   private lastAutoFetch = new Map<string, number>();
+  /** When each project last reloaded branches, stashes and worktrees (see gitPollRefresh). */
+  private lastFullGitRefresh = new Map<string, number>();
 
   /**
    * Background fetch, with each project's own interval (Settings → Git, per project). One
@@ -2130,8 +2134,16 @@ class IDEStore {
           this.autoFetchInFlight.set(root, call);
           return call;
         })
-        .then(() => this.refreshGitFor(p))
-        .then(() => this.notifyIfBehind(p))
+        .then((out) => {
+          if (!fetchUpdatedRefs(out)) return;
+          // The log is only reloaded where someone can see it; switching to a project
+          // reloads it there (see switchProject).
+          const tasks: Promise<unknown>[] = [this.refreshGitStatusFor(p)];
+          if (p === this.activeProject && this.isTabVisible("git")) {
+            tasks.push(this.refreshGitLogFor(p));
+          }
+          return Promise.all(tasks).then(() => this.notifyIfBehind(p));
+        })
         .catch(() => {})
         .finally(() => this.autoFetchInFlight.delete(root));
     }
@@ -4813,8 +4825,51 @@ class IDEStore {
     } catch {
       return;
     }
-    if (keepIfSame(project.gitStatus, status) === project.gitStatus) return;
+    const kind = gitPollRefresh(
+      project.gitStatus,
+      status,
+      this.lastFullGitRefresh.get(project.info.root),
+      Date.now(),
+    );
+    if (kind === "none") return;
+    if (kind === "status") {
+      await work.run("git-refresh", () => this.applyWorkingStatus(project, status));
+      return;
+    }
     await this.refreshGitStatusFor(project, status);
+  }
+
+  /**
+   * Takes a new `git status` whose branch, HEAD and upstream are unchanged: only the changed
+   * files and the views built from them (working diffs, the gutter) are reloaded.
+   */
+  private async applyWorkingStatus(project: ProjectSession, status: RepoStatus | null) {
+    try {
+      const hadConflicts = (project.gitStatus?.changes ?? []).some((c) => c.conflicted);
+      project.gitStatus = keepIfSame(project.gitStatus, status);
+      if (!hadConflicts && (status?.changes ?? []).some((c) => c.conflicted)) {
+        void this.noteConflictStop(project);
+      }
+      await this.refreshWorkingViews(project, status);
+    } catch (err) {
+      this.log("error", `Git status: ${String(err)}`);
+    }
+  }
+
+  private async refreshWorkingViews(project: ProjectSession, status: RepoStatus | null) {
+    for (const t of project.tabs) {
+      if (t.diffTab?.kind === "working") {
+        const cur = t.diffTab;
+        const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
+        if (fresh && keepIfSame(cur.diff, fresh) !== cur.diff) t.diffTab = { ...cur, diff: fresh };
+      }
+    }
+    if (status?.isRepo && project.activeTabId) {
+      const activeT = project.tabs.find((t) => t.id === project.activeTabId);
+      if (activeT && !activeT.isBinary && !activeT.diffTab) {
+        void this.loadGutterFor(project, activeT.relPath);
+      }
+    }
   }
 
   private refreshGitStatusFor(project: ProjectSession, knownStatus?: RepoStatus | null) {
@@ -4862,6 +4917,7 @@ class IDEStore {
         void this.noteConflictStop(project);
       }
       if (status?.isRepo) {
+        this.lastFullGitRefresh.set(project.info.root, Date.now());
         const [branches, tags, worktrees, stashes, authors, cctx, consoleEntries] =
           await Promise.all([
             GitService.GetBranches(project.info.root),
@@ -4897,20 +4953,7 @@ class IDEStore {
         }
       }
 
-      for (const t of project.tabs) {
-        if (t.diffTab?.kind === "working") {
-          const cur = t.diffTab;
-          const fresh = await GitService.GetFileDiff(cur.repoRoot, cur.relPath, cur.staged);
-          if (fresh && keepIfSame(cur.diff, fresh) !== cur.diff)
-            t.diffTab = { ...cur, diff: fresh };
-        }
-      }
-      if (status?.isRepo && project.activeTabId) {
-        const activeT = project.tabs.find((t) => t.id === project.activeTabId);
-        if (activeT && !activeT.isBinary && !activeT.diffTab) {
-          void this.loadGutterFor(project, activeT.relPath);
-        }
-      }
+      await this.refreshWorkingViews(project, status);
     } catch (err) {
       this.log("error", `Git status: ${String(err)}`);
     }

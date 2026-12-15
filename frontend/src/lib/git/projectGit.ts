@@ -77,3 +77,13 @@ export function fetchDue(last: number | undefined, minutes: number, now: number)
   if (minutes <= 0 || last === undefined) return false;
   return now - last >= minutes * 60_000;
 }
+
+/**
+ * Whether a background fetch brought anything new. `git fetch` prints nothing when no ref
+ * moved, and GitService.Fetch then returns its "Fetched all remotes" placeholder. Most
+ * background fetches change nothing, and refreshing every open project after each of them
+ * spawned dozens of git processes for no visible change. Anything else counts as new.
+ */
+export function fetchUpdatedRefs(output: string | null | undefined): boolean {
+  return (output ?? "").trim() !== "Fetched all remotes";
+}

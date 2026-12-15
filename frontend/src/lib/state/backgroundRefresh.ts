@@ -28,6 +28,53 @@ export function shouldPollGitStatus(opts: {
   return !opts.hidden && opts.focused && !opts.busy && !opts.remote && opts.isRepo;
 }
 
+/** What a git status poll has to reload after it read a new `git status`. */
+export type GitPollRefresh = "none" | "status" | "full";
+
+/** How often a poll that only saw file edits still reloads branches, stashes and worktrees. */
+export const FULL_GIT_REFRESH_EVERY_MS = 60_000;
+
+interface PolledStatus {
+  isRepo?: boolean;
+  branch?: string;
+  upstream?: string;
+  headHash?: string;
+  ahead?: number;
+  behind?: number;
+  detached?: boolean;
+  state?: string;
+  changes?: unknown[] | null;
+}
+
+/**
+ * Picks the work for a git status poll. Editing files changes `git status` every few
+ * seconds while you work, and each change used to reload branches, tags, worktrees, stashes
+ * and authors: a dozen git processes and more per poll, which kept clicks waiting. When only
+ * the changed files differ, nothing those views show has moved, so the poll reloads the
+ * status alone; a full reload still runs at least every FULL_GIT_REFRESH_EVERY_MS, to pick
+ * up what git does behind the IDE's back (a stash or worktree made in a terminal).
+ */
+export function gitPollRefresh(
+  prev: PolledStatus | null | undefined,
+  next: PolledStatus | null | undefined,
+  lastFullAt: number | undefined,
+  now: number,
+): GitPollRefresh {
+  if (keepIfSame(prev, next) === prev) return "none";
+  if (!prev || !next || lastFullAt === undefined) return "full";
+  if (now - lastFullAt >= FULL_GIT_REFRESH_EVERY_MS) return "full";
+  const sameRefs =
+    prev.isRepo === next.isRepo &&
+    prev.branch === next.branch &&
+    prev.upstream === next.upstream &&
+    prev.headHash === next.headHash &&
+    prev.ahead === next.ahead &&
+    prev.behind === next.behind &&
+    prev.detached === next.detached &&
+    prev.state === next.state;
+  return sameRefs ? "status" : "full";
+}
+
 export interface DiagnosticsUpdate {
   workspaceRoot: string;
   filePath: string;

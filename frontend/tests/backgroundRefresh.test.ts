@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createDiagnosticsBatcher,
+  FULL_GIT_REFRESH_EVERY_MS,
+  gitPollRefresh,
   groupFsEvents,
   keepIfSame,
   mergeDiagnostics,
@@ -114,5 +116,45 @@ describe("file watcher bursts", () => {
     expect(p.ops.size).toBe(502);
     expect([...p.ops.get("/p/src/a.ts")!]).toEqual(["write", "create"]);
     expect([...g.get("/q")!.dirs]).toEqual(["/q"]);
+  });
+});
+
+describe("git status poll picks the smallest refresh", () => {
+  const base = {
+    isRepo: true,
+    branch: "main",
+    upstream: "origin/main",
+    headHash: "abc",
+    ahead: 0,
+    behind: 0,
+    detached: false,
+    state: "normal",
+    changes: [] as { path: string }[],
+  };
+  const now = 1_000_000;
+
+  it("does nothing when the status is the same", () => {
+    expect(gitPollRefresh(base, { ...base }, now - 1000, now)).toBe("none");
+  });
+
+  // Editing files used to reload branches, tags, worktrees, stashes and authors on every
+  // poll, a dozen git processes each time, while the user was clicking around.
+  it("reloads only the status when just the changed files differ", () => {
+    const edited = { ...base, changes: [{ path: "a.ts" }] };
+    expect(gitPollRefresh(base, edited, now - 1000, now)).toBe("status");
+  });
+
+  it("reloads everything when the branch, HEAD or upstream moved", () => {
+    expect(gitPollRefresh(base, { ...base, headHash: "def" }, now - 1000, now)).toBe("full");
+    expect(gitPollRefresh(base, { ...base, branch: "dev" }, now - 1000, now)).toBe("full");
+    expect(gitPollRefresh(base, { ...base, behind: 2 }, now - 1000, now)).toBe("full");
+    expect(gitPollRefresh(base, { ...base, state: "merging" }, now - 1000, now)).toBe("full");
+  });
+
+  it("still reloads everything once the last full reload is old", () => {
+    const edited = { ...base, changes: [{ path: "a.ts" }] };
+    expect(gitPollRefresh(base, edited, now - FULL_GIT_REFRESH_EVERY_MS, now)).toBe("full");
+    expect(gitPollRefresh(base, edited, undefined, now)).toBe("full");
+    expect(gitPollRefresh(null, edited, now - 1000, now)).toBe("full");
   });
 });

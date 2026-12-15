@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { effectiveGit, fetchDue, isOverridden, withProjectGit } from "../src/lib/git/projectGit";
+import {
+  effectiveGit,
+  fetchDue,
+  fetchUpdatedRefs,
+  isOverridden,
+  withProjectGit,
+} from "../src/lib/git/projectGit";
 import type { AppSettings } from "../bindings/scarp/internal/workspace/models";
 
 function settings(over: Partial<AppSettings> = {}): AppSettings {
@@ -59,5 +65,20 @@ describe("fetchDue", () => {
     expect(fetchDue(0, 5, 4 * 60_000)).toBe(false);
     expect(fetchDue(0, 5, 5 * 60_000)).toBe(true);
     expect(fetchDue(0, 0, 99 * 60_000)).toBe(false);
+  });
+});
+
+describe("background fetch result", () => {
+  // Most background fetches bring nothing; refreshing every open project after each one
+  // spawned dozens of git processes every couple of minutes.
+  it("reports no new refs when git printed nothing", () => {
+    expect(fetchUpdatedRefs("Fetched all remotes")).toBe(false);
+    expect(fetchUpdatedRefs("  Fetched all remotes\n")).toBe(false);
+  });
+
+  it("counts any git output as possibly new", () => {
+    expect(fetchUpdatedRefs("From github.com:a/b\n   abc..def  main -> origin/main")).toBe(true);
+    expect(fetchUpdatedRefs(" - [deleted]  (none) -> origin/old")).toBe(true);
+    expect(fetchUpdatedRefs(undefined)).toBe(true);
   });
 });
