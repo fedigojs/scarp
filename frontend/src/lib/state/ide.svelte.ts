@@ -1231,6 +1231,7 @@ class IDEStore {
     gitWatchedBranches: "",
     gitLogLimit: 200,
     gitBlameByDefault: false,
+    gitWebLinks: true,
     gitCurrentLineBlame: false,
     gitMergeAutoApply: true,
     showHiddenFiles: true,
@@ -4999,6 +5000,45 @@ class IDEStore {
 
   requestHttpSend(tabId: string, line: number) {
     this.httpSendRequest = { tabId, line, nonce: Date.now() + Math.random() };
+  }
+
+  /**
+   * Opens or copies the link to lines of a file on the repository's website (GitHub, GitLab,
+   * Bitbucket, Gitea). Settings → Git → Links to the Repository Website.
+   */
+  async fileWebLink(relPath: string, line: number, endLine: number, mode: "open" | "copy") {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) return;
+    try {
+      const link = await GitService.GetFileWebLink(
+        project.info.root,
+        await this.gitPathFor(project, relPath),
+        line,
+        endLine,
+      );
+      if (!link) return;
+      if (mode === "copy") {
+        await navigator.clipboard?.writeText(link.url);
+        this.notify(`Copied ${link.host} link`);
+      } else {
+        await this.openExternalURL(link.url);
+      }
+      if (link.note) {
+        this.pushNotification({
+          type: "info",
+          group: "Git",
+          title: "Link May Differ",
+          body: link.note,
+        });
+      }
+    } catch (err) {
+      this.pushNotification({
+        type: "warning",
+        group: "Git",
+        title: "No Link for This File",
+        body: this.cleanErr(err),
+      });
+    }
   }
 
   async openExternalURL(url: string) {

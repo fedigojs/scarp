@@ -535,6 +535,15 @@ export function GetFileHistory(repoRoot: string, relPath: string, limit: number)
 }
 
 /**
+ * GetFileWebLink returns a link to relPath (lines line..endLine, 0 for none) on the site the
+ * repository is hosted on. It points at the HEAD commit when that commit is on the remote, so
+ * the link keeps showing these lines; otherwise at the remote copy of the branch, with a note.
+ */
+export function GetFileWebLink(repoRoot: string, relPath: string, line: number, endLine: number): $CancellablePromise<$models.WebLink | null> {
+    return $Call.ByID(3734189044, repoRoot, relPath, line, endLine);
+}
+
+/**
  * GetGitHubAuthStatus reports the repo slug and whether a working token is available.
  */
 export function GetGitHubAuthStatus(repoRoot: string): $CancellablePromise<$models.GitHubAuthStatus> {

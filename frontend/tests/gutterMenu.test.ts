@@ -34,6 +34,8 @@ function actions(): GutterMenuActions {
     toggleBreakpoint: vi.fn(),
     copyText: vi.fn(),
     toggleLineNumbers: vi.fn(),
+    openWebLink: vi.fn(),
+    copyWebLink: vi.fn(),
   };
 }
 
@@ -44,6 +46,19 @@ function item(items: GutterMenuItem[], prefix: string): GutterMenuItem {
 }
 
 describe("gutter menu", () => {
+  it("offers web links for the clicked line only when the setting is on", () => {
+    const act = actions();
+    const off = buildGutterMenu(input({ line: 9 }), act);
+    expect(off.some((i) => i.label === "Open Line in Browser")).toBe(false);
+    const on = buildGutterMenu(input({ line: 9, webLinks: true }), act);
+    item(on, "Open Line in Browser").action!();
+    item(on, "Copy Web Link to Line").action!();
+    expect(act.openWebLink).toHaveBeenCalledWith(9);
+    expect(act.copyWebLink).toHaveBeenCalledWith(9);
+    const remote = buildGutterMenu(input({ line: 9, webLinks: true, isRemote: true }), act);
+    expect(remote.some((i) => i.label === "Open Line in Browser")).toBe(false);
+  });
+
   it("acts on the clicked line, not on another one", () => {
     const act = actions();
     const items = buildGutterMenu(input({ line: 84 }), act);

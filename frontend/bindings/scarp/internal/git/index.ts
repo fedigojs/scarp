@@ -72,6 +72,7 @@ export type {
     SubmitReviewOptions,
     TagInfo,
     UpdatePullRequestBranchResult,
+    WebLink,
     WebURLs,
     WorktreeInfo
 } from "./models.js";

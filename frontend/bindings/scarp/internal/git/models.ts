@@ -1309,6 +1309,23 @@ export interface UpdatePullRequestBranchResult {
 }
 
 /**
+ * WebLink is a browser link to a file (and lines) on the repository's hosting site.
+ */
+export interface WebLink {
+    "url": string;
+
+    /**
+     * Host is the kind of site: "GitHub", "GitLab", "Bitbucket" or "Gitea".
+     */
+    "host": string;
+
+    /**
+     * Note explains why the link may not show exactly the local lines (empty when it does).
+     */
+    "note": string;
+}
+
+/**
  * WebURLs holds derived web hosting links (GitHub, GitLab, Bitbucket) for a repo/commit/branch.
  */
 export interface WebURLs {

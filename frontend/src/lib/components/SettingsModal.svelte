@@ -599,6 +599,26 @@
 
             <div class="row">
               <div class="r-info">
+                <div class="r-lbl">Links to the Repository Website</div>
+                <div class="r-desc">
+                  Add <b>Open in Browser</b> and <b>Copy Web Link</b> to the editor and line-number menus:
+                  a link to the selected lines on GitHub, GitLab, Bitbucket or Gitea. It points at the
+                  pushed commit, so the link keeps showing the same lines.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitWebLinks}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitWebLinks: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
                 <div class="r-lbl">Apply Non-Conflicting Changes Automatically</div>
                 <div class="r-desc">
                   When the merge window opens, take every change made on one side only, so just the

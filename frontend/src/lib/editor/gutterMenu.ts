@@ -34,6 +34,8 @@ export interface GutterMenuInput<H extends GutterMenuHunk = GutterMenuHunk> {
   hunks: H[];
   hasBreakpoint: boolean;
   showLineNumbers: boolean;
+  /** Settings → Git → Links to the Repository Website. */
+  webLinks?: boolean;
 }
 
 export interface GutterMenuActions<H extends GutterMenuHunk = GutterMenuHunk> {
@@ -44,6 +46,8 @@ export interface GutterMenuActions<H extends GutterMenuHunk = GutterMenuHunk> {
   toggleBreakpoint: (line: number) => void;
   copyText: (text: string) => void;
   toggleLineNumbers: () => void;
+  openWebLink?: (line: number) => void;
+  copyWebLink?: (line: number) => void;
 }
 
 /** git blame reports lines that are not committed yet with an all-zero hash. */
@@ -97,6 +101,13 @@ export function buildGutterMenu<H extends GutterMenuHunk>(
       disabled: noCommit,
       action: () => act.copyCommitHash(line),
     });
+
+    if (input.webLinks && act.openWebLink && act.copyWebLink) {
+      const open = act.openWebLink;
+      const copy = act.copyWebLink;
+      items.push({ label: "Open Line in Browser", action: () => open(line) });
+      items.push({ label: "Copy Web Link to Line", action: () => copy(line) });
+    }
 
     const hunk = hunkAt(input.hunks, line);
     if (hunk) {

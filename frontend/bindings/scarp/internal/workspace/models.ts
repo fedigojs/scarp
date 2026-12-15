@@ -126,6 +126,11 @@ export interface AppSettings {
     "gitCurrentLineBlame": boolean;
 
     /**
+     * "Open in Browser" / "Copy Web Link" for lines in the editor menus (on by default).
+     */
+    "gitWebLinks": boolean;
+
+    /**
      * Merge window: apply non-conflicting changes as soon as it opens
      */
     "gitMergeAutoApply": boolean;

@@ -56,6 +56,8 @@ type AppSettings struct {
 	GitBlameByDefault  bool   `json:"gitBlameByDefault"`
 	// Author, date and commit subject of the caret line, greyed out at the end of that line.
 	GitCurrentLineBlame bool `json:"gitCurrentLineBlame"`
+	// "Open in Browser" / "Copy Web Link" for lines in the editor menus (on by default).
+	GitWebLinks bool `json:"gitWebLinks"`
 	// Merge window: apply non-conflicting changes as soon as it opens
 	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
 
@@ -227,6 +229,7 @@ func DefaultSettings() AppSettings {
 		GitLogLimit:         200,
 		GitBlameByDefault:   false,
 		GitCurrentLineBlame: false,
+		GitWebLinks:         true,
 		GitMergeAutoApply:   true,
 
 		GitCollapseRemoteFolders: true,

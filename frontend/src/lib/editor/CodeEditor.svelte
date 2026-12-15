@@ -717,6 +717,7 @@
         hunks: gutterHunks,
         hasBreakpoint: (ide.breakpointsByFile[tab.id] ?? []).includes(line),
         showLineNumbers: ide.settings.showLineNumbers,
+        webLinks: ide.settings.gitWebLinks,
       },
       {
         toggleBlame: () => void ide.toggleBlame(),
@@ -732,6 +733,8 @@
         },
         toggleLineNumbers: () =>
           void ide.saveSettings({ showLineNumbers: !ide.settings.showLineNumbers }),
+        openWebLink: (ln) => void ide.fileWebLink(relPath, ln, ln, "open"),
+        copyWebLink: (ln) => void ide.fileWebLink(relPath, ln, ln, "copy"),
       },
     );
     editorCtx = { x: e.clientX, y: e.clientY, items };
@@ -940,6 +943,28 @@
               label: "Local History (Show & Revert)...",
               action: () => void ide.openFileHistory(activeTab.relPath, "local"),
             },
+            ...(ide.settings.gitWebLinks
+              ? (() => {
+                  const sel = v.state.selection.main;
+                  const from = v.state.doc.lineAt(sel.from).number;
+                  // A selection ending at the start of a line does not include that line.
+                  const endPos =
+                    sel.to > sel.from && v.state.doc.lineAt(sel.to).from === sel.to
+                      ? sel.to - 1
+                      : sel.to;
+                  const to = v.state.doc.lineAt(endPos).number;
+                  return [
+                    {
+                      label: "Open in Browser",
+                      action: () => void ide.fileWebLink(activeTab.relPath, from, to, "open"),
+                    },
+                    {
+                      label: "Copy Web Link",
+                      action: () => void ide.fileWebLink(activeTab.relPath, from, to, "copy"),
+                    },
+                  ];
+                })()
+              : []),
             { divider: true } as ContextMenuItem,
           ]
         : []),
