@@ -43,9 +43,6 @@
     }
   },
   "src/lib/components/TodoPanel.svelte": {
-    "no-useless-escape": {
-      "count": 1
-    },
     "svelte/prefer-svelte-reactivity": {
       "count": 2
     }
