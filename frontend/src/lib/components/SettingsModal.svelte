@@ -1568,10 +1568,30 @@
               />
             </div>
 
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Command Blocks</div>
+                <div class="r-desc">
+                  zsh and bash mark each command and its output, so you can copy or save one
+                  command's output and jump between commands. Applies to new terminals.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.terminalCommandBlocks}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    terminalCommandBlocks: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
             <div class="info-box">
               <div class="ib-hdr">Terminal Shortcuts</div>
               <div class="kv"><span>Find in terminal</span><kbd>⌘F</kbd></div>
               <div class="kv"><span>Clear</span><kbd>⌘K</kbd></div>
+              <div class="kv"><span>Previous / next command</span><kbd>⌘↑ ⌘↓</kbd></div>
               <div class="kv"><span>Open link / file:line</span><kbd>Click</kbd></div>
             </div>
 

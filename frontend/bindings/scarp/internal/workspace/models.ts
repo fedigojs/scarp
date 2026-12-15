@@ -214,6 +214,11 @@ export interface AppSettings {
     "terminalShell": string;
 
     /**
+     * zsh/bash mark commands so output can be copied per command
+     */
+    "terminalCommandBlocks": boolean;
+
+    /**
      * Editor keymap: "default" | "vim"
      */
     "editorKeymap": string;

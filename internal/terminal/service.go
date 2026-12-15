@@ -75,6 +75,10 @@ type Service struct {
 	emitExit func(ExitEvent)
 	// shellPref returns the shell chosen in Settings ("" = system default).
 	shellPref func() string
+	// blocksPref says whether new shells load the command-blocks integration (nil = yes).
+	blocksPref func() bool
+	integMu    sync.Mutex
+	integDir   string // folder with the integration scripts ("" = not written yet)
 }
 
 // NewService creates a Terminal Service.
@@ -123,6 +127,7 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 		"COLORTERM=truecolor",
 		"TERM_PROGRAM=scarp",
 	)
+	s.addShellIntegration(shell, cmd)
 
 	proc, err := startPTY(cmd, cols, rows)
 	if err != nil {
@@ -347,6 +352,7 @@ func (s *Service) CloseAll() {
 	}
 	s.mu.Unlock()
 	terminateTrees(s.detach(ids), 2*time.Second)
+	s.removeIntegrationFiles()
 }
 
 // detach removes sessions from the table, snapshots their process trees (before the shell dies

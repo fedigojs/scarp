@@ -94,6 +94,7 @@ type AppSettings struct {
 	TerminalSmartHighlight bool   `json:"terminalSmartHighlight"` // colorize plain log output (levels, timestamps, URLs...)
 	TerminalCopyOnSelect   bool   `json:"terminalCopyOnSelect"`   // copy selection to clipboard automatically
 	TerminalShell          string `json:"terminalShell"`          // path of the shell for new terminals; empty = system default
+	TerminalCommandBlocks  bool   `json:"terminalCommandBlocks"`  // zsh/bash mark commands so output can be copied per command
 
 	// Editor keymap: "default" | "vim"
 	EditorKeymap string `json:"editorKeymap"`
@@ -273,6 +274,7 @@ func DefaultSettings() AppSettings {
 		TerminalScrollback:     10000,
 		TerminalSmartHighlight: true,
 		TerminalCopyOnSelect:   false,
+		TerminalCommandBlocks:  true,
 
 		EditorKeymap: "default",
 

@@ -18,6 +18,9 @@
   import { glyphAtlasRefresher } from "../terminal/atlas";
   import { isExternalHttpUrl } from "../security/sanitize";
   import { work } from "../diag/diagnostics";
+  import * as PathPickService from "../../../bindings/scarp/internal/pathpick/service";
+  import { CommandBlocks, type CommandBlock } from "../terminal/commandBlocks";
+  import CommandBlocksOverlay from "./CommandBlocksOverlay.svelte";
 
   export interface RunSpec {
     command: string;
@@ -70,6 +73,7 @@
   }
 
   let hostEl: HTMLDivElement | undefined = $state();
+  let wrapEl: HTMLDivElement | undefined = $state();
   let searchInputEl: HTMLInputElement | undefined = $state();
   let sessionId = $state<string | null>(null);
   let term: Terminal | null = null;
@@ -78,6 +82,13 @@
   let webglAddon: WebglAddon | null = null;
   let highlighter: SmartHighlighter | null = null;
   let resizeObserver: ResizeObserver | null = null;
+  // Command blocks (shell integration marks): see lib/terminal/commandBlocks.ts.
+  let blocks = $state<CommandBlocks | null>(null);
+  let blocksTick = $state(0);
+  let blocksFrame = 0;
+  let selectedBlockId = $state<number | null>(null);
+  let blocksOn = $state(false); // the shell sends marks
+  let overlayTerm = $state.raw<Terminal | null>(null);
   let unsubs: Array<() => void> = [];
 
   // Find-in-terminal bar (⌘F)
@@ -98,6 +109,71 @@
 
   export function clear() {
     term?.clear();
+    blocks?.reset();
+  }
+
+  function redrawBlocks() {
+    if (blocksFrame) return;
+    blocksFrame = requestAnimationFrame(() => {
+      blocksFrame = 0;
+      blocksTick++;
+    });
+  }
+
+  function selectBlock(b: CommandBlock) {
+    if (!term || !blocks) return;
+    const last = blocks.lastLine(b);
+    term.selectLines(b.prompt.line, last);
+    selectedBlockId = b.id;
+    const buf = term.buffer.active;
+    if (b.prompt.line < buf.viewportY || last >= buf.viewportY + term.rows) {
+      term.scrollToLine(Math.max(0, b.prompt.line - 1));
+    }
+  }
+
+  /** ⌘↑ / ⌘↓: select the previous / next command with its output. */
+  function jumpBlock(dir: -1 | 1): boolean {
+    if (!term || !blocks?.active) return false;
+    const buf = term.buffer.active;
+    const current = blocks.blocks.find((b) => b.id === selectedBlockId);
+    const from = current ? current.prompt.line : dir < 0 ? buf.baseY + buf.cursorY : buf.viewportY;
+    const next = blocks.neighbor(from, dir);
+    if (next) {
+      selectBlock(next);
+    } else if (dir > 0) {
+      term.clearSelection();
+      selectedBlockId = null;
+      term.scrollToBottom();
+    }
+    return true;
+  }
+
+  function copyText(text: string) {
+    void navigator.clipboard?.writeText(text).catch((err) => {
+      ide.notify(`Copy failed: ${ide.cleanErr(err)}`);
+    });
+  }
+
+  async function saveBlockOutput(b: CommandBlock) {
+    if (!blocks) return;
+    const text = blocks.outputText(b);
+    const base =
+      (blocks.commandText(b).split(/\s+/).slice(0, 3).join("-") || "output")
+        .replace(/[^\w.-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60) || "output";
+    try {
+      const dest = await PathPickService.PickSave({
+        title: "Save Command Output",
+        fileName: `${base}.txt`,
+        startDir: "~/Downloads",
+      });
+      if (!dest) return;
+      await TerminalService.SaveOutput(dest, text.endsWith("\n") ? text : `${text}\n`);
+      ide.notify(`Saved the output to ${dest}`);
+    } catch (err) {
+      ide.notify(`Save output failed: ${ide.cleanErr(err)}`);
+    }
   }
 
   export function scrollToBottom() {
@@ -185,6 +261,8 @@
     }
     if (!term || !fitAddon) return;
     term.reset();
+    blocks?.reset();
+    selectedBlockId = null;
     highlighter?.reset();
     exited = null;
     fitAddon.fit();
@@ -361,6 +439,15 @@
       }),
     );
 
+    overlayTerm = term;
+    blocks = new CommandBlocks(term, () => {
+      blocksOn = !!blocks?.active;
+      redrawBlocks();
+    });
+    term.onRender(redrawBlocks);
+    term.onScroll(redrawBlocks);
+    term.onResize(redrawBlocks);
+
     highlighter = new SmartHighlighter({
       isAlternateScreen: () => term?.buffer.active.type === "alternate",
     });
@@ -370,6 +457,7 @@
     });
 
     term.onSelectionChange(() => {
+      if (!term?.hasSelection()) selectedBlockId = null;
       if (!ide.settings.terminalCopyOnSelect) return;
       const sel = term?.getSelection();
       if (sel) void navigator.clipboard?.writeText(sel).catch(() => {});
@@ -386,8 +474,14 @@
       }
       if (e.metaKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        term?.clear();
+        clear();
         return false;
+      }
+      if (e.metaKey && !e.shiftKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        if (jumpBlock(e.key === "ArrowUp" ? -1 : 1)) {
+          e.preventDefault();
+          return false;
+        }
       }
       if (e.metaKey && e.key.toLowerCase() === "c" && term?.hasSelection()) {
         void navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
@@ -468,12 +562,14 @@
       trackSession(null);
       void TerminalService.CloseSession(old);
     }
+    if (blocksFrame) cancelAnimationFrame(blocksFrame);
+    blocks?.dispose();
     webglAddon?.dispose();
     term?.dispose();
   });
 </script>
 
-<div class="term-wrap" class:hidden={!active}>
+<div class="term-wrap" class:hidden={!active} bind:this={wrapEl}>
   {#if searchOpen}
     <div class="term-search" role="search">
       <input
@@ -543,6 +639,18 @@
     onmousedown={() => onFocus?.()}
     bind:this={hostEl}
   ></div>
+  {#if overlayTerm && blocks && wrapEl && blocksOn}
+    <CommandBlocksOverlay
+      term={overlayTerm}
+      {blocks}
+      wrap={wrapEl}
+      tick={blocksTick}
+      selectedId={selectedBlockId}
+      onSelect={selectBlock}
+      onCopy={copyText}
+      onSave={(b) => void saveBlockOutput(b)}
+    />
+  {/if}
 </div>
 
 <style>

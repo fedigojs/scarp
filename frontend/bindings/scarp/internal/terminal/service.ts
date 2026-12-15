@@ -100,6 +100,14 @@ export function Resize(sessionID: string, cols: number, rows: number): $Cancella
 }
 
 /**
+ * SaveOutput writes text (a command's output from the terminal view) to dest, a file the user
+ * picked in a Save dialog.
+ */
+export function SaveOutput(dest: string, text: string): $CancellablePromise<void> {
+    return $Call.ByID(2160906522, dest, text);
+}
+
+/**
  * SnapshotRunningSessions returns PIDs and metadata for all currently running PTY sessions.
  */
 export function SnapshotRunningSessions(): $CancellablePromise<$models.SessionProc[] | null> {

@@ -111,6 +111,10 @@ func main() {
 		}
 		return cfg.TerminalShell
 	})
+	terminal.SetCommandBlocks(termService, func() bool {
+		cfg, err := wsService.GetSettings()
+		return err != nil || cfg.TerminalCommandBlocks
+	})
 	lspService := lsp.NewService()
 	workspace.SetLanguageResolver(lsp.NewLanguageResolver(lspService))
 	toolsService := tools.NewService(func(_ string, languages []string, _ bool) {
