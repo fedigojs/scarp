@@ -359,5 +359,6 @@ export function visibleRows(
 export function canDebug(n: TestNode): boolean {
   if (n.kind !== "test" || !n.item) return false;
   const { kind, runner } = n.project;
-  return kind === "go" || (kind === "python" && runner === "pytest") || runner === "node --test";
+  if (kind === "python") return runner === "pytest";
+  return kind === "go" || kind === "js" || kind === "rust";
 }

@@ -357,16 +357,23 @@ func (a *accumulator) put(tc TestCaseResult) TestCaseResult {
 // runOne starts one command and feeds its output to the command's parser.
 func (s *Service) runOne(ctx context.Context, runID string, c *runCmd, acc *accumulator) (string, error) {
 	args := append([]string{}, c.args...)
-	if c.jsonArgs != nil {
-		f, err := os.CreateTemp("", "scarp-tests-*.json")
+	if c.jsonArgs != nil || c.preArgs != nil {
+		tmp, err := os.MkdirTemp("", "scarp-tests-")
 		if err != nil {
 			return "", err
 		}
-		_ = f.Close()
-		_ = os.Remove(f.Name()) // the runner creates it; a stale empty file must not be read
-		c.jsonFile = f.Name()
-		defer os.Remove(c.jsonFile)
-		args = append(args, c.jsonArgs(c.jsonFile)...)
+		defer os.RemoveAll(tmp)
+		if c.preArgs != nil {
+			pre, err := c.preArgs(tmp)
+			if err != nil {
+				return "", err
+			}
+			args = append(pre, args...)
+		}
+		if c.jsonArgs != nil {
+			c.jsonFile = filepath.Join(tmp, "report.json")
+			args = append(args, c.jsonArgs(c.jsonFile)...)
+		}
 	}
 	parser := c.newOut(c)
 
@@ -403,6 +410,9 @@ func (s *Service) runOne(ctx context.Context, runID string, c *runCmd, acc *accu
 			s.emit(TestEvent{RunID: runID, Type: "output", Line: show})
 		}
 		for _, tc := range cases {
+			if !c.wants(tc) {
+				continue
+			}
 			cp := acc.put(tc)
 			s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})
 		}
@@ -410,8 +420,8 @@ func (s *Service) runOne(ctx context.Context, runID string, c *runCmd, acc *accu
 	_, _ = io.Copy(io.Discard, pr)
 	err := <-waitErr
 	for _, tc := range parser.finish(raw.String(), err) {
-		if c.only != nil && !c.only[tc.ID] && tc.Status == "skipped" {
-			continue // filtered out by -t, not skipped by the test itself
+		if !c.wants(tc) {
+			continue
 		}
 		cp := acc.put(tc)
 		s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})

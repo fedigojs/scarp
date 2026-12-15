@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"scarp/internal/testrunner"
 	"scarp/internal/tools"
 
 	"github.com/coder/websocket"
@@ -77,6 +78,15 @@ type cdpSession struct {
 	initialBreak  bool
 	hasUserBPs    bool
 	onEvent       func(DebugEvent)
+
+	// Source-mapped mode (vitest/jest): breakpoints are kept per original file and set on
+	// each transformed script whose source map covers that file.
+	mapped    bool
+	maps      map[string]*sourceMap        // scriptId -> source map
+	scriptURL map[string]string            // scriptId -> generated script path (mapped mode)
+	userBPs   map[string][]int             // original file -> 1-based lines
+	applied   map[string]chan struct{}     // scriptId -> closed once its breakpoints are set
+	mappedBPs map[string]map[string]string // file -> breakpointId -> scriptId
 }
 
 func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
@@ -97,25 +107,44 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 		strings.HasSuffix(strings.ToLower(req.FilePath), ".mts") ||
 		strings.HasSuffix(strings.ToLower(req.FilePath), ".tsx")
 
-	inspectFlag := fmt.Sprintf("--inspect-brk=127.0.0.1:%d", port)
-	args := []string{inspectFlag}
-	if isTS {
-		args = append(args, "--experimental-strip-types")
-	}
-	if req.Mode == "test" {
-		args = append(args, "--test")
-		if req.TestName != "" {
-			args = append(args, "--test-name-pattern", req.TestName)
+	inspect := fmt.Sprintf("127.0.0.1:%d", port)
+	args := []string{"--inspect-brk=" + inspect}
+	dir := req.WorkspaceRoot
+	mapped := false
+	waitInspector := 5 * time.Second
+	var plan *testrunner.JSDebugLaunch
+	if req.Mode == "test" && filepath.IsAbs(req.FilePath) {
+		p, err := testrunner.JSTestDebug(req.WorkspaceRoot, req.FilePath, req.TestName, req.SuiteName, inspect)
+		if err != nil {
+			return nil, err
 		}
+		plan = p
+		dir = p.Dir
 	}
-	args = append(args, req.FilePath)
-	if len(req.Args) > 0 {
-		args = append(args, req.Args...)
+	if plan != nil && plan.Args != nil {
+		// vitest / jest: the runner transforms the test file and runs it with source maps.
+		args = plan.Args
+		mapped = plan.SourceMapped
+		waitInspector = 60 * time.Second // the runner starts (and vitest its worker) first
+	} else {
+		if isTS {
+			args = append(args, "--experimental-strip-types")
+		}
+		if req.Mode == "test" {
+			args = append(args, "--test")
+			if req.TestName != "" {
+				args = append(args, "--test-name-pattern", "^"+regexp.QuoteMeta(req.TestName)+"$")
+			}
+		}
+		args = append(args, req.FilePath)
+		if len(req.Args) > 0 {
+			args = append(args, req.Args...)
+		}
 	}
 
 	cmd := exec.Command(nodeBin, args...)
-	cmd.Dir = req.WorkspaceRoot
-	cmd.Env = tools.AugmentedEnv()
+	cmd.Dir = dir
+	cmd.Env = append(tools.AugmentedEnv(), "NO_COLOR=1", "FORCE_COLOR=0")
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -130,7 +159,7 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 	}
 
 	// Wait for Node inspector HTTP endpoint /json/list to expose the WebSocket URL.
-	wsURL, err := waitForNodeInspectorWS(port, 5*time.Second)
+	wsURL, err := waitForNodeInspectorWS(port, waitInspector)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		return nil, fmt.Errorf("connect to Node.js inspector: %w", err)
@@ -172,6 +201,12 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 		initialBreak:  true,
 		hasUserBPs:    hasUserBPs,
 		onEvent:       s.handleSessionEvent,
+		mapped:        mapped,
+		maps:          make(map[string]*sourceMap),
+		scriptURL:     make(map[string]string),
+		userBPs:       make(map[string][]int),
+		applied:       make(map[string]chan struct{}),
+		mappedBPs:     make(map[string]map[string]string),
 	}
 
 	go sess.streamPipe(stdout, "stdout")
@@ -193,6 +228,15 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 		return nil, err
 	}
 
+	if mapped {
+		// Pause before each script with a source map runs, to set breakpoints in it first.
+		if _, err := sess.call(initCtx, "Debugger.setInstrumentationBreakpoint", map[string]any{
+			"instrumentation": "beforeScriptWithSourceMapExecution",
+		}); err != nil {
+			sess.close()
+			return nil, err
+		}
+	}
 	for fp, lines := range req.Breakpoints {
 		if len(lines) > 0 {
 			_, _ = sess.setBreakpoints(initCtx, fp, lines)
@@ -235,8 +279,14 @@ func (c *cdpSession) streamPipe(r io.Reader, category string) {
 	for sc.Scan() {
 		line := sc.Text()
 		// Filter noisy Node inspector banner lines
+		if strings.HasPrefix(line, "Waiting for the debugger to disconnect") {
+			// The program finished; node keeps running until the inspector disconnects.
+			// Closing the socket ends the read loop, which reports the session terminated.
+			go func() { _ = c.ws.Close(websocket.StatusNormalClosure, "finished") }()
+			continue
+		}
 		if strings.HasPrefix(line, "Debugger listening on ws://") ||
-			strings.HasPrefix(line, "For help, see: https://nodejs.org/en/docs/inspector") ||
+			strings.HasPrefix(line, "For help, see: https://nodejs.org/") ||
 			strings.HasPrefix(line, "Debugger attached.") {
 			continue
 		}
@@ -320,26 +370,56 @@ func (c *cdpSession) handleCDPEvent(method string, params json.RawMessage) {
 	switch method {
 	case "Debugger.scriptParsed":
 		var p struct {
-			ScriptID string `json:"scriptId"`
-			URL      string `json:"url"`
+			ScriptID     string `json:"scriptId"`
+			URL          string `json:"url"`
+			SourceMapURL string `json:"sourceMapURL"`
 		}
 		if json.Unmarshal(params, &p) == nil && p.ScriptID != "" && p.URL != "" {
+			path := cdpURLToPath(p.URL)
 			c.stateMu.Lock()
-			c.scripts[p.ScriptID] = cdpURLToPath(p.URL)
+			c.scripts[p.ScriptID] = path
+			relevant := false
+			if c.mapped && path != "" {
+				c.scriptURL[p.ScriptID] = path
+				if strings.HasPrefix(p.SourceMapURL, "data:") {
+					if m, err := parseInlineSourceMap(p.SourceMapURL, path); err == nil {
+						c.maps[p.ScriptID] = m
+					}
+				}
+				relevant = c.scriptHasUserBPsLocked(p.ScriptID)
+			}
 			c.stateMu.Unlock()
+			if relevant {
+				// jest evaluates test files without an instrumentation pause: set the
+				// breakpoints now (test bodies run later than the file's top level).
+				go c.applyScriptBPs(p.ScriptID)
+			}
 		}
 
 	case "Debugger.paused":
 		var p struct {
 			CallFrames []cdpCallFrame `json:"callFrames"`
 			Reason     string         `json:"reason"`
+			Data       struct {
+				ScriptID string `json:"scriptId"`
+			} `json:"data"`
 		}
 		if json.Unmarshal(params, &p) != nil {
 			return
 		}
+		if p.Reason == "instrumentation" {
+			go func() {
+				c.applyScriptBPs(p.Data.ScriptID)
+				ctx, cancel := context.WithTimeout(c.ctx, 3*time.Second)
+				defer cancel()
+				_, _ = c.call(ctx, "Debugger.resume", nil)
+			}()
+			return
+		}
 		c.stateMu.Lock()
-		// Skip the initial --inspect-brk entry pause if user explicitly placed breakpoints elsewhere
-		if c.initialBreak && c.hasUserBPs {
+		// Skip the initial --inspect-brk entry pause if user explicitly placed breakpoints
+		// elsewhere; a test runner's entry pause is in its own code, never the user's.
+		if c.initialBreak && (c.hasUserBPs || c.mapped) {
 			c.initialBreak = false
 			c.stateMu.Unlock()
 			go func() {
@@ -407,6 +487,9 @@ func (c *cdpSession) info() DebugSessionInfo {
 }
 
 func (c *cdpSession) setBreakpoints(ctx context.Context, filePath string, lines []int) ([]BreakpointStatus, error) {
+	if c.mapped {
+		return c.setMappedBreakpoints(ctx, filePath, lines)
+	}
 	c.stateMu.Lock()
 	oldIDs := append([]string(nil), c.bpIDsByFile[filePath]...)
 	c.bpIDsByFile[filePath] = nil
@@ -450,6 +533,126 @@ func (c *cdpSession) setBreakpoints(ctx context.Context, filePath string, lines 
 	return out, nil
 }
 
+// scriptHasUserBPsLocked reports whether script carries code of a file with breakpoints:
+// through its source map, or as the file itself when it has none.
+func (c *cdpSession) scriptHasUserBPsLocked(scriptID string) bool {
+	if m := c.maps[scriptID]; m != nil {
+		for f, lines := range c.userBPs {
+			if len(lines) > 0 && m.sourceIndex(f) >= 0 {
+				return true
+			}
+		}
+		return false
+	}
+	return len(c.userBPs[c.scriptURL[scriptID]]) > 0
+}
+
+// applyScriptBPs sets the user's breakpoints in one script, once; later callers wait until
+// that is done (an instrumentation pause must not resume before).
+func (c *cdpSession) applyScriptBPs(scriptID string) {
+	c.stateMu.Lock()
+	if ch, ok := c.applied[scriptID]; ok {
+		c.stateMu.Unlock()
+		select {
+		case <-ch:
+		case <-time.After(3 * time.Second):
+		}
+		return
+	}
+	ch := make(chan struct{})
+	c.applied[scriptID] = ch
+	files := map[string][]int{}
+	for f, lines := range c.userBPs {
+		files[f] = append([]int(nil), lines...)
+	}
+	c.stateMu.Unlock()
+	defer close(ch)
+
+	ctx, cancel := context.WithTimeout(c.ctx, 3*time.Second)
+	defer cancel()
+	for f, lines := range files {
+		c.setInScript(ctx, scriptID, f, lines)
+	}
+}
+
+// setInScript sets breakpoints on lines of original file inside one script.
+func (c *cdpSession) setInScript(ctx context.Context, scriptID, file string, lines []int) []BreakpointStatus {
+	c.stateMu.Lock()
+	m := c.maps[scriptID]
+	path := c.scriptURL[scriptID]
+	c.stateMu.Unlock()
+	src := -1
+	if m != nil {
+		if src = m.sourceIndex(file); src < 0 {
+			return nil
+		}
+	} else if path != filepath.Clean(file) {
+		return nil
+	}
+	var out []BreakpointStatus
+	for _, ln := range lines {
+		genLine, genCol, actual := ln-1, 0, ln-1
+		if m != nil {
+			gl, gc, al, ok := m.generatedFor(src, ln-1)
+			if !ok {
+				out = append(out, BreakpointStatus{File: file, Line: ln, Message: "no code on this line"})
+				continue
+			}
+			genLine, genCol, actual = gl, gc, al
+		}
+		raw, err := c.call(ctx, "Debugger.setBreakpoint", map[string]any{
+			"location": map[string]any{"scriptId": scriptID, "lineNumber": genLine, "columnNumber": genCol},
+		})
+		if err != nil {
+			out = append(out, BreakpointStatus{File: file, Line: ln, Message: err.Error()})
+			continue
+		}
+		var res struct {
+			BreakpointID string `json:"breakpointId"`
+		}
+		_ = json.Unmarshal(raw, &res)
+		if res.BreakpointID != "" {
+			c.stateMu.Lock()
+			if c.mappedBPs[file] == nil {
+				c.mappedBPs[file] = map[string]string{}
+			}
+			c.mappedBPs[file][res.BreakpointID] = scriptID
+			c.stateMu.Unlock()
+		}
+		out = append(out, BreakpointStatus{File: file, Line: actual + 1, Verified: res.BreakpointID != ""})
+	}
+	return out
+}
+
+// setMappedBreakpoints replaces file's breakpoints in every loaded script that carries it;
+// scripts loaded later get them when they are parsed.
+func (c *cdpSession) setMappedBreakpoints(ctx context.Context, filePath string, lines []int) ([]BreakpointStatus, error) {
+	file := filepath.Clean(filePath)
+	c.stateMu.Lock()
+	old := c.mappedBPs[file]
+	delete(c.mappedBPs, file)
+	c.userBPs[file] = append([]int(nil), lines...)
+	var scripts []string
+	for id := range c.scriptURL {
+		scripts = append(scripts, id)
+	}
+	c.stateMu.Unlock()
+	for bp := range old {
+		_, _ = c.call(ctx, "Debugger.removeBreakpoint", map[string]any{"breakpointId": bp})
+	}
+	var out []BreakpointStatus
+	for _, id := range scripts {
+		out = append(out, c.setInScript(ctx, id, file, lines)...)
+	}
+	if len(out) == 0 {
+		// Not loaded yet: the breakpoints are set when the test file is.
+		for _, ln := range lines {
+			out = append(out, BreakpointStatus{File: filePath, Line: ln, Verified: true})
+		}
+	}
+	return out, nil
+}
+
 func (c *cdpSession) step(ctx context.Context, action string) error {
 	method := "Debugger.resume"
 	switch action {
@@ -479,12 +682,18 @@ func (c *cdpSession) stackFrames(_ context.Context) ([]StackFrame, error) {
 		if name == "" {
 			name = "(anonymous)"
 		}
+		line, col := f.Location.LineNumber+1, f.Location.ColumnNumber+1
+		if m := c.maps[f.Location.ScriptID]; m != nil {
+			if of, ol, ok := m.originalFor(f.Location.LineNumber, f.Location.ColumnNumber); ok {
+				fp, line, col = of, ol+1, 1
+			}
+		}
 		out = append(out, StackFrame{
 			ID:   i,
 			Name: name,
 			File: fp,
-			Line: f.Location.LineNumber + 1,
-			Col:  f.Location.ColumnNumber + 1,
+			Line: line,
+			Col:  col,
 		})
 	}
 	return out, nil

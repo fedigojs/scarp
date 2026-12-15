@@ -4,6 +4,7 @@ package testrunner
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -47,7 +48,7 @@ func TestStopKillsRunnerChildren(t *testing.T) {
 	}
 	alive := true
 	for i := 0; i < 40 && alive; i++ {
-		alive = syscall.Kill(pid, 0) == nil
+		alive = processRunning(pid)
 		if alive {
 			time.Sleep(50 * time.Millisecond)
 		}
@@ -56,4 +57,18 @@ func TestStopKillsRunnerChildren(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		t.Fatal("runner's child process survived Stop")
 	}
+}
+
+// processRunning reports whether pid exists and is not a zombie (a killed orphan stays a zombie
+// until its new parent reaps it, and kill -0 still succeeds on it).
+func processRunning(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false
+	}
+	st := strings.TrimSpace(string(out))
+	return st != "" && !strings.HasPrefix(st, "Z")
 }

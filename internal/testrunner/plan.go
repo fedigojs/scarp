@@ -2,9 +2,12 @@ package testrunner
 
 import (
 	"bufio"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -40,11 +43,18 @@ type runCmd struct {
 	// jsonArgs makes the arguments that ask the runner to write it.
 	jsonFile string
 	jsonArgs func(path string) []string
+	// preArgs go before the other arguments; tmp is a folder for files the run needs.
+	preArgs func(tmp string) ([]string, error)
 	// files are the files the command runs (for runners that report per file only).
 	files []string
 	// only, when set, are the test IDs a name filter selected: a runner that reports the
 	// tests it filtered out as skipped (vitest) must not overwrite their last real result.
 	only map[string]bool
+}
+
+// wants filters out tests a -t filter skipped (not skipped by the test itself).
+func (c *runCmd) wants(tc TestCaseResult) bool {
+	return c.only == nil || c.only[tc.ID] || tc.Status != "skipped"
 }
 
 func (c *runCmd) display() string {
@@ -391,7 +401,7 @@ func planJS(root string, sel *projectSel) ([]*runCmd, error) {
 		mk := func(files []string, pattern string) *runCmd {
 			var args []string
 			if p.Runner == "vitest" {
-				args = []string{"run", "--reporter=default", "--reporter=json"}
+				args = []string{"run", "--reporter=verbose", "--reporter=json"}
 			} else {
 				args = []string{"--json"}
 				if len(files) > 0 {
@@ -406,12 +416,26 @@ func planJS(root string, sel *projectSel) ([]*runCmd, error) {
 			if p.Runner == "jest" {
 				jsonArgs = func(path string) []string { return []string{"--outputFile=" + path} }
 			}
+			var preArgs func(string) ([]string, error)
+			if p.Runner == "jest" {
+				preArgs = func(tmp string) ([]string, error) {
+					rep := filepath.Join(tmp, "scarp-reporter.js")
+					if err := os.WriteFile(rep, []byte(jestReporterJS), 0o600); err != nil {
+						return nil, err
+					}
+					// Must be followed by another flag: jest's array options swallow paths.
+					return []string{"--reporters=default", "--reporters=" + rep}, nil
+				}
+			}
 			return &runCmd{
 				bin:      bin,
 				args:     args,
 				files:    files,
 				jsonArgs: jsonArgs,
-				newOut:   func(c *runCmd) outputParser { return &jsonReportParser{file: c.jsonFile} },
+				preArgs:  preArgs,
+				newOut: func(c *runCmd) outputParser {
+					return &jsonReportParser{file: c.jsonFile, dir: c.project.Dir, runner: c.project.Runner}
+				},
 			}
 		}
 		if sel.whole {
@@ -532,4 +556,190 @@ func planRust(sel *projectSel) ([]*runCmd, error) {
 		cmds = append(cmds, mk(args...))
 	}
 	return cmds, nil
+}
+
+// JSDebugLaunch is how the debugger starts one JS/TS test under the Node inspector.
+type JSDebugLaunch struct {
+	Runner string   // vitest | jest | node --test
+	Dir    string   // the package folder to run in
+	Args   []string // arguments for node (vitest/jest); nil for node --test
+	// SourceMapped: the runner executes transformed code with inline source maps, so
+	// breakpoints and paused locations must be mapped.
+	SourceMapped bool
+}
+
+// JSTestDebug plans a debug run of one test (name inside the suite path suite, "a > b") or a
+// whole file (name ""), with the inspector on inspect ("127.0.0.1:port"). vitest runs the test
+// file in a worker, so the inspector goes to vitest's own --inspect-brk; jest runs in band
+// inside the node process Scarp starts.
+func JSTestDebug(root, file, name, suite, inspect string) (*JSDebugLaunch, error) {
+	root = filepath.Clean(root)
+	p := projectFor(root, KindJS, file)
+	plan := &JSDebugLaunch{Runner: p.Runner, Dir: p.Dir}
+	rel := relTo(p.Dir, file)
+	pattern := ""
+	switch {
+	case name == "":
+	case suite == name || strings.HasSuffix(suite, jsSuiteSep+name):
+		// A describe block (the gutter ▶ on its line): every test inside it.
+		parts := strings.Split(suite, jsSuiteSep)
+		for i, p := range parts {
+			parts[i] = regexp.QuoteMeta(p)
+		}
+		pattern = "^" + strings.Join(parts, "(?: | > )") + "(?: | > )"
+	default:
+		pattern = jsNamePattern([]TestItem{{Name: name, Suite: suite}})
+	}
+	switch p.Runner {
+	case "vitest":
+		entry := findNodeModuleFile(root, p.Dir, "vitest", "vitest.mjs")
+		if entry == "" {
+			return nil, fmt.Errorf("vitest is not installed in %s", p.RelDir)
+		}
+		plan.Args = []string{entry, "run", "--inspect-brk=" + inspect, "--no-file-parallelism", "--test-timeout=0", "--hook-timeout=0", rel}
+	case "jest":
+		entry := findNodeModuleFile(root, p.Dir, "jest", "bin", "jest.js")
+		if entry == "" {
+			return nil, fmt.Errorf("jest is not installed in %s", p.RelDir)
+		}
+		plan.Args = []string{"--inspect-brk=" + inspect, entry, "--runInBand", "--testTimeout=2147483647", "--runTestsByPath", rel}
+	default:
+		return plan, nil
+	}
+	if pattern != "" {
+		plan.Args = append(plan.Args, "-t", pattern)
+	}
+	plan.SourceMapped = true
+	return plan, nil
+}
+
+// findNodeModuleFile finds node_modules/<pkg>/<path…> in dir or a folder above it, up to root
+// (a package manager may hoist dependencies to a workspace root).
+func findNodeModuleFile(root, dir, pkg string, path ...string) string {
+	d := dir
+	for within(d, root) {
+		p := filepath.Join(append([]string{d, "node_modules", pkg}, path...)...)
+		if isFile(p) {
+			return p
+		}
+		if d == root {
+			break
+		}
+		d = filepath.Dir(d)
+	}
+	return ""
+}
+
+// RustTestDebug is a built Rust test binary ready to run one test under a debugger.
+type RustTestDebug struct {
+	Executable string
+	Dir        string   // crate folder (cargo runs tests there)
+	Args       []string // libtest arguments selecting the test
+}
+
+// rustTargetRoot is the source file cargo builds target from (matches cargo's src_path).
+func rustTargetRoot(crateDir, target string) string {
+	switch {
+	case target == "lib":
+		return filepath.Join(crateDir, "src", "lib.rs")
+	case target == "bin":
+		return filepath.Join(crateDir, "src", "main.rs")
+	case strings.HasPrefix(target, "bin:"):
+		name := strings.TrimPrefix(target, "bin:")
+		if p := filepath.Join(crateDir, "src", "bin", name+".rs"); isFile(p) {
+			return p
+		}
+		return filepath.Join(crateDir, "src", "bin", name, "main.rs")
+	case strings.HasPrefix(target, "test:"):
+		name := strings.TrimPrefix(target, "test:")
+		if p := filepath.Join(crateDir, "tests", name+".rs"); isFile(p) {
+			return p
+		}
+		return filepath.Join(crateDir, "tests", name, "main.rs")
+	}
+	return ""
+}
+
+// BuildRustTest compiles the test binary that holds test name (module path suite) of file
+// with `cargo test --no-run` in the file's crate, streaming cargo's progress to progress.
+func BuildRustTest(ctx context.Context, root, file, name, suite string, progress func(string)) (*RustTestDebug, error) {
+	cargo := tools.FindBinary("cargo")
+	if cargo == "" {
+		return nil, errors.New("cargo not found in PATH")
+	}
+	p := projectFor(filepath.Clean(root), KindRust, file)
+	target, _, ok := rustTarget(p.Dir, file)
+	if !ok {
+		return nil, fmt.Errorf("%s is not part of a cargo test target", filepath.Base(file))
+	}
+	args := []string{"test", "--no-run", "--message-format=json-render-diagnostics"}
+	switch {
+	case target == "lib":
+		args = append(args, "--lib")
+	case target == "bin":
+		args = append(args, "--bins")
+	case strings.HasPrefix(target, "bin:"):
+		args = append(args, "--bin", strings.TrimPrefix(target, "bin:"))
+	case strings.HasPrefix(target, "test:"):
+		args = append(args, "--test", strings.TrimPrefix(target, "test:"))
+	}
+	cmd := exec.CommandContext(ctx, cargo, args...)
+	cmd.Dir = p.Dir
+	cmd.Env = append(tools.AugmentedEnv(), "CARGO_TERM_COLOR=never")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	go func() {
+		sc := bufio.NewScanner(stderr)
+		for sc.Scan() {
+			if progress != nil {
+				progress(sc.Text())
+			}
+		}
+	}()
+	want := rustTargetRoot(p.Dir, target)
+	exe := ""
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		var msg struct {
+			Reason string `json:"reason"`
+			Target struct {
+				SrcPath string `json:"src_path"`
+			} `json:"target"`
+			Profile struct {
+				Test bool `json:"test"`
+			} `json:"profile"`
+			Executable *string `json:"executable"`
+		}
+		if json.Unmarshal(sc.Bytes(), &msg) != nil || msg.Reason != "compiler-artifact" {
+			continue
+		}
+		if msg.Profile.Test && msg.Executable != nil && filepath.Clean(msg.Target.SrcPath) == want {
+			exe = *msg.Executable
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return nil, fmt.Errorf("cargo test --no-run failed: %w", err)
+	}
+	if exe == "" {
+		return nil, fmt.Errorf("cargo built no test binary for %s", target)
+	}
+	path := name
+	if suite != "" {
+		path = suite + "::" + name
+	}
+	return &RustTestDebug{
+		Executable: exe,
+		Dir:        p.Dir,
+		Args:       []string{path, "--exact", "--nocapture", "--test-threads=1"},
+	}, nil
 }

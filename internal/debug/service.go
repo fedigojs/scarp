@@ -472,6 +472,7 @@ func (s *Service) CheckAdapters(workspaceRoot string) map[string]AdapterStatus {
 	dlvPath := tools.FindBinary("dlv")
 	pyAdapter := findDebugpyPython(workspaceRoot, workspaceRoot)
 	nodePath := tools.FindBinary("node")
+	lldbPath := findLLDBDAP()
 	return map[string]AdapterStatus{
 		"go": {
 			Language:  "go",
@@ -486,6 +487,13 @@ func (s *Service) CheckAdapters(workspaceRoot string) map[string]AdapterStatus {
 			Installed: pyAdapter != "",
 			Path:      pyAdapter,
 			ToolID:    "python-debug",
+		},
+		"rust": {
+			Language:  "rust",
+			Adapter:   "lldb-dap",
+			Installed: lldbPath != "",
+			Path:      lldbPath,
+			ToolID:    "",
 		},
 		"typescript": {
 			Language:  "typescript",
@@ -533,15 +541,18 @@ func (s *Service) StartDebug(req DebugLaunchRequest) (*DebugSessionInfo, error) 
 		info := s.GetSessionInfo()
 		return &info, nil
 
-	case "go", "python":
+	case "go", "python", "rust":
 		var (
 			sess       *dapSession
 			launchArgs map[string]any
 			err        error
 		)
-		if req.Language == "go" {
+		switch req.Language {
+		case "go":
 			sess, launchArgs, err = s.startGoDelve(req)
-		} else {
+		case "rust":
+			sess, launchArgs, err = s.startRustLLDB(req)
+		default:
 			sess, launchArgs, err = s.startPythonDebugpy(req)
 		}
 		if err != nil {
@@ -559,7 +570,7 @@ func (s *Service) StartDebug(req DebugLaunchRequest) (*DebugSessionInfo, error) 
 		return &info, nil
 
 	default:
-		return nil, fmt.Errorf("visual debugger supports Go, Python, and TypeScript/JS (got %q)", req.Language)
+		return nil, fmt.Errorf("visual debugger supports Go, Python, Rust tests and TypeScript/JS (got %q)", req.Language)
 	}
 }
 
@@ -585,15 +596,21 @@ func (s *Service) runDAPHandshake(sess *dapSession, launchArgs map[string]any, b
 		return fmt.Errorf("DAP launch send failed: %w", err)
 	}
 
-	// 3. Wait for initialized event (or early launch failure)
+	// 3. Wait for the initialized event. Some adapters (lldb-dap) answer launch first; the
+	// program still waits for configurationDone, so breakpoints must be sent either way.
+	launchAnswered := false
 	select {
 	case <-sess.initializedCh:
 	case resp := <-launchCh:
 		if !resp.Success {
 			return fmt.Errorf("DAP launch failed: %s", resp.Message)
 		}
-		// Some adapters respond to launch before initialized; continue cleanly
-		return nil
+		launchAnswered = true
+		select {
+		case <-sess.initializedCh:
+		case <-ctx.Done():
+			return errors.New("timed out waiting for debug adapter initialization")
+		}
 	case <-ctx.Done():
 		return errors.New("timed out waiting for debug adapter initialization")
 	}
@@ -612,6 +629,9 @@ func (s *Service) runDAPHandshake(sess *dapSession, launchArgs map[string]any, b
 	}
 
 	// 6. Wait briefly for launch response (error if binary failed to compile/start)
+	if launchAnswered {
+		return nil
+	}
 	select {
 	case resp, ok := <-launchCh:
 		if ok && !resp.Success {

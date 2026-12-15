@@ -144,10 +144,12 @@ describe("test tree", () => {
     expect(failed.map((r) => r.label)).toEqual(["web"]);
   });
 
-  it("offers Debug only where the debugger can run the test", () => {
+  it("offers Debug only where the debugger can run the test (not Django's runner)", () => {
     const roots = tree();
     expect(canDebug(roots[0].children[1].children[0].children[0])).toBe(true); // pytest
-    expect(canDebug(roots[1].children[0].children[0].children[1])).toBe(false); // vitest
+    expect(canDebug(roots[1].children[0].children[0].children[1])).toBe(true); // vitest
+    const django = buildTree([{ ...api, runner: "django" }], [items[0]]);
+    expect(canDebug(django[0].children[0].children[0].children[0])).toBe(false);
     expect(canDebug(roots[0])).toBe(false);
   });
 });

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -317,9 +318,88 @@ func (p *djangoParser) finish(raw string, _ error) []TestCaseResult {
 
 // ---------- vitest / jest JSON report ----------
 
-type jsonReportParser struct{ file string }
+// jsonReportParser reads live per-test results (vitest's verbose reporter lines, the
+// "##scarp-test" lines of Scarp's jest reporter) and the JSON report, which is authoritative,
+// at the end.
+type jsonReportParser struct {
+	file   string
+	dir    string // folder the runner ran in: vitest names files relative to it
+	runner string
+}
 
-func (p *jsonReportParser) line(l string) (string, []TestCaseResult) { return l, nil }
+var vitestLineRe = regexp.MustCompile(`^\s*([✓×↓])\s+(\S.*?)(?:\s+(\d+)ms)?(?:\s+\[.*\])?$`)
+
+// jestLivePrefix starts a line printed by jestReporterJS for each finished test.
+const jestLivePrefix = "##scarp-test "
+
+// jestReporterJS is a jest reporter that prints each test result as soon as the test ends
+// (jest's own reporters print a file's results only after the whole file).
+const jestReporterJS = `class ScarpReporter {
+  onTestCaseResult(test, r) {
+    process.stderr.write("` + jestLivePrefix + `" + JSON.stringify({ file: test.path, ancestors: r.ancestorTitles, title: r.title, status: r.status, duration: r.duration || 0 }) + "\n");
+  }
+}
+module.exports = ScarpReporter;
+`
+
+func (p *jsonReportParser) abs(rel string) string {
+	if filepath.IsAbs(rel) {
+		return filepath.Clean(rel)
+	}
+	return filepath.Join(p.dir, filepath.FromSlash(rel))
+}
+
+func liveStatus(s string) string {
+	switch s {
+	case "✓", "passed":
+		return "passed"
+	case "×", "failed":
+		return "failed"
+	}
+	return "skipped"
+}
+
+func (p *jsonReportParser) line(l string) (string, []TestCaseResult) {
+	if rest, ok := strings.CutPrefix(l, jestLivePrefix); ok {
+		var ev struct {
+			File      string   `json:"file"`
+			Ancestors []string `json:"ancestors"`
+			Title     string   `json:"title"`
+			Status    string   `json:"status"`
+			Duration  float64  `json:"duration"`
+		}
+		if json.Unmarshal([]byte(rest), &ev) != nil || ev.File == "" {
+			return "", nil
+		}
+		file := p.abs(ev.File)
+		return "", []TestCaseResult{{
+			ID: jsTestID(file, ev.Ancestors, ev.Title), Name: ev.Title,
+			Suite: strings.Join(ev.Ancestors, jsSuiteSep), FilePath: file,
+			Status: liveStatus(ev.Status), DurationMs: int64(ev.Duration),
+		}}
+	}
+	m := vitestLineRe.FindStringSubmatch(l)
+	if m == nil {
+		return l, nil
+	}
+	parts := strings.Split(m[2], jsSuiteSep)
+	if len(parts) < 2 {
+		return l, nil
+	}
+	file := p.abs(parts[0])
+	if !isFile(file) {
+		return l, nil
+	}
+	suites, title := parts[1:len(parts)-1], parts[len(parts)-1]
+	tc := TestCaseResult{
+		ID: jsTestID(file, suites, title), Name: title, Suite: strings.Join(suites, jsSuiteSep),
+		FilePath: file, Status: liveStatus(m[1]),
+	}
+	if m[3] != "" {
+		tc.DurationMs, _ = strconv.ParseInt(m[3], 10, 64)
+	}
+	return l, []TestCaseResult{tc}
+}
 
 func (p *jsonReportParser) finish(string, error) []TestCaseResult {
 	data, err := os.ReadFile(p.file)

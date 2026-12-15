@@ -520,3 +520,87 @@ func TestJSFilteredOutTestsAreNotReported(t *testing.T) {
 		t.Fatalf("picked: %+v\n%s", sum.Cases, sum.RawOutput)
 	}
 }
+
+// Results of a long jest/vitest run must reach the tree while it runs, not only from the JSON
+// report at the end. The fake runner reports one test and then waits until the test saw that
+// result as an event: parsing only at the end would hang here.
+func TestJSResultsAreLive(t *testing.T) {
+	for _, runner := range []string{"jest", "vitest"} {
+		t.Run(runner, func(t *testing.T) {
+			root := t.TempDir()
+			file := filepath.Join(root, "web/src/a.test.js")
+			gate := filepath.Join(root, "gate")
+			live := `echo ' ✓ src/a.test.js > outer > works 3ms'`
+			if runner == "jest" {
+				// Scarp's reporter must be installed before the other flags and exist.
+				live = `case "$1" in --reporters=default) ;; *) echo "bad args: $*"; exit 2;; esac
+rep="${2#--reporters=}"; [ -f "$rep" ] || { echo "no reporter $rep"; exit 2; }
+echo '##scarp-test {"file":"` + file + `","ancestors":["outer"],"title":"works","status":"passed","duration":3}' >&2`
+			}
+			writeFiles(t, root, map[string]string{
+				"web/package.json":                `{"devDependencies":{"` + runner + `":"*"}}`,
+				"web/node_modules/.bin/" + runner: "#!/bin/sh\n" + live + "\nfor i in $(seq 100); do [ -f " + gate + " ] && exit 0; sleep 0.05; done\necho timeout; exit 1\n",
+				"web/src/a.test.js":               "describe('outer', () => {\n  it('works', () => {})\n})\n",
+			})
+			svc := NewService()
+			var mu sync.Mutex
+			var got []TestEvent
+			svc.emitEvt = func(ev TestEvent) {
+				mu.Lock()
+				got = append(got, ev)
+				mu.Unlock()
+				if ev.Type == "case" && ev.Case.ID == file+"::outer > works" && ev.Case.Status == "passed" {
+					_ = os.WriteFile(gate, nil, 0o644)
+				}
+				if ev.Type == "output" && strings.HasPrefix(ev.Line, "##scarp-test") {
+					t.Errorf("reporter line shown in the output: %s", ev.Line)
+				}
+			}
+			sum, err := svc.RunSelected(RunSelectedRequest{WorkspaceRoot: root, Targets: []TestTarget{{ProjectID: "js:web", FilePath: file}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c := caseByID(sum, file+"::outer > works"); c == nil || c.Status != "passed" || sum.Status != "passed" {
+				t.Fatalf("summary %+v\n%s", sum, sum.RawOutput)
+			}
+		})
+	}
+}
+
+// Debugging one JS test: the runner of the test's own package (hoisted to the workspace root
+// here), started from that package, filtered to exactly that test, or to every test of a
+// describe block when the gutter ▶ of the block was used.
+func TestJSTestDebugPlan(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"package.json":                   `{"workspaces":["apps/*"],"devDependencies":{"vitest":"*"}}`,
+		"node_modules/vitest/vitest.mjs": "",
+		"apps/web/package.json":          `{"name":"web"}`,
+		"apps/web/src/a.test.ts":         "",
+	})
+	file := filepath.Join(root, "apps/web/src/a.test.ts")
+	plan, err := JSTestDebug(root, file, "adds (int)", "math > add", "127.0.0.1:9229")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Runner != "vitest" || plan.Dir != filepath.Join(root, "apps/web") || !plan.SourceMapped {
+		t.Fatalf("plan %+v", plan)
+	}
+	args := strings.Join(plan.Args, " ")
+	if !strings.HasPrefix(args, filepath.Join(root, "node_modules/vitest/vitest.mjs")+" run --inspect-brk=127.0.0.1:9229") ||
+		!strings.Contains(args, " src/a.test.ts -t ") {
+		t.Fatalf("args %s", args)
+	}
+	test := regexp.MustCompile(plan.Args[len(plan.Args)-1])
+	if !test.MatchString("math > add > adds (int)") || test.MatchString("math > add > adds (int) twice") {
+		t.Fatalf("test pattern %s", test)
+	}
+	plan, err = JSTestDebug(root, file, "add", "math > add", "127.0.0.1:9229")
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := regexp.MustCompile(plan.Args[len(plan.Args)-1])
+	if !group.MatchString("math > add > adds (int)") || !group.MatchString("math add other") || group.MatchString("math > addition > x") {
+		t.Fatalf("describe pattern %s", group)
+	}
+}

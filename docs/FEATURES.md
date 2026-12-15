@@ -278,12 +278,13 @@ X-Request-Id: {{$uuid}}
 
 ## 6. Debugger, Test Runner, Error Checker & Profiler
 
-### Visual Debugger (Go, Python, TypeScript/JS)
+### Visual Debugger (Go, Python, TypeScript/JS, Rust tests)
 - Click or hover the slim editor gutter (or press `⌘F8`) to toggle red breakpoints.
 - **Adapters:**
   - **Go:** Delve (`dlv`) over DAP (one-click inline install via Tools Manager).
   - **Python:** `debugpy` over DAP (one-click inline install via Tools Manager).
-  - **TypeScript / JavaScript:** built-in Node.js V8 Inspector over CDP (with `--experimental-strip-types` for `.ts` — zero extra adapter needed).
+  - **TypeScript / JavaScript:** built-in Node.js V8 Inspector over CDP (with `--experimental-strip-types` for `.ts` — zero extra adapter needed). `vitest` and `jest` tests are debugged inside their own runner, breakpoints in `.ts` source map to the transformed code.
+  - **Rust tests:** `cargo test --no-run` builds the test binary, then `lldb-dap` runs the single test (comes with the Xcode Command Line Tools on macOS, `brew install llvm` or `apt install lldb` elsewhere).
 - Configure entrypoint & CLI arguments right from the **Debug** panel; step with `F8` (Step Over), `F7` (Step Into), `⇧F8` (Step Out), `F9` (Continue), `⌘F2` (Stop); inspect Call Stack frames, expand Local Variables, and evaluate expressions live.
 
 ### Built-in Test Runner
@@ -294,8 +295,8 @@ X-Request-Id: {{$uuid}}
   - **TypeScript/JavaScript:** each `package.json` with its own `vitest` or `jest` (also hoisted to a workspace root), else `node --test`.
   - **Rust:** each crate, Cargo workspace members included; unit tests, `tests/*.rs` and `#[tokio::test]`-style tests run with `cargo test -- --exact`.
   - **Other languages:** add a test command for a folder (**+** in the panel: `make test`, `mix test`, `dotnet test`…). It shows as one entry and passes when the command exits with 0. Stored in `.scarp/tests.json` to share with the team.
-- Check the tests you need and press **Run Selected**: fully checked files and sub-projects run whole, the rest by name, so no unchecked test runs. The checked set is remembered per project. **Run Failed** reruns what failed last; **Debug** starts the visual debugger on the highlighted Go, pytest or `node --test` test.
-- Live pass/fail statuses on every level (subtests and parametrized cases roll up into their test, a file that fails to import is marked failed), durations, name filter, failed-only filter, the failure output of the highlighted test, and **Stop**, which ends the runner with all its worker processes. The tree refreshes when you save a test file.
+- Check the tests you need and press **Run Selected**: fully checked files and sub-projects run whole, the rest by name, so no unchecked test runs. The checked set is remembered per project. **Run Failed** reruns what failed last; **Debug** starts the visual debugger on the highlighted Go, pytest, `vitest`, `jest`, `node --test` or Rust test.
+- Live pass/fail statuses on every level, test by test as they finish (subtests and parametrized cases roll up into their test, a file that fails to import is marked failed), durations, name filter, failed-only filter, the failure output of the highlighted test, and **Stop**, which ends the runner with all its worker processes. The tree refreshes when you save a test file.
 
 ### Project-Wide Error Checker (`Problems`)
 - One-click **`▶ Check Project Errors`** (or targeted `Go` / `Py` / `TS` checks) runs `go vet ./...`, Python `ruff` / `pyright` / stdlib `ast.parse`, and TypeScript `tsc --noEmit`, feeding diagnostics into both the **Problems** list and inline editor squiggles.

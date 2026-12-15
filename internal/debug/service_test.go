@@ -162,10 +162,14 @@ func TestNodeCDPTypeScriptEndToEnd(t *testing.T) {
 	}
 
 	stoppedCh := make(chan DebugEvent, 4)
+	ended := make(chan struct{}, 1)
 	svc := NewService()
 	svc.emitEvt = func(ev DebugEvent) {
-		if ev.Type == "stopped" {
+		switch ev.Type {
+		case "stopped":
 			stoppedCh <- ev
+		case "terminated":
+			ended <- struct{}{}
 		}
 	}
 	defer svc.StopDebug()
@@ -213,6 +217,17 @@ func TestNodeCDPTypeScriptEndToEnd(t *testing.T) {
 	if err != nil || ev.Result != "47" {
 		t.Fatalf("Evaluate(doubled + 5) = %+v, err=%v", ev, err)
 	}
+
+	// Regression: after the program finished, node waited for the inspector to disconnect
+	// and the session stayed "running" forever.
+	if err := svc.Continue(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(15 * time.Second):
+		t.Fatal("debug session did not end after the program finished")
+	}
 }
 
 // In a monorepo, a file of a sub-project must be debugged with that sub-project's .venv.
@@ -254,4 +269,62 @@ func TestDebugTestsRunFromTheirSubproject(t *testing.T) {
 	}); got != filepath.Join(root, "backend") {
 		t.Fatalf("pytest cwd %s, want backend/", got)
 	}
+}
+
+// Regression: adapters like lldb-dap answer launch before sending initialized. The handshake
+// returned right there, so breakpoints and configurationDone were never sent and the program
+// never started.
+func TestDAPHandshakeWhenLaunchIsAnsweredFirst(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+	gotBreakpoints := make(chan bool, 1)
+	configured := make(chan bool, 1)
+	go func() {
+		br := bufio.NewReader(serverConn)
+		var seq int64 = 1
+		send := func(m map[string]any) {
+			m["seq"] = seq
+			seq++
+			writeDAP(serverConn, m)
+		}
+		for {
+			req, err := readDAP(br)
+			if err != nil {
+				return
+			}
+			switch req.Command {
+			case "initialize":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "initialize", "success": true, "body": map[string]any{}})
+			case "launch":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "launch", "success": true})
+				send(map[string]any{"type": "event", "event": "initialized"})
+			case "setBreakpoints":
+				gotBreakpoints <- true
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "setBreakpoints", "success": true, "body": map[string]any{
+					"breakpoints": []map[string]any{{"line": 3, "verified": true}},
+				}})
+			case "configurationDone":
+				configured <- true
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": "configurationDone", "success": true})
+			case "disconnect":
+				send(map[string]any{"type": "response", "request_seq": req.Seq, "command": req.Command, "success": true})
+				return
+			}
+		}
+	}()
+	svc := NewService()
+	svc.emitEvt = func(DebugEvent) {}
+	sess := newDAPSession("rust", "lldb-dap", "/app/src/lib.rs", clientConn, clientConn, clientConn, nil, svc.handleSessionEvent)
+	if err := svc.runDAPHandshake(sess, map[string]any{"program": "/app/t"}, map[string][]int{"/app/src/lib.rs": {3}}); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	for name, ch := range map[string]chan bool{"setBreakpoints": gotBreakpoints, "configurationDone": configured} {
+		select {
+		case <-ch:
+		default:
+			t.Fatalf("%s was never sent", name)
+		}
+	}
+	sess.close()
 }

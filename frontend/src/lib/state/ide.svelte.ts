@@ -10766,9 +10766,11 @@ class IDEStore {
       ? "python"
       : f.endsWith(".go")
         ? "go"
-        : /\.[cm]?tsx?$/.test(f)
-          ? "typescript"
-          : "javascript";
+        : f.endsWith(".rs")
+          ? "rust"
+          : /\.[cm]?tsx?$/.test(f)
+            ? "typescript"
+            : "javascript";
     await this.startDebug({
       filePath: f,
       language,
@@ -10899,9 +10901,9 @@ class IDEStore {
     const language = opts?.language ?? tab?.language ?? "";
     if (
       !filePath ||
-      !["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(language)
+      !["go", "python", "typescript", "tsx", "javascript", "jsx", "rust"].includes(language)
     ) {
-      this.notify("Open a Go, Python, or TypeScript/JS file to start the Visual Debugger");
+      this.notify("Open a Go, Python, Rust or TypeScript/JS file to start the Visual Debugger");
       return;
     }
     await this.saveAllDirtyTabs(true);
