@@ -3156,10 +3156,27 @@
     background: #e0535c;
   }
 
+  /* Running: a turning ring, as in the CI tool window (a dot in a pulsing disc read as broken). */
   .ci-dot.pend {
-    color: #1c1608;
-    background: #e5c07b;
-    animation: ci-pulse 1.4s ease-in-out infinite;
+    box-sizing: border-box;
+    font-size: 0;
+    background: transparent;
+    border: 2px solid color-mix(in srgb, #e5c07b 30%, transparent);
+    border-top-color: #e5c07b;
+    animation: ci-spin 0.9s linear infinite;
+  }
+
+  @keyframes ci-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ci-dot.pend {
+      animation: none;
+      border-color: #e5c07b;
+    }
   }
 
   /* Waiting for someone to approve: it has not started, so it does not pulse like a run. */
@@ -3170,6 +3187,9 @@
 
   .ci-dot:hover {
     filter: brightness(1.15);
+  }
+
+  .ci-dot:not(.pend):hover {
     transform: scale(1.08);
   }
 
@@ -3180,16 +3200,6 @@
     align-items: center;
     justify-content: center;
     margin-left: 4px;
-  }
-
-  @keyframes ci-pulse {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.45;
-    }
   }
 
   .branch-mode-btn {
