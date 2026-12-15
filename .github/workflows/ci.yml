@@ -46,6 +46,28 @@ jobs:
       - name: Go test (with race detector)
         run: go test -race -count=1 ./internal/...
 
+  windows-build:
+    name: Windows Build
+    # Release builds a Windows exe; this keeps unix-only code from breaking it unnoticed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # main.go embeds frontend/dist, which only exists after a frontend build.
+      - name: Stub frontend bundle
+        run: mkdir -p frontend/dist && touch frontend/dist/.keep
+
+      - name: Go build for windows/amd64
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: go build . ./cmd/... ./internal/...
+
   db-live-tests:
     name: Database Live Tests
     # Service containers only run on Linux runners. internal/database has no cgo deps.

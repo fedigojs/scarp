@@ -6,3 +6,4 @@ frontend/node_modules/
 internal/remotehelper/bundle/assets/
 .DS_Store
 *.app/
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe

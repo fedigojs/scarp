@@ -303,6 +303,15 @@ Download the Linux package from **[GitHub Releases](https://github.com/fedigojs/
   sudo dnf install ./Scarp-linux-amd64.rpm
   ```
 
+### Option 3: Install on Windows (Preview)
+
+Download from **[GitHub Releases](https://github.com/fedigojs/scarp/releases/latest)** (Windows 10/11 x64; needs **Git for Windows** on `PATH` for Git features):
+
+- **Installer:** `Scarp-windows-amd64-setup.exe` installs Scarp for the current user (no admin rights) with Start menu and desktop shortcuts, and installs the WebView2 runtime if it is missing.
+- **Portable:** unpack `Scarp-windows-amd64.zip` anywhere and run `Scarp\scarp.exe`.
+
+Windows builds are a preview: the built-in **Terminal** and **Run configurations** are not available on Windows yet, and updates are not installed automatically (Scarp tells you when a new version is out). The binaries are not code-signed yet, so Windows may show an "unknown publisher" warning on first launch.
+
 ---
 
 ## Building from Source
@@ -364,7 +373,7 @@ npm --prefix frontend run format:check
 
 Postgres and MySQL tests run only against disposable servers; see [Live Database Tests](CONTRIBUTING.md#live-database-tests).
 
-### Publishing a Release (Auto-Update, macOS `.dmg` & Linux Packages)
+### Publishing a Release (Auto-Update, macOS `.dmg`, Linux & Windows Packages)
 
 Installed copies of Scarp automatically check GitHub Releases for newer versions (with a rate-limit-free fallback if the GitHub REST API returns HTTP 403/429) and offer one-click **Update & Restart**:
 
@@ -372,7 +381,7 @@ Installed copies of Scarp automatically check GitHub Releases for newer versions
 task release V=1.3.0    # or: task release:patch / task release:minor
 ```
 
-This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.3.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), and `checksums.txt`.
+This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.3.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), Windows (`amd64` installer `.exe` & portable `.zip`), and `checksums.txt`.
 
 ---
 
