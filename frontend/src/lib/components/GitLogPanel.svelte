@@ -14,6 +14,7 @@
   import { LatestCall } from "../state/busy";
   import { pinnedBranchList } from "../git/branchPins";
   import { logDate, refLabels } from "../git/commitRefs";
+  import { visibleRowHashes } from "../git/visibleRows";
   import type {
     BranchInfo,
     CommitEntry,
@@ -315,6 +316,40 @@
   }
 
   let logScrollEl = $state<HTMLDivElement | null>(null);
+
+  // CI badges for the rows on screen (Settings → Git → CI Statuses From Outside CI): asked for
+  // once scrolling or resizing has stopped for a moment, and again when the log or the branch
+  // CI changes.
+  $effect(() => {
+    const el = logScrollEl;
+    const commits = ide.gitLog;
+    void ide.ciStatus?.fetchedAt;
+    if (!el || !ide.settings.gitCIOutsideStatuses || !commits.length) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const ask = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        const hashes = visibleRowHashes(
+          commits.map((c) => c.hash),
+          el.scrollTop,
+          el.clientHeight,
+          ROW_H,
+          20,
+        );
+        void ide.loadVisibleCommitCI(hashes);
+      }, 300);
+    };
+    ask();
+    el.addEventListener("scroll", ask, { passive: true });
+    const ro = new ResizeObserver(ask);
+    ro.observe(el);
+    return () => {
+      if (timer) clearTimeout(timer);
+      el.removeEventListener("scroll", ask);
+      ro.disconnect();
+    };
+  });
 
   // ---- Resizable branches / details columns (widths remembered) ----
   const PANE_DEFAULTS = { branches: 205, detail: 300 } as const;

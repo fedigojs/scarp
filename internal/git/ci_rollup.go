@@ -36,30 +36,33 @@ const (
 	ciStalePending = 12 * time.Hour
 )
 
-const rollupRefFragment = `fragment CIRef on Ref {
-  name
-  target {
-    ... on Commit {
-      history(first: $commits) {
-        nodes {
-          oid
-          statusCheckRollup {
-            contexts(first: $contexts) {
-              nodes {
-                __typename
-                ... on StatusContext { context state description targetUrl createdAt }
-                ... on CheckRun {
-                  name status conclusion detailsUrl startedAt completedAt
-                  checkSuite { workflowRun { workflow { name } } }
-                }
-              }
-            }
-          }
+const rollupCommitFragment = `fragment CICommit on Commit {
+  oid
+  statusCheckRollup {
+    contexts(first: $contexts) {
+      nodes {
+        __typename
+        ... on StatusContext { context state description targetUrl createdAt }
+        ... on CheckRun {
+          name status conclusion detailsUrl startedAt completedAt
+          checkSuite { workflowRun { workflow { name } } }
         }
       }
     }
   }
 }`
+
+const rollupRefFragment = `fragment CIRef on Ref {
+  name
+  target {
+    ... on Commit {
+      history(first: $commits) {
+        nodes { ...CICommit }
+      }
+    }
+  }
+}
+` + rollupCommitFragment
 
 // rollupQuery asks for each branch under an alias (b0, b1…), its name passed as a variable so
 // no branch name is ever spliced into the query text.
@@ -142,8 +145,9 @@ type rollupRef struct {
 
 type rollupResponse struct {
 	Data struct {
-		// b0, b1… in the order asked; null for a branch the server does not have.
-		Repository map[string]*rollupRef `json:"repository"`
+		// b0, b1… (branches) or c0, c1… (commits) in the order asked; null for one the server
+		// does not have.
+		Repository map[string]json.RawMessage `json:"repository"`
 	} `json:"data"`
 	Errors []struct {
 		Type    string `json:"type"`
@@ -164,49 +168,9 @@ func fetchGitHubCIRollup(apiBase, owner, repo, token string, branches []string, 
 	query, vars := rollupQuery(branches)
 	vars["owner"], vars["name"] = owner, repo
 	vars["commits"], vars["contexts"] = rollupCommits, rollupContexts
-	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	repoData, err := postCIGraphQL(ctx, apiBase, token, query, vars)
 	if err != nil {
 		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(apiBase, "/")+"/graphql", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Scarp-IDE")
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-		noteCIRateLimit(resp.Header.Get("X-RateLimit-Reset"))
-		return nil, fmt.Errorf("github graphql API rate limited (HTTP %d)", resp.StatusCode)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("github graphql API returned HTTP %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return nil, err
-	}
-	var parsed rollupResponse
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return nil, err
-	}
-	// GitHub answers GraphQL errors with HTTP 200, rate limiting included.
-	if len(parsed.Errors) > 0 {
-		for _, e := range parsed.Errors {
-			if e.Type == "RATE_LIMITED" {
-				noteCIRateLimit("")
-			}
-		}
-		return nil, fmt.Errorf("github graphql: %s", parsed.Errors[0].Message)
-	}
-	if len(parsed.Data.Repository) == 0 {
-		return nil, errors.New("github graphql: repository not found")
 	}
 
 	out := &RepoCIStatus{
@@ -221,7 +185,10 @@ func fetchGitHubCIRollup(apiBase, owner, repo, token string, branches []string, 
 	var order []string
 	heads := map[string]string{} // branch -> head commit
 	for i := range branches {
-		ref := parsed.Data.Repository[fmt.Sprintf("b%d", i)]
+		var ref *rollupRef
+		if raw := repoData[fmt.Sprintf("b%d", i)]; len(raw) > 0 {
+			_ = json.Unmarshal(raw, &ref)
+		}
 		if ref == nil || ref.Target.History == nil {
 			continue
 		}
@@ -293,6 +260,55 @@ func settleAll(ctx context.Context, apiBase, owner, repo, token string, order []
 			itemsOf[j.sha] = results[i]
 		}
 	}
+}
+
+// postCIGraphQL sends one GraphQL request and returns the fields of its repository object.
+func postCIGraphQL(ctx context.Context, apiBase, token, query string, vars map[string]any) (map[string]json.RawMessage, error) {
+	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(apiBase, "/")+"/graphql", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Scarp-IDE")
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		noteCIRateLimit(resp.Header.Get("X-RateLimit-Reset"))
+		return nil, fmt.Errorf("github graphql API rate limited (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("github graphql API returned HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	var parsed rollupResponse
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil, err
+	}
+	// GitHub answers GraphQL errors with HTTP 200, rate limiting included.
+	if len(parsed.Errors) > 0 {
+		for _, e := range parsed.Errors {
+			if e.Type == "RATE_LIMITED" {
+				noteCIRateLimit("")
+			}
+		}
+		return nil, fmt.Errorf("github graphql: %s", parsed.Errors[0].Message)
+	}
+	if len(parsed.Data.Repository) == 0 {
+		return nil, errors.New("github graphql: repository not found")
+	}
+	return parsed.Data.Repository, nil
 }
 
 func rollupCommitInfo(c rollupCommit, now time.Time) (CICheckInfo, bool) {

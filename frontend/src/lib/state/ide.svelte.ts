@@ -293,6 +293,8 @@ export interface ProjectSession {
   // Per-project Git state
   gitStatus: RepoStatus | null;
   ciStatus: RepoCIStatus | null;
+  // CI badges of the Git Log rows on screen (outside statuses only), by full hash.
+  ciCommits: Record<string, CICheckInfo>;
   gitBranches: BranchInfo[];
   gitTags: TagInfo[];
   /** Every working tree of the repository (`git worktree list`), main one first. */
@@ -583,6 +585,7 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
 
     gitStatus: null,
     ciStatus: null,
+    ciCommits: {},
     gitBranches: [],
     gitTags: [],
     gitWorktrees: [],
@@ -1153,6 +1156,8 @@ class IDEStore {
   private gitSyncTimer: ReturnType<typeof setInterval> | null = null;
   private lastFocusGitRefreshAt = 0;
   private ciPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private ciVisiblePoll: ReturnType<typeof setTimeout> | null = null;
+  private ciVisibleCall = 0;
 
   // Git power modals (Reflog, Remotes, Branch Compare, Stash/Patch)
   reflogModalOpen = $state<boolean>(false);
@@ -2345,6 +2350,7 @@ class IDEStore {
           await this.refreshGitLogFor(this.activeProject);
         }
         if (saved.gitCIOutsideStatuses !== prevCIOutside && this.activeProject) {
+          for (const p of this.projects) p.ciCommits = {};
           void this.refreshCIStatusFor(this.activeProject, true);
         }
         const tab = this.activeTab;
@@ -5181,9 +5187,44 @@ class IDEStore {
   }
 
   getCommitCI(hash: string): CICheckInfo | null {
-    const byCommit = this.ciStatus?.byCommit;
-    if (!byCommit || !hash) return null;
-    return byCommit[hash] ?? null;
+    if (!hash) return null;
+    return this.activeProject?.ciCommits[hash] ?? this.ciStatus?.byCommit?.[hash] ?? null;
+  }
+
+  /**
+   * Loads CI badges for the Git Log rows on screen (Settings → Git → CI Statuses From Outside
+   * CI). The backend answers cached commits at once and asks GitHub only for the rest. While a
+   * visible run is going, the same rows are asked again every 12 s.
+   */
+  async loadVisibleCommitCI(hashes: string[]) {
+    const project = this.activeProject;
+    if (this.ciVisiblePoll) {
+      clearTimeout(this.ciVisiblePoll);
+      this.ciVisiblePoll = null;
+    }
+    if (!project || project.remoteHost || !this.settings.gitCIOutsideStatuses || !hashes.length) {
+      return;
+    }
+    const call = ++this.ciVisibleCall;
+    try {
+      const got = await GitService.GetCIStatusForCommits(project.info.root, hashes);
+      if (call !== this.ciVisibleCall || !got) return;
+      const fresh = Object.entries(got).filter(
+        (e): e is [string, CICheckInfo] =>
+          !!e[1] && project.ciCommits[e[0]]?.summary !== e[1].summary,
+      );
+      if (fresh.length) {
+        project.ciCommits = { ...project.ciCommits, ...Object.fromEntries(fresh) };
+      }
+      if (Object.values(got).some((c) => c?.status === "pending")) {
+        this.ciVisiblePoll = setTimeout(() => {
+          this.ciVisiblePoll = null;
+          if (this.activeProject === project) void this.loadVisibleCommitCI(hashes);
+        }, 12_000);
+      }
+    } catch {
+      // offline or rate limited: the rows keep what they had
+    }
   }
 
   requestHttpSend(tabId: string, line: number) {

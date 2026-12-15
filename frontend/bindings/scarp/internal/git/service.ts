@@ -478,6 +478,15 @@ export function GetCIStatus(repoRoot: string, force: boolean): $CancellablePromi
 }
 
 /**
+ * GetCIStatusForCommits returns CI badges for the given commits, keyed by full hash. A commit
+ * without CI on GitHub is left out. It answers only with outside statuses switched on (it needs
+ * the GraphQL rollup and so a token); otherwise the map is empty and GetCIStatus covers Actions.
+ */
+export function GetCIStatusForCommits(repoRoot: string, hashes: string[] | null): $CancellablePromise<{ [_ in string]?: $models.CICheckInfo } | null> {
+    return $Call.ByID(3968996829, repoRoot, hashes);
+}
+
+/**
  * GetCleanupBranches lists local branches that are merged, whose remote is gone, or that are
  * stale. Never listed: the current branch, branches checked out in a worktree, the base
  * branches themselves and excluded ones. Nothing is deleted here.
