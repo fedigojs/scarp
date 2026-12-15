@@ -10,17 +10,14 @@ import (
 )
 
 // Size is the number of files processed at once across the app.
-var Size = defaultSize()
+var Size = sizeFor(runtime.NumCPU())
 
-func defaultSize() int {
-	n := runtime.NumCPU()
-	if n < 2 {
-		n = 2
-	}
-	if n > 8 {
-		n = 8
-	}
-	return n
+// sizeFor leaves a quarter of the logical CPUs (at least one) free: the UI (WebKit), git and
+// the language servers must keep running while a search or an index build is busy. Taking
+// every core made clicks lag for seconds on machines with few cores.
+func sizeFor(numCPU int) int {
+	n := numCPU - max(1, numCPU/4)
+	return min(max(n, 1), 8)
 }
 
 var slots = make(chan struct{}, Size)

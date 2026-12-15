@@ -59,3 +59,13 @@ func TestDoReturnsWhenContextEndsWhileWaiting(t *testing.T) {
 		t.Fatalf("Do ran fn on a cancelled context (err=%v)", err)
 	}
 }
+
+func TestSizeLeavesCPUForTheUI(t *testing.T) {
+	for _, tc := range []struct{ cpus, want int }{
+		{1, 1}, {2, 1}, {4, 3}, {8, 6}, {12, 8}, {64, 8},
+	} {
+		if got := sizeFor(tc.cpus); got != tc.want {
+			t.Errorf("sizeFor(%d) = %d, want %d", tc.cpus, got, tc.want)
+		}
+	}
+}
