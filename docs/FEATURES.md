@@ -10,7 +10,7 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 4. [Database Tool (PostgreSQL, MySQL, SQLite)](#4-database-tool-postgresql-mysql-sqlite)
 5. [HTTP Client (`.http` / `.rest`)](#5-http-client-http--rest)
 6. [Debugger, Test Runner, Error Checker & Profiler](#6-debugger-test-runner-error-checker--profiler)
-7. [Run Configurations & Pro Split Terminal](#7-run-configurations--pro-split-terminal)
+7. [Run Configurations, Ports & Pro Split Terminal](#7-run-configurations-ports--pro-split-terminal)
 8. [Rich Diagrams, Markdown & Media Preview](#8-rich-diagrams-markdown--media-preview)
 9. [Remote SSH & Docker Services](#9-remote-ssh--docker-services)
 10. [Languages & Tools Manager](#10-languages--tools-manager)
@@ -313,7 +313,7 @@ X-Request-Id: {{$uuid}}
 
 ---
 
-## 7. Run Configurations & Pro Split Terminal
+## 7. Run Configurations, Ports & Pro Split Terminal
 
 ### Run Configurations (`.scarp/run.json`)
 Store team-shared launch commands in `<project>/.scarp/run.json` (editable via the **Run Configurations** modal):
@@ -360,7 +360,16 @@ Variables from `envFile` are loaded first, with explicit `env` keys overriding t
 - The virtualenv is activated for the process (`VIRTUAL_ENV`, its `bin` first on `PATH`), and a **Will run** line shows the exact command.
 - The debugger and the pytest runner use the same lookup, starting from the file being debugged or tested.
 
-**Failure hints:** when a run fails with an error Scarp recognizes, a bar above the output explains it and offers a fix: `uv run` on a `pyproject.toml` without a `[project]` table (**Convert to Python Configuration**, which opens the converted configuration for review), a missing Python module, a script that is not there, a command that is not installed, or a port that is already in use.
+**Failure hints:** when a run fails with an error Scarp recognizes, a bar above the output explains it and offers a fix: `uv run` on a `pyproject.toml` without a `[project]` table (**Convert to Python Configuration**, which opens the converted configuration for review), a missing Python module, a script that is not there, a command that is not installed, or a port that is already in use. For a busy port the bar names the port and the process holding it (`Port 8080 is used by node (pid 4120)`), read from the error messages of Go, Node, Python (uvicorn, Flask), Spring, Vite, Puma and Docker, with **Show in Ports** and **Stop It & Rerun** (asks first, stops the holder, waits for the port to free up and starts the configuration again).
+
+### Ports Tool Window
+The **Ports** tool window (on the left bottom stripe, or **Find Action → Open Ports**) lists every TCP port listening on this machine:
+
+- **Columns:** port, bind address (**All interfaces** or the exact addresses, with a `local` tag for loopback-only ports), process and its full command line, PID, and **owner**: the run configuration, terminal or Docker container it belongs to. IPv4 and IPv6 sockets of one process are one row. A process counts as a run configuration's or terminal's when that session's shell is among its parents; a container owns the host ports it publishes (Docker Desktop and OrbStack listen through their own proxy, so the port decides). Clicking the owner shows that run's output, the terminal or the container in the Docker tool window.
+- **Actions** (row buttons and right-click): **Open in Browser** (`http://localhost:PORT`), **Copy URL**, **Copy PID**, **Copy Command Line**, and **Stop**: a run configuration stops through its own Stop, a container through `docker stop`, any other process gets SIGTERM; if it is still running three seconds later Scarp offers **Force Kill** (SIGKILL). Every stop asks first.
+- **Guards:** Scarp never stops pid 1, itself or the programs that started it, or another user's process (those rows are read-only and say why), and right before signalling it checks again that the pid still listens on that port, so a pid reused by another program in the meantime is left alone.
+- **Filter & refresh:** filter by port, process, PID or owner; **Hide system processes** (on by default) hides other users' processes and OS services such as AirPlay (`ControlCenter` on 5000/7000) and Handoff (`rapportd`), but typing a port number always shows who holds it. The list refreshes every 3 seconds while the tool window is on screen, and not at all when it is hidden.
+- **Platforms:** macOS and Linux read sockets with `lsof` (`ss` on Linux without `lsof`); Windows is not supported yet.
 
 ### Pro Per-Project Split Terminal (`⌘\``)
 - **Isolated per project:** each open project owns its own terminal tabs and recursive **Split Right / Split Down** pane layout. Splitting or closing a pane never restarts the other panes: their shell session, scrollback and running processes stay as they are. Switching project tabs keeps background terminals running; closing a project tab or quitting Scarp detects active child processes and stops them cleanly (prompting via **Stop Processes** when needed).
@@ -449,7 +458,7 @@ Scarp never mutates your global system binaries and automatically falls back to 
 <p align="center"><img src="images/settings-appearance.png" alt="Settings, Appearance with color theme and icon pack" width="520" />&nbsp;<img src="images/overview-light.png" alt="Scarp in the default light theme" width="520" /></p>
 
 - **4-Stripe Drag-and-Drop Tool Windows:** tool window buttons sit on four stripes (**left top**, **left bottom**, **right top**, **right bottom**) and can be dragged freely between stripes or moved via context menu. Left and right side panes can be open simultaneously; layout persists in `settings.json`.
-- **Bottom Tool Windows:** the bottom panel shows one tool at a time with only its own tabs: **Terminal** (⌘\`), **Run** (run configuration output, Tests, Profiler; ⌘4), **Debug** (⌘5), **Problems** (Problems, TODO; ⌘6), **Database** (⌘7), **Docker** (⌘8), **Git** (Log, Console, File History, Pull Requests; ⌘9). The Activity Log opens from the Notifications drawer or View → Activity Log. Reopening a tool returns to the tab it showed last; hiding the panel keeps terminals and running configurations alive.
+- **Bottom Tool Windows:** the bottom panel shows one tool at a time with only its own tabs: **Terminal** (⌘\`), **Run** (run configuration output, Tests, Profiler; ⌘4), **Debug** (⌘5), **Problems** (Problems, TODO; ⌘6), **Database** (⌘7), **Docker** (⌘8), **Ports**, **Git** (Log, Console, File History, Pull Requests; ⌘9). The Activity Log opens from the Notifications drawer or View → Activity Log. Reopening a tool returns to the tab it showed last; hiding the panel keeps terminals and running configurations alive.
 - **Run Tool Window:** each launched run configuration gets its own output tab with a status dot, Rerun, Stop, Scroll to End and Clear; launching the same configuration again restarts it in its tab.
 - **Rearrangeable Toolbars:** drag the buttons of the Git Log rail, the Run rail and the title bar groups to change their order; it is saved in `settings.json` (`toolbarOrders`). Right-click the tool window stripe → Reset Tool Window Layout & Button Order restores the defaults.
 - **Dock / Float Tool Windows:** every bottom tool window can be docked at the bottom, left or right, or float over the editor. Drag its header to tear it off or to dock it (drop zones light up at the edges), or use the header's Float button and ⋯ → Dock Bottom / Left / Right / Float. Placement and sizes are saved (`toolWindowDocks`); terminals and running processes keep running while a window moves. Docker and Database stack their list above the details when narrow.
