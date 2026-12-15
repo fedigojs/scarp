@@ -117,3 +117,33 @@ func TestComputeGraphLanesSideBranchBeforeBaseKeepsMainOnLaneZero(t *testing.T) 
 		t.Fatalf("expected merge-in edge from lane 1 -> 0 in t1 color (%d) on c1, got edges=%+v", commits[1].ColorIdx, commits[3].Edges)
 	}
 }
+
+// A commit on the current branch that is ahead of its upstream but already sits on
+// another remote branch (origin/fix/...) is still part of the current branch's
+// outgoing run: it keeps the unpushed colour instead of starting a new branch colour.
+func TestComputeGraphLanesUnpushedRunKeepsColourAcrossRemoteRef(t *testing.T) {
+	commits := []CommitEntry{
+		{
+			Hash: "c3", Parents: []string{"c2"}, IsHead: true, OnHead: true, Unpushed: true,
+			Refs: []CommitRef{{Name: "dev", Kind: "head"}},
+		},
+		{
+			Hash: "c2", Parents: []string{"c1"}, OnHead: true, Unpushed: true,
+			Refs: []CommitRef{{Name: "origin/fix/audit", Kind: "remote"}},
+		},
+		{
+			Hash: "c1", Parents: nil, OnHead: true, Unpushed: false,
+			Refs: []CommitRef{{Name: "origin/dev", Kind: "remote"}},
+		},
+	}
+
+	computeGraphLanes(commits)
+
+	if commits[0].ColorIdx != colorUnpushed || commits[1].ColorIdx != colorUnpushed {
+		t.Fatalf("expected both outgoing commits in colorUnpushed (%d), got c3=%d c2=%d",
+			colorUnpushed, commits[0].ColorIdx, commits[1].ColorIdx)
+	}
+	if commits[2].ColorIdx != colorMainPushed {
+		t.Fatalf("expected c1 (origin/dev) in colorMainPushed (%d), got %d", colorMainPushed, commits[2].ColorIdx)
+	}
+}

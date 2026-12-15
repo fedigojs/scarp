@@ -23,6 +23,15 @@ func hasNonHeadBranchRef(refs []CommitRef) bool {
 	return false
 }
 
+func hasLocalBranchRef(refs []CommitRef) bool {
+	for _, r := range refs {
+		if r.Kind == "local" {
+			return true
+		}
+	}
+	return false
+}
+
 // computeGraphLanes assigns vertical lane indices, row-to-row edges, and segmented
 // branch color segments for chronological/topological commit logs.
 func computeGraphLanes(commits []CommitEntry) {
@@ -117,7 +126,9 @@ func computeGraphLanes(commits []CommitEntry) {
 			crossedUnpushedToPushed := prev.unpushed && !c.Unpushed
 			crossedIncomingToShared := prev.incoming && !c.Incoming
 			enteredHeadBase := c.OnHead && !c.Unpushed && !c.Incoming && prev.colorIdx != colorMainPushed
-			unpushedSubBranch := prev.unpushed && c.Unpushed && hasNonHeadBranchRef(c.Refs)
+			// Only a local branch splits an outgoing run: a remote ref inside it (the commit was
+			// pushed under another branch) does not take it off the current branch's push.
+			unpushedSubBranch := prev.unpushed && c.Unpushed && hasLocalBranchRef(c.Refs)
 			sideBranchBoundary := !c.OnHead && !c.Unpushed && !c.Incoming && hasNonHeadBranchRef(c.Refs)
 
 			switch {

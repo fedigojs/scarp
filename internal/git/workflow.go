@@ -676,17 +676,23 @@ func getUnpushedCommitSet(root string) map[string]bool {
 	res := make(map[string]bool)
 	// Commits reachable from local branches that are NOT reachable from any remote-tracking ref.
 	// Even when no remote is configured yet, local commits are marked unpushed in the log.
-	out, _, err := runGit(root, "", "rev-list", "--branches", "--not", "--remotes")
-	if err != nil {
-		return res
+	if out, _, err := runGit(root, "", "rev-list", "--branches", "--not", "--remotes"); err == nil {
+		addHashes(res, out)
 	}
-	for _, line := range strings.Split(out, "\n") {
-		h := strings.TrimSpace(line)
-		if h != "" {
-			res[h] = true
-		}
+	// The current branch is measured against its own upstream, as its ahead count is:
+	// a commit already pushed under another remote branch still goes out with this push.
+	if out, _, err := runGit(root, "", "rev-list", "HEAD", "--not", "@{u}"); err == nil {
+		addHashes(res, out)
 	}
 	return res
+}
+
+func addHashes(set map[string]bool, revList string) {
+	for _, line := range strings.Split(revList, "\n") {
+		if h := strings.TrimSpace(line); h != "" {
+			set[h] = true
+		}
+	}
 }
 
 func getIncomingCommitSet(root string) map[string]bool {
