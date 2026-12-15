@@ -7,3 +7,6 @@ internal/remotehelper/bundle/assets/
 .DS_Store
 *.app/
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+
+# Personal Scarp run configurations for working on Scarp itself
+.scarp/run.json
