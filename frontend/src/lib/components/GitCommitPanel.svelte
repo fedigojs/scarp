@@ -1096,6 +1096,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.04em;
@@ -1125,10 +1126,12 @@
   .sb-acts {
     display: flex;
     gap: 4px;
+    flex-shrink: 0;
   }
 
   .sb-btn {
     height: 19px;
+    white-space: nowrap;
     padding: 0 7px;
     border-radius: 2px;
     font-size: 10.5px;
