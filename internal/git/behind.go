@@ -1,6 +1,7 @@
 package git
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -42,4 +43,41 @@ func (s *Service) CountBehind(repoRoot string, refs []string) ([]BehindCount, er
 		res = append(res, BehindCount{Ref: ref, Behind: n})
 	}
 	return res, nil
+}
+
+// FastForwardLocalBranch moves the local branch of a remote one ("origin/main" → "main") up to
+// it, without checking anything out, when that is a fast-forward. A local branch with commits
+// of its own, the current branch and a missing one are left alone. True when it moved.
+func (s *Service) FastForwardLocalBranch(repoRoot string, remoteRef string) (bool, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return false, errors.New("not a git repository")
+	}
+	local, ok := remoteBranchLocalName(root, remoteRef)
+	if !ok || !refExists(root, "refs/heads/"+local) {
+		return false, nil
+	}
+	if cur, err := runGitOK(root, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil && strings.TrimSpace(cur) == local {
+		return false, nil
+	}
+	oldSha, err := runGitOK(root, "rev-parse", "--verify", "refs/heads/"+local)
+	if err != nil {
+		return false, nil
+	}
+	newSha, err := runGitOK(root, "rev-parse", "--verify", "--end-of-options", remoteRef+"^{commit}")
+	if err != nil {
+		return false, nil
+	}
+	oldSha, newSha = strings.TrimSpace(oldSha), strings.TrimSpace(newSha)
+	if oldSha == newSha {
+		return false, nil
+	}
+	if _, err := runGitOK(root, "merge-base", "--is-ancestor", oldSha, newSha); err != nil {
+		return false, nil // the local branch has commits of its own
+	}
+	// The old value pins the update: if the branch moved meanwhile, git refuses.
+	if _, err := runGitOK(root, "update-ref", "-m", "scarp: fast-forward to "+remoteRef, "refs/heads/"+local, newSha, oldSha); err != nil {
+		return false, err
+	}
+	return true, nil
 }

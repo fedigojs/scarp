@@ -2145,6 +2145,15 @@ class IDEStore {
     } catch {
       return;
     }
+    // The local copy (main for origin/main) is brought up to date too when that is a
+    // fast-forward, so it does not stay behind; one with commits of its own is left alone.
+    const syncLocal = async (ref: string) => {
+      try {
+        await GitService.FastForwardLocalBranch(p.info.root, ref);
+      } catch {
+        // best effort: the rebase or merge uses the remote ref either way
+      }
+    };
     for (const c of counts) {
       if (!this.behindTracker.isNews(`${key}${c.ref}`, c.behind)) continue;
       this.pushNotification({
@@ -2153,8 +2162,22 @@ class IDEStore {
         title: `New Commits in '${c.ref}'`,
         body: `'${c.ref}' has ${plural(c.behind, "commit")} that '${st.branch}' does not have yet (${p.info.name}).`,
         actions: [
-          { label: "Rebase onto It", run: () => void inProject(() => this.rebaseOnto(c.ref))() },
-          { label: "Merge It", run: () => void inProject(() => this.mergeBranch(c.ref))() },
+          {
+            label: "Rebase onto It",
+            run: () =>
+              void inProject(async () => {
+                await syncLocal(c.ref);
+                await this.rebaseOnto(c.ref);
+              })(),
+          },
+          {
+            label: "Merge It",
+            run: () =>
+              void inProject(async () => {
+                await syncLocal(c.ref);
+                await this.mergeBranch(c.ref);
+              })(),
+          },
           this.actOpenGitLog(),
         ],
       });

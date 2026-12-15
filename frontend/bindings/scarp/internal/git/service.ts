@@ -396,6 +396,15 @@ export function ExplainPushRejection(repoRoot: string, branch: string, remote: s
 }
 
 /**
+ * FastForwardLocalBranch moves the local branch of a remote one ("origin/main" → "main") up to
+ * it, without checking anything out, when that is a fast-forward. A local branch with commits
+ * of its own, the current branch and a missing one are left alone. True when it moved.
+ */
+export function FastForwardLocalBranch(repoRoot: string, remoteRef: string): $CancellablePromise<boolean> {
+    return $Call.ByID(14952610, repoRoot, remoteRef);
+}
+
+/**
  * Fetch fetches all remotes and prunes stale tracking branches.
  * ctx is the call's context: the frontend cancels a background fetch when its project closes,
  * which kills git (and a hung ssh) instead of leaving it running for up to five minutes.
