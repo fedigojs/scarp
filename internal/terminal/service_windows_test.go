@@ -56,8 +56,9 @@ func waitOutput(t *testing.T, out chan string, want string) {
 }
 
 func TestWindowsTerminalRoundTrip(t *testing.T) {
+	dir := t.TempDir() // before the service: cleanups run last-first, so CloseAll runs before RemoveAll
 	s, out, _ := newCmdService(t)
-	info, err := s.CreateSession(t.TempDir(), 80, 24)
+	info, err := s.CreateSession(dir, 80, 24)
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
@@ -73,8 +74,9 @@ func TestWindowsTerminalRoundTrip(t *testing.T) {
 // A pseudo console keeps its output open after the shell exits, so without closing it the
 // session never ends and the tab hangs on a dead shell.
 func TestWindowsShellExitEndsSession(t *testing.T) {
+	dir := t.TempDir()
 	s, _, exits := newCmdService(t)
-	info, err := s.CreateSession(t.TempDir(), 80, 24)
+	info, err := s.CreateSession(dir, 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +118,9 @@ func TestWindowsRunSessionKeepsQuotesAndExitCode(t *testing.T) {
 
 // Closing a terminal must stop what runs in it (dev servers, watchers), not only the shell.
 func TestWindowsCloseSessionStopsChildProcesses(t *testing.T) {
+	dir := t.TempDir()
 	s, _, _ := newCmdService(t)
-	info, err := s.CreateSession(t.TempDir(), 80, 24)
+	info, err := s.CreateSession(dir, 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +157,13 @@ func TestWindowsCloseSessionStopsChildProcesses(t *testing.T) {
 	defer func() { _ = windows.CloseHandle(h) }()
 
 	s.CloseSessions([]string{info.ID})
-	if ev, _ := windows.WaitForSingleObject(h, 5000); ev != windows.WAIT_OBJECT_0 {
-		t.Fatal("ping survived closing the terminal")
+	if ev, _ := windows.WaitForSingleObject(h, 0); ev != windows.WAIT_OBJECT_0 {
+		t.Fatal("ping still running after CloseSessions returned")
+	}
+	// CloseSessions waits until the processes are gone, so the folder they ran in is free
+	// (closing a project and then deleting or moving its folder must work).
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatalf("folder still in use after closing the terminal: %v", err)
 	}
 }
 

@@ -33,6 +33,8 @@ func TestPickReleaseAssetAndChecksum(t *testing.T) {
 		{Name: "Scarp-darwin-amd64.zip", Size: 100, BrowserDownloadURL: "https://example.com/amd64.zip"},
 		{Name: "Scarp-darwin-arm64.zip", Size: 200, BrowserDownloadURL: "https://example.com/arm64.zip"},
 		{Name: "Scarp-linux-amd64.tar.gz", Size: 180, BrowserDownloadURL: "https://example.com/linux-amd64.tar.gz"},
+		{Name: "Scarp-windows-amd64-setup.exe", Size: 150, BrowserDownloadURL: "https://example.com/windows-setup.exe"},
+		{Name: "Scarp-windows-amd64.zip", Size: 130, BrowserDownloadURL: "https://example.com/windows-amd64.zip"},
 		{Name: "checksums.txt", Size: 10, BrowserDownloadURL: "https://example.com/checksums.txt"},
 	}
 	a, chk := pickReleaseAsset(assets, "darwin", "arm64")
@@ -49,6 +51,11 @@ func TestPickReleaseAssetAndChecksum(t *testing.T) {
 	}
 	if lchk != "https://example.com/checksums.txt" {
 		t.Fatalf("unexpected linux checksums URL: %q", lchk)
+	}
+
+	// Windows updates replace scarp.exe from the zip, never run the installer.
+	if wa, _ := pickReleaseAsset(assets, "windows", "amd64"); wa == nil || wa.Name != "Scarp-windows-amd64.zip" {
+		t.Fatalf("expected windows amd64 zip asset, got %+v", wa)
 	}
 
 	sum := strings.Repeat("DEADBEEF", 8)
@@ -82,6 +89,8 @@ func TestCheckForUpdatesAgainstMockGitHub(t *testing.T) {
 				{Name: "Scarp-darwin-amd64.zip", Size: 25_000_000, BrowserDownloadURL: "https://example.com/amd64.zip"},
 				{Name: "Scarp-linux-amd64.tar.gz", Size: 22_000_000, BrowserDownloadURL: "https://example.com/linux-amd64.tar.gz"},
 				{Name: "Scarp-linux-arm64.tar.gz", Size: 22_000_000, BrowserDownloadURL: "https://example.com/linux-arm64.tar.gz"},
+				{Name: "Scarp-windows-amd64.zip", Size: 13_000_000, BrowserDownloadURL: "https://example.com/windows-amd64.zip"},
+				{Name: "Scarp-windows-amd64-setup.exe", Size: 15_000_000, BrowserDownloadURL: "https://example.com/windows-amd64-setup.exe"},
 				{Name: "checksums.txt", Size: 256, BrowserDownloadURL: "https://example.com/checksums.txt"},
 			},
 		})

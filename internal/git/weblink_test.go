@@ -6,7 +6,7 @@ import (
 )
 
 func TestWebBaseFromRemote(t *testing.T) {
-	cases := map[string]string{
+	cases := map[string]string{ //nolint:gosec // G101: a fake token in a remote URL, to check it is stripped
 		"git@github.com:fedigojs/scarp.git":                 "https://github.com/fedigojs/scarp",
 		"https://github.com/fedigojs/scarp.git":             "https://github.com/fedigojs/scarp",
 		"https://user:secret-token@github.com/o/r.git":      "https://github.com/o/r",

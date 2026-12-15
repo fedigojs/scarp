@@ -184,13 +184,44 @@ func (p *conPTY) waitExit() {
 	_ = p.Close()
 }
 
+// killJob ends every process left in the session's job and waits until they are gone:
+// TerminateJobObject only starts that, and a process that still runs keeps its working folder
+// locked (it can't be deleted or renamed, e.g. right after closing a project).
 func (p *conPTY) killJob() {
 	p.jobOnce.Do(func() {
-		if p.job != 0 {
-			_ = windows.TerminateJobObject(p.job, 1)
-			_ = windows.CloseHandle(p.job)
+		if p.job == 0 {
+			return
 		}
+		_ = windows.TerminateJobObject(p.job, 1)
+		deadline := time.Now().Add(5 * time.Second)
+		for jobActiveProcesses(p.job) > 0 && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		_ = windows.CloseHandle(p.job)
 	})
+}
+
+// jobAccounting is JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
+type jobAccounting struct {
+	TotalUserTime             int64
+	TotalKernelTime           int64
+	ThisPeriodTotalUserTime   int64
+	ThisPeriodTotalKernelTime int64
+	TotalPageFaultCount       uint32
+	TotalProcesses            uint32
+	ActiveProcesses           uint32
+	TotalTerminatedProcesses  uint32
+}
+
+// jobActiveProcesses returns how many processes still run in job (0 when it can't be read).
+func jobActiveProcesses(job windows.Handle) uint32 {
+	var info jobAccounting
+	err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil) //nolint:gosec // G103: Win32 struct by pointer
+	if err != nil {
+		return 0
+	}
+	return info.ActiveProcesses
 }
 
 func (p *conPTY) Read(b []byte) (int, error) {
