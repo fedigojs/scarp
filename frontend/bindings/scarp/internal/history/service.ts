@@ -72,9 +72,6 @@ export function PutLabel(workspaceRoot: string, relPath: string, label: string):
     return $Call.ByID(997562557, workspaceRoot, relPath, label);
 }
 
-/**
- * RecordSnapshot saves a deduplicated snapshot of content for (workspaceRoot, relPath).
- */
 export function RecordSnapshot(workspaceRoot: string, relPath: string, content: string, label: string): $CancellablePromise<void> {
     return $Call.ByID(2625694489, workspaceRoot, relPath, content, label);
 }

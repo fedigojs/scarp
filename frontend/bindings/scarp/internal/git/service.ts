@@ -470,7 +470,8 @@ export function GetBranches(repoRoot: string): $CancellablePromise<$models.Branc
 }
 
 /**
- * GetCIStatus fetches latest CI workflow status (GitHub Actions) for branches and commits in repoRoot.
+ * GetCIStatus fetches the latest CI status for branches and commits in repoRoot: GitHub Actions
+ * and, with a token, commit statuses posted by outside CI such as Woodpecker.
  */
 export function GetCIStatus(repoRoot: string, force: boolean): $CancellablePromise<$models.RepoCIStatus | null> {
     return $Call.ByID(2933492750, repoRoot, force);

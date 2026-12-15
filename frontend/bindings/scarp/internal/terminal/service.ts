@@ -61,8 +61,8 @@ export function CreateCommandSession(cwd: string, program: string, args: string[
 }
 
 /**
- * CreateRunSession runs a Run Configuration command (`<shell> -lc <command>` with the shell
- * chosen in Settings) in a PTY so the program gets a real terminal (colors, progress bars,
+ * CreateRunSession runs a Run Configuration command (`<shell> -lc <command>`, or the
+ * equivalent for PowerShell, cmd and WSL, with the shell chosen in Settings) in a PTY so the program gets a real terminal (colors, progress bars,
  * Ctrl+C). env entries override the inherited environment. The project must be trusted:
  * Run Configurations can come from the repository itself (.scarp/run.json).
  */
