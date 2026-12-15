@@ -32,3 +32,23 @@ func repoFullName(remote string) string {
 	}
 	return path
 }
+
+// remoteHost is the lowercased host of a git remote URL ("" for a local path).
+func remoteHost(remote string) string {
+	remote = strings.TrimSpace(remote)
+	switch {
+	case strings.Contains(remote, "://"):
+		u, err := url.Parse(remote)
+		if err != nil || u.Scheme == "file" {
+			return ""
+		}
+		return strings.ToLower(u.Hostname())
+	case strings.Contains(remote, ":") && !strings.HasPrefix(remote, "/"):
+		host, _, _ := strings.Cut(remote, ":")
+		if _, h, ok := strings.Cut(host, "@"); ok {
+			host = h
+		}
+		return strings.ToLower(host)
+	}
+	return ""
+}

@@ -1,11 +1,13 @@
 /**
- * State of the CI tool window: which Woodpecker server builds the open project, its pipelines,
- * the open pipeline's workflows and steps, and the log of the chosen step (streamed while the
- * step runs).
+ * State of the CI tool window: which CI builds the open project (a Woodpecker server, or GitHub
+ * Actions), its pipelines and deployments, the open pipeline's workflows and steps, and the log
+ * of the chosen step (streamed while a Woodpecker step runs). It also watches the user's own
+ * pipelines in the background and tells when one fails.
  */
 import { Events } from "@wailsio/runtime";
 import * as CIService from "../../../bindings/scarp/internal/ci/service";
 import type {
+  Deployment,
   LogEvent,
   LogLine,
   Pipeline,
@@ -19,6 +21,7 @@ import {
   CURRENT_BRANCH,
   DEFAULT_CI_FILTERS,
   filterPipelines,
+  githubRunLink,
   isOpen,
   mergeFirstPage,
   woodpeckerLink,
@@ -29,6 +32,8 @@ import {
 const MAX_LOG_LINES = 20000;
 const PAGE_SIZE = 30;
 const FILTERS_KEY = "scarp.ci.filters";
+/** How often the user's own pipelines are checked while the tool window is closed. */
+const WATCH_MS = 60_000;
 
 /** The list filters, remembered per project. */
 function loadFilters(root: string): CIFilters {
@@ -58,6 +63,13 @@ class CIState {
   loading = $state(false);
 
   pipelines = $state<Pipeline[]>([]);
+  /** The list column shows pipelines or, per deploy target, what runs there. */
+  view = $state<"pipelines" | "deployments">("pipelines");
+  deployments = $state<Deployment[]>([]);
+  deploymentsLoading = $state(false);
+  deploymentsError = $state("");
+  /** The user's own pipelines that failed since the CI tool window was last looked at. */
+  unseenFailures = $state(0);
   filters = $state<CIFilters>({ ...DEFAULT_CI_FILTERS });
   /** Pages loaded so far, and whether the server may have more. */
   page = $state(1);
@@ -146,6 +158,142 @@ class CIState {
     this.log = next.length > MAX_LOG_LINES ? next.slice(next.length - MAX_LOG_LINES) : next;
   }
 
+  /** GitHub has no live log and a request budget per hour: poll it less often. */
+  get pollMs(): number {
+    const gh = this.project?.provider === "github";
+    if (this.busy) return gh ? 10_000 : 3000;
+    return gh ? 30_000 : 15_000;
+  }
+
+  async loadDeployments() {
+    const root = this.root;
+    if (!root || !this.project?.found) return;
+    this.deploymentsLoading = true;
+    try {
+      const list = (await CIService.Deployments(root)) ?? [];
+      if (root !== this.root) return;
+      this.deployments = list;
+      this.deploymentsError = "";
+    } catch (err) {
+      this.deploymentsError = ide.cleanErr(err);
+    } finally {
+      this.deploymentsLoading = false;
+    }
+  }
+
+  /** Moves the selection in the list by delta and opens that pipeline (↑ ↓ in the list). */
+  openRelative(delta: number) {
+    const list = this.shown;
+    if (!list.length) return;
+    const at = list.findIndex((p) => p.number === this.open?.number);
+    const next = at < 0 ? 0 : Math.min(list.length - 1, Math.max(0, at + delta));
+    if (list[next] && list[next].number !== this.open?.number)
+      void this.openPipeline(list[next].number);
+  }
+
+  private watched = new Map<number, { status: string; branch: string }>();
+  private watchRoot = "";
+  private watchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Checks the user's own pipelines every minute, also while the tool window is closed, and
+   * tells when one that was running fails (or a failed one passes again). Only with a known
+   * user: anonymous GitHub requests are too few to spend on this.
+   */
+  startWatching() {
+    if (this.watchTimer) return;
+    const run = async () => {
+      try {
+        await this.watchOnce();
+      } catch {
+        // offline or a server down: try again next minute
+      } finally {
+        this.watchTimer = setTimeout(run, WATCH_MS);
+      }
+    };
+    this.watchTimer = setTimeout(run, 5000);
+  }
+
+  private async watchOnce() {
+    const root = this.root;
+    if (!root || document.hidden) return;
+    if (root !== this.watchRoot) {
+      this.watchRoot = root;
+      this.watched.clear();
+    }
+    const project = await this.watchProject(root);
+    if (!project?.found || !project.login || root !== this.root) return;
+    const list = (await CIService.Pipelines(root, { status: "", event: "", branch: "" }, 1)) ?? [];
+    if (root !== this.root) return;
+    const me = project.login.toLowerCase();
+    const first = this.watched.size === 0;
+    for (const p of list) {
+      if (p.author.toLowerCase() !== me) continue;
+      const before = this.watched.get(p.number)?.status;
+      this.watched.set(p.number, { status: p.status, branch: p.branch });
+      if (first || before === undefined || before === p.status) continue;
+      if (isOpen(before) && (p.status === "failure" || p.status === "error")) this.tellFailed(p);
+      else if (isOpen(before) && p.status === "success" && this.lastFailedOn(p.branch, p.number))
+        this.tellFixed(p);
+    }
+    if (this.watched.size > 200) this.watched = new Map([...this.watched.entries()].slice(-100));
+  }
+
+  /** The user's previous pipeline on the branch failed: a pass now is worth telling. */
+  private watchProjects = new Map<string, { info: ProjectCI; at: number }>();
+
+  /**
+   * The project's CI for the watcher: the tool window's when it shows this project, otherwise
+   * asked at most every 10 minutes (a miss too, so a repository without CI costs no requests).
+   */
+  private async watchProject(root: string): Promise<ProjectCI | null> {
+    if (root === this.projectRoot && this.project) return this.project;
+    const hit = this.watchProjects.get(root);
+    if (hit && Date.now() - hit.at < 600_000) return hit.info;
+    const info = await CIService.Project(root);
+    this.watchProjects.set(root, { info, at: Date.now() });
+    return info;
+  }
+
+  private lastFailedOn(branch: string, before: number): boolean {
+    let prev: { n: number; status: string } | null = null;
+    for (const [n, w] of this.watched) {
+      if (n >= before || w.branch !== branch) continue;
+      if (!prev || n > prev.n) prev = { n, status: w.status };
+    }
+    return prev?.status === "failure";
+  }
+
+  private seq(p: Pipeline): number {
+    return p.seq || p.number;
+  }
+
+  private tellFailed(p: Pipeline) {
+    if (!(ide.isToolVisible("ci") && this.open?.number === p.number)) this.unseenFailures++;
+    ide.pushNotification({
+      type: "error",
+      group: "CI",
+      title: `${p.name || "Pipeline"} #${this.seq(p)} failed`,
+      body: `${p.branch ? `${p.branch}: ` : ""}${(p.message ?? "").split("\n")[0]}`,
+      actions: [{ label: "Show in CI", run: () => void this.show(p.number) }],
+    });
+  }
+
+  private tellFixed(p: Pipeline) {
+    ide.pushNotification({
+      type: "success",
+      group: "CI",
+      title: `${p.name || "Pipeline"} #${this.seq(p)} passed`,
+      body: `${p.branch ? `${p.branch}: ` : ""}${(p.message ?? "").split("\n")[0]}`,
+      actions: [{ label: "Show in CI", run: () => void this.show(p.number) }],
+    });
+  }
+
+  /** The tool window was looked at: its badge goes away. */
+  markSeen() {
+    this.unseenFailures = 0;
+  }
+
   private get root(): string {
     const p = ide.activeProject;
     return p && !p.remoteHost ? p.info.root : "";
@@ -202,6 +350,7 @@ class CIState {
       this.project = null;
       this.pipelines = [];
       this.page = 1;
+      this.deployments = [];
       this.filters = loadFilters(root);
       this.closePipeline();
     }
@@ -269,11 +418,14 @@ class CIState {
       const p = await CIService.Pipeline(root, open.number);
       if (call !== this.openCall || !p) return;
       this.open = p;
-      // A step that was waiting has started: follow it now.
+      // A step that was waiting has started (follow it now), or one whose log GitHub held back
+      // has finished (load it now).
       const cur = this.step;
       if (cur && !this.following && !this.log.length) {
         const now = p.workflows?.flatMap((w) => w.steps ?? []).find((s) => s.id === cur.id);
-        if (now && now.state === "running") void this.openStep(now);
+        const gh = this.project?.provider === "github";
+        if (now && now.state !== cur.state && (gh ? !isOpen(now.state) : now.state === "running"))
+          void this.openStep(now);
       }
     } catch {
       // keep what is shown; the next refresh tries again
@@ -311,7 +463,9 @@ class CIState {
     const call = this.logCall;
     this.logLoading = true;
     try {
-      if (step.state === "running") {
+      if (step.state === "running" && this.project?.provider === "github") {
+        this.logError = "GitHub gives a job's log once the job has finished; it shows here then.";
+      } else if (step.state === "running") {
         const id = await CIService.FollowStepLog(root, open.number, step.id);
         if (call !== this.logCall) {
           void CIService.StopFollow(id);
@@ -337,8 +491,17 @@ class CIState {
    * in the browser.
    */
   async showLink(url: string): Promise<boolean> {
+    if (!this.root) return false;
+    const run = githubRunLink(url);
+    if (run) {
+      await this.refresh();
+      const p = this.project;
+      if (p?.provider !== "github" || p.fullName.toLowerCase() !== run.fullName) return false;
+      await this.show(run.id);
+      return true;
+    }
     const link = woodpeckerLink(url);
-    if (!link || !this.root) return false;
+    if (!link) return false;
     if (!this.servers.length) await this.loadServers();
     if (!this.servers.some((s) => s.url === link.origin)) return false;
     await this.refresh();
@@ -351,6 +514,7 @@ class CIState {
   /** Open the CI tool window on a pipeline (from a badge in the Git Log). */
   async show(number?: number) {
     ide.showBottomTab("ci");
+    this.view = "pipelines";
     await this.refresh();
     if (number && this.project?.found) await this.openPipeline(number);
   }

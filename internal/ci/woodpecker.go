@@ -16,7 +16,11 @@ const apiTimeout = 15 * time.Second
 
 // Pipeline is one Woodpecker pipeline: a push, a pull request, a deployment, a manual run…
 type Pipeline struct {
+	// Number addresses the pipeline (a GitHub run's id); Seq is the number people see
+	// (#447, a run's run number), and Name the workflow of a GitHub run ("" for Woodpecker).
 	Number   int64  `json:"number"`
+	Seq      int64  `json:"seq"`
+	Name     string `json:"name"`
 	Status   string `json:"status"` // pending running success failure killed canceled error blocked declined created skipped
 	Event    string `json:"event"`  // push pull_request tag deployment cron manual …
 	Branch   string `json:"branch"`
@@ -118,7 +122,7 @@ func (e wpLogEntry) line() LogLine {
 
 func (p wpPipeline) toPipeline(webBase string) Pipeline {
 	out := Pipeline{
-		Number: p.Number, Status: p.Status, Event: p.Event, Branch: p.Branch, Commit: p.Commit,
+		Number: p.Number, Seq: p.Number, Status: p.Status, Event: p.Event, Branch: p.Branch, Commit: p.Commit,
 		Message: strings.TrimSpace(p.Message), Author: p.Author, DeployTo: p.DeployTo,
 		Created: p.Created, Started: p.Started, Finished: p.Finished,
 		Errors: []string{}, Workflows: []Workflow{},

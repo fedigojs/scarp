@@ -5,6 +5,9 @@ import {
   ciKind,
   DEFAULT_CI_FILTERS,
   filterPipelines,
+  githubRunLink,
+  isErrorLine,
+  logPieces,
   mergeFirstPage,
   stripAnsi,
   woodpeckerLink,
@@ -143,5 +146,53 @@ describe("mergeFirstPage", () => {
       { number: 9, s: "old" },
       { number: 8, s: "old" },
     ]);
+  });
+});
+
+describe("logPieces", () => {
+  it("links paths of the project, relative or under the build's checkout", () => {
+    expect(logPieces("src/app.ts:3:1 error  no-unused-vars", "front")).toEqual([
+      { text: "src/app.ts:3:1", path: "src/app.ts", line: 3, col: 1 },
+      { text: " error  no-unused-vars" },
+    ]);
+    const wp = logPieces("/woodpecker/src/github.com/ksu-24/front/src/a.ts:12", "front");
+    expect(wp[0]).toMatchObject({ path: "src/a.ts", line: 12 });
+    const gh = logPieces("  /home/runner/work/scarp/scarp/internal/ci/x.go:7: boom", "scarp");
+    expect(gh[1]).toMatchObject({ path: "internal/ci/x.go", line: 7 });
+    expect(logPieces('File "app/models.py", line 40, in save', "x")[0]).toMatchObject({
+      path: "app/models.py",
+      line: 40,
+    });
+  });
+
+  it("leaves alone what is not in the project, versions and URLs", () => {
+    for (const t of [
+      "/usr/lib/node/x.js:1",
+      "node v20.1.0:3",
+      "see https://example.org/a.js:4",
+      "/app/node_modules/x/y.js:2",
+    ]) {
+      expect(logPieces(t, "front").every((p) => !p.path)).toBe(true);
+    }
+  });
+});
+
+describe("isErrorLine", () => {
+  it("finds failures but not their absence", () => {
+    expect(isErrorLine("--- FAIL: TestX (0.01s)")).toBe(true);
+    expect(isErrorLine("npm ERR! code ELIFECYCLE")).toBe(true);
+    expect(isErrorLine("src/a.ts:3:1 error x")).toBe(true);
+    expect(isErrorLine("Found 0 errors.")).toBe(false);
+    expect(isErrorLine("compiled successfully")).toBe(false);
+  });
+});
+
+describe("githubRunLink", () => {
+  it("reads the run id", () => {
+    expect(githubRunLink("https://github.com/fedigojs/scarp/actions/runs/123/job/4")).toEqual({
+      fullName: "fedigojs/scarp",
+      id: 123,
+    });
+    expect(githubRunLink("https://ci.ksu.ks.ua/repos/2/pipeline/5")).toBeNull();
   });
 });

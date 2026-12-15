@@ -63,6 +63,7 @@
     HelperStatus,
     RemoteFSChangeEvent,
   } from "../bindings/scarp/internal/remote/models";
+  import { ci } from "./lib/ci/ci.svelte";
   import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
   import type { ProgressEvent as GitProgressEvent } from "../bindings/scarp/internal/git/models";
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
@@ -378,6 +379,7 @@
     if (id === "commit") return gitChangesCount;
     if (id === "problems") return ide.totalProblemErrors;
     if (id === "run") return ide.runningRunCount;
+    if (id === "ci") return ci.unseenFailures;
     return 0;
   }
 
@@ -817,6 +819,7 @@
   }
 
   onMount(() => {
+    ci.startWatching();
     unsubs.push(installDiagnostics());
     void ide.init();
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"scarp/internal/git"
 	"scarp/internal/gitsafe"
 )
 
@@ -38,7 +39,7 @@ type LogEvent struct {
 // ProjectCI tells which CI server builds a project, or why none was found.
 type ProjectCI struct {
 	Found     bool   `json:"found"`
-	Provider  string `json:"provider"` // "woodpecker"
+	Provider  string `json:"provider"` // "woodpecker" or "github"
 	ServerURL string `json:"serverUrl"`
 	RepoID    int64  `json:"repoId"`
 	FullName  string `json:"fullName"`
@@ -61,17 +62,22 @@ type Service struct {
 	// remoteOf reads a project's origin URL; a variable so tests need no repository.
 	remoteOf func(root string) string
 	emit     func(LogEvent)
+	// githubAPI is GitHub's API base ("" leaves GitHub Actions out, as tests do) and
+	// githubToken the project's GitHub account token ("" asks anonymously).
+	githubAPI   string
+	githubToken func(root string) string
 
 	mu       sync.Mutex
 	projects map[string]projectEntry
 	streams  map[string]context.CancelFunc
+	ghLogins map[string]string // token → its GitHub login
 }
 
 // A found server is remembered a while; a miss is asked again sooner, since the user may have
 // just added the server or activated the repository on it.
 const (
 	projectFoundTTL = 10 * time.Minute
-	projectMissTTL  = 30 * time.Second
+	projectMissTTL  = 2 * time.Minute
 )
 
 // NewService returns the service with servers kept in the user's config folder and tokens in
@@ -81,7 +87,10 @@ func NewService() *Service {
 	if dir, err := os.UserConfigDir(); err == nil {
 		path = filepath.Join(dir, "scarp", "ci-servers.json")
 	}
-	return newService(newServerStore(path, osKeyring{}))
+	s := newService(newServerStore(path, osKeyring{}))
+	s.githubAPI = githubAPI
+	s.githubToken = git.CIGitHubToken
+	return s
 }
 
 func newService(st *serverStore) *Service {
@@ -94,8 +103,10 @@ func newService(st *serverStore) *Service {
 				app.Event.Emit(EventLog, ev)
 			}
 		},
-		projects: map[string]projectEntry{},
-		streams:  map[string]context.CancelFunc{},
+		projects:    map[string]projectEntry{},
+		streams:     map[string]context.CancelFunc{},
+		ghLogins:    map[string]string{},
+		githubToken: func(string) string { return "" },
 	}
 }
 
@@ -179,15 +190,75 @@ func (s *Service) Project(root string) (ProjectCI, error) {
 	return info, nil
 }
 
+// findProject asks the saved Woodpecker servers first, then GitHub Actions for a repository on
+// GitHub.
 func (s *Service) findProject(root string) (ProjectCI, error) {
-	servers := s.store.list()
-	if len(servers) == 0 {
-		return ProjectCI{Reason: "no-server"}, nil
-	}
-	full := repoFullName(s.remoteOf(root))
+	remote := s.remoteOf(root)
+	full := repoFullName(remote)
 	if full == "" {
 		return ProjectCI{Reason: "no-remote"}, nil
 	}
+	p, wpErr := s.findWoodpecker(full)
+	if p.Found {
+		return p, nil
+	}
+	if s.githubAPI != "" && remoteHost(remote) == "github.com" {
+		gp, err := s.findGitHub(root, full)
+		if gp.Found {
+			return gp, nil
+		}
+		if err != nil && wpErr == nil {
+			wpErr = err
+		}
+	}
+	if wpErr != nil {
+		return ProjectCI{}, wpErr
+	}
+	if len(s.store.list()) == 0 && (s.githubAPI == "" || remoteHost(remote) != "github.com") {
+		return ProjectCI{FullName: full, Reason: "no-server"}, nil
+	}
+	return ProjectCI{FullName: full, Reason: "not-built"}, nil
+}
+
+func (s *Service) findGitHub(root, full string) (ProjectCI, error) {
+	c := s.githubClient(root, full)
+	ok, err := c.hasWorkflows(context.Background())
+	if err != nil || !ok {
+		return ProjectCI{}, err
+	}
+	return ProjectCI{
+		Found: true, Provider: "github", ServerURL: githubWeb, FullName: full,
+		WebURL: githubWeb + "/" + full + "/actions", Login: s.githubLogin(c),
+	}, nil
+}
+
+func (s *Service) githubClient(root, full string) *ghClient {
+	return &ghClient{base: s.githubAPI, token: s.githubToken(root), http: s.http, repo: full}
+}
+
+// githubLogin is the user of the project's GitHub token ("Mine" in the list), asked once.
+func (s *Service) githubLogin(c *ghClient) string {
+	if c.token == "" {
+		return ""
+	}
+	s.mu.Lock()
+	login, ok := s.ghLogins[c.token]
+	s.mu.Unlock()
+	if ok {
+		return login
+	}
+	login, err := c.user(context.Background())
+	if err != nil {
+		return ""
+	}
+	s.mu.Lock()
+	s.ghLogins[c.token] = login
+	s.mu.Unlock()
+	return login
+}
+
+func (s *Service) findWoodpecker(full string) (ProjectCI, error) {
+	servers := s.store.list()
 	var firstErr error
 	for _, srv := range servers {
 		token := s.store.token(srv.URL)
@@ -208,34 +279,37 @@ func (s *Service) findProject(root string) (ProjectCI, error) {
 			}, nil
 		}
 	}
-	// A server that could not be asked is an error only when no other server answered at all.
-	if firstErr != nil {
-		return ProjectCI{}, firstErr
-	}
-	return ProjectCI{FullName: full, Reason: "not-built"}, nil
+	return ProjectCI{}, firstErr
 }
 
-// clientFor returns the found project and a client for its server.
-func (s *Service) clientFor(root string) (ProjectCI, *client, error) {
-	p, err := s.Project(root)
+// clientFor returns the found project and a client for its server; gh is set instead of c
+// for a project built by GitHub Actions.
+func (s *Service) clientFor(root string) (p ProjectCI, c *client, gh *ghClient, err error) {
+	p, err = s.Project(root)
 	if err != nil {
-		return p, nil, err
+		return p, nil, nil, err
 	}
 	if !p.Found {
-		return p, nil, errors.New("no Woodpecker server builds this project")
+		return p, nil, nil, errors.New("no CI server builds this project")
+	}
+	if p.Provider == "github" {
+		return p, nil, s.githubClient(root, p.FullName), nil
 	}
 	token := s.store.token(p.ServerURL)
 	if token == "" {
-		return p, nil, errors.New("the token for " + p.ServerURL + " is missing from the keychain; add the server again in Settings")
+		return p, nil, nil, errors.New("the token for " + p.ServerURL + " is missing from the keychain; add the server again in Settings")
 	}
-	return p, &client{base: p.ServerURL, token: token, http: s.http}, nil
+	return p, &client{base: p.ServerURL, token: token, http: s.http}, nil, nil
 }
 
 // Pipelines lists a page (30) of the project's pipelines, newest first, narrowed by filter.
 func (s *Service) Pipelines(root string, filter PipelineFilter, page int) ([]Pipeline, error) {
-	p, c, err := s.clientFor(root)
+	p, c, gh, err := s.clientFor(root)
 	if err != nil {
 		return nil, err
+	}
+	if gh != nil {
+		return gh.runs(context.Background(), filter, page)
 	}
 	list, err := c.pipelines(context.Background(), p.RepoID, filter, page)
 	if err != nil {
@@ -250,9 +324,12 @@ func (s *Service) Pipelines(root string, filter PipelineFilter, page int) ([]Pip
 
 // Pipeline returns one pipeline with its workflows and steps.
 func (s *Service) Pipeline(root string, number int64) (*Pipeline, error) {
-	p, c, err := s.clientFor(root)
+	p, c, gh, err := s.clientFor(root)
 	if err != nil {
 		return nil, err
+	}
+	if gh != nil {
+		return gh.run(context.Background(), number)
 	}
 	pl, err := c.pipeline(context.Background(), p.RepoID, number)
 	if err != nil {
@@ -264,9 +341,12 @@ func (s *Service) Pipeline(root string, number int64) (*Pipeline, error) {
 
 // StepLog returns the whole log of a step as it is now.
 func (s *Service) StepLog(root string, number, stepID int64) ([]LogLine, error) {
-	p, c, err := s.clientFor(root)
+	p, c, gh, err := s.clientFor(root)
 	if err != nil {
 		return nil, err
+	}
+	if gh != nil {
+		return gh.stepLog(context.Background(), stepID)
 	}
 	return c.stepLog(context.Background(), p.RepoID, number, stepID)
 }
@@ -274,9 +354,12 @@ func (s *Service) StepLog(root string, number, stepID int64) ([]LogLine, error) 
 // FollowStepLog streams the log of a running step: EventLog events with the stream id carry
 // new lines (the server sends the lines so far first) until the step ends or StopFollow.
 func (s *Service) FollowStepLog(root string, number, stepID int64) (string, error) {
-	p, c, err := s.clientFor(root)
+	p, c, gh, err := s.clientFor(root)
 	if err != nil {
 		return "", err
+	}
+	if gh != nil {
+		return "", errGitHubLogPending
 	}
 	idb := make([]byte, 8)
 	_, _ = rand.Read(idb)

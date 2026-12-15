@@ -167,3 +167,118 @@ export function activeFilterCount(f: CIFilters): number {
     (f.hideBlocked ? 1 : 0)
   );
 }
+
+/** The id of a GitHub Actions run in a link to it (a CI badge in the Git Log). */
+export function githubRunLink(url: string): { fullName: string; id: number } | null {
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)(?:\/|$)/i.exec(url ?? "");
+  if (!m) return null;
+  return { fullName: m[1].toLowerCase(), id: Number(m[2]) };
+}
+
+export const PROVIDER_LABEL: Record<string, string> = {
+  woodpecker: "Woodpecker",
+  github: "GitHub Actions",
+};
+
+/** Filter choices: GitHub has no "declined", no tag event and names some events its own way. */
+export function statusChoices(provider: string): [string, string][] {
+  const all: [string, string][] = [
+    ["", "All statuses"],
+    ["failure", "Failed"],
+    ["running", "Running"],
+    ["pending", "Queued"],
+    ["blocked", "Awaiting approval"],
+    ["success", "Success"],
+    ["killed", provider === "github" ? "Cancelled" : "Killed"],
+    ["canceled", "Canceled"],
+    ["declined", "Declined"],
+    ["skipped", "Skipped"],
+  ];
+  if (provider === "github") return all.filter(([v]) => v !== "canceled" && v !== "declined");
+  return all.filter(([v]) => v !== "skipped");
+}
+
+export function eventChoices(provider: string): [string, string][] {
+  const all: [string, string][] = [
+    ["", "All events"],
+    ["push", "Push"],
+    ["pull_request", "Pull request"],
+    ["deployment", "Deployment"],
+    ["manual", "Manual"],
+    ["tag", "Tag"],
+    ["release", "Release"],
+    ["cron", "Cron"],
+  ];
+  return provider === "github" ? all.filter(([v]) => v !== "tag") : all;
+}
+
+/** Background steps (a database for the tests) are shown apart from the build's own steps. */
+export function isServiceStep(s: { type: string }): boolean {
+  return s.type === "service";
+}
+
+/** A line that reports a failure: the log's "first error" jumps to the first of them. */
+const ERROR_LINE =
+  /(^|[^\w])(error|errors|failed|failure|fail|fatal|panic|exception|traceback)\b|^\s*npm ERR!|exit (code|status) [1-9]/i;
+
+export function isErrorLine(text: string): boolean {
+  return ERROR_LINE.test(text) && !/\b0 (errors|failed|failures)\b/i.test(text);
+}
+
+/** Seconds since the step started as m:ss (h:mm:ss past an hour). */
+export function logClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+export interface LogPiece {
+  text: string;
+  /** Set on a file reference: the path relative to the project, and where in the file. */
+  path?: string;
+  line?: number;
+  col?: number;
+}
+
+const PATH_LINE =
+  /(?<![\w/.~-])((?:\.{1,2}\/|\/)?(?:[\w@.+-]+\/)*[\w@.+-]+\.[A-Za-z0-9]{1,8})(?::(\d+))(?::(\d+))?(?![\w/])|File "([^"]+)", line (\d+)/g;
+
+/**
+ * Where a path printed by a CI build is in the project: relative paths are taken as they are,
+ * and absolute ones lose the build's checkout folder (/woodpecker/src/host/owner/repo/,
+ * /home/runner/work/repo/repo/), found by the repository's name. Null for paths outside it
+ * (/usr/lib/…, node_modules of the image).
+ */
+export function projectPath(path: string, repoName: string): string | null {
+  let p = path.replace(/^\.\//, "");
+  if (p.startsWith("/")) {
+    const parts = p.split("/");
+    const at = repoName ? parts.lastIndexOf(repoName) : -1;
+    if (at < 0) return null;
+    p = parts.slice(at + 1).join("/");
+  }
+  if (!p || p.startsWith("../") || p.includes("node_modules/")) return null;
+  return p;
+}
+
+/** Splits a log line into text and file references (path:line[:col], Python's File "x", line n). */
+export function logPieces(text: string, repoName: string): LogPiece[] {
+  const out: LogPiece[] = [];
+  let last = 0;
+  PATH_LINE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = PATH_LINE.exec(text)) !== null) {
+    const raw = m[1] ?? m[4];
+    const line = Number(m[2] ?? m[5]);
+    if (/^v?\d+(\.\d+)+$/.test(raw) || /:\/\/\S*$/.test(text.slice(0, m.index))) continue;
+    const path = projectPath(raw, repoName);
+    if (!path) continue;
+    if (m.index > last) out.push({ text: text.slice(last, m.index) });
+    out.push({ text: m[0], path, line, col: Number(m[3]) || 1 });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length || !out.length) out.push({ text: text.slice(last) });
+  return out;
+}

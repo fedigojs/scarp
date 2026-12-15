@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import { ci } from "../ci/ci.svelte";
   import {
@@ -11,10 +10,14 @@
     ciAgo,
     ciDuration,
     ciKind,
+    eventChoices,
     isOpen,
-    stripAnsi,
+    isServiceStep,
+    PROVIDER_LABEL,
+    statusChoices,
     woodpeckerLink,
   } from "../ci/ciView";
+  import CILog from "./CILog.svelte";
   import type { Pipeline, Step } from "../../../bindings/scarp/internal/ci/models";
 
   interface Props {
@@ -29,8 +32,7 @@
   let token = $state("");
   let saving = $state(false);
   let saveError = $state("");
-  let logEl = $state<HTMLDivElement | null>(null);
-  let stickToEnd = $state(true);
+  let fullMessage = $state(false);
 
   // Woodpecker servers seen in the CI badges of this project: offered when none is added yet.
   let seenServers = $derived.by(() => {
@@ -54,6 +56,10 @@
   // Reload when the panel shows, when the project changes, and on a timer while on screen:
   // faster while something runs.
   $effect(() => {
+    if (active && ci.unseenFailures) ci.markSeen();
+  });
+
+  $effect(() => {
     if (!active) return;
     void ide.activeProject?.info.root;
     void ci.loadServers();
@@ -64,12 +70,13 @@
         () => {
           nowSec = Math.floor(Date.now() / 1000);
           if (!document.hidden) {
-            void ci.refresh();
+            if (ci.view === "deployments") void ci.loadDeployments();
+            else void ci.refresh();
             if (ci.open && isOpen(ci.open.status)) void ci.refreshOpen();
           }
           loop();
         },
-        ci.busy ? 3000 : 15000,
+        ci.view === "deployments" ? 60_000 : ci.pollMs,
       );
     };
     loop();
@@ -80,18 +87,84 @@
     };
   });
 
-  // Follow the end of a streaming log unless the user scrolled up to read.
   $effect(() => {
-    void ci.log.length;
-    if (!logEl || !stickToEnd) return;
-    void tick().then(() => {
-      if (logEl) logEl.scrollTop = logEl.scrollHeight;
-    });
+    if (active && ci.view === "deployments" && ci.project?.found) void ci.loadDeployments();
   });
 
-  function onLogScroll() {
-    if (!logEl) return;
-    stickToEnd = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 30;
+  $effect(() => {
+    void ci.open?.number;
+    fullMessage = false;
+  });
+
+  let provider = $derived(ci.project?.provider ?? "woodpecker");
+  let providerName = $derived(PROVIDER_LABEL[provider] ?? provider);
+  let STATUSES = $derived(statusChoices(provider));
+  let EVENTS = $derived(eventChoices(provider));
+
+  function num(p: Pipeline): number {
+    return p.seq || p.number;
+  }
+
+  // Column widths, dragged by the handles between the columns and remembered.
+  const COLS_KEY = "scarp.ci.cols";
+  function loadCols(): [number, number] {
+    try {
+      const v = JSON.parse(localStorage.getItem(COLS_KEY) ?? "null");
+      if (Array.isArray(v) && v.length === 2) return [Number(v[0]) || 380, Number(v[1]) || 240];
+    } catch {
+      // defaults
+    }
+    return [380, 240];
+  }
+  let cols = $state(loadCols());
+
+  function startResize(e: PointerEvent, which: 0 | 1) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const start = cols[which];
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const w = Math.round(start + ev.clientX - startX);
+      cols[which] = Math.max(which === 0 ? 220 : 150, Math.min(900, w));
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      try {
+        localStorage.setItem(COLS_KEY, JSON.stringify(cols));
+      } catch {
+        // not remembered
+      }
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  }
+
+  function resetCols(which: 0 | 1) {
+    cols[which] = which === 0 ? 380 : 240;
+    try {
+      localStorage.setItem(COLS_KEY, JSON.stringify(cols));
+    } catch {
+      // not remembered
+    }
+  }
+
+  function onListKey(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      ci.openRelative(e.key === "ArrowDown" ? 1 : -1);
+      void Promise.resolve().then(() =>
+        document.querySelector(".ci .pl.sel")?.scrollIntoView({ block: "nearest" }),
+      );
+    }
+  }
+
+  function buildSteps(steps: Step[]): Step[] {
+    return steps.filter((st) => !isServiceStep(st));
+  }
+  function serviceSteps(steps: Step[]): Step[] {
+    return steps.filter(isServiceStep);
   }
 
   async function addServer() {
@@ -121,28 +194,6 @@
     if (s.error) parts.push(s.error);
     return parts.join(" · ");
   }
-
-  const STATUSES: [string, string][] = [
-    ["", "All statuses"],
-    ["failure", "Failed"],
-    ["running", "Running"],
-    ["pending", "Queued"],
-    ["blocked", "Awaiting approval"],
-    ["success", "Success"],
-    ["killed", "Killed"],
-    ["canceled", "Canceled"],
-    ["declined", "Declined"],
-  ];
-  const EVENTS: [string, string][] = [
-    ["", "All events"],
-    ["push", "Push"],
-    ["pull_request", "Pull request"],
-    ["deployment", "Deployment"],
-    ["manual", "Manual"],
-    ["tag", "Tag"],
-    ["release", "Release"],
-    ["cron", "Cron"],
-  ];
 
   // Branches to filter by: the repository's remote branches, without the remote name.
   let branchOptions = $derived.by(() => {
@@ -177,13 +228,34 @@
   <div class="bar">
     {#if ci.project?.found}
       <span class="where" title={ci.project.serverUrl}>
-        Woodpecker · <b>{ci.project.fullName}</b>
+        {providerName} · <b>{ci.project.fullName}</b>
       </span>
+      <div class="seg" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={ci.view === "pipelines"}
+          class:on={ci.view === "pipelines"}
+          onclick={() => (ci.view = "pipelines")}
+        >
+          Pipelines
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={ci.view === "deployments"}
+          class:on={ci.view === "deployments"}
+          title="What each deploy target runs now"
+          onclick={() => (ci.view = "deployments")}
+        >
+          Deployments
+        </button>
+      </div>
       <span class="spacer"></span>
       <button
         type="button"
         class="link"
-        title="Open the repository in Woodpecker"
+        title="Open the repository in {providerName}"
         onclick={() => void ide.openExternalURL(ci.project?.webUrl ?? "")}
       >
         Open in Browser ↗
@@ -197,7 +269,7 @@
       class="refresh"
       title="Refresh"
       disabled={ci.loading}
-      onclick={() => void ci.refresh(true)}
+      onclick={() => void (ci.view === "deployments" ? ci.loadDeployments() : ci.refresh(true))}
     >
       ⟳
     </button>
@@ -210,11 +282,15 @@
   {:else if ci.project && !ci.project.found}
     <div class="setup">
       {#if ci.project.reason === "no-server"}
-        <p class="lead">Connect a Woodpecker server to see this project's pipelines here.</p>
+        <p class="lead">
+          Connect a Woodpecker server to see this project's pipelines here. Projects on GitHub that
+          use GitHub Actions show up without one.
+        </p>
       {:else if ci.project.reason === "not-built"}
         <p class="lead">
-          None of your Woodpecker servers builds <b>{ci.project.fullName}</b>. Add the server that
-          does, or activate the repository on it.
+          Neither your Woodpecker servers nor GitHub Actions build <b>{ci.project.fullName}</b>. Add
+          the Woodpecker server that does, or activate the repository on it. A private GitHub
+          repository needs its account in Settings → Git.
         </p>
       {:else}
         <p class="lead">
@@ -258,134 +334,190 @@
       {/if}
     </div>
   {:else if ci.project?.found}
-    <div class="filters">
-      <input
-        class="search"
-        type="search"
-        placeholder="Filter: #number, message, commit, author, branch"
-        value={ci.filters.query}
-        oninput={(e) => ci.setFilters({ query: (e.currentTarget as HTMLInputElement).value })}
-        spellcheck="false"
-      />
-      <select
-        class="sel"
-        class:on={!!ci.filters.status}
-        value={ci.filters.status}
-        onchange={(e) => ci.setFilters({ status: selectValue(e) })}
-        title="Status"
-      >
-        {#each STATUSES as [v, label] (v)}<option value={v}>{label}</option>{/each}
-      </select>
-      <select
-        class="sel"
-        class:on={!!ci.filters.event}
-        value={ci.filters.event}
-        onchange={(e) => ci.setFilters({ event: selectValue(e) })}
-        title="Event"
-      >
-        {#each EVENTS as [v, label] (v)}<option value={v}>{label}</option>{/each}
-      </select>
-      <select
-        class="sel br-sel"
-        class:on={!!ci.filters.branch}
-        value={ci.filters.branch}
-        onchange={(e) => ci.setFilters({ branch: selectValue(e) })}
-        title="Branch"
-      >
-        <option value="">All branches</option>
-        <option value={CURRENT_BRANCH}>Current branch{ci.branch ? ` (${ci.branch})` : ""}</option>
-        {#each branchOptions as b (b)}<option value={b}>{b}</option>{/each}
-      </select>
-      <label
-        class="toggle"
-        title={ci.project.login
-          ? `Only pipelines by ${ci.project.login}`
-          : "Only your pipelines (the token's user)"}
-      >
+    {#if ci.view === "pipelines"}<div class="filters">
         <input
-          type="checkbox"
-          checked={ci.filters.mine}
-          onchange={(e) => ci.setFilters({ mine: (e.currentTarget as HTMLInputElement).checked })}
+          class="search"
+          type="search"
+          placeholder="Filter: #number, message, commit, author, branch"
+          value={ci.filters.query}
+          oninput={(e) => ci.setFilters({ query: (e.currentTarget as HTMLInputElement).value })}
+          spellcheck="false"
         />
-        Mine
-      </label>
-      <label class="toggle" title="Hide pipelines that wait for a maintainer to approve them">
-        <input
-          type="checkbox"
-          checked={ci.filters.hideBlocked}
-          onchange={(e) =>
-            ci.setFilters({ hideBlocked: (e.currentTarget as HTMLInputElement).checked })}
-        />
-        Hide awaiting approval
-      </label>
-      {#if filterCount || ci.filters.query}
-        <button
-          type="button"
-          class="link"
-          title="Clear all filters"
-          onclick={() => ci.setFilters({ ...DEFAULT_CI_FILTERS })}
+        <select
+          class="sel"
+          class:on={!!ci.filters.status}
+          value={ci.filters.status}
+          onchange={(e) => ci.setFilters({ status: selectValue(e) })}
+          title="Status"
         >
-          Reset
-        </button>
+          {#each STATUSES as [v, label] (v)}<option value={v}>{label}</option>{/each}
+        </select>
+        <select
+          class="sel"
+          class:on={!!ci.filters.event}
+          value={ci.filters.event}
+          onchange={(e) => ci.setFilters({ event: selectValue(e) })}
+          title="Event"
+        >
+          {#each EVENTS as [v, label] (v)}<option value={v}>{label}</option>{/each}
+        </select>
+        <select
+          class="sel br-sel"
+          class:on={!!ci.filters.branch}
+          value={ci.filters.branch}
+          onchange={(e) => ci.setFilters({ branch: selectValue(e) })}
+          title="Branch"
+        >
+          <option value="">All branches</option>
+          <option value={CURRENT_BRANCH}>Current branch{ci.branch ? ` (${ci.branch})` : ""}</option>
+          {#each branchOptions as b (b)}<option value={b}>{b}</option>{/each}
+        </select>
+        <label
+          class="toggle"
+          title={ci.project.login
+            ? `Only pipelines by ${ci.project.login}`
+            : "Only your pipelines (the token's user)"}
+        >
+          <input
+            type="checkbox"
+            checked={ci.filters.mine}
+            onchange={(e) => ci.setFilters({ mine: (e.currentTarget as HTMLInputElement).checked })}
+          />
+          Mine
+        </label>
+        <label class="toggle" title="Hide pipelines that wait for a maintainer to approve them">
+          <input
+            type="checkbox"
+            checked={ci.filters.hideBlocked}
+            onchange={(e) =>
+              ci.setFilters({ hideBlocked: (e.currentTarget as HTMLInputElement).checked })}
+          />
+          Hide awaiting approval
+        </label>
+        {#if filterCount || ci.filters.query}
+          <button
+            type="button"
+            class="link"
+            title="Clear all filters"
+            onclick={() => ci.setFilters({ ...DEFAULT_CI_FILTERS })}
+          >
+            Reset
+          </button>
+        {/if}
+      </div>{/if}
+    <div class="cols" style:grid-template-columns="{cols[0]}px 5px {cols[1]}px 5px minmax(0, 1fr)">
+      {#if ci.view === "deployments"}
+        <div class="list">
+          {#if ci.deploymentsError}<div class="row-err">{ci.deploymentsError}</div>{/if}
+          {#if !ci.deployments.length && !ci.deploymentsLoading && !ci.deploymentsError}
+            <div class="empty">No deployments found.</div>
+          {:else if !ci.deployments.length && ci.deploymentsLoading}
+            <div class="empty">Loading…</div>
+          {/if}
+          {#each ci.deployments as d (d.target)}
+            <div class="dep">
+              <div class="dep-target">{d.target || "(no target)"}</div>
+              {#each [d.current, d.latest] as p, k (k)}
+                {#if p}
+                  {@const kind = ciKind(p.status)}
+                  <button
+                    type="button"
+                    class="pl"
+                    class:sel={!!p.number && ci.open?.number === p.number}
+                    disabled={!p.number}
+                    title={p.number ? "Open this deploy" : (p.webUrl ?? "")}
+                    onclick={() => p.number && void ci.openPipeline(p.number)}
+                  >
+                    <span class="dot {kind}">{CI_GLYPH[kind]}</span>
+                    <span class="pl-main">
+                      <span class="pl-title">
+                        <span class="dep-kind">{k === 0 ? "Running now" : "Last attempt"}</span>
+                        {#if p.number}<span class="num">#{num(p)}</span>{/if}
+                        {(p.message ?? "").split("\n")[0]}
+                      </span>
+                      <span class="pl-meta">
+                        {#if p.branch}<span class="br">{p.branch}</span>{/if}
+                        <span class="sha">{p.commit.slice(0, 8)}</span>
+                        <span>{p.author}</span>
+                      </span>
+                    </span>
+                    <span class="pl-time">
+                      <span class="muted">{CI_STATE_LABEL[p.status] ?? p.status}</span>
+                      <span class="muted">{ciAgo(p.finished || p.created, nowSec)}</span>
+                    </span>
+                  </button>
+                {/if}
+              {/each}
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="list" tabindex="0" role="listbox" aria-label="Pipelines" onkeydown={onListKey}>
+          {#if ci.error}<div class="row-err">{ci.error}</div>{/if}
+          {#if !shown.length && !ci.loading}
+            <div class="empty">
+              {ci.pipelines.length || filterCount || ci.filters.query
+                ? "No pipelines match the filters."
+                : "No pipelines."}
+            </div>
+          {/if}
+          {#each shown as p (p.number)}
+            {@const kind = ciKind(p.status)}
+            <button
+              type="button"
+              class="pl"
+              class:sel={ci.open?.number === p.number}
+              tabindex="-1"
+              onclick={() => void ci.openPipeline(p.number)}
+            >
+              <span class="dot {kind}" title={CI_STATE_LABEL[p.status] ?? p.status}>
+                {CI_GLYPH[kind]}
+              </span>
+              <span class="pl-main">
+                <span class="pl-title">
+                  <span class="num">#{num(p)}</span>
+                  {#if p.name}<span class="wfname">{p.name}</span>{/if}
+                  {pipelineTitle(p)}
+                </span>
+                <span class="pl-meta">
+                  <span class="ev">{p.event}</span>
+                  {#if p.branch}<span class="br">{p.branch}</span>{/if}
+                  <span class="sha">{p.commit.slice(0, 8)}</span>
+                  <span>{p.author}</span>
+                </span>
+              </span>
+              <span class="pl-time">
+                <span class:muted={!p.started}>
+                  {ciDuration(p.started, p.finished, nowSec) || notStartedText(p)}
+                </span>
+                <span class="muted">{ciAgo(p.created, nowSec)}</span>
+              </span>
+            </button>
+          {/each}
+          {#if ci.hasMore}
+            <button
+              type="button"
+              class="more"
+              disabled={ci.loadingMore}
+              onclick={() => void ci.loadMore()}
+            >
+              {ci.loadingMore ? "Loading…" : "Load more"}
+            </button>
+          {/if}
+          {#if shown.length !== ci.pipelines.length}
+            <div class="count">
+              {shown.length} of {ci.pipelines.length} loaded pipelines match the filters
+            </div>
+          {/if}
+        </div>
       {/if}
-    </div>
-    <div class="cols">
-      <div class="list">
-        {#if ci.error}<div class="row-err">{ci.error}</div>{/if}
-        {#if !shown.length && !ci.loading}
-          <div class="empty">
-            {ci.pipelines.length || filterCount || ci.filters.query
-              ? "No pipelines match the filters."
-              : "No pipelines."}
-          </div>
-        {/if}
-        {#each shown as p (p.number)}
-          {@const kind = ciKind(p.status)}
-          <button
-            type="button"
-            class="pl"
-            class:sel={ci.open?.number === p.number}
-            onclick={() => void ci.openPipeline(p.number)}
-          >
-            <span class="dot {kind}" title={CI_STATE_LABEL[p.status] ?? p.status}>
-              {CI_GLYPH[kind]}
-            </span>
-            <span class="pl-main">
-              <span class="pl-title">
-                <span class="num">#{p.number}</span>
-                {pipelineTitle(p)}
-              </span>
-              <span class="pl-meta">
-                <span class="ev">{p.event}</span>
-                {#if p.branch}<span class="br">{p.branch}</span>{/if}
-                <span class="sha">{p.commit.slice(0, 8)}</span>
-                <span>{p.author}</span>
-              </span>
-            </span>
-            <span class="pl-time">
-              <span class:muted={!p.started}>
-                {ciDuration(p.started, p.finished, nowSec) || notStartedText(p)}
-              </span>
-              <span class="muted">{ciAgo(p.created, nowSec)}</span>
-            </span>
-          </button>
-        {/each}
-        {#if ci.hasMore}
-          <button
-            type="button"
-            class="more"
-            disabled={ci.loadingMore}
-            onclick={() => void ci.loadMore()}
-          >
-            {ci.loadingMore ? "Loading…" : "Load more"}
-          </button>
-        {/if}
-        {#if shown.length !== ci.pipelines.length}
-          <div class="count">
-            {shown.length} of {ci.pipelines.length} loaded pipelines match the filters
-          </div>
-        {/if}
-      </div>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="grip"
+        title="Drag to resize, double-click to reset"
+        onpointerdown={(e) => startResize(e, 0)}
+        ondblclick={() => resetCols(0)}
+      ></div>
 
       <div class="steps">
         {#if ci.openError}
@@ -393,19 +525,56 @@
         {:else if !ci.open}
           <div class="empty">Choose a pipeline.</div>
         {:else}
-          <div class="steps-head">
-            <span class="dot {ciKind(ci.open.status)}">{CI_GLYPH[ciKind(ci.open.status)]}</span>
-            <b>#{ci.open.number}</b>
-            <span class="muted">{CI_STATE_LABEL[ci.open.status] ?? ci.open.status}</span>
-            <span class="spacer"></span>
-            <button
-              type="button"
-              class="link"
-              title="Open this pipeline in Woodpecker"
-              onclick={() => void ide.openExternalURL(ci.open?.webUrl ?? "")}
-            >
-              ↗
-            </button>
+          {@const o = ci.open}
+          <div class="head">
+            <div class="steps-head">
+              <span class="dot {ciKind(o.status)}">{CI_GLYPH[ciKind(o.status)]}</span>
+              <b>#{num(o)}</b>
+              {#if o.name}<span class="wfname">{o.name}</span>{/if}
+              <span class="muted">{CI_STATE_LABEL[o.status] ?? o.status}</span>
+              <span class="spacer"></span>
+              <button
+                type="button"
+                class="link"
+                title="Open this pipeline in {providerName}"
+                onclick={() => void ide.openExternalURL(o.webUrl ?? "")}
+              >
+                ↗
+              </button>
+            </div>
+            {#if o.message}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div
+                class="msg"
+                class:full={fullMessage}
+                title={fullMessage ? "" : "Click to show the whole message"}
+                onclick={() => (fullMessage = !fullMessage)}
+              >
+                {o.event === "deployment" ? pipelineTitle(o) : o.message}
+              </div>
+            {/if}
+            <div class="facts">
+              <span class="ev">{o.event}</span>
+              {#if o.deployTo}<span>→ <b>{o.deployTo}</b></span>{/if}
+              {#if o.branch}<span class="br" title="Branch">{o.branch}</span>{/if}
+              {#if o.commit}
+                <button
+                  type="button"
+                  class="sha link"
+                  title="Show this commit in the Git Log"
+                  onclick={() => void ide.jumpToCommit(o.commit)}
+                >
+                  {o.commit.slice(0, 8)}
+                </button>
+              {/if}
+              {#if o.author}<span>{o.author}</span>{/if}
+            </div>
+            <div class="facts muted">
+              <span title="Created">{ciAgo(o.created, nowSec)}</span>
+              {#if o.started}<span title="Duration">
+                  {ciDuration(o.started, o.finished, nowSec)}
+                </span>{/if}
+            </div>
           </div>
           {#if ci.open.status === "blocked"}
             <div class="note">Awaiting approval from a maintainer.</div>
@@ -419,7 +588,7 @@
               <span class="wf-name">{wf.name}</span>
               <span class="muted">{ciDuration(wf.started, wf.finished, nowSec)}</span>
             </div>
-            {#each wf.steps ?? [] as st (st.id)}
+            {#each buildSteps(wf.steps ?? []) as st (st.id)}
               {@const kind = ciKind(st.state)}
               <button
                 type="button"
@@ -433,33 +602,40 @@
                 <span class="muted">{ciDuration(st.started, st.finished, nowSec)}</span>
               </button>
             {/each}
+            {#if serviceSteps(wf.steps ?? []).length}
+              <div
+                class="svc-head"
+                title="Containers that run beside the steps, such as a database"
+              >
+                Services
+              </div>
+              {#each serviceSteps(wf.steps ?? []) as st (st.id)}
+                {@const kind = ciKind(st.state)}
+                <button
+                  type="button"
+                  class="st svc"
+                  class:sel={ci.step?.id === st.id}
+                  title="Service · {stepTitle(st)}"
+                  onclick={() => void ci.openStep(st)}
+                >
+                  <span class="dot sm {kind === 'fail' ? 'fail' : 'svc-dot'}">⚙</span>
+                  <span class="st-name">{st.name}</span>
+                </button>
+              {/each}
+            {/if}
           {/each}
         {/if}
       </div>
 
-      <div class="log" bind:this={logEl} onscroll={onLogScroll}>
-        {#if !ci.step}
-          <div class="empty">Choose a step to see its log.</div>
-        {:else}
-          {#if ci.logError}<div class="row-err">{ci.logError}</div>{/if}
-          {#if ci.logLoading}<div class="empty">Loading…</div>{/if}
-          {#if !ci.logLoading && !ci.log.length && !ci.logError}
-            <div class="empty">
-              {ci.step.state === "pending" || ci.step.state === "blocked"
-                ? "The step has not started."
-                : ci.following
-                  ? "Waiting for output…"
-                  : "No output."}
-            </div>
-          {/if}
-          {#each ci.log as l, i (i)}
-            <div class="ln" class:meta={l.type !== 0}>
-              <span class="no">{l.line + 1}</span><span class="tx">{stripAnsi(l.text)}</span>
-            </div>
-          {/each}
-          {#if ci.following}<div class="live">● live</div>{/if}
-        {/if}
-      </div>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="grip"
+        title="Drag to resize, double-click to reset"
+        onpointerdown={(e) => startResize(e, 1)}
+        ondblclick={() => resetCols(1)}
+      ></div>
+
+      <CILog />
     </div>
   {:else}
     <div class="empty">Loading…</div>
@@ -629,17 +805,116 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(260px, 34%) minmax(180px, 220px) 1fr;
-  }
-  .list,
-  .steps,
-  .log {
-    overflow: auto;
-    min-height: 0;
   }
   .list,
   .steps {
-    border-right: 1px solid var(--border-subtle);
+    overflow: auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .list:focus-visible {
+    outline: 1px solid var(--accent-fill);
+    outline-offset: -1px;
+  }
+  .grip {
+    cursor: col-resize;
+    background: var(--border-subtle);
+    background-clip: content-box;
+    padding: 0 2px;
+  }
+  .grip:hover {
+    background-color: var(--accent-fill);
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border-subtle);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .seg button {
+    padding: 1px 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    cursor: pointer;
+  }
+  .seg button.on {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+  }
+  .wfname {
+    padding: 0 5px;
+    margin-right: 4px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+    font-size: 11px;
+  }
+  .head {
+    border-bottom: 1px solid var(--border-subtle);
+    padding-bottom: 6px;
+  }
+  .head .steps-head {
+    border-bottom: none;
+  }
+  .msg {
+    padding: 0 10px 4px;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    cursor: pointer;
+  }
+  .msg.full {
+    display: block;
+    cursor: default;
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 1px 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+  .facts .link {
+    padding: 0;
+    color: var(--accent-text);
+  }
+  .svc-head {
+    padding: 6px 10px 2px 26px;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+  .st.svc {
+    color: var(--text-secondary);
+  }
+  .dot.svc-dot {
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .dep {
+    border-bottom: 1px solid var(--border-subtle);
+    padding-bottom: 2px;
+  }
+  .dep-target {
+    padding: 8px 10px 2px;
+    font-weight: 600;
+  }
+  .dep-kind {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-right: 4px;
+  }
+  .pl:disabled {
+    cursor: default;
   }
   .pl,
   .st {
@@ -780,35 +1055,5 @@
     50% {
       opacity: 0.45;
     }
-  }
-  .log {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.45;
-    padding: 4px 0;
-  }
-  .ln {
-    display: flex;
-    white-space: pre-wrap;
-    word-break: break-all;
-  }
-  .ln.meta {
-    color: var(--text-muted);
-  }
-  .no {
-    flex-shrink: 0;
-    width: 48px;
-    padding-right: 10px;
-    text-align: right;
-    color: var(--text-muted);
-    user-select: none;
-  }
-  .tx {
-    flex: 1;
-    min-width: 0;
-  }
-  .live {
-    padding: 4px 10px;
-    color: #e5c07b;
   }
 </style>

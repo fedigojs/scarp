@@ -196,3 +196,7 @@ func fetchCommitsCI(ctx context.Context, apiBase, owner, repo, token string, has
 	}
 	return res, nil
 }
+
+// CIGitHubToken is the GitHub token CI requests of the project at root use: its account's, or
+// "" (anonymous) when it has none. It never asks the user anything.
+func CIGitHubToken(root string) string { return resolveGitHubToken(root) }

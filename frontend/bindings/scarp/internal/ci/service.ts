@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * Deployments lists the project's deploy targets, the one deployed to most recently first.
+ */
+export function Deployments(root: string): $CancellablePromise<$models.Deployment[] | null> {
+    return $Call.ByID(2494350894, root);
+}
+
+/**
  * FollowStepLog streams the log of a running step: EventLog events with the stream id carry
  * new lines (the server sends the lines so far first) until the step ends or StopFollow.
  */
@@ -56,6 +63,13 @@ export function Project(root: string): $CancellablePromise<$models.ProjectCI> {
  */
 export function RemoveServer(serverURL: string): $CancellablePromise<void> {
     return $Call.ByID(3861039057, serverURL);
+}
+
+/**
+ * SaveLog writes a step's log (as shown, colours removed) to dest, a file the user picked.
+ */
+export function SaveLog(dest: string, text: string): $CancellablePromise<void> {
+    return $Call.ByID(1452675119, dest, text);
 }
 
 /**
