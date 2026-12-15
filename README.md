@@ -120,10 +120,10 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Clean Project Process Lifecycle** — Tracks child processes spawned inside each project's terminals and gracefully stops (or prompts via **Stop Processes** dialog) when closing a project tab or quitting Scarp.
 
 ### Rich Diagrams, Markdown & Media Preview
-- Integrated **`Code | Split | Preview`** live view with Fullscreen (`⤢` / `Esc`), smooth GPU-composited Pan/Zoom, hue-preserving Dark/Light mode, and SVG/PNG export for:
+- Integrated **`Code | Split | Preview`** live view with Fullscreen (`⤢` / `Esc`), smooth GPU-composited Pan/Zoom built for the trackpad (pinch to zoom at the fingers, two-finger scroll to pan, double-click for 100% / fit, `⌘+` / `⌘-` / `⌘0` over a diagram), hue-preserving Dark/Light mode, and SVG/PNG export for:
   - **PlantUML** (`.puml`, `.plantuml`, `.iuml` via local `plantuml` + Graphviz with automatic server fallback) and **Graphviz** (`@startdot`, `.dot`, `.gv` via local `dot` + Kroki fallback)
   - **Mermaid** (`.mmd`, `.mermaid`)
-  - **Markdown** (`.md` with GFM, sanitized HTML/SVG, relative images, clickable workspace links, and live embedded PlantUML/Mermaid blocks)
+  - **Markdown** (`.md` with GFM, sanitized HTML/SVG, relative images, clickable workspace links, and live embedded PlantUML/Mermaid blocks that open in a zoomable view)
   - **SVG**, native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
 
 ### Remote SSH, Docker Services & Isolated Tools Manager
@@ -192,7 +192,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | | Database / Docker | `⌘7` / `⌘8` |
 | | Show / Hide Bottom Panel | `⌘J` |
 | | Settings | `⌘,` |
-| | Zoom In / Out / Reset | `⌘+` / `⌘-` / `⌘0` |
+| | Zoom In / Out / Reset (UI; over a diagram or image: zoom it, `⌘0` fits) | `⌘+` / `⌘-` / `⌘0` |
 
 ---
 

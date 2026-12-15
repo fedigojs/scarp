@@ -371,13 +371,14 @@ Variables from `envFile` are loaded first, with explicit `env` keys overriding t
 
 ## 8. Rich Diagrams, Markdown & Media Preview
 
-Switch any supported file between **`Code`**, **`Split`**, and **`Preview`** modes (with Fullscreen `⤢` / `Esc`, GPU-composited drag Pan/Zoom, hue-preserving Dark/Light mode, and SVG/PNG export):
+Switch any supported file between **`Code`**, **`Split`**, and **`Preview`** modes (with Fullscreen `⤢` / `Esc`, GPU-composited Pan/Zoom, hue-preserving Dark/Light mode, and SVG/PNG export):
 
 - **PlantUML** (`.puml`, `.plantuml`, `.iuml`) — renders via local `plantuml` + Graphviz with automatic server fallback.
 - **Graphviz** (`@startdot`, `.dot`, `.gv`) — renders directly via local `dot -Tsvg` with Kroki fallback.
 - **Mermaid** (`.mmd`, `.mermaid`) — live client-side rendering.
 - **Markdown** (`.md`) — GitHub Flavored Markdown with relative local images, clickable workspace file links, HTML/SVG sanitization, and live embedded PlantUML/Mermaid diagram blocks.
 - **Media Viewers** — **SVG**, **Image Viewer** (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.ico` with transparency checkerboard & Pan/Zoom), **PDF Viewer** (`.pdf`), and **Audio/Video Player** streamed via Scarp's local media handler.
+- **Trackpad Pan/Zoom** — In diagram, SVG and image previews, pinch zooms at the fingers, two-finger scroll pans, `⌘`+wheel zooms, drag pans, double-click toggles 100% / fit, and `⌘+` / `⌘-` / `⌘0` zoom the canvas (instead of the whole UI) while the pointer is over it. PlantUML/Mermaid blocks inside Markdown get a **⤢ Zoom** button that opens them in a fullscreen zoomable view.
 
 ---
 

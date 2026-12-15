@@ -3,6 +3,10 @@
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
   import { sanitizeMermaidSvg, sanitizeSvg } from "../security/sanitize";
+  import { zoomPan } from "../actions/zoomPan";
+  import { stepZoom, type ZoomView } from "../ui/zoomPan";
+
+  const ZOOM_LIMITS = { min: 0.1, max: 8 };
 
   interface Props {
     workspaceRoot: string;
@@ -167,14 +171,18 @@
     panY = 0;
   }
 
-  function stepZoom(delta: number) {
-    zoom = Math.max(0.1, Math.min(8, Number((zoom + delta).toFixed(2))));
+  function getView(): ZoomView {
+    return { zoom, panX, panY };
   }
 
-  function handleWheel(e: WheelEvent) {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    zoom = Math.max(0.1, Math.min(8, Number((zoom * factor).toFixed(3))));
+  function setView(v: ZoomView) {
+    zoom = v.zoom;
+    panX = v.panX;
+    panY = v.panY;
+  }
+
+  function zoomStep(dir: 1 | -1) {
+    setView(stepZoom(getView(), dir, ZOOM_LIMITS));
   }
 
   function handleMouseDown(e: MouseEvent) {
@@ -272,12 +280,16 @@
     </div>
 
     <div class="bar-grp">
-      <button type="button" class="btn" title="Zoom Out" onclick={() => stepZoom(-0.15)}>−</button>
+      <button type="button" class="btn" title="Zoom Out (⌘−, pinch)" onclick={() => zoomStep(-1)}>
+        −
+      </button>
       <button type="button" class="btn pct" title="Reset 100%" onclick={resetZoom}>
         {Math.round(zoom * 100)}%
       </button>
-      <button type="button" class="btn" title="Zoom In" onclick={() => stepZoom(0.15)}>+</button>
-      <button type="button" class="btn" title="Fit diagram to panel" onclick={fitToViewport}>
+      <button type="button" class="btn" title="Zoom In (⌘+, pinch)" onclick={() => zoomStep(1)}>
+        +
+      </button>
+      <button type="button" class="btn" title="Fit diagram to panel (⌘0)" onclick={fitToViewport}>
         Fit
       </button>
 
@@ -370,7 +382,7 @@
     class:light={effectiveBg === "light"}
     class:dragging
     bind:this={viewportEl}
-    onwheel={handleWheel}
+    use:zoomPan={{ getView, setView, limits: ZOOM_LIMITS, fit: fitToViewport }}
     onmousedown={handleMouseDown}
   >
     {#if svgHtml}

@@ -1,6 +1,10 @@
 <script lang="ts">
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
+  import { zoomPan } from "../actions/zoomPan";
+  import { stepZoom, type ZoomView } from "../ui/zoomPan";
+
+  const ZOOM_LIMITS = { min: 0.05, max: 12 };
 
   interface Props {
     workspaceRoot: string;
@@ -75,10 +79,18 @@
     fitImage();
   }
 
-  function handleWheel(e: WheelEvent) {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    zoom = Math.max(0.05, Math.min(12, Number((zoom * factor).toFixed(3))));
+  function getView(): ZoomView {
+    return { zoom, panX, panY };
+  }
+
+  function setView(v: ZoomView) {
+    zoom = v.zoom;
+    panX = v.panX;
+    panY = v.panY;
+  }
+
+  function zoomStep(dir: 1 | -1) {
+    setView(stepZoom(getView(), dir, ZOOM_LIMITS));
   }
 
   function handleMouseDown(e: MouseEvent) {
@@ -148,11 +160,7 @@
           <p><code>{relPath}</code> ({formatSize(size)}) is on a remote SSH host.</p>
         </div>
       {:else if isImage}
-        <button
-          type="button"
-          class="btn"
-          onclick={() => (zoom = Math.max(0.05, Number((zoom - 0.2).toFixed(2))))}
-        >
+        <button type="button" class="btn" title="Zoom Out (⌘−, pinch)" onclick={() => zoomStep(-1)}>
           −
         </button>
         <button
@@ -166,14 +174,10 @@
         >
           {Math.round(zoom * 100)}%
         </button>
-        <button
-          type="button"
-          class="btn"
-          onclick={() => (zoom = Math.min(12, Number((zoom + 0.2).toFixed(2))))}
-        >
+        <button type="button" class="btn" title="Zoom In (⌘+, pinch)" onclick={() => zoomStep(1)}>
           +
         </button>
-        <button type="button" class="btn" onclick={fitImage}>Fit</button>
+        <button type="button" class="btn" title="Fit to window (⌘0)" onclick={fitImage}>Fit</button>
         <button
           type="button"
           class="btn"
@@ -208,7 +212,7 @@
       class:light={bgMode === "light"}
       class:dragging
       bind:this={imgWrapEl}
-      onwheel={handleWheel}
+      use:zoomPan={{ getView, setView, limits: ZOOM_LIMITS, fit: fitImage }}
       onmousedown={handleMouseDown}
     >
       <img

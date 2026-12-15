@@ -3,6 +3,7 @@
   import mermaid from "mermaid";
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
+  import DiagramZoomOverlay from "./DiagramZoomOverlay.svelte";
   import {
     isExternalHttpUrl,
     sanitizeHtml,
@@ -22,6 +23,10 @@
   let containerEl: HTMLDivElement | undefined = $state();
   let renderedHtml = $state("");
   let renderSeq = 0;
+  let zoomed = $state<{ svg: string; invert: boolean } | null>(null);
+
+  const ZOOM_BUTTON =
+    '<button type="button" class="md-diag-zoom" title="Open zoomable view (pinch, scroll to pan)">⤢ Zoom</button>';
 
   function resolveRelativePath(baseRel: string, href: string): string {
     const cleanHref = href.split("#")[0].split("?")[0];
@@ -111,13 +116,13 @@
           });
           const { svg } = await mermaid.render(`mmd-inline-${job.id}`, job.code);
           if (seq !== renderSeq) return;
-          slot.innerHTML = sanitizeMermaidSvg(svg);
+          slot.innerHTML = sanitizeMermaidSvg(svg) + ZOOM_BUTTON;
         } else {
           const res = await PreviewService.RenderPlantUML(root, fp, job.code, false);
           if (seq !== renderSeq) return;
           if (res?.svg) {
             slot.classList.add("puml-dark");
-            slot.innerHTML = sanitizeSvg(res.svg);
+            slot.innerHTML = sanitizeSvg(res.svg) + ZOOM_BUTTON;
           } else {
             slot.innerHTML = `<div class="md-diag-err">${escapeHtml(res?.error || "PlantUML render failed")}</div>`;
           }
@@ -146,6 +151,15 @@
   });
 
   function handleClick(e: MouseEvent) {
+    const zoomBtn = (e.target as HTMLElement)?.closest(".md-diag-zoom");
+    if (zoomBtn) {
+      const slot = zoomBtn.closest(".md-diagram");
+      const svg = slot?.querySelector("svg");
+      if (slot && svg) {
+        zoomed = { svg: svg.outerHTML, invert: slot.classList.contains("puml-dark") };
+      }
+      return;
+    }
     const target = (e.target as HTMLElement)?.closest("a");
     if (!target) return;
     const href = target.getAttribute("href");
@@ -179,6 +193,10 @@
     {@html renderedHtml}
   </article>
 </div>
+
+{#if zoomed}
+  <DiagramZoomOverlay svg={zoomed.svg} invert={zoomed.invert} onclose={() => (zoomed = null)} />
+{/if}
 
 <style>
   .md-scroll {
@@ -348,6 +366,31 @@
     overflow-x: auto;
     display: flex;
     justify-content: center;
+  }
+
+  .md-body :global(.md-diagram) {
+    position: relative;
+  }
+
+  .md-body :global(.md-diag-zoom) {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: 3px;
+    font-size: 11px;
+    background: var(--bg-active);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+
+  .md-body :global(.md-diagram:hover .md-diag-zoom),
+  .md-body :global(.md-diag-zoom:focus-visible) {
+    opacity: 1;
   }
 
   .md-body :global(.md-diagram svg) {
