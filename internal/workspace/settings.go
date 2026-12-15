@@ -32,11 +32,19 @@ type AppSettings struct {
 	AutoSaveBeforeGit     bool `json:"autoSaveBeforeGit"`     // save dirty files before Commit / Stage / Stash / Rebase / Update
 
 	// Git
-	GitUpdateStrategy   string `json:"gitUpdateStrategy"`   // "rebase" | "merge"
-	GitAutoStash        bool   `json:"gitAutoStash"`        // pass --autostash on rebase/pull
-	GitAutoFetchMinutes int    `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
-	GitLogLimit         int    `json:"gitLogLimit"`         // 100, 200, 500, 1000
-	GitBlameByDefault   bool   `json:"gitBlameByDefault"`
+	GitUpdateStrategy string `json:"gitUpdateStrategy"` // "ff-only" | "rebase" | "merge"
+	// Set once the user picks a strategy in Settings. Before ff-only became the default every
+	// settings file stored "rebase" whether chosen or not, so an unchosen "rebase" is upgraded.
+	GitUpdateStrategyChosen bool `json:"gitUpdateStrategyChosen"`
+	// Folders inside a remote (origin/feat/...) in the Git Log branch tree start collapsed.
+	GitCollapseRemoteFolders bool `json:"gitCollapseRemoteFolders"`
+	// Git Log branch tree extras (off by default: the rows stay quiet, the tooltip has it all).
+	GitBranchShowAge    bool `json:"gitBranchShowAge"`    // last-commit age + fresh dot
+	GitBranchShowCounts bool `json:"gitBranchShowCounts"` // merged ✓ / +N vs HEAD, branches per folder
+	GitAutoStash        bool `json:"gitAutoStash"`        // pass --autostash on rebase/pull
+	GitAutoFetchMinutes int  `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
+	GitLogLimit         int  `json:"gitLogLimit"`         // 100, 200, 500, 1000
+	GitBlameByDefault   bool `json:"gitBlameByDefault"`
 	// Merge window: apply non-conflicting changes as soon as it opens
 	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
 
@@ -200,12 +208,14 @@ func DefaultSettings() AppSettings {
 		AutoSaveIdleSeconds:    2,
 		AutoSaveBeforeGit:      true,
 
-		GitUpdateStrategy:   "rebase",
+		GitUpdateStrategy:   "ff-only",
 		GitAutoStash:        true,
 		GitAutoFetchMinutes: 0,
 		GitLogLimit:         200,
 		GitBlameByDefault:   false,
 		GitMergeAutoApply:   true,
+
+		GitCollapseRemoteFolders: true,
 
 		ShowHiddenFiles:  true,
 		MultiRowTabs:     true,
@@ -250,7 +260,13 @@ func (cfg *AppSettings) normalize() {
 	if cfg.TabSize != 2 && cfg.TabSize != 4 && cfg.TabSize != 8 {
 		cfg.TabSize = def.TabSize
 	}
-	if cfg.GitUpdateStrategy != "rebase" && cfg.GitUpdateStrategy != "merge" {
+	switch cfg.GitUpdateStrategy {
+	case "ff-only", "merge":
+	case "rebase":
+		if !cfg.GitUpdateStrategyChosen {
+			cfg.GitUpdateStrategy = def.GitUpdateStrategy
+		}
+	default:
 		cfg.GitUpdateStrategy = def.GitUpdateStrategy
 	}
 	if cfg.GitAutoFetchMinutes < 0 || cfg.GitAutoFetchMinutes > 60 {

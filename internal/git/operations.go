@@ -28,6 +28,18 @@ const (
 	// ResultAlreadyApplied: every commit to cherry-pick is already on the branch: nothing
 	// changed.
 	ResultAlreadyApplied = "already-applied"
+	// ResultDiverged: a fast-forward-only update was refused because the branch and its
+	// upstream both have commits the other lacks. Nothing changed; merge or rebase instead.
+	ResultDiverged = "diverged"
+)
+
+// Update (pull) strategies.
+const (
+	StrategyRebase = "rebase"
+	StrategyMerge  = "merge"
+	// StrategyFFOnly only moves the branch forward to its upstream and refuses when the user
+	// has commits of their own, so it never creates a merge commit or rewrites anything.
+	StrategyFFOnly = "ff-only"
 )
 
 // PullArgs builds `git pull` arguments for the chosen update strategy. The strategy is always
@@ -36,10 +48,14 @@ const (
 // to reconcile divergent branches".
 func PullArgs(strategy string, autoStash bool) []string {
 	args := []string{"pull"}
-	if strategy == "merge" {
+	switch strategy {
+	case StrategyMerge:
 		// --ff: fast-forward when possible, otherwise create a merge commit (overrides pull.ff=only).
 		args = append(args, "--no-rebase", "--ff")
-	} else {
+	case StrategyFFOnly:
+		// --no-rebase so pull.rebase=true cannot turn it into a rebase.
+		args = append(args, "--no-rebase", "--ff-only")
+	default:
 		args = append(args, "--rebase")
 	}
 	if autoStash {

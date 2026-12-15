@@ -247,6 +247,11 @@ export function RemoteGitCreateBranch(alias: string, remoteRoot: string, name: s
     return $Call.ByID(584430498, alias, remoteRoot, name, startPoint);
 }
 
+/**
+ * RemoteGitDiscard rolls back changes like the local DiscardFiles: tracked files go back to
+ * their index version, new (untracked) files are deleted. Paths are relative to the repository
+ * top folder, as git status reports them.
+ */
 export function RemoteGitDiscard(alias: string, remoteRoot: string, paths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(2431386840, alias, remoteRoot, paths);
 }
@@ -262,8 +267,12 @@ export function RemoteGitLog(alias: string, remoteRoot: string, branchFilter: st
     return $Call.ByID(2426200532, alias, remoteRoot, branchFilter, search, limit);
 }
 
-export function RemoteGitPull(alias: string, remoteRoot: string, rebase: boolean): $CancellablePromise<string> {
-    return $Call.ByID(2524709741, alias, remoteRoot, rebase);
+/**
+ * RemoteGitPull updates the server checkout with strategy "rebase", "merge" or "ff-only".
+ * A refused fast-forward on diverged branches returns git.ResultDiverged.
+ */
+export function RemoteGitPull(alias: string, remoteRoot: string, strategy: string): $CancellablePromise<string> {
+    return $Call.ByID(2524709741, alias, remoteRoot, strategy);
 }
 
 export function RemoteGitPush(alias: string, remoteRoot: string, force: boolean): $CancellablePromise<string> {

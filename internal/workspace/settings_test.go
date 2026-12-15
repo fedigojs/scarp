@@ -15,7 +15,7 @@ func TestAppSettingsSaveLoadAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings default failed: %v", err)
 	}
-	if cfg.EditorFontSize != 13 || cfg.GitUpdateStrategy != "rebase" || !cfg.GitAutoStash {
+	if cfg.EditorFontSize != 13 || cfg.GitUpdateStrategy != "ff-only" || !cfg.GitAutoStash {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 
@@ -48,7 +48,7 @@ func TestAppSettingsSaveLoadAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResetSettings failed: %v", err)
 	}
-	if reset.EditorFontSize != 13 || reset.GitUpdateStrategy != "rebase" {
+	if reset.EditorFontSize != 13 || reset.GitUpdateStrategy != "ff-only" {
 		t.Fatalf("unexpected reset settings: %+v", reset)
 	}
 }
@@ -246,5 +246,40 @@ func TestDiagnosticLoggingDefaultAndSwitch(t *testing.T) {
 	again, _ := svc.GetSettings()
 	if again.DiagnosticLogging {
 		t.Error("turning logging off did not persist")
+	}
+}
+
+// Fast-forward Only became the default Update strategy. Older settings files stored "rebase"
+// whether the user chose it or not: that unchosen value moves to the new default, but a
+// strategy picked in Settings (marked chosen) and an old "merge" are kept.
+func TestUpdateStrategyDefaultUpgrade(t *testing.T) {
+	for _, tc := range []struct{ file, want string }{
+		{`{"editorFontSize": 14}`, "ff-only"},
+		{`{"gitUpdateStrategy": "rebase"}`, "ff-only"},
+		{`{"gitUpdateStrategy": "rebase", "gitUpdateStrategyChosen": true}`, "rebase"},
+		{`{"gitUpdateStrategy": "merge"}`, "merge"},
+		{`{"gitUpdateStrategy": "bogus"}`, "ff-only"},
+	} {
+		dir := t.TempDir()
+		svc := newServiceWithStatePath(filepath.Join(dir, "projects.json"))
+		if err := os.MkdirAll(filepath.Dir(svc.settingsPath()), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(svc.settingsPath(), []byte(tc.file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _ := svc.GetSettings()
+		if cfg.GitUpdateStrategy != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.file, cfg.GitUpdateStrategy, tc.want)
+		}
+		// The chosen value survives a save and reload.
+		cfg.GitUpdateStrategy, cfg.GitUpdateStrategyChosen = "rebase", true
+		if _, err := svc.SaveSettings(*cfg); err != nil {
+			t.Fatal(err)
+		}
+		if again, _ := svc.GetSettings(); again.GitUpdateStrategy != "rebase" {
+			t.Errorf("%s: chosen rebase not kept, got %q", tc.file, again.GitUpdateStrategy)
+		}
+		svc.Close()
 	}
 }

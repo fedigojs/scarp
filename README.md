@@ -177,7 +177,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | | Split Editor Vertically | `⌘\` |
 | **Git & Merge** | Commit Panel | `⌘K` |
 | | Push Commits | `⇧⌘K` |
-| | Update Project (`Rebase` / `Merge`) | `⌘T` |
+| | Update Project (`Fast-forward Only` / `Rebase` / `Merge`) | `⌘T` |
 | | Git Log | `⌘9` |
 | | Multi-Select Commits in Git Log | `⌘Click` / `⇧Click` |
 | | Next / Prev Conflict in 3-Way Merge | `F7` / `⇧F7` |

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { UPDATE_STRATEGIES, strategyLabel, updateStrategy } from "../git/updateStrategy";
   import Icon from "../icons/Icon.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import PathInput from "../ui/PathInput.svelte";
@@ -806,19 +807,18 @@
     items.push({ divider: true });
 
     if (b.isCurrent) {
+      const current = updateStrategy(ide.settings.gitUpdateStrategy);
       items.push({
-        label: `Update (${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"})`,
+        label: `Update (${strategyLabel(current)})`,
         shortcut: "⌘T",
         action: () => void ide.updateBranch(b.name),
       });
-      items.push({
-        label:
-          ide.settings.gitUpdateStrategy === "merge"
-            ? "Update (Pull --rebase)"
-            : "Update (Pull --merge)",
-        action: () =>
-          ide.settings.gitUpdateStrategy === "merge" ? void ide.pullRebase() : void ide.pullRepo(),
-      });
+      for (const s of UPDATE_STRATEGIES.filter((x) => x.id !== current)) {
+        items.push({
+          label: `Update (${s.label})`,
+          action: () => void ide.updateBranch(b.name, s.id),
+        });
+      }
     } else if (!b.isRemote && !elsewhere) {
       items.push({
         label: `Update '${b.name}'`,
@@ -1538,6 +1538,8 @@
                     {trackedBy}
                     {worktreeOf}
                     pinned={pinnedSet}
+                    showAge={ide.settings.gitBranchShowAge}
+                    showCounts={ide.settings.gitBranchShowCounts}
                     onSelect={selectBranchRow}
                     onFilter={filterBranchRow}
                     onContextMenu={(e, b) => {
@@ -1571,6 +1573,8 @@
               now={nowSec}
               {worktreeOf}
               pinned={pinnedSet}
+              showAge={ide.settings.gitBranchShowAge}
+              showCounts={ide.settings.gitBranchShowCounts}
               onSelect={selectBranchRow}
               onFilter={filterBranchRow}
               onContextMenu={(e, b) => {
@@ -1650,6 +1654,9 @@
                 now={nowSec}
                 {trackedBy}
                 pinned={pinnedSet}
+                collapseRemoteFolders={ide.settings.gitCollapseRemoteFolders}
+                showAge={ide.settings.gitBranchShowAge}
+                showCounts={ide.settings.gitBranchShowCounts}
                 onSelect={selectBranchRow}
                 onFilter={filterBranchRow}
                 onContextMenu={(e, b) => {

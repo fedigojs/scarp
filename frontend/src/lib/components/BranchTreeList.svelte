@@ -8,7 +8,9 @@
     branchAge,
     branchTooltip,
     longAge,
+    shortAge,
   } from "../git/branchView";
+  import { untrack } from "svelte";
 
   export interface BranchTreeNode {
     key: string;
@@ -40,6 +42,12 @@
     worktreeOf?: Map<string, WorktreeInfo>;
     /** Full ref names of pinned branches: they get a star. */
     pinned?: Set<string>;
+    /** Folders inside a remote (origin/feat/...) start collapsed. */
+    collapseRemoteFolders?: boolean;
+    /** Last-commit age on each row and a dot on recently active branches and folders. */
+    showAge?: boolean;
+    /** Merged ✓ / +N commits not in HEAD on local rows, branch count on folders. */
+    showCounts?: boolean;
     /** Single click: select the branch and jump to its last commit. */
     onSelect: (b: BranchInfo) => void;
     /** Double click / Enter: show only this branch in the log (toggles). */
@@ -58,12 +66,19 @@
     trackedBy,
     worktreeOf,
     pinned,
+    collapseRemoteFolders = false,
+    showAge = false,
+    showCounts = false,
     onSelect,
     onFilter,
     onContextMenu,
   }: Props = $props();
 
-  let collapsed = $state(false);
+  // Only the starting state: a folder the user opened stays open when the setting changes.
+  // depth 0 is the remote itself (origin), deeper folders are its branch groups.
+  let collapsed = $state(untrack(() => isRemoteSection && collapseRemoteFolders && depth > 0));
+
+  let folderFresh = $derived(node.newest > 0 && now - node.newest < FRESH_SECONDS);
 
   function shortLabel(b: BranchInfo): string {
     const idx = b.name.lastIndexOf("/");
@@ -147,6 +162,20 @@
       {:else if tracker && tracker.behind > 0}
         <span class="mark in">↙{tracker.behind}</span>
       {/if}
+      {#if showCounts && !isRemoteSection && !b.isCurrent}
+        {#if b.mergedIntoHead}
+          <span class="pill merged" title="Merged into the current branch">✓</span>
+        {:else if b.aheadOfHead > 0}
+          <span class="pill unmerged" title="Commits not in the current branch">
+            +{b.aheadOfHead}
+          </span>
+        {/if}
+      {/if}
+      {#if showAge && age >= 0}
+        <span class="bt-age" class:fresh>
+          {#if fresh}<span class="fresh-dot" aria-hidden="true"></span>{/if}{shortAge(age)}
+        </span>
+      {/if}
     </span>
   </div>
 {/snippet}
@@ -176,6 +205,8 @@
       {#if node.outgoing > 0}<span class="dir-mark out">↗{node.outgoing}</span>{/if}
       {#if node.incoming > 0}<span class="dir-mark in">↙{node.incoming}</span>{/if}
     {/if}
+    {#if showAge && folderFresh}<span class="fresh-dot" aria-hidden="true"></span>{/if}
+    {#if showCounts}<span class="bt-cnt">{node.total}</span>{/if}
   </button>
 {/if}
 
@@ -197,6 +228,9 @@
       {trackedBy}
       {worktreeOf}
       {pinned}
+      {collapseRemoteFolders}
+      {showAge}
+      {showCounts}
       {onSelect}
       {onFilter}
       {onContextMenu}
@@ -349,5 +383,46 @@
   }
   .mark.in {
     color: var(--blue);
+  }
+  .bt-cnt {
+    font-size: 10px;
+    color: var(--text-muted);
+    min-width: 12px;
+    text-align: right;
+  }
+  .pill {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+    white-space: nowrap;
+  }
+  .pill.unmerged {
+    color: var(--purple);
+    background: color-mix(in srgb, var(--purple) 16%, transparent);
+  }
+  .pill.merged {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+  .bt-age {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 22px;
+    justify-content: flex-end;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .bt-age.fresh {
+    color: var(--green);
+  }
+  .fresh-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--green);
+    flex-shrink: 0;
   }
 </style>

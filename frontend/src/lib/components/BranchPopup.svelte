@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { strategyLabel } from "../git/updateStrategy";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import type { BranchInfo } from "../../../bindings/scarp/internal/git/models";
@@ -160,7 +161,7 @@
         >
           <span class="ico">↙</span>
           <span class="lbl">
-            Update Project ({ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"})...
+            Update Project ({strategyLabel(ide.settings.gitUpdateStrategy)})...
           </span>
           <span class="key">⌘T</span>
         </button>

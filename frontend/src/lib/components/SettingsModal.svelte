@@ -1,6 +1,7 @@
 <script lang="ts">
   import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
+  import { UPDATE_STRATEGIES, updateStrategy } from "../git/updateStrategy";
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import GitAccountsSettings from "./GitAccountsSettings.svelte";
   import LanguageServersSettings from "./LanguageServersSettings.svelte";
@@ -294,19 +295,25 @@
               <div class="r-info">
                 <div class="r-lbl">Update Project Strategy</div>
                 <div class="r-desc">
-                  Default strategy used by <code>⌘T</code>, Update button, and branch Update.
+                  Used by <code>⌘T</code>, the Update button and branch Update.
+                  {UPDATE_STRATEGIES.find((x) => x.id === updateStrategy(s.gitUpdateStrategy))
+                    ?.hint}
                 </div>
               </div>
               <select
                 class="ctrl-select"
-                value={s.gitUpdateStrategy}
+                value={updateStrategy(s.gitUpdateStrategy)}
                 onchange={(e) =>
                   void ide.saveSettings({
                     gitUpdateStrategy: (e.currentTarget as HTMLSelectElement).value,
+                    gitUpdateStrategyChosen: true,
                   })}
               >
-                <option value="rebase">Rebase (Recommended)</option>
-                <option value="merge">Merge</option>
+                {#each UPDATE_STRATEGIES as opt (opt.id)}
+                  <option value={opt.id}>
+                    {opt.label}{opt.id === "ff-only" ? " (Recommended)" : ""}
+                  </option>
+                {/each}
               </select>
             </div>
 
@@ -371,6 +378,63 @@
                 <option value="500">500 commits</option>
                 <option value="1000">1000 commits</option>
               </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Collapse Remote Branch Folders</div>
+                <div class="r-desc">
+                  In the Git Log branch tree, folders inside a remote (<code>origin/feat/…</code>)
+                  start collapsed.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitCollapseRemoteFolders}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitCollapseRemoteFolders: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Show Branch Age</div>
+                <div class="r-desc">
+                  Show how long ago each branch got its last commit (<code>5h</code>,
+                  <code>3d</code>) and mark recently active branches.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitBranchShowAge}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitBranchShowAge: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Show Commit Counts</div>
+                <div class="r-desc">
+                  Show commits a branch has that the current one lacks (<code>+3</code>), a
+                  <code>✓</code> for merged branches, and the number of branches in each folder.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitBranchShowCounts}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitBranchShowCounts: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
             </div>
 
             <div class="row">

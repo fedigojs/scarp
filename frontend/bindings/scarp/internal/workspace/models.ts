@@ -47,9 +47,31 @@ export interface AppSettings {
 
     /**
      * Git
-     * "rebase" | "merge"
+     * "ff-only" | "rebase" | "merge"
      */
     "gitUpdateStrategy": string;
+
+    /**
+     * Set once the user picks a strategy in Settings. Before ff-only became the default every
+     * settings file stored "rebase" whether chosen or not, so an unchosen "rebase" is upgraded.
+     */
+    "gitUpdateStrategyChosen": boolean;
+
+    /**
+     * Folders inside a remote (origin/feat/...) in the Git Log branch tree start collapsed.
+     */
+    "gitCollapseRemoteFolders": boolean;
+
+    /**
+     * Git Log branch tree extras (off by default: the rows stay quiet, the tooltip has it all).
+     * last-commit age + fresh dot
+     */
+    "gitBranchShowAge": boolean;
+
+    /**
+     * merged ✓ / +N vs HEAD, branches per folder
+     */
+    "gitBranchShowCounts": boolean;
 
     /**
      * pass --autostash on rebase/pull

@@ -58,6 +58,9 @@ func TestPullArgsAlwaysNameTheStrategy(t *testing.T) {
 	if got := PullArgs("rebase", true); !slices.Equal(got, []string{"pull", "--rebase", "--autostash"}) {
 		t.Fatalf("rebase: %v", got)
 	}
+	if got := PullArgs("ff-only", true); !slices.Equal(got, []string{"pull", "--no-rebase", "--ff-only", "--autostash"}) {
+		t.Fatalf("ff-only: %v", got)
+	}
 	if got := PullArgs("", false); !slices.Equal(got, []string{"pull", "--rebase"}) {
 		t.Fatalf("default must be rebase: %v", got)
 	}
@@ -101,6 +104,72 @@ func TestUpdateRebaseStrategyRebasesRegardlessOfGitConfig(t *testing.T) {
 	if got := subjects(t, repo); !slices.Equal(got, []string{"local work", "remote work", "base"}) {
 		t.Fatalf("want linear history, got %v", got)
 	}
+}
+
+// Fast-forward Only must refuse on diverged branches and leave everything as it was: HEAD, the
+// committed files, the uncommitted edit (with autostash on) and the stash list. It reports
+// ResultDiverged so the UI can offer Merge / Rebase, whatever the repository's pull config says.
+func TestUpdateFastForwardOnlyRefusesOnDivergedAndChangesNothing(t *testing.T) {
+	for name, cfg := range map[string][]string{
+		"no pull config":   nil,
+		"pull.rebase=true": {"pull.rebase", "true"},
+		"pull.ff=false":    {"pull.ff", "false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolateGitConfig(t)
+			repo := divergedClone(t)
+			if cfg != nil {
+				gitT(t, repo, "config", cfg[0], cfg[1])
+			}
+			head := gitT(t, repo, "rev-parse", "HEAD")
+			writeFile(t, repo, "local.txt", "uncommitted\n")
+
+			res, err := NewService().UpdateBranch(repo, "", StrategyFFOnly, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res != ResultDiverged {
+				t.Fatalf("want %q, got %q", ResultDiverged, res)
+			}
+			if got := gitT(t, repo, "rev-parse", "HEAD"); got != head {
+				t.Fatalf("HEAD moved: %s -> %s (%v)", head, got, subjects(t, repo))
+			}
+			if st := detectRepoState(repo); st != "normal" && st != "" {
+				t.Fatalf("left an operation in progress: %q", st)
+			}
+			assertFile(t, repo, "local.txt", "uncommitted\n")
+			assertNoFile(t, repo, "remote.txt")
+			if stash := gitT(t, repo, "stash", "list"); stash != "" {
+				t.Fatalf("autostash left behind: %s", stash)
+			}
+		})
+	}
+}
+
+// When the user has no commits of their own, Fast-forward Only moves the branch to the remote
+// tip without a merge commit, even with pull.ff=false, and keeps the uncommitted edit.
+func TestUpdateFastForwardOnlyFastForwards(t *testing.T) {
+	isolateGitConfig(t)
+	repo := divergedClone(t)
+	gitT(t, repo, "reset", "-q", "--hard", "HEAD~1") // drop "local work": now only behind
+	gitT(t, repo, "config", "pull.ff", "false")
+	writeFile(t, repo, "base.txt", "edited\n")
+
+	res, err := NewService().UpdateBranch(repo, "", StrategyFFOnly, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res == ResultDiverged || res == ResultConflicts || res == ResultAutostashConflicts {
+		t.Fatalf("unexpected result %q", res)
+	}
+	if gitT(t, repo, "rev-parse", "HEAD") != gitT(t, repo, "rev-parse", "origin/main") {
+		t.Fatalf("not fast-forwarded: %v", subjects(t, repo))
+	}
+	if n := parentCount(t, repo); n != 1 {
+		t.Fatalf("fast-forward must not create a merge commit (HEAD has %d parents)", n)
+	}
+	assertFile(t, repo, "remote.txt", "r\n")
+	assertFile(t, repo, "base.txt", "edited\n")
 }
 
 // autostashConflictRepo: branch feat is behind main, and the uncommitted edit of s.txt clashes

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { strategyLabel } from "../git/updateStrategy";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import FileIcon from "./FileIcon.svelte";
@@ -361,7 +362,7 @@
         {
           id: "act:git-update",
           kind: "action",
-          title: `Git: Update Project (${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"})`,
+          title: `Git: Update Project (${strategyLabel(ide.settings.gitUpdateStrategy)})`,
           subtitle: "Pull latest changes",
           shortcut: "⌘T",
           run: () => void ide.updateBranch(""),

@@ -451,6 +451,10 @@ func (s *Service) pullCurrent(root, target, strategy string, autoStash bool) (st
 		if strings.Contains(combined, "CONFLICT") || detectRepoState(root) == "rebasing" || detectRepoState(root) == "merging" {
 			return ResultConflicts, nil
 		}
+		// Judged by the branch state, not git's wording (it differs between versions).
+		if strategy == StrategyFFOnly && divergedFromUpstream(root) {
+			return ResultDiverged, nil
+		}
 		return "", errors.New(combined)
 	}
 	if autostashFailed(combined) {
@@ -460,6 +464,19 @@ func (s *Service) pullCurrent(root, target, strategy string, autoStash bool) (st
 		combined = fmt.Sprintf("Branch '%s' is up to date", target)
 	}
 	return combined, nil
+}
+
+// divergedFromUpstream reports whether HEAD and its upstream each have commits the other lacks.
+func divergedFromUpstream(root string) bool {
+	out, _, err := runGit(root, "", "rev-list", "--left-right", "--count", "HEAD...@{upstream}")
+	return err == nil && DivergedCounts(out)
+}
+
+// DivergedCounts reads `rev-list --left-right --count A...B` output: true when both sides are
+// non-zero.
+func DivergedCounts(out string) bool {
+	f := strings.Fields(out)
+	return len(f) == 2 && f[0] != "0" && f[1] != "0"
 }
 
 // updateOtherBranch fast-forwards a local branch that is not checked out from its upstream.

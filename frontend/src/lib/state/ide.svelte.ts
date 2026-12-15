@@ -143,6 +143,12 @@ import {
 } from "./backgroundRefresh";
 import { absFromGitPath, gitPrefix, toGitPath } from "../git/repoPaths";
 import {
+  DIVERGED_FALLBACKS,
+  strategyLabel,
+  updateStrategy,
+  type UpdateStrategy,
+} from "../git/updateStrategy";
+import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
   STRIPES,
@@ -1209,7 +1215,11 @@ class IDEStore {
     autoSaveOnIdle: true,
     autoSaveIdleSeconds: 2,
     autoSaveBeforeGit: true,
-    gitUpdateStrategy: "rebase",
+    gitUpdateStrategy: "ff-only",
+    gitUpdateStrategyChosen: false,
+    gitCollapseRemoteFolders: true,
+    gitBranchShowAge: false,
+    gitBranchShowCounts: false,
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
     gitLogLimit: 200,
@@ -7635,6 +7645,16 @@ class IDEStore {
 
   /** "Update & Push": brings the remote commits in with the chosen strategy, then pushes again. */
   private async updateThenPush(branch: string, remote: string, dest: string, pushTags: string) {
+    const pushAgain = async () => {
+      await this.executePush(branch, remote, dest, false, pushTags);
+    };
+    const project = this.activeProject;
+    // The push was rejected because the remote moved while there are local commits to push:
+    // a fast-forward cannot work, so ask for Rebase or Merge right away.
+    if (project && updateStrategy(this.settings.gitUpdateStrategy) === "ff-only") {
+      this.notifyDiverged(project, "", project.gitStatus?.branch || branch, pushAgain);
+      return;
+    }
     const res = await this.updateBranch("");
     if (res === undefined || res === "conflicts" || res === "autostash-conflicts") return;
     await this.executePush(branch, remote, dest, false, pushTags);
@@ -8141,26 +8161,23 @@ class IDEStore {
   /** Updates a branch; resolves to the backend result ("conflicts", ...), or undefined when it failed. */
   async updateBranch(
     branchName = "",
-    strategyOverride?: "merge" | "rebase",
+    strategyOverride?: UpdateStrategy,
+    afterUpdate?: () => Promise<void>,
   ): Promise<string | undefined> {
     const project = this.activeProject;
     if (!project) return;
     if (!(await this.ensureGitAccount(project))) return;
     await this.ensureSavedBeforeGit();
-    const strategy = strategyOverride || this.settings.gitUpdateStrategy || "rebase";
+    const strategy = strategyOverride || updateStrategy(this.settings.gitUpdateStrategy);
     const autoStash = this.settings.gitAutoStash;
     const label = branchName || project.gitStatus?.branch || "HEAD";
     this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runGitNetworkTask(
-        `Updating '${label}' (${strategy})...`,
+        `Updating '${label}' (${strategyLabel(strategy)})...`,
         () =>
           project.remoteHost && project.remoteRoot
-            ? RemoteService.RemoteGitPull(
-                project.remoteHost,
-                project.remoteRoot,
-                strategy === "rebase",
-              )
+            ? RemoteService.RemoteGitPull(project.remoteHost, project.remoteRoot, strategy)
             : GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash),
         project,
         ["pull", "fetch"],
@@ -8177,6 +8194,8 @@ class IDEStore {
           body: `Updating '${label}' paused due to merge conflicts.`,
           actions: [this.actResolveConflicts(), this.actAbortOperation("Abort")],
         });
+      } else if (res === "diverged") {
+        this.notifyDiverged(project, branchName, label, afterUpdate);
       } else if (res === "autostash-conflicts") {
         await this.reloadAllTabsFor(project);
         this.notifyAutostashConflict();
@@ -8191,7 +8210,7 @@ class IDEStore {
         this.pushNotification({
           type: "success",
           title: branchName ? "Branch Updated" : "Project Updated",
-          body: res || `Updated '${label}' (${strategy}).`,
+          body: res || `Updated '${label}' (${strategyLabel(strategy)}).`,
           actions: [this.actUndoLastOperation(), this.actOpenGitLog(), this.actOpenGitConsole()],
         });
       }
@@ -8208,9 +8227,45 @@ class IDEStore {
     }
   }
 
-  /** "Update (Pull --merge)": updates the current branch with a merge, whatever the default strategy. */
-  async pullRepo() {
-    await this.updateBranch("", "merge");
+  /**
+   * A Fast-forward Only update was refused: the branch and its remote both have new commits.
+   * Nothing changed; offer to update once with Rebase or Merge (the setting stays as it is).
+   */
+  private notifyDiverged(
+    project: ProjectSession,
+    branchName: string,
+    label: string,
+    afterUpdate?: () => Promise<void>,
+  ) {
+    const st = project.gitStatus;
+    const counts =
+      st && st.ahead > 0 && st.behind > 0
+        ? ` has ${plural(st.ahead, "local commit")} and the remote has ${plural(st.behind, "new commit")}`
+        : " and its remote branch both have new commits";
+    const suffix = afterUpdate ? " & Push" : "";
+    this.pushNotification({
+      type: "warning",
+      title: "Can't Fast-forward",
+      body: `'${label}'${counts}, so it can't simply move forward. Nothing was changed. Rebase puts your commits on top of the remote ones; Merge adds a merge commit.`,
+      sticky: true,
+      actions: [
+        ...DIVERGED_FALLBACKS.map((s) => ({
+          label: `${strategyLabel(s)}${suffix}`,
+          run: () => void this.updateWithFallback(branchName, s, afterUpdate),
+        })),
+        this.actOpenGitLog(),
+      ],
+    });
+  }
+
+  private async updateWithFallback(
+    branchName: string,
+    strategy: UpdateStrategy,
+    afterUpdate?: () => Promise<void>,
+  ) {
+    const res = await this.updateBranch(branchName, strategy);
+    if (res === undefined || res === "conflicts" || res === "autostash-conflicts") return;
+    if (afterUpdate) await afterUpdate();
   }
 
   async pullRebase(remoteBranch = "") {

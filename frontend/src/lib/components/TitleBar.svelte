@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { strategyLabel } from "../git/updateStrategy";
   import Icon from "../icons/Icon.svelte";
   import { ide } from "../state/ide.svelte";
   import BranchPopup from "./BranchPopup.svelte";
@@ -327,7 +328,7 @@
           class="icon-btn"
           disabled={ide.gitBusy}
           onclick={() => void ide.updateBranch("")}
-          title={`Update Project — Fetch + ${ide.settings.gitUpdateStrategy === "merge" ? "Merge" : "Rebase"} (⌘T)`}
+          title={`Update Project — Fetch + ${strategyLabel(ide.settings.gitUpdateStrategy)} (⌘T)`}
         >
           <Icon name="pull" size={15} />
         </button>

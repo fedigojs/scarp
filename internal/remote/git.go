@@ -524,16 +524,26 @@ func (s *Service) RemoteGitFetch(alias string, remoteRoot string) (string, error
 	return strings.TrimSpace(out + "\n" + errOut), nil
 }
 
-func (s *Service) RemoteGitPull(alias string, remoteRoot string, rebase bool) (string, error) {
+// RemoteGitPull updates the server checkout with strategy "rebase", "merge" or "ff-only".
+// A refused fast-forward on diverged branches returns git.ResultDiverged.
+func (s *Service) RemoteGitPull(alias string, remoteRoot string, strategy string) (string, error) {
 	// Name the strategy explicitly: the server's pull.rebase / pull.ff config must not turn the
 	// chosen merge into a rebase, or fail on diverged branches.
-	strategy := "merge"
-	if rebase {
-		strategy = "rebase"
+	switch strategy {
+	case git.StrategyMerge, git.StrategyFFOnly:
+	default:
+		strategy = git.StrategyRebase
 	}
-	args := git.PullArgs(strategy, rebase)
+	args := git.PullArgs(strategy, strategy == git.StrategyRebase)
 	out, errOut, err := s.runRemoteGit(alias, remoteRoot, nil, 60*time.Second, args...)
 	if err != nil {
+		if strategy == git.StrategyFFOnly {
+			counts, _, cerr := s.runRemoteGit(alias, remoteRoot, nil, 15*time.Second,
+				"rev-list", "--left-right", "--count", "HEAD...@{upstream}")
+			if cerr == nil && git.DivergedCounts(counts) {
+				return git.ResultDiverged, nil
+			}
+		}
 		return "", err
 	}
 	return strings.TrimSpace(out + "\n" + errOut), nil
