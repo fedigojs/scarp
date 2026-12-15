@@ -206,6 +206,16 @@ export function ContinueOperation(repoRoot: string): $CancellablePromise<string>
 }
 
 /**
+ * CountBehind returns, for each ref that exists, the number of commits on it that are not in
+ * HEAD: "dev got N commits your branch does not have yet". Unknown refs and option-like names
+ * are left out instead of failing the whole call, since the list comes from a setting that names
+ * branches which only some repositories have.
+ */
+export function CountBehind(repoRoot: string, refs: string[] | null): $CancellablePromise<$models.BehindCount[] | null> {
+    return $Call.ByID(898654763, repoRoot, refs);
+}
+
+/**
  * CreateBranch creates a new branch (optionally checking it out immediately).
  */
 export function CreateBranch(repoRoot: string, name: string, startPoint: string, checkout: boolean): $CancellablePromise<void> {

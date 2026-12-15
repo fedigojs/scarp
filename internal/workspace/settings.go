@@ -47,8 +47,13 @@ type AppSettings struct {
 	GitLogFirstParent   bool   `json:"gitLogFirstParent"`   // Git Log: --first-parent
 	GitAutoStash        bool   `json:"gitAutoStash"`        // pass --autostash on rebase/pull
 	GitAutoFetchMinutes int    `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
-	GitLogLimit         int    `json:"gitLogLimit"`         // 100, 200, 500, 1000
-	GitBlameByDefault   bool   `json:"gitBlameByDefault"`
+	// After a background fetch: say when the current branch's remote got commits it lacks.
+	GitBehindNotify bool `json:"gitBehindNotify"`
+	// After a background fetch: say when these branches (comma-separated, e.g. "main, dev")
+	// got commits the current branch lacks. Empty turns it off.
+	GitWatchedBranches string `json:"gitWatchedBranches"`
+	GitLogLimit        int    `json:"gitLogLimit"` // 100, 200, 500, 1000
+	GitBlameByDefault  bool   `json:"gitBlameByDefault"`
 	// Author, date and commit subject of the caret line, greyed out at the end of that line.
 	GitCurrentLineBlame bool `json:"gitCurrentLineBlame"`
 	// Merge window: apply non-conflicting changes as soon as it opens
@@ -217,6 +222,8 @@ func DefaultSettings() AppSettings {
 		GitUpdateStrategy:   "ff-only",
 		GitAutoStash:        true,
 		GitAutoFetchMinutes: 0,
+		GitBehindNotify:     false,
+		GitWatchedBranches:  "",
 		GitLogLimit:         200,
 		GitBlameByDefault:   false,
 		GitCurrentLineBlame: false,
@@ -282,6 +289,10 @@ func (cfg *AppSettings) normalize() {
 	}
 	if cfg.GitAutoFetchMinutes < 0 || cfg.GitAutoFetchMinutes > 60 {
 		cfg.GitAutoFetchMinutes = 0
+	}
+	cfg.GitWatchedBranches = strings.TrimSpace(cfg.GitWatchedBranches)
+	if len(cfg.GitWatchedBranches) > maxWatchedBranchesLen || strings.ContainsAny(cfg.GitWatchedBranches, "\x00\r\n") {
+		cfg.GitWatchedBranches = ""
 	}
 	if cfg.GitLogLimit < 50 || cfg.GitLogLimit > 2000 {
 		cfg.GitLogLimit = def.GitLogLimit
@@ -388,6 +399,9 @@ func normalizePinnedBranches(in map[string][]string) map[string][]string {
 	}
 	return out
 }
+
+// maxWatchedBranchesLen bounds the watched-branches setting (a handful of branch names).
+const maxWatchedBranchesLen = 500
 
 // maxShellPathLen caps the stored terminal shell path.
 const maxShellPathLen = 1024

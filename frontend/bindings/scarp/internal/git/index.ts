@@ -9,6 +9,7 @@ export {
 export type {
     ApplySuggestionOptions,
     AutoMergeOptions,
+    BehindCount,
     BlameLine,
     BranchCompareResult,
     BranchInfo,

@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -281,5 +282,38 @@ func TestUpdateStrategyDefaultUpgrade(t *testing.T) {
 			t.Errorf("%s: chosen rebase not kept, got %q", tc.file, again.GitUpdateStrategy)
 		}
 		svc.Close()
+	}
+}
+
+func TestGitBehindNoticeSettingsPersistAndRejectJunk(t *testing.T) {
+	dir := t.TempDir()
+	svc := newServiceWithStatePath(filepath.Join(dir, "projects.json"))
+	defer svc.Close()
+
+	cfg, err := svc.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GitBehindNotify || cfg.GitWatchedBranches != "" || cfg.GitCurrentLineBlame {
+		t.Fatalf("new git notices must start off: %+v", cfg)
+	}
+	cfg.GitBehindNotify = true
+	cfg.GitCurrentLineBlame = true
+	cfg.GitWatchedBranches = "  main, dev  "
+	saved, err := svc.SaveSettings(*cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.GitBehindNotify || !saved.GitCurrentLineBlame || saved.GitWatchedBranches != "main, dev" {
+		t.Fatalf("unexpected saved settings: %+v", saved)
+	}
+
+	cfg.GitWatchedBranches = "main\ndev"
+	if saved, err = svc.SaveSettings(*cfg); err != nil || saved.GitWatchedBranches != "" {
+		t.Fatalf("a multi-line value must be dropped, got %q (%v)", saved.GitWatchedBranches, err)
+	}
+	cfg.GitWatchedBranches = strings.Repeat("b,", 400)
+	if saved, err = svc.SaveSettings(*cfg); err != nil || saved.GitWatchedBranches != "" {
+		t.Fatalf("an oversized value must be dropped, got %d bytes (%v)", len(saved.GitWatchedBranches), err)
 	}
 }

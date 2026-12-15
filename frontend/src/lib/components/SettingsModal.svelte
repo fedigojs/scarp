@@ -362,6 +362,47 @@
 
             <div class="row">
               <div class="r-info">
+                <div class="r-lbl">Notify When the Branch Falls Behind</div>
+                <div class="r-desc">
+                  After a background fetch, tell when the current branch's remote got commits you
+                  don't have yet, with Update right in the notice. Needs Background Auto-Fetch.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitBehindNotify}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitBehindNotify: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Watch Branches for New Commits</div>
+                <div class="r-desc">
+                  After a background fetch, tell when these branches got commits the current branch
+                  doesn't have, e.g. <code>main, dev</code> (the remote copy is used when there is one).
+                  Offers Rebase and Merge. Leave empty to turn it off. Needs Background Auto-Fetch.
+                </div>
+              </div>
+              <input
+                type="text"
+                class="ctrl-text"
+                placeholder="main, dev"
+                spellcheck="false"
+                value={s.gitWatchedBranches}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitWatchedBranches: (e.currentTarget as HTMLInputElement).value,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
                 <div class="r-lbl">Prune on Fetch</div>
                 <div class="r-desc">
                   Remove remote branches that were deleted on the server when fetching (<code>
@@ -1847,6 +1888,24 @@
     font-size: 12px;
     outline: none;
     flex-shrink: 0;
+  }
+
+  .ctrl-text {
+    height: 26px;
+    width: 185px;
+    padding: 0 8px;
+    border-radius: 4px;
+    background-color: var(--bg-bar);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: var(--font-mono);
+    outline: none;
+    flex-shrink: 0;
+  }
+
+  .ctrl-text:focus {
+    border-color: var(--accent);
   }
 
   .ctrl-select.wide {

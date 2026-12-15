@@ -104,6 +104,17 @@ export interface AppSettings {
     "gitAutoFetchMinutes": number;
 
     /**
+     * After a background fetch: say when the current branch's remote got commits it lacks.
+     */
+    "gitBehindNotify": boolean;
+
+    /**
+     * After a background fetch: say when these branches (comma-separated, e.g. "main, dev")
+     * got commits the current branch lacks. Empty turns it off.
+     */
+    "gitWatchedBranches": string;
+
+    /**
      * 100, 200, 500, 1000
      */
     "gitLogLimit": number;

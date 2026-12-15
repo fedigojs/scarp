@@ -44,6 +44,14 @@ export interface AutoMergeOptions {
 }
 
 /**
+ * BehindCount is how many commits a branch has that HEAD does not.
+ */
+export interface BehindCount {
+    "ref": string;
+    "behind": number;
+}
+
+/**
  * BlameLine represents per-line git blame metadata for inline Annotate.
  */
 export interface BlameLine {

@@ -148,6 +148,7 @@ import {
   updateStrategy,
   type UpdateStrategy,
 } from "../git/updateStrategy";
+import { BehindTracker, parseWatchedBranches, resolveWatchedRefs } from "../git/behindNotices";
 import {
   DEFAULT_TOOL_LAYOUT,
   SIDE_PANE_TOOL,
@@ -1226,6 +1227,8 @@ class IDEStore {
     gitLogFirstParent: false,
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
+    gitBehindNotify: false,
+    gitWatchedBranches: "",
     gitLogLimit: 200,
     gitBlameByDefault: false,
     gitCurrentLineBlame: false,
@@ -2076,12 +2079,72 @@ class IDEStore {
                 return call;
               })
               .then(() => this.refreshGitFor(p))
+              .then(() => this.notifyIfBehind(p))
               .catch(() => {})
               .finally(() => this.autoFetchInFlight.delete(root));
           }
         },
         minutes * 60 * 1000,
       );
+    }
+  }
+
+  private behindTracker = new BehindTracker();
+
+  /**
+   * After a background fetch: tell when the current branch's remote, or a watched branch such
+   * as main or dev, got commits this branch does not have (Settings → Git). Each count is told
+   * once; it comes back only when more commits arrive.
+   */
+  private async notifyIfBehind(p: ProjectSession) {
+    const st = p.gitStatus;
+    if (!st?.isRepo || st.detached || !st.branch || p.remoteHost) return;
+    const key = `${p.info.root}\0${st.branch}\0`;
+    const inProject = (run: () => unknown) => async () => {
+      await this.switchProject(p.info.root);
+      if (this.activeProject === p) await run();
+    };
+    if (this.settings.gitBehindNotify && st.upstream) {
+      if (this.behindTracker.isNews(`${key}${st.upstream}`, st.behind)) {
+        this.pushNotification({
+          type: "info",
+          group: "Git",
+          title: "Branch Is Behind",
+          body: `'${st.upstream}' has ${plural(st.behind, "new commit")} that '${st.branch}' does not have yet (${p.info.name}).`,
+          actions: [
+            { label: "Update", run: () => void inProject(() => this.updateBranch())() },
+            this.actOpenGitLog(),
+          ],
+        });
+      }
+    }
+    const names = parseWatchedBranches(this.settings.gitWatchedBranches ?? "");
+    if (names.length === 0) return;
+    const watched = resolveWatchedRefs(names, p.gitBranches, st);
+    if (watched.length === 0) return;
+    let counts: { ref: string; behind: number }[];
+    try {
+      counts =
+        (await GitService.CountBehind(
+          p.info.root,
+          watched.map((w) => w.ref),
+        )) ?? [];
+    } catch {
+      return;
+    }
+    for (const c of counts) {
+      if (!this.behindTracker.isNews(`${key}${c.ref}`, c.behind)) continue;
+      this.pushNotification({
+        type: "info",
+        group: "Git",
+        title: `New Commits in '${c.ref}'`,
+        body: `'${c.ref}' has ${plural(c.behind, "commit")} that '${st.branch}' does not have yet (${p.info.name}).`,
+        actions: [
+          { label: "Rebase onto It", run: () => void inProject(() => this.rebaseOnto(c.ref))() },
+          { label: "Merge It", run: () => void inProject(() => this.mergeBranch(c.ref))() },
+          this.actOpenGitLog(),
+        ],
+      });
     }
   }
 
@@ -2685,6 +2748,7 @@ class IDEStore {
     }
     if (!(await this.stopProjectProcesses(root))) return;
     this.cancelAutoFetch(root);
+    this.behindTracker.forget(`${root}\0`);
     if (proj?.remoteHost || root === "__remote__") {
       const ordered = this.orderedProjects;
       const idx = ordered.findIndex((p) => p.info.root === root);
