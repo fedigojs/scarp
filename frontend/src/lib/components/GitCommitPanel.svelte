@@ -5,6 +5,12 @@
   import FileIcon from "./FileIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import GitStashesView from "./GitStashesView.svelte";
+  import {
+    commitCompletions,
+    issueKeyFromBranch,
+    scopesFromHistory,
+    type Completion,
+  } from "../git/commitMessage";
 
   let fileCtxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
@@ -175,7 +181,72 @@
     }
   }
 
+  // Commit message completion (Settings → Git → Commit Message Completion).
+  let msgEl: HTMLTextAreaElement | undefined = $state();
+  let completion = $state<Completion | null>(null);
+  let compIndex = $state(0);
+  let msgScopes = $derived(
+    scopesFromHistory((ide.activeProject?.gitLog ?? []).map((c) => c.subject)),
+  );
+  let msgBranch = $derived(ide.activeProject?.gitStatus?.branch ?? "");
+  let msgIssueKey = $derived(
+    issueKeyFromBranch(msgBranch, ide.settings.gitCommitIssuePattern ?? ""),
+  );
+  let msgProblems = $derived(ide.commitMessageProblems(ide.activeProject?.commitMessage ?? ""));
+
+  function updateCompletion() {
+    if (
+      !ide.settings.gitCommitCompletion ||
+      !msgEl ||
+      msgEl.selectionStart !== msgEl.selectionEnd
+    ) {
+      completion = null;
+      return;
+    }
+    completion = commitCompletions(msgEl.value, msgEl.selectionStart, {
+      scopes: msgScopes,
+      issueKey: msgIssueKey,
+      branch: msgBranch,
+    });
+    compIndex = 0;
+  }
+
+  function acceptCompletion(i: number) {
+    const c = completion;
+    const project = ide.activeProject;
+    if (!c || !project || !msgEl) return;
+    const item = c.items[i];
+    const v = project.commitMessage;
+    project.commitMessage = v.slice(0, c.from) + item.insert + v.slice(c.to);
+    const caret = c.from + item.insert.length;
+    completion = null;
+    const el = msgEl;
+    queueMicrotask(() => {
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  }
+
   function handleCommitKeydown(e: KeyboardEvent) {
+    if (completion && !e.metaKey && !e.ctrlKey) {
+      const n = completion.items.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        compIndex = (compIndex + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        acceptCompletion(compIndex);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        completion = null;
+        return;
+      }
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
       void ide.commitChanges(e.shiftKey);
@@ -730,11 +801,40 @@
             <HooksOffNote action="commit" />
           </div>
 
-          <textarea
-            bind:value={ide.activeProject.commitMessage}
-            placeholder="Commit message... (⌘Enter to commit)"
-            rows="4"
-            onkeydown={handleCommitKeydown}></textarea>
+          <div class="msg-wrap">
+            <textarea
+              bind:this={msgEl}
+              bind:value={ide.activeProject.commitMessage}
+              placeholder="Commit message... (⌘Enter to commit)"
+              rows="4"
+              oninput={updateCompletion}
+              onblur={() => (completion = null)}
+              onkeydown={handleCommitKeydown}></textarea>
+            {#if completion}
+              <div class="msg-complete" role="listbox">
+                {#each completion.items as it, i (it.label)}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={i === compIndex}
+                    class:active={i === compIndex}
+                    onmousedown={(e) => {
+                      e.preventDefault();
+                      acceptCompletion(i);
+                    }}
+                  >
+                    <span class="mc-label">{it.label}</span>
+                    <span class="mc-detail">{it.detail}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+          {#if msgProblems.length}
+            <ul class="msg-problems" class:block={ide.settings.gitCommitConvention === "block"}>
+              {#each msgProblems as p (p)}<li>{p}</li>{/each}
+            </ul>
+          {/if}
 
           <div class="commit-btns">
             <button
@@ -1163,6 +1263,69 @@
     padding: 0 5px;
     border-radius: 2px;
     background: color-mix(in srgb, var(--red) 20%, transparent);
+    color: var(--red);
+  }
+
+  .msg-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .msg-complete {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 2px);
+    z-index: 20;
+    max-height: 220px;
+    overflow: auto;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 2px 0;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  }
+
+  .msg-complete button {
+    display: flex;
+    width: 100%;
+    gap: 10px;
+    align-items: baseline;
+    padding: 3px 8px;
+    background: none;
+    border: none;
+    text-align: left;
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .msg-complete button.active {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .mc-label {
+    font-family: var(--font-mono);
+  }
+
+  .mc-detail {
+    color: var(--text-muted);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .msg-problems {
+    margin: 0;
+    padding: 0 0 0 14px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--yellow);
+  }
+
+  .msg-problems.block {
     color: var(--red);
   }
 

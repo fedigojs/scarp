@@ -149,6 +149,7 @@ import {
   updateStrategy,
   type UpdateStrategy,
 } from "../git/updateStrategy";
+import { checkCommitMessage } from "../git/commitMessage";
 import { BehindTracker, parseWatchedBranches, resolveWatchedRefs } from "../git/behindNotices";
 import {
   DEFAULT_TOOL_LAYOUT,
@@ -1239,6 +1240,10 @@ class IDEStore {
     gitCleanupBases: "main, master, develop, dev",
     gitCleanupStaleDays: 90,
     gitCleanupExclude: "",
+    gitCommitCompletion: true,
+    gitCommitConvention: "",
+    gitCommitRequireIssue: false,
+    gitCommitIssuePattern: "",
     gitCurrentLineBlame: false,
     gitMergeAutoApply: true,
     showHiddenFiles: true,
@@ -6037,7 +6042,18 @@ class IDEStore {
     }
   }
 
-  async commitChanges(andPush = false) {
+  /** What Settings → Git → Commit Message rules find wrong with a message (empty when fine). */
+  commitMessageProblems(message: string): string[] {
+    const conventional = !!this.settings.gitCommitConvention;
+    return checkCommitMessage(message, {
+      conventional,
+      requireIssue: !!this.settings.gitCommitRequireIssue,
+      issuePattern: this.settings.gitCommitIssuePattern ?? "",
+      maxHeader: conventional ? 72 : 0,
+    });
+  }
+
+  async commitChanges(andPush = false, ignoreRules = false) {
     const project = this.activeProject;
     if (!project) return;
     const msg = project.commitMessage.trim();
@@ -6049,6 +6065,18 @@ class IDEStore {
         body: "Enter a commit message before committing.",
       });
       return;
+    }
+    if (msg && !ignoreRules && this.settings.gitCommitConvention === "block") {
+      const problems = this.commitMessageProblems(msg);
+      if (problems.length) {
+        this.pushNotification({
+          type: "warning",
+          title: "Commit Message Doesn't Follow the Rules",
+          body: `${problems.join(" ")} Nothing was committed.`,
+          actions: [{ label: "Commit Anyway", run: () => void this.commitChanges(andPush, true) }],
+        });
+        return;
+      }
     }
 
     if (!(await this.ensureGitAccount(project))) return;

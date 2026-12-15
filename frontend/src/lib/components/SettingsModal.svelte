@@ -619,6 +619,92 @@
 
             <div class="row">
               <div class="r-info">
+                <div class="r-lbl">Commit Message Completion</div>
+                <div class="r-desc">
+                  While you type a commit message, suggest Conventional Commits types (<code>
+                    feat
+                  </code>, <code>fix</code>…), scopes used before in this repository and the issue
+                  key from the branch name (<code>feature/KSU-123-login</code> →
+                  <code>KSU-123</code>). ↑↓ to choose, Enter or Tab to insert.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitCommitCompletion}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitCommitCompletion: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Conventional Commits Check</div>
+                <div class="r-desc">
+                  Check that the first line looks like <code>type(scope): what changed</code>, is at
+                  most 72 characters and is followed by an empty line. <b>Warn</b> shows the
+                  problems under the message; <b>Block</b> also stops the commit, with Commit Anyway in
+                  the notice.
+                </div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={s.gitCommitConvention}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitCommitConvention: (e.currentTarget as HTMLSelectElement).value,
+                  })}
+              >
+                <option value="">Off</option>
+                <option value="warn">Warn</option>
+                <option value="block">Block</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Require an Issue Key</div>
+                <div class="r-desc">
+                  Every commit message must name an issue. Warns or blocks like the check above
+                  (warns when that is off).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.gitCommitRequireIssue}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitCommitRequireIssue: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Issue Key Pattern</div>
+                <div class="r-desc">
+                  Regular expression for issue keys, used for completion and the check above. Empty
+                  means <code>KEY-123</code>; e.g. <code>#\d+</code> for GitHub issues.
+                </div>
+              </div>
+              <input
+                type="text"
+                class="ctrl-text"
+                spellcheck="false"
+                placeholder="[A-Z][A-Z0-9]+-\d+"
+                value={s.gitCommitIssuePattern}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    gitCommitIssuePattern: (e.currentTarget as HTMLInputElement).value,
+                  })}
+              />
+            </div>
+
+            <div class="row">
+              <div class="r-info">
                 <div class="r-lbl">Apply Non-Conflicting Changes Automatically</div>
                 <div class="r-desc">
                   When the merge window opens, take every change made on one side only, so just the

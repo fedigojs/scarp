@@ -338,3 +338,24 @@ func TestBranchCleanupSettingsDefaultsAndBounds(t *testing.T) {
 		t.Fatalf("bad values must fall back: %+v", saved)
 	}
 }
+
+func TestCommitMessageSettingsNormalize(t *testing.T) {
+	svc := newServiceWithStatePath(filepath.Join(t.TempDir(), "projects.json"))
+	defer svc.Close()
+	cfg, err := svc.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.GitCommitCompletion || cfg.GitCommitConvention != "" || cfg.GitCommitRequireIssue {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	cfg.GitCommitConvention = "strict"
+	saved, err := svc.SaveSettings(*cfg)
+	if err != nil || saved.GitCommitConvention != "" {
+		t.Fatalf("unknown mode must fall back to off: %q (%v)", saved.GitCommitConvention, err)
+	}
+	cfg.GitCommitConvention = "block"
+	if saved, err = svc.SaveSettings(*cfg); err != nil || saved.GitCommitConvention != "block" {
+		t.Fatalf("block must be kept: %q (%v)", saved.GitCommitConvention, err)
+	}
+}

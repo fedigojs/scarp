@@ -78,6 +78,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Inline Git Blame, Gutter Hunks & Local History** — Clickable gutter bars to preview/revert individual hunks, clickable blame annotations to jump into Git Log, **Open in Browser / Copy Web Link** for the selected lines on GitHub, GitLab, Bitbucket or Gitea, an optional **Current Line Blame** (author, date and commit of the caret line, greyed out at its end), a right-click menu on line numbers (annotate, show the line's commit, copy a `path:line` reference), and independent **Local History** snapshots on save with named labels and diff rollback.
 - **Behind Notices** — Optional notices after a background fetch when your branch's remote, or a watched branch such as `main` or `dev`, got commits your branch doesn't have yet, with **Update**, **Rebase** or **Merge** right in the notice.
 - **Clean Up Branches** — Find merged, remote-deleted and stale local branches, see what deleting each would lose, and delete the ticked ones with a confirmation and a **Restore** button.
+- **Commit Message Help** — Completion of Conventional Commits types, earlier scopes and the branch's issue key while you type, and an optional Conventional Commits / issue-key check that warns or blocks the commit.
 
 ### GitHub Pull Requests Panel
 - Dedicated **Pull Requests** tool window for GitHub repositories (`origin` remote). Uses the project's Git account; projects on the system Git setup can use `GITHUB_TOKEN`, `GH_TOKEN`, `gh` CLI auth, or a Scarp-stored token (`0600`).

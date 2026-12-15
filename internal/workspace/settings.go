@@ -63,6 +63,13 @@ type AppSettings struct {
 	GitCleanupBases     string `json:"gitCleanupBases"`
 	GitCleanupStaleDays int    `json:"gitCleanupStaleDays"`
 	GitCleanupExclude   string `json:"gitCleanupExclude"`
+	// Commit panel: completion of types, scopes and the branch's issue key (on by default);
+	// the Conventional Commits check: "" (off) | "warn" | "block"; an issue key required in
+	// every message, found with GitCommitIssuePattern (a regular expression; "" = KEY-123).
+	GitCommitCompletion   bool   `json:"gitCommitCompletion"`
+	GitCommitConvention   string `json:"gitCommitConvention"`
+	GitCommitRequireIssue bool   `json:"gitCommitRequireIssue"`
+	GitCommitIssuePattern string `json:"gitCommitIssuePattern"`
 	// Merge window: apply non-conflicting changes as soon as it opens
 	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
 
@@ -238,6 +245,7 @@ func DefaultSettings() AppSettings {
 		GitCleanupBases:     "main, master, develop, dev",
 		GitCleanupStaleDays: 90,
 		GitCleanupExclude:   "",
+		GitCommitCompletion: true,
 		GitMergeAutoApply:   true,
 
 		GitCollapseRemoteFolders: true,
@@ -307,6 +315,10 @@ func (cfg *AppSettings) normalize() {
 	}
 	cfg.GitCleanupBases = boundedListSetting(cfg.GitCleanupBases)
 	cfg.GitCleanupExclude = boundedListSetting(cfg.GitCleanupExclude)
+	if cfg.GitCommitConvention != "warn" && cfg.GitCommitConvention != "block" {
+		cfg.GitCommitConvention = ""
+	}
+	cfg.GitCommitIssuePattern = boundedListSetting(cfg.GitCommitIssuePattern)
 	if cfg.GitCleanupStaleDays < 0 || cfg.GitCleanupStaleDays > 3650 {
 		cfg.GitCleanupStaleDays = def.GitCleanupStaleDays
 	}

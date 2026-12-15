@@ -139,6 +139,16 @@ export interface AppSettings {
     "gitCleanupExclude": string;
 
     /**
+     * Commit panel: completion of types, scopes and the branch's issue key (on by default);
+     * the Conventional Commits check: "" (off) | "warn" | "block"; an issue key required in
+     * every message, found with GitCommitIssuePattern (a regular expression; "" = KEY-123).
+     */
+    "gitCommitCompletion": boolean;
+    "gitCommitConvention": string;
+    "gitCommitRequireIssue": boolean;
+    "gitCommitIssuePattern": string;
+
+    /**
      * Merge window: apply non-conflicting changes as soon as it opens
      */
     "gitMergeAutoApply": boolean;
