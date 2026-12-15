@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -635,8 +636,9 @@ func (s *Service) startGoDelve(req DebugLaunchRequest) (*dapSession, map[string]
 	addr := ln.Addr().String()
 	_ = ln.Close()
 
+	buildDir, launchArgs := goLaunch(req)
 	cmd := exec.Command(dlvBin, "dap", "--listen="+addr)
-	cmd.Dir = req.WorkspaceRoot
+	cmd.Dir = buildDir
 	cmd.Env = tools.AugmentedEnv()
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
@@ -658,6 +660,16 @@ func (s *Service) startGoDelve(req DebugLaunchRequest) (*dapSession, map[string]
 		return nil, nil, fmt.Errorf("could not connect to dlv dap on %s: %v", addr, err)
 	}
 
+	sess := newDAPSession("go", "dlv", req.FilePath, conn, conn, conn, cmd, s.handleSessionEvent)
+	return sess, launchArgs, nil
+}
+
+// goLaunch returns the folder dlv must run in and its DAP launch arguments. dlv builds from
+// the file's own module: a nested go.mod (monorepo) is a separate module and building it from
+// the repository root fails with "directory outside main module". Tests run in their package
+// folder, as go test does (testdata/ and other relative paths).
+func goLaunch(req DebugLaunchRequest) (string, map[string]any) {
+	modDir := nearestDirWith(req.FilePath, req.WorkspaceRoot, "go.mod")
 	mode := req.Mode
 	if mode == "" {
 		if strings.HasSuffix(strings.ToLower(req.FilePath), "_test.go") {
@@ -670,21 +682,22 @@ func (s *Service) startGoDelve(req DebugLaunchRequest) (*dapSession, map[string]
 	if program == "" || program == "." {
 		program = req.WorkspaceRoot
 	}
-
+	cwd := req.WorkspaceRoot
+	if mode == "test" {
+		cwd = program
+	}
 	launchArgs := map[string]any{
 		"request": "launch",
 		"mode":    mode,
 		"program": program,
-		"cwd":     req.WorkspaceRoot,
+		"cwd":     cwd,
 	}
 	if mode == "test" && req.TestName != "" {
-		launchArgs["args"] = []string{"-test.run", "^" + req.TestName + "$"}
+		launchArgs["args"] = []string{"-test.run", "^" + regexp.QuoteMeta(req.TestName) + "$"}
 	} else if len(req.Args) > 0 {
 		launchArgs["args"] = req.Args
 	}
-
-	sess := newDAPSession("go", "dlv", req.FilePath, conn, conn, conn, cmd, s.handleSessionEvent)
-	return sess, launchArgs, nil
+	return modDir, launchArgs
 }
 
 func (s *Service) startPythonDebugpy(req DebugLaunchRequest) (*dapSession, map[string]any, error) {
@@ -719,7 +732,7 @@ func (s *Service) startPythonDebugpy(req DebugLaunchRequest) (*dapSession, map[s
 
 	launchArgs := map[string]any{
 		"request":    "launch",
-		"cwd":        req.WorkspaceRoot,
+		"cwd":        pythonCwd(req),
 		"python":     targetPy,
 		"console":    "internalConsole",
 		"justMyCode": true,
@@ -759,6 +772,40 @@ func (s *Service) startPythonDebugpy(req DebugLaunchRequest) (*dapSession, map[s
 
 	sess := newDAPSession("python", "debugpy", req.FilePath, stdout, stdin, stdin, cmd, s.handleSessionEvent)
 	return sess, launchArgs, nil
+}
+
+// pythonCwd is where a debugged Python program starts: tests run from their sub-project (its
+// pytest.ini / conftest.py / Django settings apply), scripts from the workspace root.
+func pythonCwd(req DebugLaunchRequest) string {
+	if req.Mode != "test" {
+		return req.WorkspaceRoot
+	}
+	return nearestDirWith(req.FilePath, req.WorkspaceRoot, "pyproject.toml", "pytest.ini", "setup.cfg", "setup.py", "tox.ini", "manage.py")
+}
+
+// nearestDirWith returns the closest folder from file's folder up to root that holds one of
+// names; root when none does.
+func nearestDirWith(file, root string, names ...string) string {
+	if file == "" || !filepath.IsAbs(file) {
+		return root
+	}
+	root = filepath.Clean(root)
+	dir := filepath.Dir(file)
+	for {
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			return root
+		}
+		for _, n := range names {
+			if st, err := os.Stat(filepath.Join(dir, n)); err == nil && !st.IsDir() {
+				return dir
+			}
+		}
+		if rel == "." {
+			return root
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 func (s *Service) handleSessionEvent(ev DebugEvent) {

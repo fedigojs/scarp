@@ -1,0 +1,59 @@
+//go:build !windows
+
+package testrunner
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// Stop must kill the runner's whole process tree: test runners start workers that would keep
+// running (and holding ports/DBs) after only the parent is killed.
+func TestStopKillsRunnerChildren(t *testing.T) {
+	root := t.TempDir()
+	pidFile := filepath.Join(root, "child.pid")
+	svc, evs := quietService()
+	if err := svc.SaveTestCommands(root, []TestCommand{{Name: "slow", Command: "sleep 60 & echo $! > child.pid; wait"}}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *TestRunSummary, 1)
+	go func() {
+		sum, _ := svc.RunSelected(RunSelectedRequest{WorkspaceRoot: root, Targets: []TestTarget{{ProjectID: "custom:cmd-1"}}})
+		done <- sum
+	}()
+	var pid int
+	for i := 0; i < 100 && pid == 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+		if b, err := os.ReadFile(pidFile); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+	}
+	if pid == 0 {
+		t.Fatalf("child never started: %+v", *evs)
+	}
+	svc.StopTestRun()
+	select {
+	case sum := <-done:
+		if sum.Status != "stopped" {
+			t.Fatalf("status %q", sum.Status)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not stop")
+	}
+	alive := true
+	for i := 0; i < 40 && alive; i++ {
+		alive = syscall.Kill(pid, 0) == nil
+		if alive {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if alive {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatal("runner's child process survived Stop")
+	}
+}

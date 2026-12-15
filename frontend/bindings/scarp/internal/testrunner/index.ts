@@ -7,9 +7,14 @@ export {
 };
 
 export type {
+    ProjectTests,
+    RunSelectedRequest,
     TestCaseResult,
+    TestCommand,
     TestEvent,
     TestItem,
+    TestProject,
     TestRunRequest,
-    TestRunSummary
+    TestRunSummary,
+    TestTarget
 } from "./models.js";

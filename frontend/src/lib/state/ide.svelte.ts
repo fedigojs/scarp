@@ -7,6 +7,7 @@ import * as TerminalService from "../../../bindings/scarp/internal/terminal/serv
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import { appLog, logEntry, work } from "../diag/diagnostics";
+import { SvelteMap } from "svelte/reactivity";
 import { confirmDelete, confirmDeleteWithOption, plural } from "./confirm.svelte";
 import { openProjectRootFor, samePath, worktreeName } from "../git/worktreeView";
 import { branchPrCheckDue } from "../git/pullRequests";
@@ -39,10 +40,13 @@ import type {
 } from "../../../bindings/scarp/internal/updater/models";
 import type {
   TestCaseResult,
+  TestCommand,
   TestEvent,
   TestItem,
+  TestProject,
   TestRunSummary,
 } from "../../../bindings/scarp/internal/testrunner/models";
+import { buildTree, pruneSelection, type RunTarget } from "../testrunner/testTree";
 import type {
   AdapterStatus,
   DebugEvent,
@@ -1147,12 +1151,29 @@ class IDEStore {
   testCases = $state<TestCaseResult[]>([]);
   testOutputLines = $state<string[]>([]);
   testSummary = $state<TestRunSummary | null>(null);
-  private lastTestReq: {
-    filePath: string;
-    language: string;
-    testName?: string;
-    suiteName?: string;
-  } | null = null;
+  /** Project-wide test tree of the active project (Tests tab). */
+  testTree = $state<{
+    root: string;
+    projects: TestProject[];
+    items: TestItem[];
+    truncated: boolean;
+  } | null>(null);
+  testTreeLoading = $state<boolean>(false);
+  testTreeError = $state<string>("");
+  /** Checked test IDs in the tree. */
+  testSelected = $state<string[]>([]);
+  /** Latest result of every test run this session, by result ID (tree statuses). */
+  testResults = new SvelteMap<string, TestCaseResult>();
+  private testRunId = "";
+  private testRunLeaves: string[] = [];
+  private testTreeCall = new LatestCall();
+  private lastTestRun:
+    | {
+        kind: "file";
+        req: { filePath: string; language: string; testName?: string; suiteName?: string };
+      }
+    | { kind: "targets"; targets: RunTarget[]; leaves: string[] }
+    | null = null;
 
   // Built-in DAP Visual Debugger state
   breakpointsByFile = $state<Record<string, number[]>>({});
@@ -3448,6 +3469,7 @@ class IDEStore {
           }
           if (this.helperStatuses[host]?.state === "running") {
             void LSPService.DidSave(project.info.root, tab.language, tab.id);
+            this.scheduleTestTreeReload(project.info.root, tab.relPath);
           }
         } catch (saveErr) {
           const msg = this.cleanErr(saveErr);
@@ -10390,7 +10412,9 @@ class IDEStore {
 
   async discoverTestsForTab(tab: OpenTab) {
     if (!tab || tab.isBinary || tab.id.startsWith("ssh://")) return;
-    if (!["go", "python", "typescript", "tsx", "javascript", "jsx"].includes(tab.language)) {
+    if (
+      !["go", "python", "typescript", "tsx", "javascript", "jsx", "rust"].includes(tab.language)
+    ) {
       return;
     }
     try {
@@ -10401,16 +10425,110 @@ class IDEStore {
     }
   }
 
+  /** Finds every test of the active project (all sub-projects) for the Tests tree. */
+  async loadTestTree() {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.testTree = null;
+      return;
+    }
+    const root = project.info.root;
+    this.testTreeLoading = true;
+    this.testTreeError = "";
+    try {
+      const call = await this.testTreeCall.run(() => TestRunnerService.DiscoverProjectTests(root));
+      if (call.stale) return;
+      const res = call.value;
+      const tree = {
+        root,
+        projects: res?.projects ?? [],
+        items: res?.items ?? [],
+        truncated: res?.truncated ?? false,
+      };
+      this.testTree = tree;
+      const roots = buildTree(tree.projects, tree.items);
+      this.testSelected = [...pruneSelection(roots, this.loadTestSelection(root))];
+    } catch (err) {
+      this.testTreeError = this.cleanErr(err);
+    } finally {
+      this.testTreeLoading = false;
+    }
+  }
+
+  private testTreeReloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** A saved file may add, rename or remove tests: refresh the tree soon (debounced). */
+  private scheduleTestTreeReload(root: string, path: string) {
+    if (this.testTree?.root !== root) return;
+    if (!/(_test\.go|\.rs|\.py|\.(test|spec)\.[cm]?[jt]sx?|\.scarp\/tests\.json)$/.test(path))
+      return;
+    if (this.testTreeReloadTimer) clearTimeout(this.testTreeReloadTimer);
+    this.testTreeReloadTimer = setTimeout(() => {
+      this.testTreeReloadTimer = null;
+      if (this.testTree?.root === root) void this.loadTestTree();
+    }, 800);
+  }
+
+  private testSelectionKey(root: string) {
+    return `scarp.testSelection:${root}`;
+  }
+
+  private loadTestSelection(root: string): string[] {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.testSelectionKey(root)) ?? "[]");
+      return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Checked tests of the tree; remembered per project for the next start. */
+  setTestSelection(ids: Iterable<string>) {
+    this.testSelected = [...ids];
+    const root = this.testTree?.root;
+    if (!root) return;
+    try {
+      if (this.testSelected.length === 0) localStorage.removeItem(this.testSelectionKey(root));
+      else localStorage.setItem(this.testSelectionKey(root), JSON.stringify(this.testSelected));
+    } catch {
+      // storage full or disabled: the selection just isn't remembered
+    }
+  }
+
+  private pendingTestCases: TestCaseResult[] = [];
+  private testCaseFlush: ReturnType<typeof setTimeout> | null = null;
+
+  /** Results reach the tree in batches: a big run reports thousands of cases per second. */
+  private queueTestResult(c: TestCaseResult) {
+    this.pendingTestCases.push(c);
+    if (this.testCaseFlush) return;
+    this.testCaseFlush = setTimeout(() => this.flushTestResults(), 120);
+  }
+
+  private flushTestResults() {
+    if (this.testCaseFlush) clearTimeout(this.testCaseFlush);
+    this.testCaseFlush = null;
+    const batch = this.pendingTestCases;
+    this.pendingTestCases = [];
+    if (batch.length === 0) return;
+    for (const c of batch) this.testResults.set(c.id, c);
+  }
+
   handleTestEvent(ev: TestEvent) {
     if (ev.type === "started") {
+      this.testRunId = ev.runId;
       this.testRunning = true;
       this.testRunnerName = ev.runner || "";
       this.testCommand = ev.cmd || "";
       this.testCases = [];
       this.testOutputLines = [];
       this.testSummary = null;
-    } else if (ev.type === "output" && ev.line !== undefined) {
-      this.testOutputLines = [...this.testOutputLines.slice(-1500), ev.line];
+      return;
+    }
+    // Late events of a run that was stopped for a newer one.
+    if (this.testRunId && ev.runId !== this.testRunId) return;
+    if (ev.type === "output" && ev.line !== undefined) {
+      this.testOutputLines = [...this.testOutputLines.slice(-3000), ev.line];
     } else if (ev.type === "case" && ev.case) {
       const c = ev.case;
       const idx = this.testCases.findIndex((x) => x.id === c.id);
@@ -10421,17 +10539,99 @@ class IDEStore {
       } else {
         this.testCases = [...this.testCases, c];
       }
+      this.queueTestResult(c);
     } else if (ev.type === "finished") {
-      this.testRunning = false;
-      if (ev.summary) {
-        this.testSummary = ev.summary;
-        if (ev.summary.cases?.length) {
-          this.testCases = ev.summary.cases;
-        }
-      }
+      this.finishTestRun(ev.summary ?? null);
     }
   }
 
+  /** Ends a run: final results win, and tests that never reported lose their spinner. */
+  private finishTestRun(summary: TestRunSummary | null) {
+    this.testRunning = false;
+    if (summary) {
+      this.testSummary = summary;
+      if (summary.cases?.length) this.testCases = summary.cases;
+      for (const c of summary.cases ?? []) this.pendingTestCases.push(c);
+    }
+    this.flushTestResults();
+    for (const id of this.testRunLeaves) {
+      if (this.testResults.get(id)?.status === "running") this.testResults.delete(id);
+    }
+    this.testRunLeaves = [];
+  }
+
+  /**
+   * Runs tree targets. leaves are the tree tests the run covers: they show as running until
+   * their results arrive.
+   */
+  async runTestTargets(targets: RunTarget[], leaves: string[]) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) {
+      this.notify("Test Runner is available for local projects");
+      return;
+    }
+    if (targets.length === 0) {
+      this.notify("No tests selected");
+      return;
+    }
+    if (!(await this.ensureProjectTrusted(project.info.root, "run tests"))) return;
+    await this.saveAllDirtyTabs(true);
+    this.lastTestRun = { kind: "targets", targets, leaves };
+    this.bottomTab = "tests";
+    this.bottomVisible = true;
+    this.testRunning = true;
+    this.testCases = [];
+    this.testOutputLines = [];
+    this.testSummary = null;
+    for (const id of leaves) {
+      const prev = this.testResults.get(id);
+      this.testResults.set(id, {
+        id,
+        parentId: "",
+        name: prev?.name ?? "",
+        suite: prev?.suite ?? "",
+        filePath: prev?.filePath ?? "",
+        status: "running",
+        durationMs: 0,
+        output: "",
+      });
+    }
+    this.testRunLeaves = leaves;
+    try {
+      const summary = await TestRunnerService.RunSelected({
+        workspaceRoot: project.info.root,
+        targets: targets.map((t) => ({
+          projectId: t.projectId,
+          filePath: t.filePath,
+          tests: t.tests.map((it) => ({
+            id: it.id,
+            name: it.name,
+            suite: it.suite,
+            filePath: it.filePath,
+            line: it.line,
+            kind: it.kind,
+            runner: "",
+          })),
+        })),
+      });
+      if (summary && (!this.testRunId || summary.runId === this.testRunId)) {
+        this.finishTestRun(summary);
+      }
+    } catch (err) {
+      this.testOutputLines = [...this.testOutputLines, `Error: ${this.cleanErr(err)}`];
+      this.finishTestRun(null);
+      this.pushNotification({
+        type: "error",
+        title: "Test Run Failed",
+        body: this.cleanErr(err),
+        group: "Tests",
+      });
+    } finally {
+      this.testRunning = false;
+    }
+  }
+
+  /** Runs one file, or one test / class / describe in it (editor gutter, Run File Tests). */
   async runTests(opts?: {
     filePath?: string;
     language?: string;
@@ -10448,11 +10648,12 @@ class IDEStore {
     const filePath = opts?.filePath ?? tab?.id ?? "";
     const language = opts?.language ?? tab?.language ?? "";
     if (!filePath || !language) {
-      this.notify("Open a Go, Python, or JS/TS test file first");
+      this.notify("Open a test file first");
       return;
     }
     await this.saveAllDirtyTabs(true);
-    this.lastTestReq = { filePath, language, testName: opts?.testName, suiteName: opts?.suiteName };
+    const req = { filePath, language, testName: opts?.testName, suiteName: opts?.suiteName };
+    this.lastTestRun = { kind: "file", req };
     this.bottomTab = "tests";
     this.bottomVisible = true;
     this.testRunning = true;
@@ -10467,9 +10668,8 @@ class IDEStore {
         testName: opts?.testName ?? "",
         suiteName: opts?.suiteName ?? "",
       });
-      if (summary) {
-        this.testSummary = summary;
-        this.testCases = summary.cases ?? [];
+      if (summary && (!this.testRunId || summary.runId === this.testRunId)) {
+        this.finishTestRun(summary);
       }
     } catch (err) {
       this.testOutputLines = [...this.testOutputLines, `Error: ${this.cleanErr(err)}`];
@@ -10485,16 +10685,74 @@ class IDEStore {
   }
 
   async rerunLastTests() {
-    if (this.lastTestReq) {
-      await this.runTests(this.lastTestReq);
-    } else {
-      await this.runTests();
-    }
+    const last = this.lastTestRun;
+    if (last?.kind === "targets") await this.runTestTargets(last.targets, last.leaves);
+    else if (last?.kind === "file") await this.runTests(last.req);
+    else await this.runTests();
   }
 
   async stopTestRun() {
     await TestRunnerService.StopTestRun();
     this.testRunning = false;
+  }
+
+  /** Debugs one test from the tree with the visual debugger. */
+  async debugTestItem(item: { name: string; suite: string; filePath: string }) {
+    const f = item.filePath;
+    const language = f.endsWith(".py")
+      ? "python"
+      : f.endsWith(".go")
+        ? "go"
+        : /\.[cm]?tsx?$/.test(f)
+          ? "typescript"
+          : "javascript";
+    await this.startDebug({
+      filePath: f,
+      language,
+      mode: "test",
+      testName: item.name,
+      suiteName: item.suite,
+    });
+  }
+
+  /** Adds or replaces a user-defined test command (.scarp/tests.json). */
+  async saveTestCommand(cmd: TestCommand): Promise<string | null> {
+    const root = this.activeProject?.info.root;
+    if (!root || this.activeProject?.remoteHost) return "Test commands need a local project";
+    try {
+      const list = (await TestRunnerService.ListTestCommands(root)) ?? [];
+      const i = cmd.id ? list.findIndex((c) => c.id === cmd.id) : -1;
+      if (i >= 0) list[i] = cmd;
+      else list.push(cmd);
+      await TestRunnerService.SaveTestCommands(root, list);
+      await this.loadTestTree();
+      return null;
+    } catch (err) {
+      return this.cleanErr(err);
+    }
+  }
+
+  async removeTestCommand(id: string, name: string) {
+    const root = this.activeProject?.info.root;
+    if (!root) return;
+    if (
+      !(await confirmDelete({
+        title: "Remove Test Command",
+        message: `Remove the test command "${name}"? It is deleted from .scarp/tests.json.`,
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
+    try {
+      const list = (await TestRunnerService.ListTestCommands(root)) ?? [];
+      await TestRunnerService.SaveTestCommands(
+        root,
+        list.filter((c) => c.id !== id),
+      );
+      await this.loadTestTree();
+    } catch (err) {
+      this.notify(`Cannot remove the test command: ${this.cleanErr(err)}`);
+    }
   }
 
   // ===================== Visual Debugger (DAP) =====================

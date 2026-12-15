@@ -286,8 +286,15 @@ X-Request-Id: {{$uuid}}
 - Configure entrypoint & CLI arguments right from the **Debug** panel; step with `F8` (Step Over), `F7` (Step Into), `⇧F8` (Step Out), `F9` (Continue), `⌘F2` (Stop); inspect Call Stack frames, expand Local Variables, and evaluate expressions live.
 
 ### Built-in Test Runner
-- Displays inline green **`▶`** run and debug icons in the editor gutter beside `go test`, `pytest`, and `vitest`/`jest` tests.
-- Dedicated **Tests** panel with live pass/fail status tree, per-test durations, failed-only filtering, raw output, and clickable tracebacks.
+- Displays inline green **`▶`** run and debug icons in the editor gutter beside `go test`, `pytest`, `vitest`/`jest` and `cargo test` tests.
+- The **Tests** panel finds every test of the project, in every sub-project, without running any project code: sub-project → file → class / `describe` / module → test. Each sub-project runs with its own toolchain from its own folder:
+  - **Go:** each `go.mod` is a module, tests run with `go test -run` per package.
+  - **Python:** `pytest` from the sub-project's own `.venv` (its `pytest.ini`, `conftest.py` and Django settings apply); a Django project without pytest runs `manage.py test`.
+  - **TypeScript/JavaScript:** each `package.json` with its own `vitest` or `jest` (also hoisted to a workspace root), else `node --test`.
+  - **Rust:** each crate, Cargo workspace members included; unit tests, `tests/*.rs` and `#[tokio::test]`-style tests run with `cargo test -- --exact`.
+  - **Other languages:** add a test command for a folder (**+** in the panel: `make test`, `mix test`, `dotnet test`…). It shows as one entry and passes when the command exits with 0. Stored in `.scarp/tests.json` to share with the team.
+- Check the tests you need and press **Run Selected**: fully checked files and sub-projects run whole, the rest by name, so no unchecked test runs. The checked set is remembered per project. **Run Failed** reruns what failed last; **Debug** starts the visual debugger on the highlighted Go, pytest or `node --test` test.
+- Live pass/fail statuses on every level (subtests and parametrized cases roll up into their test, a file that fails to import is marked failed), durations, name filter, failed-only filter, the failure output of the highlighted test, and **Stop**, which ends the runner with all its worker processes. The tree refreshes when you save a test file.
 
 ### Project-Wide Error Checker (`Problems`)
 - One-click **`▶ Check Project Errors`** (or targeted `Go` / `Py` / `TS` checks) runs `go vet ./...`, Python `ruff` / `pyright` / stdlib `ast.parse`, and TypeScript `tsc --noEmit`, feeding diagnostics into both the **Problems** list and inline editor squiggles.

@@ -227,3 +227,31 @@ func TestFindProjectPythonSubprojectVenv(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// Regression: dlv ran in the repository root, so debugging a test of a nested Go module failed
+// to build ("directory outside main module"), and the test ran outside its package folder.
+// Python tests ran from the root instead of their sub-project (pytest.ini, Django settings).
+func TestDebugTestsRunFromTheirSubproject(t *testing.T) {
+	root := t.TempDir()
+	for _, f := range []string{"svc/go.mod", "svc/calc/calc_test.go", "backend/pytest.ini", "backend/shop/tests/test_a.py"} {
+		p := filepath.Join(root, f)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(""), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buildDir, args := goLaunch(DebugLaunchRequest{
+		WorkspaceRoot: root, FilePath: filepath.Join(root, "svc/calc/calc_test.go"), Mode: "test", TestName: "TestAdd",
+	})
+	if buildDir != filepath.Join(root, "svc") {
+		t.Fatalf("dlv runs in %s, want the module folder", buildDir)
+	}
+	if args["cwd"] != filepath.Join(root, "svc/calc") {
+		t.Fatalf("test cwd %v, want the package folder", args["cwd"])
+	}
+	if got := pythonCwd(DebugLaunchRequest{
+		WorkspaceRoot: root, FilePath: filepath.Join(root, "backend/shop/tests/test_a.py"), Mode: "test",
+	}); got != filepath.Join(root, "backend") {
+		t.Fatalf("pytest cwd %s, want backend/", got)
+	}
+}

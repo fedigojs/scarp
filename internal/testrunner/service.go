@@ -3,13 +3,12 @@ package testrunner
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,29 +21,35 @@ import (
 
 const EventTest = "testrunner:event"
 
-// TestItem describes one runnable test discovered in a source file (used for inline ▶ gutter icons).
+// runTimeout bounds one whole run (all of its commands).
+const runTimeout = 30 * time.Minute
+
+// TestItem describes one runnable test discovered in a source file (gutter ▶ icons and the
+// project test tree).
 type TestItem struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Suite    string `json:"suite"`
-	FilePath string `json:"filePath"`
-	Line     int    `json:"line"` // 1-based
-	Kind     string `json:"kind"` // "func" | "class"
-	Runner   string `json:"runner"`
+	ID        string `json:"id"` // equals the ID of its TestCaseResult
+	Name      string `json:"name"`
+	Suite     string `json:"suite"` // class, "describe > describe", or Rust module path
+	FilePath  string `json:"filePath"`
+	Line      int    `json:"line"` // 1-based
+	Kind      string `json:"kind"` // "func" | "class"
+	Runner    string `json:"runner"`
+	ProjectID string `json:"projectId,omitempty"`
 }
 
-// TestRunRequest specifies what test scope to execute.
+// TestRunRequest specifies what test scope to execute (editor gutter, Run File Tests).
 type TestRunRequest struct {
 	WorkspaceRoot string `json:"workspaceRoot"`
 	FilePath      string `json:"filePath"`
 	Language      string `json:"language"`
-	TestName      string `json:"testName"` // empty = entire file or package
+	TestName      string `json:"testName"` // empty = entire file
 	SuiteName     string `json:"suiteName"`
 }
 
 // TestCaseResult holds the final status, duration, and output of one executed test case.
 type TestCaseResult struct {
 	ID         string `json:"id"`
+	ParentID   string `json:"parentId,omitempty"` // tree test of a subtest / parameter set
 	Name       string `json:"name"`
 	Suite      string `json:"suite"`
 	FilePath   string `json:"filePath"`
@@ -78,10 +83,12 @@ type TestEvent struct {
 	Summary *TestRunSummary `json:"summary,omitempty"`
 }
 
-// Service discovers and executes tests for Go, Python (pytest), and TypeScript/JavaScript.
+// Service discovers and executes tests: Go, Python (pytest or Django), JS/TS (vitest, jest,
+// node --test), Rust (cargo test) and user-defined test commands, per sub-project.
 type Service struct {
 	mu      sync.Mutex
 	cancel  context.CancelFunc
+	done    chan struct{}
 	runSeq  int
 	emitEvt func(TestEvent)
 }
@@ -91,431 +98,325 @@ func NewService() *Service {
 	return &Service{}
 }
 
-var (
-	goTestFnRe     = regexp.MustCompile(`^func\s+(Test[A-Za-z0-9_]+|Benchmark[A-Za-z0-9_]+)\s*\(`)
-	pyTestClassRe  = regexp.MustCompile(`^class\s+(Test[A-Za-z0-9_]+)\s*[\(:]`)
-	pyTestFnRe     = regexp.MustCompile(`^(\s*)(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\(`)
-	jsTestCallRe   = regexp.MustCompile(`^\s*(?:it|test)\s*\(\s*['"\x60]([^'"\x60]+)['"\x60]`)
-	jsSuiteCallRe  = regexp.MustCompile(`^\s*describe\s*\(\s*['"\x60]([^'"\x60]+)['"\x60]`)
-	pytestResultRe = regexp.MustCompile(`^(.+?::.+?)\s+(PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)\b`)
-)
-
 // DiscoverFileTests scans a source file for runnable tests and returns 1-based line positions for gutter ▶ icons.
 func (s *Service) DiscoverFileTests(filePath string, language string, content string) []TestItem {
 	base := strings.ToLower(filepath.Base(filePath))
-	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	var items []TestItem
-
 	switch language {
 	case "go":
-		if !strings.HasSuffix(base, "_test.go") {
+		if !isGoTestFile(base) {
 			return nil
 		}
-		for i, line := range lines {
-			if m := goTestFnRe.FindStringSubmatch(line); len(m) > 1 {
-				items = append(items, TestItem{
-					ID:       filePath + "::" + m[1],
-					Name:     m[1],
-					FilePath: filePath,
-					Line:     i + 1,
-					Kind:     "func",
-					Runner:   "go test",
-				})
-			}
-		}
-
+		return parseGo(filePath, content, true)
 	case "python":
-		curClass := ""
-		for i, line := range lines {
-			if cm := pyTestClassRe.FindStringSubmatch(line); len(cm) > 1 {
-				curClass = cm[1]
-				items = append(items, TestItem{
-					ID:       filePath + "::" + curClass,
-					Name:     curClass,
-					Suite:    curClass,
-					FilePath: filePath,
-					Line:     i + 1,
-					Kind:     "class",
-					Runner:   "pytest",
-				})
-				continue
-			}
-			if line != "" && line[0] != ' ' && line[0] != '\t' && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "@") {
-				curClass = ""
-			}
-			if fm := pyTestFnRe.FindStringSubmatch(line); len(fm) > 2 {
-				indent := fm[1]
-				fnName := fm[2]
-				suite := ""
-				id := filePath + "::" + fnName
-				if len(indent) > 0 && curClass != "" {
-					suite = curClass
-					id = filePath + "::" + curClass + "::" + fnName
-				}
-				items = append(items, TestItem{
-					ID:       id,
-					Name:     fnName,
-					Suite:    suite,
-					FilePath: filePath,
-					Line:     i + 1,
-					Kind:     "func",
-					Runner:   "pytest",
-				})
-			}
-		}
-
+		return parsePython(filePath, content)
 	case "typescript", "tsx", "javascript", "jsx":
-		if !strings.Contains(base, ".test.") && !strings.Contains(base, ".spec.") {
+		if !isJSTestFile(base) && !strings.Contains(filepath.ToSlash(filePath), "/__tests__/") {
 			return nil
 		}
-		curSuite := ""
-		for i, line := range lines {
-			if sm := jsSuiteCallRe.FindStringSubmatch(line); len(sm) > 1 {
-				curSuite = sm[1]
-				items = append(items, TestItem{
-					ID:       filePath + "::" + curSuite,
-					Name:     curSuite,
-					Suite:    curSuite,
-					FilePath: filePath,
-					Line:     i + 1,
-					Kind:     "class",
-					Runner:   "vitest/jest",
-				})
-				continue
-			}
-			if tm := jsTestCallRe.FindStringSubmatch(line); len(tm) > 1 {
-				items = append(items, TestItem{
-					ID:       filePath + "::" + tm[1],
-					Name:     tm[1],
-					Suite:    curSuite,
-					FilePath: filePath,
-					Line:     i + 1,
-					Kind:     "func",
-					Runner:   "vitest/jest",
-				})
-			}
-		}
+		return parseJS(filePath, content, "vitest/jest")
+	case "rust":
+		return parseRust("", filePath, content)
 	}
-
-	return items
+	return nil
 }
 
-// StopTestRun cancels any currently executing test run.
+// DiscoverProjectTests finds every test in the workspace, grouped by sub-project, without
+// running any of the project's code. User-defined test commands are listed as sub-projects too.
+func (s *Service) DiscoverProjectTests(root string) (*ProjectTests, error) {
+	if root == "" || strings.Contains(root, "://") {
+		return nil, errors.New("test discovery requires a local project")
+	}
+	out, err := discoverProject(root)
+	if err != nil {
+		return nil, err
+	}
+	cmds, err := s.ListTestCommands(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cmds {
+		if p, err := customProject(root, c); err == nil {
+			out.Projects = append(out.Projects, p)
+		}
+	}
+	return out, nil
+}
+
+// StopTestRun cancels the running test run and waits until its processes are gone.
 func (s *Service) StopTestRun() {
 	s.mu.Lock()
-	cancel := s.cancel
+	cancel, done := s.cancel, s.done
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
-// RunTests executes the requested test(s) and streams live TestEvent updates.
+// RunTests runs the tests of one file, or one test/class in it (editor gutter). It goes through
+// the same planner as the test tree, so it runs from the file's own sub-project.
 func (s *Service) RunTests(req TestRunRequest) (*TestRunSummary, error) {
 	if req.WorkspaceRoot == "" || strings.HasPrefix(req.WorkspaceRoot, "ssh://") {
 		return nil, errors.New("test runner requires a local workspace")
 	}
+	if req.FilePath == "" {
+		return nil, errors.New("no test file given")
+	}
+	root := filepath.Clean(req.WorkspaceRoot)
+	file := req.FilePath
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(root, file)
+	}
+	kind := ""
+	switch req.Language {
+	case "go":
+		kind = KindGo
+	case "python":
+		kind = KindPython
+	case "typescript", "tsx", "javascript", "jsx":
+		kind = KindJS
+	case "rust":
+		kind = KindRust
+	default:
+		return nil, fmt.Errorf("no test runner configured for language %q", req.Language)
+	}
+	p := projectFor(root, kind, file)
+	target := TestTarget{ProjectID: p.ID, FilePath: file}
+	if req.TestName != "" {
+		tests, err := testsMatching(p, file, req.TestName, req.SuiteName)
+		if err != nil {
+			return nil, err
+		}
+		target.Tests = tests
+	}
+	return s.RunSelected(RunSelectedRequest{WorkspaceRoot: root, Targets: []TestTarget{target}})
+}
 
+// testsMatching finds the tests a gutter click means: one test, or every test of a class /
+// describe / module when name is the group's name.
+func testsMatching(p TestProject, file, name, suite string) ([]TestItem, error) {
+	data, err := readSmall(file)
+	if err != nil {
+		return nil, err
+	}
+	var items []TestItem
+	switch p.Kind {
+	case KindGo:
+		items = parseGo(file, string(data), false)
+	case KindPython:
+		items = parsePython(file, string(data))
+	case KindJS:
+		items = parseJS(file, string(data), p.Runner)
+	case KindRust:
+		items = parseRust(p.Dir, file, string(data))
+	}
+	var out []TestItem
+	for _, it := range items {
+		if it.Kind == "class" && it.Name == name && it.Suite == suite {
+			// A group: every test inside it.
+			for _, t := range items {
+				sep := jsSuiteSep
+				if p.Kind != KindJS {
+					sep = "::"
+				}
+				if t.Kind == "func" && (t.Suite == suite || strings.HasPrefix(t.Suite, suite+sep)) {
+					out = append(out, t)
+				}
+			}
+			return out, nil
+		}
+	}
+	for _, it := range items {
+		if it.Kind == "func" && it.Name == name && (suite == "" || it.Suite == suite || p.Kind == KindGo) {
+			out = append(out, it)
+		}
+	}
+	if len(out) == 0 {
+		if p.Kind == KindRust {
+			// Gutter items of a file outside a known crate layout: run by name.
+			return []TestItem{{Name: name, Suite: suite, FilePath: file, Kind: "func"}}, nil
+		}
+		return nil, fmt.Errorf("test %q not found in %s", name, filepath.Base(file))
+	}
+	return out, nil
+}
+
+// RunSelected runs a selection from the test tree: each sub-project with its own runner, from
+// its own folder, one command after another, streaming results as TestEvents.
+func (s *Service) RunSelected(req RunSelectedRequest) (*TestRunSummary, error) {
+	root := filepath.Clean(req.WorkspaceRoot)
+	if req.WorkspaceRoot == "" || strings.Contains(root, "://") {
+		return nil, errors.New("test runner requires a local workspace")
+	}
+	if len(req.Targets) == 0 {
+		return nil, errors.New("no tests selected")
+	}
+	custom, err := s.ListTestCommands(root)
+	if err != nil {
+		return nil, err
+	}
+	sels, err := groupTargets(root, req.Targets, custom)
+	if err != nil {
+		return nil, err
+	}
+	cmds, err := plan(root, sels)
+	if err != nil {
+		return nil, err
+	}
+	return s.execute(cmds), nil
+}
+
+func (s *Service) execute(cmds []*runCmd) *TestRunSummary {
 	s.StopTestRun()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	done := make(chan struct{})
 
 	s.mu.Lock()
 	s.runSeq++
 	runID := fmt.Sprintf("run-%d", s.runSeq)
-	s.cancel = cancel
+	s.cancel, s.done = cancel, done
 	s.mu.Unlock()
 
 	defer func() {
 		cancel()
+		close(done)
 		s.mu.Lock()
-		s.cancel = nil
+		if s.done == done {
+			s.cancel, s.done = nil, nil
+		}
 		s.mu.Unlock()
 	}()
 
-	switch req.Language {
-	case "go":
-		return s.runGoTests(ctx, runID, req)
-	case "python":
-		return s.runPytest(ctx, runID, req)
-	case "typescript", "tsx", "javascript", "jsx":
-		return s.runJSTests(ctx, runID, req)
-	default:
-		return nil, fmt.Errorf("no test runner configured for language %q", req.Language)
-	}
-}
-
-func (s *Service) runGoTests(ctx context.Context, runID string, req TestRunRequest) (*TestRunSummary, error) {
-	goBin := tools.FindBinary("go")
-	if goBin == "" {
-		return nil, errors.New("go binary not found in PATH")
-	}
-
-	pkgTarget := "./..."
-	if req.FilePath != "" {
-		if relDir, err := filepath.Rel(req.WorkspaceRoot, filepath.Dir(req.FilePath)); err == nil {
-			relDir = filepath.ToSlash(relDir)
-			if relDir == "." {
-				pkgTarget = "."
-			} else {
-				pkgTarget = "./" + relDir
-			}
+	runners := []string{}
+	seenRunner := map[string]bool{}
+	cmdLines := make([]string, len(cmds))
+	for i, c := range cmds {
+		cmdLines[i] = c.display()
+		r := c.project.Runner
+		if !seenRunner[r] {
+			seenRunner[r] = true
+			runners = append(runners, r)
 		}
 	}
-
-	args := []string{"test", "-v", "-json", "-count=1"}
-	if req.TestName != "" {
-		args = append(args, "-run", "^"+regexp.QuoteMeta(req.TestName)+"$")
-	}
-	args = append(args, pkgTarget)
-
-	cmdStr := "go " + strings.Join(args, " ")
-	s.emit(TestEvent{RunID: runID, Type: "started", Runner: "go test", Cmd: cmdStr})
+	runnerName := strings.Join(runners, ", ")
+	s.emit(TestEvent{RunID: runID, Type: "started", Runner: runnerName, Cmd: strings.Join(cmdLines, " && ")})
 
 	start := time.Now()
-	cmd := exec.CommandContext(ctx, goBin, args...)
-	cmd.Dir = req.WorkspaceRoot
-	cmd.Env = tools.AugmentedEnv()
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stderr = cmd.Stdout
-
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-
-	type goTestJSON struct {
-		Action  string  `json:"Action"`
-		Package string  `json:"Package"`
-		Test    string  `json:"Test"`
-		Output  string  `json:"Output"`
-		Elapsed float64 `json:"Elapsed"`
-	}
-
-	casesMap := make(map[string]*TestCaseResult)
-	var caseOrder []string
-	var rawBuf strings.Builder
-
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		var ev goTestJSON
-		if json.Unmarshal([]byte(line), &ev) != nil {
-			rawBuf.WriteString(line + "\n")
-			s.emit(TestEvent{RunID: runID, Type: "output", Line: line})
-			continue
+	acc := newAccumulator()
+	var raw strings.Builder
+	var lastErr error
+	for i, c := range cmds {
+		if ctx.Err() != nil {
+			break
 		}
-		if ev.Output != "" {
-			rawBuf.WriteString(ev.Output)
-			s.emit(TestEvent{RunID: runID, Type: "output", Line: strings.TrimRight(ev.Output, "\r\n")})
-		}
-		if ev.Test == "" {
-			continue
-		}
-		key := ev.Package + "::" + ev.Test
-		tc, ok := casesMap[key]
-		if !ok {
-			tc = &TestCaseResult{
-				ID:       key,
-				Name:     ev.Test,
-				Suite:    ev.Package,
-				FilePath: req.FilePath,
-				Status:   "running",
+		header := fmt.Sprintf("$ cd %s && %s", c.project.RelDir, cmdLines[i])
+		raw.WriteString(header + "\n")
+		s.emit(TestEvent{RunID: runID, Type: "output", Line: header})
+		out, err := s.runOne(ctx, runID, c, acc)
+		raw.WriteString(out)
+		if err != nil {
+			lastErr = err
+			if !isExitError(err) && ctx.Err() == nil {
+				msg := "Error: " + err.Error()
+				raw.WriteString(msg + "\n")
+				s.emit(TestEvent{RunID: runID, Type: "output", Line: msg})
 			}
-			casesMap[key] = tc
-			caseOrder = append(caseOrder, key)
-		}
-		if ev.Output != "" {
-			tc.Output += ev.Output
-		}
-		switch ev.Action {
-		case "pass":
-			tc.Status = "passed"
-			tc.DurationMs = int64(ev.Elapsed * 1000)
-			cp := *tc
-			s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})
-		case "fail":
-			tc.Status = "failed"
-			tc.DurationMs = int64(ev.Elapsed * 1000)
-			cp := *tc
-			s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})
-		case "skip":
-			tc.Status = "skipped"
-			tc.DurationMs = int64(ev.Elapsed * 1000)
-			cp := *tc
-			s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})
-		case "run":
-			cp := *tc
-			s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})
 		}
 	}
-
-	waitErr := cmd.Wait()
-	return s.finalizeSummary(ctx, runID, "go test", cmdStr, start, caseOrder, casesMap, rawBuf.String(), waitErr), nil
+	return s.finalizeSummary(ctx, runID, runnerName, strings.Join(cmdLines, "\n"), start, acc, raw.String(), lastErr)
 }
 
-func (s *Service) runPytest(ctx context.Context, runID string, req TestRunRequest) (*TestRunSummary, error) {
-	startDir := req.WorkspaceRoot
-	if req.FilePath != "" {
-		startDir = filepath.Dir(req.FilePath)
-		if !filepath.IsAbs(startDir) {
-			startDir = filepath.Join(req.WorkspaceRoot, startDir)
+func isExitError(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee)
+}
+
+type accumulator struct {
+	order []string
+	cases map[string]*TestCaseResult
+}
+
+func newAccumulator() *accumulator {
+	return &accumulator{cases: map[string]*TestCaseResult{}}
+}
+
+func (a *accumulator) put(tc TestCaseResult) TestCaseResult {
+	if _, ok := a.cases[tc.ID]; !ok {
+		a.order = append(a.order, tc.ID)
+	}
+	cp := tc
+	a.cases[tc.ID] = &cp
+	return cp
+}
+
+// runOne starts one command and feeds its output to the command's parser.
+func (s *Service) runOne(ctx context.Context, runID string, c *runCmd, acc *accumulator) (string, error) {
+	args := append([]string{}, c.args...)
+	if c.jsonArgs != nil {
+		f, err := os.CreateTemp("", "scarp-tests-*.json")
+		if err != nil {
+			return "", err
 		}
+		_ = f.Close()
+		_ = os.Remove(f.Name()) // the runner creates it; a stale empty file must not be read
+		c.jsonFile = f.Name()
+		defer os.Remove(c.jsonFile)
+		args = append(args, c.jsonArgs(c.jsonFile)...)
 	}
-	bin, baseArgs := findPytestCommand(req.WorkspaceRoot, startDir)
-	if bin == "" {
-		return nil, errors.New("pytest not found (install pytest in your project's .venv or globally)")
+	parser := c.newOut(c)
+
+	cmd := exec.CommandContext(ctx, c.bin, args...)
+	cmd.Dir = c.project.Dir
+	cmd.Env = append(tools.AugmentedEnv(), "NO_COLOR=1", "FORCE_COLOR=0", "CARGO_TERM_COLOR=never", "CI=1")
+	if c.env != nil {
+		cmd.Env = append(cmd.Env, c.env...)
 	}
-
-	args := append([]string{}, baseArgs...)
-	args = append(args, "-v", "--tb=short", "--color=no")
-
-	if req.FilePath != "" {
-		target := req.FilePath
-		if rel, err := filepath.Rel(req.WorkspaceRoot, req.FilePath); err == nil {
-			target = filepath.ToSlash(rel)
-		}
-		if req.SuiteName != "" && req.TestName != "" && req.SuiteName != req.TestName {
-			target = fmt.Sprintf("%s::%s::%s", target, req.SuiteName, req.TestName)
-		} else if req.TestName != "" {
-			target = fmt.Sprintf("%s::%s", target, req.TestName)
-		}
-		args = append(args, target)
-	}
-
-	cmdStr := filepath.Base(bin) + " " + strings.Join(args, " ")
-	s.emit(TestEvent{RunID: runID, Type: "started", Runner: "pytest", Cmd: cmdStr})
-
-	start := time.Now()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = req.WorkspaceRoot
-	cmd.Env = tools.AugmentedEnv()
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stderr = cmd.Stdout
+	ownProcessGroup(cmd)
+	cmd.WaitDelay = 3 * time.Second
+	pr, pw := io.Pipe()
+	cmd.Stdout = pw
+	cmd.Stderr = pw
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		_ = pw.Close()
+		return "", err
 	}
+	waitErr := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		_ = pw.Close()
+		waitErr <- err
+	}()
 
-	casesMap := make(map[string]*TestCaseResult)
-	var caseOrder []string
-	var rawBuf strings.Builder
-
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		rawBuf.WriteString(line + "\n")
-		s.emit(TestEvent{RunID: runID, Type: "output", Line: line})
-
-		if m := pytestResultRe.FindStringSubmatch(strings.TrimSpace(line)); len(m) > 2 {
-			nodeID := m[1]
-			rawStatus := m[2]
-			status := "passed"
-			switch rawStatus {
-			case "FAILED", "ERROR":
-				status = "failed"
-			case "SKIPPED", "XFAIL":
-				status = "skipped"
-			}
-			parts := strings.Split(nodeID, "::")
-			name := parts[len(parts)-1]
-			suite := ""
-			if len(parts) >= 3 {
-				suite = parts[len(parts)-2]
-			}
-			fp := req.FilePath
-			if len(parts) > 0 && parts[0] != "" {
-				fp = filepath.Join(req.WorkspaceRoot, filepath.FromSlash(parts[0]))
-			}
-			tc := &TestCaseResult{
-				ID:       nodeID,
-				Name:     name,
-				Suite:    suite,
-				FilePath: fp,
-				Status:   status,
-				Output:   line + "\n",
-			}
-			if _, exists := casesMap[nodeID]; !exists {
-				caseOrder = append(caseOrder, nodeID)
-			}
-			casesMap[nodeID] = tc
-			cp := *tc
+	var raw strings.Builder
+	sc := bufio.NewScanner(pr)
+	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		show, cases := parser.line(line)
+		if show != "" || line == "" {
+			raw.WriteString(show + "\n")
+			s.emit(TestEvent{RunID: runID, Type: "output", Line: show})
+		}
+		for _, tc := range cases {
+			cp := acc.put(tc)
 			s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})
 		}
 	}
-
-	waitErr := cmd.Wait()
-	raw := rawBuf.String()
-	// Attach failure traceback section to failed test cases for quick inspection
-	if idx := strings.Index(raw, "=== FAILURES ==="); idx >= 0 {
-		failBlock := raw[idx:]
-		for _, tc := range casesMap {
-			if tc.Status == "failed" {
-				tc.Output = failBlock
-			}
+	_, _ = io.Copy(io.Discard, pr)
+	err := <-waitErr
+	for _, tc := range parser.finish(raw.String(), err) {
+		if c.only != nil && !c.only[tc.ID] && tc.Status == "skipped" {
+			continue // filtered out by -t, not skipped by the test itself
 		}
+		cp := acc.put(tc)
+		s.emit(TestEvent{RunID: runID, Type: "case", Case: &cp})
 	}
-	return s.finalizeSummary(ctx, runID, "pytest", cmdStr, start, caseOrder, casesMap, raw, waitErr), nil
-}
-
-func (s *Service) runJSTests(ctx context.Context, runID string, req TestRunRequest) (*TestRunSummary, error) {
-	bin, runnerName, args := findJSTestCommand(req.WorkspaceRoot, req.FilePath, req.TestName)
-	if bin == "" {
-		return nil, errors.New("no JS/TS test runner found (install vitest, jest, or Node 20+)")
-	}
-
-	cmdStr := runnerName + " " + strings.Join(args, " ")
-	s.emit(TestEvent{RunID: runID, Type: "started", Runner: runnerName, Cmd: cmdStr})
-
-	start := time.Now()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = req.WorkspaceRoot
-	cmd.Env = tools.AugmentedEnv()
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-
-	var rawBuf strings.Builder
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		rawBuf.WriteString(line + "\n")
-		s.emit(TestEvent{RunID: runID, Type: "output", Line: line})
-	}
-	waitErr := cmd.Wait()
-
-	casesMap := make(map[string]*TestCaseResult)
-	caseName := req.TestName
-	if caseName == "" {
-		caseName = filepath.Base(req.FilePath)
-	}
-	st := "passed"
-	if waitErr != nil {
-		st = "failed"
-	}
-	casesMap[caseName] = &TestCaseResult{
-		ID:         caseName,
-		Name:       caseName,
-		FilePath:   req.FilePath,
-		Status:     st,
-		DurationMs: time.Since(start).Milliseconds(),
-		Output:     rawBuf.String(),
-	}
-	return s.finalizeSummary(ctx, runID, runnerName, cmdStr, start, []string{caseName}, casesMap, rawBuf.String(), waitErr), nil
+	return raw.String(), err
 }
 
 func (s *Service) finalizeSummary(
@@ -524,8 +425,7 @@ func (s *Service) finalizeSummary(
 	runner string,
 	cmdStr string,
 	start time.Time,
-	order []string,
-	casesMap map[string]*TestCaseResult,
+	acc *accumulator,
 	raw string,
 	waitErr error,
 ) *TestRunSummary {
@@ -534,12 +434,18 @@ func (s *Service) finalizeSummary(
 		Runner:     runner,
 		Command:    cmdStr,
 		DurationMs: time.Since(start).Milliseconds(),
-		Cases:      make([]TestCaseResult, 0, len(order)),
+		Cases:      make([]TestCaseResult, 0, len(acc.order)),
 		RawOutput:  raw,
 	}
-	for _, k := range order {
-		tc := *casesMap[k]
+	for _, k := range acc.order {
+		tc := *acc.cases[k]
+		if tc.Status == "running" {
+			tc.Status = "failed"
+		}
 		summary.Cases = append(summary.Cases, tc)
+		if tc.ParentID != "" {
+			continue // subtests and parameter sets are counted through their parent
+		}
 		switch tc.Status {
 		case "passed":
 			summary.Passed++
@@ -551,7 +457,7 @@ func (s *Service) finalizeSummary(
 	}
 
 	switch {
-	case ctx.Err() == context.Canceled:
+	case errors.Is(ctx.Err(), context.Canceled):
 		summary.Status = "stopped"
 	case summary.Failed > 0 || waitErr != nil:
 		summary.Status = "failed"
@@ -563,20 +469,18 @@ func (s *Service) finalizeSummary(
 	return summary
 }
 
-// findPytestCommand picks pytest for tests in startDir: the nearest virtualenv up to wsRoot
-// (a sub-project's own .venv in a monorepo) first, then pytest / python3 on PATH.
+// findPytestCommand picks pytest for tests in startDir. A sub-project with its own virtualenv
+// always runs with that virtualenv (its pytest, else its python -m pytest): a global pytest
+// would import the wrong interpreter's packages. Without a virtualenv: pytest / python3 on PATH.
 func findPytestCommand(wsRoot, startDir string) (string, []string) {
-	venv := pyenv.FindVenv(startDir, wsRoot)
-	if venv != "" {
+	if venv := pyenv.FindVenv(startDir, wsRoot); venv != "" {
 		if p := filepath.Join(venv, "bin", "pytest"); isFile(p) {
 			return p, nil
 		}
+		return pyenv.PythonIn(venv), []string{"-m", "pytest"}
 	}
 	if p := tools.FindBinary("pytest"); p != "" {
 		return p, nil
-	}
-	if venv != "" {
-		return pyenv.PythonIn(venv), []string{"-m", "pytest"}
 	}
 	if p := tools.FindBinary("python3"); p != "" {
 		return p, []string{"-m", "pytest"}
@@ -587,39 +491,6 @@ func findPytestCommand(wsRoot, startDir string) (string, []string) {
 func isFile(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()
-}
-
-func findJSTestCommand(wsRoot string, filePath string, testName string) (string, string, []string) {
-	rel := filePath
-	if r, err := filepath.Rel(wsRoot, filePath); err == nil {
-		rel = filepath.ToSlash(r)
-	}
-	for _, sub := range []string{"", "frontend"} {
-		vitest := filepath.Join(wsRoot, sub, "node_modules", ".bin", "vitest")
-		if st, err := os.Stat(vitest); err == nil && !st.IsDir() {
-			args := []string{"run", rel}
-			if testName != "" {
-				args = append(args, "-t", testName)
-			}
-			return vitest, "vitest", args
-		}
-		jest := filepath.Join(wsRoot, sub, "node_modules", ".bin", "jest")
-		if st, err := os.Stat(jest); err == nil && !st.IsDir() {
-			args := []string{rel}
-			if testName != "" {
-				args = append(args, "-t", testName)
-			}
-			return jest, "jest", args
-		}
-	}
-	if node := tools.FindBinary("node"); node != "" {
-		args := []string{"--test", rel}
-		if testName != "" {
-			args = append(args, "--test-name-pattern", testName)
-		}
-		return node, "node --test", args
-	}
-	return "", "", nil
 }
 
 func (s *Service) emit(ev TestEvent) {

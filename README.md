@@ -110,7 +110,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 
 ### Visual Debugger, Test Runner, Error Checker & Profiler
 - **Visual Debugger (Go, Python, TypeScript/JS)** — Click/hover the slim editor gutter to set breakpoints, debug **Go** (`dlv` via DAP), **Python** (`debugpy` via DAP), and **TypeScript/JavaScript** (native Node.js V8 Inspector CDP with `--experimental-strip-types`), step (`F8` / `F7` / `⇧F8` / `F9`), inspect Call Stack & Local Variables, and evaluate expressions live.
-- **Built-in Test Runner** — Inline green **`▶`** run/debug gutter buttons next to `pytest`, `go test`, and `vitest`/`jest` tests with a live pass/fail **Tests** tree, durations, filters, and failure tracebacks.
+- **Built-in Test Runner** — Finds every test of the project in every sub-project (`go test`, `pytest`/Django, `vitest`/`jest`/`node --test`, `cargo test`, or your own test command) and runs only the ones you check, each with its sub-project's own toolchain; inline **`▶`** run/debug gutter buttons, live pass/fail tree, Run Failed, and failure output.
 - **Project-Wide Error Checker** — One-click workspace diagnostics in **Problems** (`go vet ./...`, Python `ruff`/`pyright`/`ast.parse`, TypeScript `tsc --noEmit`) with inline editor squiggles.
 - **Built-in CPU & Memory Profiler** — Profile files or tests via Go `pprof`, Python `cProfile` & `tracemalloc`, and Node.js V8 `--cpu-prof` / `--heap-prof` with Self/Total heat bars, `My Code` filtering, and one-click `file:line` jump.
 
