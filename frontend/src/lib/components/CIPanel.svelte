@@ -859,7 +859,8 @@
     border-bottom: none;
   }
   .msg {
-    padding: 0 10px 4px;
+    /* margin, not padding: padding inside a clamped box shows the top of the hidden line */
+    margin: 0 10px 4px;
     color: var(--text-primary);
     white-space: pre-wrap;
     overflow: hidden;
