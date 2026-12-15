@@ -22,6 +22,7 @@ import (
 	"scarp/internal/lifecycle"
 	"scarp/internal/lsp"
 	"scarp/internal/pathpick"
+	"scarp/internal/ports"
 	"scarp/internal/preview"
 	"scarp/internal/profiler"
 	"scarp/internal/remote"
@@ -131,6 +132,7 @@ func main() {
 	databaseService := database.NewService()
 	pathPickService := pathpick.NewService()
 	appearanceService := appearance.NewService()
+	portsService := ports.NewService(portSessions(termService), localContainers)
 	logService := applog.NewService(appLog, updaterService.GetCurrentVersion)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
@@ -184,6 +186,7 @@ func main() {
 			application.NewService(databaseService),
 			application.NewService(pathPickService),
 			application.NewService(appearanceService),
+			application.NewService(portsService),
 			application.NewService(logService),
 		},
 		Logger:       appSlogLogger(),

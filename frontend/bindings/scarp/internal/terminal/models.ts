@@ -63,6 +63,16 @@ export interface SessionProc {
     "Shell": string;
     "Cwd": string;
     "PID": number;
+
+    /**
+     * "shell" | "command" | "run"
+     */
+    "Kind": string;
+
+    /**
+     * the command of a run / command session
+     */
+    "Label": string;
 }
 
 /**

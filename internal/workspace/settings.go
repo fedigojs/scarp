@@ -175,13 +175,13 @@ type ToolWindowLayout struct {
 var knownToolWindows = map[string]bool{
 	"project": true, "search": true, "commit": true, "remote": true,
 	"terminal": true, "run": true, "debug": true, "gitLog": true,
-	"docker": true, "database": true, "problems": true, "activity": true,
+	"docker": true, "database": true, "problems": true, "activity": true, "ports": true,
 }
 
 func defaultToolWindowLayout() ToolWindowLayout {
 	return ToolWindowLayout{
 		LeftTop:     []string{"project", "search", "commit", "remote"},
-		LeftBottom:  []string{"terminal", "run", "debug", "gitLog", "docker", "database", "problems"},
+		LeftBottom:  []string{"terminal", "run", "debug", "gitLog", "docker", "database", "problems", "ports"},
 		RightTop:    []string{},
 		RightBottom: []string{},
 	}

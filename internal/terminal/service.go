@@ -530,6 +530,8 @@ type SessionProc struct {
 	Shell string
 	Cwd   string
 	PID   int
+	Kind  string // "shell" | "command" | "run"
+	Label string // the command of a run / command session
 }
 
 // SnapshotRunningSessions returns PIDs and metadata for all currently running PTY sessions.
@@ -546,6 +548,8 @@ func (s *Service) SnapshotRunningSessions() []SessionProc {
 			Shell: sess.info.Shell,
 			Cwd:   sess.info.Cwd,
 			PID:   sess.proc.Pid(),
+			Kind:  sess.kind,
+			Label: sess.label,
 		})
 	}
 	return out

@@ -126,6 +126,9 @@ func (s *Service) runDocker(ctx context.Context, hostAlias string, args []string
 	return out, err
 }
 
+// dockerPSFormat is the `docker ps --format` template parseDockerPS reads.
+const dockerPSFormat = `{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.RunningFor}}`
+
 // ListDockerResources returns all containers, images, and volumes from local Docker or an SSH host.
 func (s *Service) ListDockerResources(hostAlias string) (*DockerResources, error) {
 	res := &DockerResources{
@@ -135,7 +138,7 @@ func (s *Service) ListDockerResources(hostAlias string) (*DockerResources, error
 		Volumes:    []DockerVolume{},
 	}
 
-	psFmt := `{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.RunningFor}}`
+	psFmt := dockerPSFormat
 	imgFmt := `{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}`
 	volFmt := `{{.Name}}\t{{.Driver}}`
 
@@ -155,6 +158,26 @@ func (s *Service) ListDockerResources(hostAlias string) (*DockerResources, error
 		res.Volumes = parseDockerVolumes(volOut)
 	}
 	return res, nil
+}
+
+// LocalRunningContainers lists the running containers of the local Docker daemon (no images or
+// volumes): the Ports panel calls it every few seconds to tell which listeners are published
+// container ports.
+func LocalRunningContainers(ctx context.Context, timeout time.Duration) ([]DockerContainer, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "ps", "--no-trunc", "--filter", "status=running", "--format", dockerPSFormat)
+	cmd.Env = augmentedRemoteEnv()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return nil, errors.New(msg)
+		}
+		return nil, err
+	}
+	return parseDockerPS(stdout.String()), nil
 }
 
 func parseDockerPS(out string) []DockerContainer {
