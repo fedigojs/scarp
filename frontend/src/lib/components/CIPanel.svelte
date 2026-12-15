@@ -18,7 +18,7 @@
     woodpeckerLink,
   } from "../ci/ciView";
   import CILog from "./CILog.svelte";
-  import type { Pipeline, Step } from "../../../bindings/scarp/internal/ci/models";
+  import type { DeployOptions, Pipeline, Step } from "../../../bindings/scarp/internal/ci/models";
 
   interface Props {
     /** The panel is on screen: only then it refreshes. */
@@ -158,6 +158,39 @@
         document.querySelector(".ci .pl.sel")?.scrollIntoView({ block: "nearest" }),
       );
     }
+  }
+
+  // The Deploy form of the open pipeline: a target and variables (SITE=staff…), with what earlier
+  // deploys and the project's Woodpecker config suggest.
+  let deployForm = $state<{ target: string; vars: { key: string; value: string }[] } | null>(null);
+  let deployOpts = $state<DeployOptions>({ targets: [], variables: {} });
+
+  $effect(() => {
+    void ci.open?.number;
+    deployForm = null;
+  });
+
+  async function toggleDeploy(p: Pipeline) {
+    if (deployForm) {
+      deployForm = null;
+      return;
+    }
+    deployOpts = await ci.deployOptions();
+    const vars = Object.keys(deployOpts.variables ?? {}).map((key) => ({
+      key,
+      value: p.variables?.[key] ?? "",
+    }));
+    deployForm = {
+      target: p.event === "deployment" ? p.deployTo : (deployOpts.targets?.[0] ?? ""),
+      vars,
+    };
+  }
+
+  async function submitDeploy(p: Pipeline) {
+    if (!deployForm) return;
+    const vars: Record<string, string> = {};
+    for (const r of deployForm.vars) if (r.key.trim()) vars[r.key.trim()] = r.value;
+    if (await ci.deploy(p, deployForm.target.trim(), vars)) deployForm = null;
   }
 
   function buildSteps(steps: Step[]): Step[] {
@@ -575,6 +608,148 @@
                   {ciDuration(o.started, o.finished, nowSec)}
                 </span>{/if}
             </div>
+            {#if Object.keys(o.variables ?? {}).length}
+              <div class="facts vars">
+                {#each Object.entries(o.variables ?? {}) as [k, v] (k)}<span class="var">
+                    {k}=<b>{v}</b>
+                  </span>{/each}
+              </div>
+            {/if}
+            <div class="actions">
+              {#if o.status === "blocked"}
+                <button
+                  type="button"
+                  class="act primary"
+                  disabled={!!ci.actionBusy}
+                  onclick={() => void ci.approve(o)}
+                >
+                  {ci.actionBusy === "approve" ? "Approving…" : "Approve"}
+                </button>
+                <button
+                  type="button"
+                  class="act"
+                  disabled={!!ci.actionBusy}
+                  onclick={() => void ci.decline(o)}
+                >
+                  Decline
+                </button>
+              {:else if isOpen(o.status)}
+                <button
+                  type="button"
+                  class="act"
+                  disabled={!!ci.actionBusy}
+                  onclick={() => void ci.cancel(o)}
+                >
+                  {ci.actionBusy === "cancel" ? "Stopping…" : "Cancel"}
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="act"
+                  disabled={!!ci.actionBusy}
+                  title={o.event === "deployment"
+                    ? "Run this deploy again"
+                    : "Run the pipeline again on the same commit"}
+                  onclick={() => void ci.restart(o)}
+                >
+                  {ci.actionBusy === "restart"
+                    ? "Restarting…"
+                    : provider === "github"
+                      ? "Rerun All"
+                      : "Restart"}
+                </button>
+                {#if provider === "github" && o.status === "failure"}
+                  <button
+                    type="button"
+                    class="act"
+                    disabled={!!ci.actionBusy}
+                    onclick={() => void ci.restart(o, true)}
+                  >
+                    Rerun Failed
+                  </button>
+                {/if}
+                {#if provider === "woodpecker" && o.event !== "pull_request"}
+                  <button
+                    type="button"
+                    class="act"
+                    class:on={!!deployForm}
+                    disabled={!!ci.actionBusy}
+                    title="Deploy this commit to a target"
+                    onclick={() => void toggleDeploy(o)}
+                  >
+                    Deploy…
+                  </button>
+                {/if}
+              {/if}
+            </div>
+            {#if deployForm}
+              <div class="deploy">
+                <label class="dl">
+                  <span>Target</span>
+                  <input
+                    class="field"
+                    list="ci-deploy-targets"
+                    bind:value={deployForm.target}
+                    placeholder="prod, staging…"
+                    spellcheck="false"
+                  />
+                </label>
+                <datalist id="ci-deploy-targets">
+                  {#each deployOpts.targets ?? [] as t (t)}<option value={t}></option>{/each}
+                </datalist>
+                {#each deployForm.vars as row, i (i)}
+                  <div class="dl var-row">
+                    <input
+                      class="field key"
+                      bind:value={row.key}
+                      placeholder="VARIABLE"
+                      spellcheck="false"
+                    />
+                    <span>=</span>
+                    <input
+                      class="field"
+                      list="ci-deploy-var-{i}"
+                      bind:value={row.value}
+                      placeholder="value"
+                      spellcheck="false"
+                    />
+                    <datalist id="ci-deploy-var-{i}">
+                      {#each deployOpts.variables?.[row.key] ?? [] as v (v)}<option value={v}
+                        ></option>{/each}
+                    </datalist>
+                    <button
+                      type="button"
+                      class="link"
+                      title="Remove this variable"
+                      onclick={() => deployForm?.vars.splice(i, 1)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                {/each}
+                <div class="dl-actions">
+                  <button
+                    type="button"
+                    class="link"
+                    onclick={() => deployForm?.vars.push({ key: "", value: "" })}
+                  >
+                    + Variable
+                  </button>
+                  <span class="spacer"></span>
+                  <button type="button" class="act" onclick={() => (deployForm = null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    class="act primary"
+                    disabled={!deployForm.target.trim() || !!ci.actionBusy}
+                    onclick={() => void submitDeploy(o)}
+                  >
+                    {ci.actionBusy === "deploy" ? "Deploying…" : "Deploy"}
+                  </button>
+                </div>
+              </div>
+            {/if}
           </div>
           {#if ci.open.status === "blocked"}
             <div class="note">Awaiting approval from a maintainer.</div>
@@ -885,6 +1060,75 @@
   .facts .link {
     padding: 0;
     color: var(--accent-text);
+  }
+  .vars {
+    padding-top: 3px;
+  }
+  .var {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px 0;
+  }
+  .act {
+    padding: 2px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .act:hover:not(:disabled),
+  .act.on {
+    background: var(--bg-hover);
+  }
+  .act.primary {
+    padding: 2px 10px;
+    background: var(--accent-fill);
+    border-color: var(--accent-fill);
+    color: var(--on-accent);
+  }
+  .act:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .deploy {
+    margin: 8px 10px 0;
+    padding: 8px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .dl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dl > span:first-child {
+    width: 44px;
+    color: var(--text-secondary);
+  }
+  .deploy .field {
+    flex: 1;
+    min-width: 0;
+    padding: 2px 6px;
+  }
+  .deploy .field.key {
+    flex: 0 0 90px;
+    font-family: var(--font-mono);
+  }
+  .dl-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .svc-head {
     padding: 6px 10px 2px 26px;

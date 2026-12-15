@@ -28,9 +28,11 @@ type Pipeline struct {
 	Message  string `json:"message"`
 	Author   string `json:"author"`
 	DeployTo string `json:"deployTo"`
-	Created  int64  `json:"created"` // Unix seconds
-	Started  int64  `json:"started"`
-	Finished int64  `json:"finished"`
+	// Variables are the ones given to a manual run or a deploy (SITE=staff).
+	Variables map[string]string `json:"variables"`
+	Created   int64             `json:"created"` // Unix seconds
+	Started   int64             `json:"started"`
+	Finished  int64             `json:"finished"`
 	// Errors are what the server reports before any step ran (a broken config, a filter that
 	// left nothing to run).
 	Errors    []string   `json:"errors"`
@@ -71,18 +73,19 @@ type LogLine struct {
 
 // wpPipeline, wpWorkflow and wpStep are the server's own shapes (snake_case).
 type wpPipeline struct {
-	Number    int64        `json:"number"`
-	Status    string       `json:"status"`
-	Event     string       `json:"event"`
-	Branch    string       `json:"branch"`
-	Commit    string       `json:"commit"`
-	Message   string       `json:"message"`
-	Author    string       `json:"author"`
-	DeployTo  string       `json:"deploy_to"`
-	Created   int64        `json:"created"`
-	Started   int64        `json:"started"`
-	Finished  int64        `json:"finished"`
-	Workflows []wpWorkflow `json:"workflows"`
+	Number    int64             `json:"number"`
+	Status    string            `json:"status"`
+	Event     string            `json:"event"`
+	Branch    string            `json:"branch"`
+	Commit    string            `json:"commit"`
+	Message   string            `json:"message"`
+	Author    string            `json:"author"`
+	DeployTo  string            `json:"deploy_to"`
+	Variables map[string]string `json:"variables"`
+	Created   int64             `json:"created"`
+	Started   int64             `json:"started"`
+	Finished  int64             `json:"finished"`
+	Workflows []wpWorkflow      `json:"workflows"`
 	Errors    []struct {
 		Message string `json:"message"`
 	} `json:"errors"`
@@ -123,7 +126,7 @@ func (e wpLogEntry) line() LogLine {
 func (p wpPipeline) toPipeline(webBase string) Pipeline {
 	out := Pipeline{
 		Number: p.Number, Seq: p.Number, Status: p.Status, Event: p.Event, Branch: p.Branch, Commit: p.Commit,
-		Message: strings.TrimSpace(p.Message), Author: p.Author, DeployTo: p.DeployTo,
+		Message: strings.TrimSpace(p.Message), Author: p.Author, DeployTo: p.DeployTo, Variables: p.Variables,
 		Created: p.Created, Started: p.Started, Finished: p.Finished,
 		Errors: []string{}, Workflows: []Workflow{},
 		WebURL: fmt.Sprintf("%s/pipeline/%d", webBase, p.Number),
@@ -150,7 +153,9 @@ func (e *apiError) Error() string {
 	case http.StatusUnauthorized:
 		return "the Woodpecker token was rejected (401): it is wrong, expired or revoked"
 	case http.StatusForbidden:
-		return "Woodpecker denied access (403): this token's user cannot see this repository"
+		return "Woodpecker denied access (403): this token's user may not see or change this repository"
+	case http.StatusConflict, http.StatusUnprocessableEntity, http.StatusBadRequest:
+		return fmt.Sprintf("Woodpecker refused (%d): the pipeline is not in a state that allows this", e.Status)
 	case http.StatusNotFound:
 		return "not found on the Woodpecker server (404)"
 	}
@@ -165,9 +170,14 @@ type client struct {
 }
 
 func (c *client) get(ctx context.Context, path string, out any) error {
+	return c.send(ctx, http.MethodGet, path, out)
+}
+
+// send makes a request without a body; out may be nil. Any 2xx is success.
+func (c *client) send(ctx context.Context, method, path string, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/api"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+"/api"+path, nil)
 	if err != nil {
 		return err
 	}
@@ -179,9 +189,13 @@ func (c *client) get(ctx context.Context, path string, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		return &apiError{Status: resp.StatusCode}
+	}
+	if out == nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return nil
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
 }

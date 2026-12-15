@@ -7,6 +7,7 @@
 import { Events } from "@wailsio/runtime";
 import * as CIService from "../../../bindings/scarp/internal/ci/service";
 import type {
+  DeployOptions,
   Deployment,
   LogEvent,
   LogLine,
@@ -509,6 +510,121 @@ class CIState {
     if (!p?.found || p.serverUrl !== link.origin || p.repoId !== link.repoId) return false;
     await this.show(link.number);
     return true;
+  }
+
+  /** The action being sent ("approve", "cancel"…), so its button shows it is busy. */
+  actionBusy = $state("");
+
+  private label(p: Pipeline): string {
+    const title = (p.message ?? "").split("\n")[0];
+    return `${p.name ? `${p.name} ` : ""}#${p.seq || p.number}${title ? ` (${title})` : ""}`;
+  }
+
+  /** Runs an action, reports a failure, and reloads the list and the pipeline it touched. */
+  private async act(what: string, run: () => Promise<number | void>, open?: number) {
+    this.actionBusy = what;
+    try {
+      const n = await run();
+      await this.refresh();
+      const next = typeof n === "number" && n > 0 ? n : open;
+      if (next) await this.openPipeline(next);
+    } catch (err) {
+      ide.pushNotification({
+        type: "error",
+        group: "CI",
+        title: `${what[0].toUpperCase()}${what.slice(1)} failed`,
+        body: ide.cleanErr(err),
+      });
+    } finally {
+      this.actionBusy = "";
+    }
+  }
+
+  async approve(p: Pipeline) {
+    const root = this.root;
+    if (!root) return;
+    const ok = await confirmDelete({
+      title: "Approve Pipeline",
+      message: `Approve and start ${this.label(p)} on ${p.branch || "its branch"}?`,
+      confirmLabel: "Approve",
+    });
+    if (!ok) return;
+    await this.act("approve", () => CIService.ApprovePipeline(root, p.number), p.number);
+  }
+
+  async decline(p: Pipeline) {
+    const root = this.root;
+    if (!root) return;
+    const ok = await confirmDelete({
+      title: "Decline Pipeline",
+      message: `Decline ${this.label(p)}? It will not run; a new push or a restart runs it again.`,
+      confirmLabel: "Decline",
+    });
+    if (!ok) return;
+    await this.act("decline", () => CIService.DeclinePipeline(root, p.number), p.number);
+  }
+
+  async cancel(p: Pipeline) {
+    const root = this.root;
+    if (!root) return;
+    const deploy = p.event === "deployment";
+    const ok = await confirmDelete({
+      title: "Cancel Pipeline",
+      message: `Stop ${this.label(p)}?${deploy ? ` A deploy stopped halfway may leave ${p.deployTo || "the target"} half-updated.` : ""}`,
+      confirmLabel: "Stop Pipeline",
+    });
+    if (!ok) return;
+    await this.act("cancel", () => CIService.CancelPipeline(root, p.number), p.number);
+  }
+
+  /** Runs a finished pipeline again; a deploy deploys again, so that asks first. */
+  async restart(p: Pipeline, onlyFailed = false) {
+    const root = this.root;
+    if (!root) return;
+    if (p.event === "deployment") {
+      const ok = await confirmDelete({
+        title: "Deploy Again",
+        message: `Run the deploy ${this.label(p)} again? It deploys ${p.commit.slice(0, 8)} to ${p.deployTo || "its target"} once more.`,
+        confirmLabel: "Deploy Again",
+        typeToConfirm: /prod/i.test(p.deployTo) ? p.deployTo : undefined,
+      });
+      if (!ok) return;
+    }
+    await this.act(
+      "restart",
+      () => CIService.RestartPipeline(root, p.number, onlyFailed),
+      p.number,
+    );
+  }
+
+  /** Deploys the commit of a pipeline (Woodpecker); production targets need their name typed. */
+  async deploy(p: Pipeline, target: string, variables: Record<string, string>): Promise<boolean> {
+    const root = this.root;
+    if (!root) return false;
+    const vars = Object.entries(variables).filter(([k]) => k.trim());
+    const ok = await confirmDelete({
+      title: `Deploy to ${target}`,
+      message: `Deploy ${p.commit.slice(0, 8)} (${p.branch || "no branch"}) to ${target}?`,
+      items: vars.map(([k, v]) => `${k} = ${v}`),
+      confirmLabel: "Deploy",
+      typeToConfirm: /prod/i.test(target) ? target : undefined,
+    });
+    if (!ok) return false;
+    await this.act("deploy", () =>
+      CIService.DeployPipeline(root, p.number, target, Object.fromEntries(vars)),
+    );
+    return true;
+  }
+
+  async deployOptions(): Promise<DeployOptions> {
+    const root = this.root;
+    const empty: DeployOptions = { targets: [], variables: {} };
+    if (!root) return empty;
+    try {
+      return (await CIService.DeployOptions(root)) ?? empty;
+    } catch {
+      return empty;
+    }
   }
 
   /** Open the CI tool window on a pipeline (from a badge in the Git Log). */

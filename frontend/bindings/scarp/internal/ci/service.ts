@@ -15,6 +15,44 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ApprovePipeline starts a pipeline that waits for approval. On GitHub it approves every
+ * environment of the run the account may approve.
+ */
+export function ApprovePipeline(root: string, $number: number): $CancellablePromise<void> {
+    return $Call.ByID(2758628645, root, $number);
+}
+
+/**
+ * CancelPipeline stops a running or queued pipeline.
+ */
+export function CancelPipeline(root: string, $number: number): $CancellablePromise<void> {
+    return $Call.ByID(3800152126, root, $number);
+}
+
+/**
+ * DeclinePipeline refuses a pipeline that waits for approval; it does not run.
+ */
+export function DeclinePipeline(root: string, $number: number): $CancellablePromise<void> {
+    return $Call.ByID(2428501310, root, $number);
+}
+
+/**
+ * DeployOptions collects deploy targets and variables from earlier deploys and the project's
+ * Woodpecker config.
+ */
+export function DeployOptions(root: string): $CancellablePromise<$models.DeployOptions> {
+    return $Call.ByID(3803334777, root);
+}
+
+/**
+ * DeployPipeline deploys the commit of a pipeline to target with variables (Woodpecker's
+ * Deploy dialog: SITE=staff…). It returns the deploy pipeline's number.
+ */
+export function DeployPipeline(root: string, $number: number, target: string, variables: { [_ in string]?: string } | null): $CancellablePromise<number> {
+    return $Call.ByID(3066212431, root, $number, target, variables);
+}
+
+/**
  * Deployments lists the project's deploy targets, the one deployed to most recently first.
  */
 export function Deployments(root: string): $CancellablePromise<$models.Deployment[] | null> {
@@ -63,6 +101,15 @@ export function Project(root: string): $CancellablePromise<$models.ProjectCI> {
  */
 export function RemoveServer(serverURL: string): $CancellablePromise<void> {
     return $Call.ByID(3861039057, serverURL);
+}
+
+/**
+ * RestartPipeline runs a finished pipeline again as it was (a deploy deploys again). On GitHub
+ * onlyFailed reruns just the failed jobs. It returns the new pipeline's number (Woodpecker
+ * makes a new pipeline; GitHub reruns the same run, so its id).
+ */
+export function RestartPipeline(root: string, $number: number, onlyFailed: boolean): $CancellablePromise<number> {
+    return $Call.ByID(3737883923, root, $number, onlyFailed);
 }
 
 /**

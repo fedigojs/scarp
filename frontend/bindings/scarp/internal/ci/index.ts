@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    DeployOptions,
     Deployment,
     LogEvent,
     LogLine,

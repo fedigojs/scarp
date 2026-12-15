@@ -2,6 +2,7 @@ package ci
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,14 +52,34 @@ func (e *ghError) Error() string {
 		return "not found on GitHub (404): the repository is private and no account with access is set, or it was removed"
 	case e.Status == http.StatusGone:
 		return "GitHub no longer keeps this log (410)"
+	case e.Status == http.StatusForbidden:
+		return "GitHub refused (403): the account's token may not change this repository's Actions"
+	case e.Status == http.StatusConflict:
+		return "GitHub refused (409): the run is not in a state that allows this"
 	}
 	return fmt.Sprintf("GitHub API error %d", e.Status)
 }
 
 func (c *ghClient) do(ctx context.Context, path string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	return c.send(ctx, http.MethodGet, path, nil)
+}
+
+// send makes a request with an optional JSON body; any 2xx is success.
+func (c *ghClient) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
@@ -70,7 +91,7 @@ func (c *ghClient) do(ctx context.Context, path string) (*http.Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
 		limited := (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) &&
