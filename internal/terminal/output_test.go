@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestOutputBatcherKeepsOrderAndContent(t *testing.T) {
@@ -55,13 +56,19 @@ func TestReadLoopBatchesNoisyOutput(t *testing.T) {
 	if err != nil {
 		t.Skipf("pty unavailable: %v", err)
 	}
+	started := time.Now()
 	go s.readLoop(&ptySession{info: SessionInfo{ID: "t"}, proc: proc, program: cmd.Path})
 	<-done
+	elapsed := time.Since(started)
 	// 200000 lines of `seq` output, with CRLF translation by the PTY.
 	if total < 1_288_895 {
 		t.Fatalf("lost output: %d bytes", total)
 	}
-	if events > 2000 {
-		t.Fatalf("output was not batched: %d events", events)
+	// Batching caps the UI at one event per flush delay (plus one per full 64 KB batch), however
+	// slowly the output trickles in: a Windows pseudo console renders 200000 lines over tens of
+	// seconds, a Unix PTY in about one. Unbatched, every read would be an event (~200000).
+	limit := int(elapsed/outputFlushDelay) + total/outputFlushBytes + 20
+	if events > limit {
+		t.Fatalf("output was not batched: %d events in %v (at most %d expected)", events, elapsed, limit)
 	}
 }
