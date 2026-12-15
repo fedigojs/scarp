@@ -102,8 +102,8 @@ func fakeWoodpecker(t *testing.T, token, fullName string, repoID int64) (*httpte
 		case strings.HasPrefix(r.URL.Path, "/api/repos/lookup/"):
 			w.WriteHeader(http.StatusNotFound)
 		case r.URL.Path == fmt.Sprintf("/api/repos/%d/pipelines", repoID):
-			if r.URL.Query().Get("branch") != "dev" {
-				t.Errorf("branch filter not passed: %s", r.URL.RawQuery)
+			if q := r.URL.Query(); q.Get("branch") != "dev" || q.Get("event") != "push,manual" || q.Get("status") != "failure" {
+				t.Errorf("filters not passed: %s", r.URL.RawQuery)
 			}
 			_, _ = io.WriteString(w, `[{"number":1157,"status":"blocked","event":"push","branch":"dev","commit":"c67a","message":"feat: x\n","created":1765720863}]`)
 		case r.URL.Path == fmt.Sprintf("/api/repos/%d/pipelines/1151", repoID):
@@ -169,7 +169,7 @@ func TestPipelinesStepsAndLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, err := s.Pipelines("/repo", "dev", 1)
+	list, err := s.Pipelines("/repo", PipelineFilter{Branch: "dev", Event: "push,manual", Status: "failure"}, 1)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("Pipelines = %+v, %v", list, err)
 	}
@@ -204,7 +204,7 @@ func TestProjectNotBuiltIsNotAnError(t *testing.T) {
 	if err != nil || p.Found || p.Reason != "not-built" {
 		t.Fatalf("Project = %+v, %v", p, err)
 	}
-	if _, err := s.Pipelines("/repo", "", 1); err == nil {
+	if _, err := s.Pipelines("/repo", PipelineFilter{}, 1); err == nil {
 		t.Error("pipelines of a project no server builds must fail")
 	}
 }

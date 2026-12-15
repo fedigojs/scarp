@@ -213,12 +213,28 @@ func (c *client) lookupRepo(ctx context.Context, fullName string) (int64, error)
 	return r.ID, nil
 }
 
-func (c *client) pipelines(ctx context.Context, repoID int64, branch string, page int) ([]wpPipeline, error) {
+// PipelineFilter narrows the pipeline list on the server; empty fields do not filter.
+type PipelineFilter struct {
+	Branch string `json:"branch"`
+	Event  string `json:"event"`  // one event, or several comma-separated
+	Status string `json:"status"` // one state
+}
+
+// pipelinesPerPage is one page of the list.
+const pipelinesPerPage = 30
+
+func (c *client) pipelines(ctx context.Context, repoID int64, f PipelineFilter, page int) ([]wpPipeline, error) {
 	q := url.Values{}
 	q.Set("page", fmt.Sprint(max(page, 1)))
-	q.Set("perPage", "30")
-	if branch != "" {
-		q.Set("branch", branch)
+	q.Set("perPage", fmt.Sprint(pipelinesPerPage))
+	if f.Branch != "" {
+		q.Set("branch", f.Branch)
+	}
+	if f.Event != "" {
+		q.Set("event", f.Event)
+	}
+	if f.Status != "" {
+		q.Set("status", f.Status)
 	}
 	var out []wpPipeline
 	err := c.get(ctx, fmt.Sprintf("/repos/%d/pipelines?%s", repoID, q.Encode()), &out)

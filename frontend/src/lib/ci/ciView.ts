@@ -84,3 +84,86 @@ const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 export function stripAnsi(s: string): string {
   return s.replace(ANSI, "");
 }
+
+/** Filters of the pipeline list. Status, event and branch go to the server; the rest is local. */
+export interface CIFilters {
+  /** "" all, or one Woodpecker state: failure running pending blocked success … */
+  status: string;
+  /** "" all, or one event: push pull_request deployment manual tag cron. */
+  event: string;
+  /** "" all branches, CURRENT_BRANCH for the checked-out one, or a branch name. */
+  branch: string;
+  /** Text in the number, title, commit, author or branch. */
+  query: string;
+  /** Only pipelines whose author is the token's user. */
+  mine: boolean;
+  /** Hide pipelines waiting for approval (they pile up on repositories that require it). */
+  hideBlocked: boolean;
+}
+
+export const CURRENT_BRANCH = "@current";
+
+export const DEFAULT_CI_FILTERS: CIFilters = {
+  status: "",
+  event: "",
+  branch: "",
+  query: "",
+  mine: false,
+  hideBlocked: false,
+};
+
+interface PipelineLike {
+  number: number;
+  status: string;
+  message: string;
+  commit: string;
+  author: string;
+  branch: string;
+  deployTo: string;
+}
+
+/** The local filters (query, mine, hideBlocked) over pipelines the server already narrowed. */
+export function filterPipelines<P extends PipelineLike>(
+  list: readonly P[],
+  f: CIFilters,
+  login: string,
+): P[] {
+  const q = f.query.trim().toLowerCase().replace(/^#/, "");
+  return list.filter((p) => {
+    if (f.hideBlocked && f.status !== "blocked" && p.status === "blocked") return false;
+    if (f.mine && login && p.author.toLowerCase() !== login.toLowerCase()) return false;
+    if (!q) return true;
+    return (
+      String(p.number) === q ||
+      p.message.toLowerCase().includes(q) ||
+      p.commit.toLowerCase().startsWith(q) ||
+      p.author.toLowerCase().includes(q) ||
+      p.branch.toLowerCase().includes(q) ||
+      p.deployTo.toLowerCase().includes(q)
+    );
+  });
+}
+
+/**
+ * Puts a fresh first page in front of the pages loaded before, so a refresh does not throw away
+ * what "Load more" brought in. Pipelines already on the fresh page win (their state changed).
+ */
+export function mergeFirstPage<P extends { number: number }>(
+  fresh: readonly P[],
+  loaded: readonly P[],
+): P[] {
+  if (!fresh.length) return [];
+  const oldest = Math.min(...fresh.map((p) => p.number));
+  return [...fresh, ...loaded.filter((p) => p.number < oldest)];
+}
+
+/** How many filters differ from the defaults (the query not counted: it is always visible). */
+export function activeFilterCount(f: CIFilters): number {
+  return (
+    (f.status ? 1 : 0) +
+    (f.event ? 1 : 0) +
+    (f.branch ? 1 : 0) +
+    (f.mine ? 1 : 0) +
+    (f.hideBlocked ? 1 : 0)
+  );
+}

@@ -45,6 +45,8 @@ type ProjectCI struct {
 	WebURL    string `json:"webUrl"`
 	// Reason is why nothing was found: no server added, no origin remote, no server builds it.
 	Reason string `json:"reason"`
+	// Login is the server's user of the token ("Mine" in the list compares authors with it).
+	Login string `json:"login"`
 }
 
 type projectEntry struct {
@@ -201,7 +203,7 @@ func (s *Service) findProject(root string) (ProjectCI, error) {
 		}
 		if id != 0 {
 			return ProjectCI{
-				Found: true, Provider: "woodpecker", ServerURL: srv.URL, RepoID: id, FullName: full,
+				Found: true, Provider: "woodpecker", ServerURL: srv.URL, RepoID: id, FullName: full, Login: srv.Login,
 				WebURL: fmt.Sprintf("%s/repos/%d", srv.URL, id),
 			}, nil
 		}
@@ -229,13 +231,13 @@ func (s *Service) clientFor(root string) (ProjectCI, *client, error) {
 	return p, &client{base: p.ServerURL, token: token, http: s.http}, nil
 }
 
-// Pipelines lists a page (30) of the project's pipelines, newest first; branch "" means all.
-func (s *Service) Pipelines(root, branch string, page int) ([]Pipeline, error) {
+// Pipelines lists a page (30) of the project's pipelines, newest first, narrowed by filter.
+func (s *Service) Pipelines(root string, filter PipelineFilter, page int) ([]Pipeline, error) {
 	p, c, err := s.clientFor(root)
 	if err != nil {
 		return nil, err
 	}
-	list, err := c.pipelines(context.Background(), p.RepoID, branch, page)
+	list, err := c.pipelines(context.Background(), p.RepoID, filter, page)
 	if err != nil {
 		return nil, err
 	}

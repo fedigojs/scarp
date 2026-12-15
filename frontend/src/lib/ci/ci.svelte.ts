@@ -15,10 +15,40 @@ import type {
 } from "../../../bindings/scarp/internal/ci/models";
 import { ide } from "../state/ide.svelte";
 import { confirmDelete } from "../state/confirm.svelte";
-import { isOpen, woodpeckerLink } from "./ciView";
+import {
+  CURRENT_BRANCH,
+  DEFAULT_CI_FILTERS,
+  filterPipelines,
+  isOpen,
+  mergeFirstPage,
+  woodpeckerLink,
+  type CIFilters,
+} from "./ciView";
 
 /** Lines kept for one step: a long build can print far more than is worth holding. */
 const MAX_LOG_LINES = 20000;
+const PAGE_SIZE = 30;
+const FILTERS_KEY = "scarp.ci.filters";
+
+/** The list filters, remembered per project. */
+function loadFilters(root: string): CIFilters {
+  try {
+    const all = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? "{}") as Record<string, CIFilters>;
+    return { ...DEFAULT_CI_FILTERS, ...(all[root] ?? {}), query: "" };
+  } catch {
+    return { ...DEFAULT_CI_FILTERS };
+  }
+}
+
+function saveFilters(root: string, f: CIFilters) {
+  try {
+    const all = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? "{}") as Record<string, CIFilters>;
+    all[root] = { ...f, query: "" };
+    localStorage.setItem(FILTERS_KEY, JSON.stringify(all));
+  } catch {
+    // storage full or blocked: the filters just are not remembered
+  }
+}
 
 class CIState {
   servers = $state<Server[]>([]);
@@ -28,8 +58,61 @@ class CIState {
   loading = $state(false);
 
   pipelines = $state<Pipeline[]>([]);
-  /** Only pipelines of the current branch. */
-  branchOnly = $state(false);
+  filters = $state<CIFilters>({ ...DEFAULT_CI_FILTERS });
+  /** Pages loaded so far, and whether the server may have more. */
+  page = $state(1);
+  hasMore = $state(false);
+  loadingMore = $state(false);
+
+  /** The loaded pipelines after the local filters (text, mine, hide awaiting approval). */
+  get shown(): Pipeline[] {
+    return filterPipelines(this.pipelines, this.filters, this.project?.login ?? "");
+  }
+
+  /** Changes filters; the server-side ones reload the list from its first page. */
+  setFilters(patch: Partial<CIFilters>) {
+    const next = { ...this.filters, ...patch };
+    const reload =
+      next.status !== this.filters.status ||
+      next.event !== this.filters.event ||
+      next.branch !== this.filters.branch;
+    this.filters = next;
+    if (this.projectRoot) saveFilters(this.projectRoot, next);
+    if (reload) {
+      this.pipelines = [];
+      this.page = 1;
+      void this.refresh();
+    }
+  }
+
+  private serverFilter() {
+    const f = this.filters;
+    return {
+      status: f.status,
+      event: f.event,
+      branch: f.branch === CURRENT_BRANCH ? this.branch : f.branch,
+    };
+  }
+
+  /** Loads the next page of the list. */
+  async loadMore() {
+    const root = this.root;
+    if (!root || !this.project?.found || this.loadingMore || !this.hasMore) return;
+    this.loadingMore = true;
+    const call = this.listCall;
+    try {
+      const next = (await CIService.Pipelines(root, this.serverFilter(), this.page + 1)) ?? [];
+      if (call !== this.listCall) return;
+      const have = this.pipelines.map((p) => p.number);
+      this.pipelines = [...this.pipelines, ...next.filter((p) => !have.includes(p.number))];
+      this.page += 1;
+      this.hasMore = next.length === PAGE_SIZE;
+    } catch (err) {
+      this.error = ide.cleanErr(err);
+    } finally {
+      this.loadingMore = false;
+    }
+  }
 
   open = $state<Pipeline | null>(null);
   openError = $state("");
@@ -118,6 +201,8 @@ class CIState {
       this.projectRoot = root;
       this.project = null;
       this.pipelines = [];
+      this.page = 1;
+      this.filters = loadFilters(root);
       this.closePipeline();
     }
     const call = ++this.listCall;
@@ -133,9 +218,10 @@ class CIState {
         this.error = "";
         return;
       }
-      const list = await CIService.Pipelines(root, this.branchOnly ? this.branch : "", 1);
+      const list = (await CIService.Pipelines(root, this.serverFilter(), 1)) ?? [];
       if (call !== this.listCall) return;
-      this.pipelines = list ?? [];
+      this.pipelines = mergeFirstPage(list, this.pipelines);
+      if (this.page === 1) this.hasMore = list.length === PAGE_SIZE;
       this.error = "";
     } catch (err) {
       if (call === this.listCall) this.error = ide.cleanErr(err);

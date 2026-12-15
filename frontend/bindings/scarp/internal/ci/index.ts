@@ -10,6 +10,7 @@ export type {
     LogEvent,
     LogLine,
     Pipeline,
+    PipelineFilter,
     ProjectCI,
     Server,
     Step,

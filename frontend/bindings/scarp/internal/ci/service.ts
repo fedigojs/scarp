@@ -37,10 +37,10 @@ export function Pipeline(root: string, $number: number): $CancellablePromise<$mo
 }
 
 /**
- * Pipelines lists a page (30) of the project's pipelines, newest first; branch "" means all.
+ * Pipelines lists a page (30) of the project's pipelines, newest first, narrowed by filter.
  */
-export function Pipelines(root: string, branch: string, page: number): $CancellablePromise<$models.Pipeline[] | null> {
-    return $Call.ByID(2418786845, root, branch, page);
+export function Pipelines(root: string, filter: $models.PipelineFilter, page: number): $CancellablePromise<$models.Pipeline[] | null> {
+    return $Call.ByID(2418786845, root, filter, page);
 }
 
 /**

@@ -72,6 +72,23 @@ export interface Pipeline {
 }
 
 /**
+ * PipelineFilter narrows the pipeline list on the server; empty fields do not filter.
+ */
+export interface PipelineFilter {
+    "branch": string;
+
+    /**
+     * one event, or several comma-separated
+     */
+    "event": string;
+
+    /**
+     * one state
+     */
+    "status": string;
+}
+
+/**
  * ProjectCI tells which CI server builds a project, or why none was found.
  */
 export interface ProjectCI {
@@ -90,6 +107,11 @@ export interface ProjectCI {
      * Reason is why nothing was found: no server added, no origin remote, no server builds it.
      */
     "reason": string;
+
+    /**
+     * Login is the server's user of the token ("Mine" in the list compares authors with it).
+     */
+    "login": string;
 }
 
 /**

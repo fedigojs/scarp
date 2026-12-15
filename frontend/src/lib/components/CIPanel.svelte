@@ -3,6 +3,9 @@
   import { ide } from "../state/ide.svelte";
   import { ci } from "../ci/ci.svelte";
   import {
+    activeFilterCount,
+    CURRENT_BRANCH,
+    DEFAULT_CI_FILTERS,
     CI_GLYPH,
     CI_STATE_LABEL,
     ciAgo,
@@ -119,9 +122,54 @@
     return parts.join(" · ");
   }
 
-  function toggleBranchOnly() {
-    ci.branchOnly = !ci.branchOnly;
-    void ci.refresh();
+  const STATUSES: [string, string][] = [
+    ["", "All statuses"],
+    ["failure", "Failed"],
+    ["running", "Running"],
+    ["pending", "Queued"],
+    ["blocked", "Awaiting approval"],
+    ["success", "Success"],
+    ["killed", "Killed"],
+    ["canceled", "Canceled"],
+    ["declined", "Declined"],
+  ];
+  const EVENTS: [string, string][] = [
+    ["", "All events"],
+    ["push", "Push"],
+    ["pull_request", "Pull request"],
+    ["deployment", "Deployment"],
+    ["manual", "Manual"],
+    ["tag", "Tag"],
+    ["release", "Release"],
+    ["cron", "Cron"],
+  ];
+
+  // Branches to filter by: the repository's remote branches, without the remote name.
+  let branchOptions = $derived.by(() => {
+    const names: string[] = [];
+    for (const b of ide.gitBranches) {
+      if (!b.isRemote) continue;
+      const slash = b.name.indexOf("/");
+      const name = slash > 0 ? b.name.slice(slash + 1) : b.name;
+      if (name && name !== "HEAD" && !names.includes(name)) names.push(name);
+    }
+    const chosen = ci.filters.branch;
+    if (chosen && chosen !== CURRENT_BRANCH && !names.includes(chosen)) names.push(chosen);
+    return names.sort((a, b) => a.localeCompare(b));
+  });
+
+  let shown = $derived(ci.shown);
+  let filterCount = $derived(activeFilterCount(ci.filters));
+
+  function selectValue(e: Event): string {
+    return (e.currentTarget as HTMLSelectElement).value;
+  }
+
+  function notStartedText(p: Pipeline): string {
+    if (p.status === "blocked") return "awaiting approval";
+    if (p.status === "pending") return "queued";
+    if (p.status === "declined") return "declined";
+    return "not started";
   }
 </script>
 
@@ -131,10 +179,6 @@
       <span class="where" title={ci.project.serverUrl}>
         Woodpecker · <b>{ci.project.fullName}</b>
       </span>
-      <label class="toggle" title="Only pipelines of the checked-out branch">
-        <input type="checkbox" checked={ci.branchOnly} onchange={toggleBranchOnly} />
-        Current branch{ci.branch ? ` (${ci.branch})` : ""}
-      </label>
       <span class="spacer"></span>
       <button
         type="button"
@@ -214,13 +258,88 @@
       {/if}
     </div>
   {:else if ci.project?.found}
+    <div class="filters">
+      <input
+        class="search"
+        type="search"
+        placeholder="Filter: #number, message, commit, author, branch"
+        value={ci.filters.query}
+        oninput={(e) => ci.setFilters({ query: (e.currentTarget as HTMLInputElement).value })}
+        spellcheck="false"
+      />
+      <select
+        class="sel"
+        class:on={!!ci.filters.status}
+        value={ci.filters.status}
+        onchange={(e) => ci.setFilters({ status: selectValue(e) })}
+        title="Status"
+      >
+        {#each STATUSES as [v, label] (v)}<option value={v}>{label}</option>{/each}
+      </select>
+      <select
+        class="sel"
+        class:on={!!ci.filters.event}
+        value={ci.filters.event}
+        onchange={(e) => ci.setFilters({ event: selectValue(e) })}
+        title="Event"
+      >
+        {#each EVENTS as [v, label] (v)}<option value={v}>{label}</option>{/each}
+      </select>
+      <select
+        class="sel br-sel"
+        class:on={!!ci.filters.branch}
+        value={ci.filters.branch}
+        onchange={(e) => ci.setFilters({ branch: selectValue(e) })}
+        title="Branch"
+      >
+        <option value="">All branches</option>
+        <option value={CURRENT_BRANCH}>Current branch{ci.branch ? ` (${ci.branch})` : ""}</option>
+        {#each branchOptions as b (b)}<option value={b}>{b}</option>{/each}
+      </select>
+      <label
+        class="toggle"
+        title={ci.project.login
+          ? `Only pipelines by ${ci.project.login}`
+          : "Only your pipelines (the token's user)"}
+      >
+        <input
+          type="checkbox"
+          checked={ci.filters.mine}
+          onchange={(e) => ci.setFilters({ mine: (e.currentTarget as HTMLInputElement).checked })}
+        />
+        Mine
+      </label>
+      <label class="toggle" title="Hide pipelines that wait for a maintainer to approve them">
+        <input
+          type="checkbox"
+          checked={ci.filters.hideBlocked}
+          onchange={(e) =>
+            ci.setFilters({ hideBlocked: (e.currentTarget as HTMLInputElement).checked })}
+        />
+        Hide awaiting approval
+      </label>
+      {#if filterCount || ci.filters.query}
+        <button
+          type="button"
+          class="link"
+          title="Clear all filters"
+          onclick={() => ci.setFilters({ ...DEFAULT_CI_FILTERS })}
+        >
+          Reset
+        </button>
+      {/if}
+    </div>
     <div class="cols">
       <div class="list">
         {#if ci.error}<div class="row-err">{ci.error}</div>{/if}
-        {#if !ci.pipelines.length && !ci.loading}
-          <div class="empty">No pipelines{ci.branchOnly ? " on this branch" : ""}.</div>
+        {#if !shown.length && !ci.loading}
+          <div class="empty">
+            {ci.pipelines.length || filterCount || ci.filters.query
+              ? "No pipelines match the filters."
+              : "No pipelines."}
+          </div>
         {/if}
-        {#each ci.pipelines as p (p.number)}
+        {#each shown as p (p.number)}
           {@const kind = ciKind(p.status)}
           <button
             type="button"
@@ -244,11 +363,28 @@
               </span>
             </span>
             <span class="pl-time">
-              <span>{ciDuration(p.started, p.finished, nowSec) || "not started"}</span>
+              <span class:muted={!p.started}>
+                {ciDuration(p.started, p.finished, nowSec) || notStartedText(p)}
+              </span>
               <span class="muted">{ciAgo(p.created, nowSec)}</span>
             </span>
           </button>
         {/each}
+        {#if ci.hasMore}
+          <button
+            type="button"
+            class="more"
+            disabled={ci.loadingMore}
+            onclick={() => void ci.loadMore()}
+          >
+            {ci.loadingMore ? "Loading…" : "Load more"}
+          </button>
+        {/if}
+        {#if shown.length !== ci.pipelines.length}
+          <div class="count">
+            {shown.length} of {ci.pipelines.length} loaded pipelines match the filters
+          </div>
+        {/if}
       </div>
 
       <div class="steps">
@@ -433,6 +569,61 @@
     margin-top: 10px;
     color: var(--text-muted);
     line-height: 1.5;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .search {
+    flex: 1;
+    min-width: 180px;
+    max-width: 380px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-editor);
+    color: var(--text-primary);
+    font: inherit;
+  }
+  .sel {
+    padding: 2px 4px;
+    border-radius: 4px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-editor);
+    color: var(--text-secondary);
+    font: inherit;
+  }
+  .sel.on {
+    color: var(--text-primary);
+    border-color: var(--accent-fill);
+  }
+  .br-sel {
+    max-width: 200px;
+  }
+  .more {
+    display: block;
+    width: calc(100% - 20px);
+    margin: 8px 10px;
+    padding: 4px;
+    border-radius: 4px;
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    cursor: pointer;
+  }
+  .more:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+  .count {
+    padding: 4px 10px 10px;
+    color: var(--text-muted);
+    font-size: 11px;
   }
   .cols {
     flex: 1;
