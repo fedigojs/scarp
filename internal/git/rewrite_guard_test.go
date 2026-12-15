@@ -139,3 +139,41 @@ func TestCommandLogWarnsWhenSuccessChangedNothing(t *testing.T) {
 		t.Fatalf("no warning in log:\n%s", data)
 	}
 }
+
+// Regression: "Interactively Rebase from Here" over a range with a merge listed only the
+// merged commits, and running it silently flattened the merge into a linear history.
+func TestInteractiveRebaseRefusesHistoryWithMerges(t *testing.T) {
+	repo, _ := sideBranchRepo(t)
+	gitT(t, repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+	commitFile(t, repo, "c.txt", "c\n", "after merge")
+	head := gitT(t, repo, "rev-parse", "HEAD")
+	base := gitT(t, repo, "rev-parse", "HEAD~3") // "base"
+	svc := NewService()
+
+	if _, err := svc.GetRebaseTodoFromCommit(repo, gitT(t, repo, "rev-parse", "HEAD~2")); err == nil ||
+		!strings.Contains(err.Error(), "merge commits") {
+		t.Fatalf("dialog must refuse a range with merges, got %v", err)
+	}
+	// The run itself refuses too, whatever todo list it gets.
+	items, err := svc.GetRebaseTodo(repo, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ExecuteInteractiveRebase(repo, base, items); err == nil {
+		t.Fatal("interactive rebase over a merge must fail")
+	}
+	if gitT(t, repo, "rev-parse", "HEAD") != head {
+		t.Fatal("refused rebase rewrote main")
+	}
+	if got := gitT(t, repo, "rev-list", "--merges", "--count", "HEAD"); got != "1" {
+		t.Fatalf("merge commit lost: %s merges left", got)
+	}
+}
+
+func TestInteractiveRebaseRefusesCommitFromAnotherBranch(t *testing.T) {
+	repo, side := sideBranchRepo(t)
+	if _, err := NewService().GetRebaseTodoFromCommit(repo, side); err == nil ||
+		!strings.Contains(err.Error(), "not on main") {
+		t.Fatalf("want a 'not on main' error, got %v", err)
+	}
+}

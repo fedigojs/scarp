@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Drop / Edit Message / Squash rewrite history with `git rebase -i <onto>`, built from the
+// Drop / Edit Message / Squash / Interactively Rebase from Here rewrite history with `git rebase -i <onto>`, built from the
 // commits in onto..HEAD. Two cases used to go wrong silently:
 //   - the commit is not on the current branch (e.g. another branch's tip shown in the "All"
 //     log): it is not in the todo list, nothing is dropped, and git happily replays the rest,

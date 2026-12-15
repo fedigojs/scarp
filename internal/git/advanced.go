@@ -684,6 +684,11 @@ func (s *Service) GetRebaseTodoFromCommit(repoRoot string, commitHash string) (*
 	if pOut, _, err := runGit(root, "", "rev-parse", h+"^"); err == nil && strings.TrimSpace(pOut) != "" {
 		onto = strings.TrimSpace(pOut)
 	}
+	// Refuse here, before the dialog opens: a plain `rebase -i` would flatten merges in the
+	// range, and a commit from another branch would be replayed as a no-op.
+	if err := checkRewritable(root, onto, h); err != nil {
+		return nil, err
+	}
 	items, err := s.GetRebaseTodo(root, onto)
 	if err != nil {
 		return nil, err
@@ -747,6 +752,11 @@ func (s *Service) GetRebaseTodo(repoRoot string, ontoHash string) ([]RebaseTodoI
 // ExecuteInteractiveRebase performs a non-interactive `git rebase -i --autostash` using the caller's exact todo list.
 // Supports pick, reword, squash (single or multi-commit chains), fixup, drop, and commit reordering!
 func (s *Service) ExecuteInteractiveRebase(repoRoot string, ontoHash string, items []RebaseTodoItem) (string, error) {
+	if root, ok := resolveGitRoot(repoRoot); ok {
+		if err := checkRewritable(root, ontoHash); err != nil {
+			return "", err
+		}
+	}
 	return s.executeInteractiveRebase(repoRoot, "Interactive Rebase", ontoHash, items)
 }
 
