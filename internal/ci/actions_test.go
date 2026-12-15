@@ -2,6 +2,7 @@ package ci
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,7 +51,35 @@ func fakeActionsServer(t *testing.T) (*httptest.Server, func() []string) {
 	}
 }
 
+// allowActions turns the setting on for one test.
+func allowActions(t *testing.T) {
+	SetActionsAllowed(true)
+	t.Cleanup(func() { SetActionsAllowed(false) })
+}
+
+func TestActionsAreOffByDefault(t *testing.T) {
+	srv, posts := fakeActionsServer(t)
+	s := testService("git@github.com:o/r.git")
+	if _, err := s.SaveServer(srv.URL, "tok"); err != nil {
+		t.Fatal(err)
+	}
+	errs := []error{s.ApprovePipeline("/repo", 1), s.DeclinePipeline("/repo", 1), s.CancelPipeline("/repo", 1)}
+	_, err := s.RestartPipeline("/repo", 1, false)
+	errs = append(errs, err)
+	_, err = s.DeployPipeline("/repo", 1, "prod", nil)
+	errs = append(errs, err)
+	for i, err := range errs {
+		if !errors.Is(err, errActionsOff) {
+			t.Errorf("action %d with the setting off: %v", i, err)
+		}
+	}
+	if len(posts()) != 0 {
+		t.Errorf("nothing may reach the server while actions are off: %q", posts())
+	}
+}
+
 func TestWoodpeckerPipelineActions(t *testing.T) {
+	allowActions(t)
 	srv, posts := fakeActionsServer(t)
 	s := testService("git@github.com:o/r.git")
 	if _, err := s.SaveServer(srv.URL, "tok"); err != nil {
@@ -124,6 +153,7 @@ func TestDeployOptionsFromEarlierDeploysAndConfig(t *testing.T) {
 }
 
 func TestGitHubApprovesOnlyWhatTheAccountMay(t *testing.T) {
+	allowActions(t)
 	var body map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

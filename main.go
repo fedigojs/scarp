@@ -469,4 +469,5 @@ func applyGitPreferences(cfg workspace.AppSettings) {
 		FirstParentLog:    cfg.GitLogFirstParent,
 		CIOutsideStatuses: cfg.GitCIOutsideStatuses,
 	})
+	ci.SetActionsAllowed(cfg.CIAllowActions)
 }

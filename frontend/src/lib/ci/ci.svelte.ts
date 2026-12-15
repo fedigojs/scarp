@@ -197,7 +197,8 @@ class CIState {
   private watchTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
-   * Checks the user's own pipelines every minute, also while the tool window is closed, and
+   * With Settings → Git → CI Tool Window: Notify About Failures (off by default), checks the
+   * user's own pipelines every minute, also while the tool window is closed, and
    * tells when one that was running fails (or a failed one passes again). Only with a known
    * user: anonymous GitHub requests are too few to spend on this.
    */
@@ -217,7 +218,10 @@ class CIState {
 
   private async watchOnce() {
     const root = this.root;
-    if (!root || document.hidden) return;
+    if (!root || document.hidden || !ide.settings.ciNotifyFailures) {
+      this.watched.clear();
+      return;
+    }
     if (root !== this.watchRoot) {
       this.watchRoot = root;
       this.watched.clear();

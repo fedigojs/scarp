@@ -12,11 +12,28 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 )
 
 // Actions on a pipeline: approve or decline one that waits for approval, cancel a running one,
 // restart a finished one and deploy a commit (Woodpecker). The tool window asks first for each
 // of them; the server checks the token's rights.
+
+// actionsAllowed mirrors Settings → Git → CI Tool Window: Allow Actions. Off (the default) keeps
+// the tool window read only, here as well as in its buttons.
+var actionsAllowed atomic.Bool
+
+// SetActionsAllowed applies the setting.
+func SetActionsAllowed(on bool) { actionsAllowed.Store(on) }
+
+var errActionsOff = errors.New("CI actions are off: turn on Settings → Git → CI Tool Window: Allow Actions")
+
+func checkAllowed() error {
+	if !actionsAllowed.Load() {
+		return errActionsOff
+	}
+	return nil
+}
 
 // errNotOnGitHub is returned for what GitHub Actions has no counterpart of.
 var errNotOnGitHub = errors.New("GitHub Actions has no such action; use the run's page on GitHub")
@@ -33,6 +50,9 @@ func (s *Service) DeclinePipeline(root string, number int64) error {
 }
 
 func (s *Service) review(root string, number int64, approve bool) error {
+	if err := checkAllowed(); err != nil {
+		return err
+	}
 	p, c, gh, err := s.clientFor(root)
 	if err != nil {
 		return err
@@ -50,6 +70,9 @@ func (s *Service) review(root string, number int64, approve bool) error {
 
 // CancelPipeline stops a running or queued pipeline.
 func (s *Service) CancelPipeline(root string, number int64) error {
+	if err := checkAllowed(); err != nil {
+		return err
+	}
 	p, c, gh, err := s.clientFor(root)
 	if err != nil {
 		return err
@@ -69,6 +92,9 @@ func (s *Service) CancelPipeline(root string, number int64) error {
 // onlyFailed reruns just the failed jobs. It returns the new pipeline's number (Woodpecker
 // makes a new pipeline; GitHub reruns the same run, so its id).
 func (s *Service) RestartPipeline(root string, number int64, onlyFailed bool) (int64, error) {
+	if err := checkAllowed(); err != nil {
+		return 0, err
+	}
 	p, c, gh, err := s.clientFor(root)
 	if err != nil {
 		return 0, err
@@ -94,6 +120,9 @@ func (s *Service) RestartPipeline(root string, number int64, onlyFailed bool) (i
 // DeployPipeline deploys the commit of a pipeline to target with variables (Woodpecker's
 // Deploy dialog: SITE=staff…). It returns the deploy pipeline's number.
 func (s *Service) DeployPipeline(root string, number int64, target string, variables map[string]string) (int64, error) {
+	if err := checkAllowed(); err != nil {
+		return 0, err
+	}
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return 0, errors.New("name the deploy target")

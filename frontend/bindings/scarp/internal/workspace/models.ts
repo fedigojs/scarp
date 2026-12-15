@@ -100,6 +100,13 @@ export interface AppSettings {
     "gitCIOutsideStatuses": boolean;
 
     /**
+     * CI tool window: allow Approve, Decline, Cancel, Restart and Deploy (off: read only), and
+     * notify when one of the user's own pipelines fails (off: no background checks).
+     */
+    "ciAllowActions": boolean;
+    "ciNotifyFailures": boolean;
+
+    /**
      * pass --autostash on rebase/pull
      */
     "gitAutoStash": boolean;

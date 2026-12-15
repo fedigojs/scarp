@@ -48,8 +48,12 @@ type AppSettings struct {
 	// Git Log CI column: also read commit statuses that outside CI (Woodpecker…) posts to
 	// GitHub. Off by default: it needs a token and a heavier GraphQL request.
 	GitCIOutsideStatuses bool `json:"gitCIOutsideStatuses"`
-	GitAutoStash         bool `json:"gitAutoStash"`        // pass --autostash on rebase/pull
-	GitAutoFetchMinutes  int  `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
+	// CI tool window: allow Approve, Decline, Cancel, Restart and Deploy (off: read only), and
+	// notify when one of the user's own pipelines fails (off: no background checks).
+	CIAllowActions      bool `json:"ciAllowActions"`
+	CINotifyFailures    bool `json:"ciNotifyFailures"`
+	GitAutoStash        bool `json:"gitAutoStash"`        // pass --autostash on rebase/pull
+	GitAutoFetchMinutes int  `json:"gitAutoFetchMinutes"` // 0 (off), 2, 5, 10
 	// After a background fetch: say when the current branch's remote got commits it lacks.
 	GitBehindNotify bool `json:"gitBehindNotify"`
 	// After a background fetch: say when these branches (comma-separated, e.g. "main, dev")

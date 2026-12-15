@@ -28,6 +28,42 @@
   }
 </script>
 
+<div class="sec-title sub">CI Tool Window</div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Allow Actions</div>
+    <div class="r-desc">
+      Show Approve, Decline, Cancel, Restart and Deploy on pipelines. Off, the tool window only
+      shows what runs; Scarp sends nothing that changes a pipeline.
+    </div>
+  </div>
+  <input
+    type="checkbox"
+    class="ctrl-check"
+    checked={ide.settings.ciAllowActions}
+    onchange={(e) =>
+      void ide.saveSettings({ ciAllowActions: (e.currentTarget as HTMLInputElement).checked })}
+  />
+</div>
+
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Notify About Failures</div>
+    <div class="r-desc">
+      Check your own pipelines every minute, also with the tool window closed, and tell when one
+      fails or passes again; the CI button counts the failures you have not looked at.
+    </div>
+  </div>
+  <input
+    type="checkbox"
+    class="ctrl-check"
+    checked={ide.settings.ciNotifyFailures}
+    onchange={(e) =>
+      void ide.saveSettings({ ciNotifyFailures: (e.currentTarget as HTMLInputElement).checked })}
+  />
+</div>
+
 <div class="sec-title sub">CI Servers</div>
 <p class="desc">
   Woodpecker servers whose pipelines the CI tool window shows. Scarp asks each server for the
@@ -107,6 +143,13 @@
   .r-desc {
     font-size: 11px;
     color: var(--text-muted);
+  }
+  .ctrl-check {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+    cursor: pointer;
   }
   .add {
     display: flex;

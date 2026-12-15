@@ -615,74 +615,81 @@
                   </span>{/each}
               </div>
             {/if}
-            <div class="actions">
-              {#if o.status === "blocked"}
-                <button
-                  type="button"
-                  class="act primary"
-                  disabled={!!ci.actionBusy}
-                  onclick={() => void ci.approve(o)}
-                >
-                  {ci.actionBusy === "approve" ? "Approving…" : "Approve"}
-                </button>
-                <button
-                  type="button"
-                  class="act"
-                  disabled={!!ci.actionBusy}
-                  onclick={() => void ci.decline(o)}
-                >
-                  Decline
-                </button>
-              {:else if isOpen(o.status)}
-                <button
-                  type="button"
-                  class="act"
-                  disabled={!!ci.actionBusy}
-                  onclick={() => void ci.cancel(o)}
-                >
-                  {ci.actionBusy === "cancel" ? "Stopping…" : "Cancel"}
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  class="act"
-                  disabled={!!ci.actionBusy}
-                  title={o.event === "deployment"
-                    ? "Run this deploy again"
-                    : "Run the pipeline again on the same commit"}
-                  onclick={() => void ci.restart(o)}
-                >
-                  {ci.actionBusy === "restart"
-                    ? "Restarting…"
-                    : provider === "github"
-                      ? "Rerun All"
-                      : "Restart"}
-                </button>
-                {#if provider === "github" && o.status === "failure"}
+            {#if !ide.settings.ciAllowActions}
+              <div class="facts muted ro">
+                Read only. Approve, Restart and Deploy are in
+                <button type="button" class="link" onclick={() => ide.openSettings("git")}>
+                  Settings → Git → CI Tool Window
+                </button>.
+              </div>
+            {:else}<div class="actions">
+                {#if o.status === "blocked"}
+                  <button
+                    type="button"
+                    class="act primary"
+                    disabled={!!ci.actionBusy}
+                    onclick={() => void ci.approve(o)}
+                  >
+                    {ci.actionBusy === "approve" ? "Approving…" : "Approve"}
+                  </button>
                   <button
                     type="button"
                     class="act"
                     disabled={!!ci.actionBusy}
-                    onclick={() => void ci.restart(o, true)}
+                    onclick={() => void ci.decline(o)}
                   >
-                    Rerun Failed
+                    Decline
                   </button>
-                {/if}
-                {#if provider === "woodpecker" && o.event !== "pull_request"}
+                {:else if isOpen(o.status)}
                   <button
                     type="button"
                     class="act"
-                    class:on={!!deployForm}
                     disabled={!!ci.actionBusy}
-                    title="Deploy this commit to a target"
-                    onclick={() => void toggleDeploy(o)}
+                    onclick={() => void ci.cancel(o)}
                   >
-                    Deploy…
+                    {ci.actionBusy === "cancel" ? "Stopping…" : "Cancel"}
                   </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="act"
+                    disabled={!!ci.actionBusy}
+                    title={o.event === "deployment"
+                      ? "Run this deploy again"
+                      : "Run the pipeline again on the same commit"}
+                    onclick={() => void ci.restart(o)}
+                  >
+                    {ci.actionBusy === "restart"
+                      ? "Restarting…"
+                      : provider === "github"
+                        ? "Rerun All"
+                        : "Restart"}
+                  </button>
+                  {#if provider === "github" && o.status === "failure"}
+                    <button
+                      type="button"
+                      class="act"
+                      disabled={!!ci.actionBusy}
+                      onclick={() => void ci.restart(o, true)}
+                    >
+                      Rerun Failed
+                    </button>
+                  {/if}
+                  {#if provider === "woodpecker" && o.event !== "pull_request"}
+                    <button
+                      type="button"
+                      class="act"
+                      class:on={!!deployForm}
+                      disabled={!!ci.actionBusy}
+                      title="Deploy this commit to a target"
+                      onclick={() => void toggleDeploy(o)}
+                    >
+                      Deploy…
+                    </button>
+                  {/if}
                 {/if}
-              {/if}
-            </div>
-            {#if deployForm}
+              </div>{/if}
+            {#if deployForm && ide.settings.ciAllowActions}
               <div class="deploy">
                 <label class="dl">
                   <span>Target</span>
@@ -1067,6 +1074,13 @@
   .var {
     font-family: var(--font-mono);
     font-size: 10.5px;
+  }
+  .ro {
+    padding-top: 6px;
+  }
+  .ro .link {
+    padding: 0;
+    color: var(--accent-text);
   }
   .actions {
     display: flex;

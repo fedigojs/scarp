@@ -1253,6 +1253,8 @@ class IDEStore {
     gitSkipHooks: false,
     gitLogFirstParent: false,
     gitCIOutsideStatuses: false,
+    ciAllowActions: false,
+    ciNotifyFailures: false,
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
     gitBehindNotify: false,
