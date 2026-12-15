@@ -11,6 +11,7 @@
   import FileIcon from "./FileIcon.svelte";
   import TodoPanel from "./TodoPanel.svelte";
   import PortsPanel from "./PortsPanel.svelte";
+  import CIPanel from "./CIPanel.svelte";
   import PullRequestsPanel from "./PullRequestsPanel.svelte";
   import DatabasePanel from "./DatabasePanel.svelte";
   import ToolWindowIcon from "./ToolWindowIcon.svelte";
@@ -528,6 +529,10 @@
     {:else if current === "ports"}
       <div class="tab-pane">
         <PortsPanel active={visible} />
+      </div>
+    {:else if current === "ci"}
+      <div class="tab-pane">
+        <CIPanel active={visible} />
       </div>
     {:else if current === "logs"}
       <LogsPanel />

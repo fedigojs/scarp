@@ -12,6 +12,7 @@ import (
 
 	"scarp/internal/appearance"
 	"scarp/internal/applog"
+	"scarp/internal/ci"
 	"scarp/internal/database"
 	"scarp/internal/debug"
 	"scarp/internal/diag"
@@ -59,6 +60,7 @@ func init() {
 	application.RegisterEvent[string](eventFocusLost)
 	application.RegisterEvent[terminal.DataEvent](terminal.EventData)
 	application.RegisterEvent[terminal.ExitEvent](terminal.EventExit)
+	application.RegisterEvent[ci.LogEvent](ci.EventLog)
 	application.RegisterEvent[lsp.DiagnosticsEvent](lsp.EventDiagnostics)
 	application.RegisterEvent[lsp.IndexProgressEvent](lsp.EventIndexProgress)
 	application.RegisterEvent[lsp.ServerStatusEvent](lsp.EventServerStatus)
@@ -133,6 +135,7 @@ func main() {
 	pathPickService := pathpick.NewService()
 	appearanceService := appearance.NewService()
 	portsService := ports.NewService(portSessions(termService), localContainers)
+	ciService := ci.NewService()
 	logService := applog.NewService(appLog, updaterService.GetCurrentVersion)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
@@ -187,6 +190,7 @@ func main() {
 			application.NewService(pathPickService),
 			application.NewService(appearanceService),
 			application.NewService(portsService),
+			application.NewService(ciService),
 			application.NewService(logService),
 		},
 		Logger:       appSlogLogger(),

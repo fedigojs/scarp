@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const AppFocusLost = "app:focus-lost";
 
 /**
+ * Name of the custom event "ci:log".
+ */
+export const CiLog = "ci:log";
+
+/**
  * Name of the custom event "debug:event".
  */
 export const DebugEvent = "debug:event";

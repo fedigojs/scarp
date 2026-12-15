@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as ci$0 from "../../../../../scarp/internal/ci/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as debug$0 from "../../../../../scarp/internal/debug/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -37,6 +40,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "app:focus-lost": string;
+            "ci:log": ci$0.LogEvent;
             "debug:event": debug$0.DebugEvent;
             "git:progress": git$0.ProgressEvent;
             "lsp:configChanged": lsp$0.ConfigChangedEvent;

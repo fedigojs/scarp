@@ -15,6 +15,7 @@ export const ICON_IDS = [
   "database",
   "problems",
   "ports",
+  "ci",
   "activity",
   // Actions
   "commit",

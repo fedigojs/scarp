@@ -21,6 +21,7 @@
     "notifications": "notifications.svg",
     "problems": "problems.svg",
     "ports": "ports.svg",
+    "ci": "ci.svg",
     "project": "project.svg",
     "pull": "pull.svg",
     "push": "push.svg",

@@ -4,6 +4,7 @@
   import { UPDATE_STRATEGIES, updateStrategy } from "../git/updateStrategy";
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import GitAccountsSettings from "./GitAccountsSettings.svelte";
+  import CIServersSettings from "./CIServersSettings.svelte";
   import LanguageServersSettings from "./LanguageServersSettings.svelte";
   import type { SettingsSection } from "../state/ide.svelte";
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
@@ -953,6 +954,7 @@
               </div>
 
               <GitAccountsSettings />
+              <CIServersSettings />
             {/if}
           {:else if ide.settingsSection === "editor"}
             <div class="sec-title">Editor</div>

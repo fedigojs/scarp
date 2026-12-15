@@ -15,6 +15,7 @@
   import { pinnedBranchList } from "../git/branchPins";
   import { logDate, refLabels } from "../git/commitRefs";
   import { visibleRowHashes } from "../git/visibleRows";
+  import { ci } from "../ci/ci.svelte";
   import type {
     BranchInfo,
     CommitEntry,
@@ -316,6 +317,13 @@
   }
 
   let logScrollEl = $state<HTMLDivElement | null>(null);
+
+  // A Woodpecker pipeline of a connected server opens in the CI tool window; anything else
+  // (GitHub Actions, a server Scarp has no token for) opens in the browser.
+  async function openCIBadge(url: string) {
+    if (await ci.showLink(url)) return;
+    void ide.openExternalURL(url);
+  }
 
   // CI badges for the rows on screen (Settings → Git → CI Statuses From Outside CI): asked for
   // once scrolling or resizing has stopped for a moment, and again when the log or the branch
@@ -2093,7 +2101,7 @@
                     title={`CI: ${cci.summary} — click to open the run`}
                     onclick={(e) => {
                       e.stopPropagation();
-                      void ide.openExternalURL(cci.url);
+                      void openCIBadge(cci.url);
                     }}
                   >
                     {cci.status === "success"
