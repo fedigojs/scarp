@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"scarp/internal/fsutil"
+
 	"scarp/internal/testrunner"
 	"scarp/internal/tools"
 
@@ -503,8 +505,12 @@ func (c *cdpSession) setBreakpoints(ctx context.Context, filePath string, lines 
 	if err != nil {
 		absPath = filePath
 	}
-	// Match both file:///abs/path and /abs/path URLs in Node V8
+	// Match both file:///abs/path and /abs/path URLs in Node V8, and the real path
+	// when the file was opened through a symlink (Node reports real paths).
 	urlRegex := ".*" + regexp.QuoteMeta(filepath.ToSlash(absPath)) + "$"
+	if real := fsutil.Canonical(absPath); real != absPath {
+		urlRegex = ".*(?:" + regexp.QuoteMeta(filepath.ToSlash(absPath)) + "|" + regexp.QuoteMeta(filepath.ToSlash(real)) + ")$"
+	}
 
 	var newIDs []string
 	out := make([]BreakpointStatus, 0, len(lines))
@@ -544,7 +550,38 @@ func (c *cdpSession) scriptHasUserBPsLocked(scriptID string) bool {
 		}
 		return false
 	}
-	return len(c.userBPs[c.scriptURL[scriptID]]) > 0
+	path := c.scriptURL[scriptID]
+	for f, lines := range c.userBPs {
+		if len(lines) > 0 && fsutil.SamePath(f, path) {
+			return true
+		}
+	}
+	return false
+}
+
+// userPathLocked spells p as the user's breakpoint file when both name the same file
+// (the runtime reports real paths, the editor may use a symlinked one).
+func (c *cdpSession) userPathLocked(p string) string {
+	if p == "" {
+		return p
+	}
+	if _, ok := c.userBPs[p]; ok {
+		return p
+	}
+	for f := range c.userBPs {
+		if fsutil.SamePath(f, p) {
+			return f
+		}
+	}
+	for f := range c.bpIDsByFile {
+		if fsutil.SamePath(f, p) {
+			return f
+		}
+	}
+	if c.filePath != "" && fsutil.SamePath(c.filePath, p) {
+		return c.filePath
+	}
+	return p
 }
 
 // applyScriptBPs sets the user's breakpoints in one script, once; later callers wait until
@@ -586,7 +623,7 @@ func (c *cdpSession) setInScript(ctx context.Context, scriptID, file string, lin
 		if src = m.sourceIndex(file); src < 0 {
 			return nil
 		}
-	} else if path != filepath.Clean(file) {
+	} else if !fsutil.SamePath(path, file) {
 		return nil
 	}
 	var out []BreakpointStatus
@@ -688,6 +725,7 @@ func (c *cdpSession) stackFrames(_ context.Context) ([]StackFrame, error) {
 				fp, line, col = of, ol+1, 1
 			}
 		}
+		fp = c.userPathLocked(fp)
 		out = append(out, StackFrame{
 			ID:   i,
 			Name: name,

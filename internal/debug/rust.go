@@ -100,5 +100,6 @@ func (s *Service) startRustLLDB(req DebugLaunchRequest) (*dapSession, map[string
 		"stopOnEntry": false,
 	}
 	sess := newDAPSession("rust", "lldb-dap", req.FilePath, stdout, stdin, stdin, cmd, s.handleSessionEvent)
+	sess.realPaths = true
 	return sess, launchArgs, nil
 }

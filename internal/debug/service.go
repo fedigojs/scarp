@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"scarp/internal/fsutil"
+
 	"scarp/internal/pyenv"
 	"scarp/internal/tools"
 
@@ -131,6 +133,11 @@ type dapSession struct {
 	state         string // "running" | "paused"
 	stateMu       sync.Mutex
 	onEvent       func(DebugEvent)
+	// realPaths: the adapter only knows files by their real path (lldb reads paths from
+	// debug info). Breakpoints go out with symlinks resolved and frames come back in the
+	// spelling the editor used (userPaths: real path -> editor path).
+	realPaths bool
+	userPaths map[string]string
 }
 
 func newDAPSession(language, adapter, filePath string, r io.Reader, w io.Writer, closer io.Closer, cmd *exec.Cmd, onEvent func(DebugEvent)) *dapSession {
@@ -402,7 +409,7 @@ func (d *dapSession) stackFrames(ctx context.Context) ([]StackFrame, error) {
 		frames = append(frames, StackFrame{
 			ID:   f.ID,
 			Name: f.Name,
-			File: f.Source.Path,
+			File: d.editorPath(f.Source.Path),
 			Line: f.Line,
 			Col:  f.Column,
 		})
@@ -854,13 +861,45 @@ func (s *Service) SetBreakpoints(filePath string, lines []int) ([]BreakpointStat
 	return sess.setBreakpoints(ctx, filePath, lines)
 }
 
+// adapterPath is filePath as the adapter knows it.
+func (d *dapSession) adapterPath(filePath string) string {
+	if !d.realPaths || filePath == "" {
+		return filePath
+	}
+	real := fsutil.Canonical(filePath)
+	d.stateMu.Lock()
+	if d.userPaths == nil {
+		d.userPaths = map[string]string{}
+	}
+	d.userPaths[real] = filePath
+	d.stateMu.Unlock()
+	return real
+}
+
+// editorPath maps a path the adapter reported back to the spelling the editor uses.
+func (d *dapSession) editorPath(p string) string {
+	if !d.realPaths || p == "" {
+		return p
+	}
+	d.stateMu.Lock()
+	user, ok := d.userPaths[filepath.Clean(p)]
+	d.stateMu.Unlock()
+	if ok {
+		return user
+	}
+	if d.filePath != "" && fsutil.SamePath(d.filePath, p) {
+		return d.filePath
+	}
+	return p
+}
+
 func setBreakpointsOnSession(ctx context.Context, sess *dapSession, filePath string, lines []int) ([]BreakpointStatus, error) {
 	bps := make([]map[string]any, 0, len(lines))
 	for _, ln := range lines {
 		bps = append(bps, map[string]any{"line": ln})
 	}
 	raw, err := sess.call(ctx, "setBreakpoints", map[string]any{
-		"source":      map[string]any{"path": filePath},
+		"source":      map[string]any{"path": sess.adapterPath(filePath)},
 		"breakpoints": bps,
 	})
 	if err != nil {

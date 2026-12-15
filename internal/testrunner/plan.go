@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 
+	"scarp/internal/fsutil"
+
 	"scarp/internal/pyenv"
 	"scarp/internal/tools"
 )
@@ -723,7 +725,7 @@ func BuildRustTest(ctx context.Context, root, file, name, suite string, progress
 		if json.Unmarshal(sc.Bytes(), &msg) != nil || msg.Reason != "compiler-artifact" {
 			continue
 		}
-		if msg.Profile.Test && msg.Executable != nil && filepath.Clean(msg.Target.SrcPath) == want {
+		if msg.Profile.Test && msg.Executable != nil && fsutil.SamePath(msg.Target.SrcPath, want) {
 			exe = *msg.Executable
 		}
 	}

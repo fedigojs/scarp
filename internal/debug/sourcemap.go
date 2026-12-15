@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"scarp/internal/fsutil"
 )
 
 // sourceMap is a decoded Source Map v3: test runners (vitest, jest) run transformed code, so
@@ -15,6 +17,7 @@ import (
 // locations moved back.
 type sourceMap struct {
 	sources []string    // absolute paths
+	canon   []string    // sources with symlinks resolved
 	lines   [][]segment // generated line -> segments sorted by column
 }
 
@@ -61,7 +64,9 @@ func parseInlineSourceMap(dataURL, scriptPath string) (*sourceMap, error) {
 	sm := &sourceMap{}
 	base := filepath.Dir(scriptPath)
 	for _, s := range m.Sources {
-		sm.sources = append(sm.sources, resolveSource(base, m.SourceRoot, s))
+		src := resolveSource(base, m.SourceRoot, s)
+		sm.sources = append(sm.sources, src)
+		sm.canon = append(sm.canon, fsutil.Canonical(src))
 	}
 	lines, err := decodeMappings(m.Mappings)
 	if err != nil {
@@ -171,6 +176,13 @@ func (m *sourceMap) sourceIndex(file string) int {
 	file = filepath.Clean(file)
 	for i, s := range m.sources {
 		if s == file {
+			return i
+		}
+	}
+	// The runtime may report real paths for files the editor opened through a symlink.
+	real := fsutil.Canonical(file)
+	for i, s := range m.canon {
+		if s == real {
 			return i
 		}
 	}

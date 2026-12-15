@@ -11,9 +11,21 @@ import (
 
 // jsTestPackage makes a package whose node_modules is a link to dir's node_modules (a real
 // vitest/jest install), with one TypeScript test file.
+// linkedTempDir is an empty project folder reached through a symlink, the way every
+// temp folder on macOS is (/var -> /private/var) and projects opened through a link are:
+// runtimes and debug info report real paths, the editor uses the linked one.
+func linkedTempDir(t *testing.T) string {
+	t.Helper()
+	link := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	return link
+}
+
 func jsTestPackage(t *testing.T, modules, pkgJSON, name, src string) (root, file string) {
 	t.Helper()
-	root = t.TempDir()
+	root = linkedTempDir(t)
 	web := filepath.Join(root, "web")
 	file = filepath.Join(web, "src", name)
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {

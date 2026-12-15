@@ -18,7 +18,7 @@ func TestDebugRustTestStopsAtBreakpoint(t *testing.T) {
 	if findLLDBDAP() == "" {
 		t.Skip("lldb-dap not installed")
 	}
-	root := t.TempDir()
+	root := linkedTempDir(t)
 	files := map[string]string{
 		"Cargo.toml":             "[workspace]\nmembers = [\"crates/core\"]\nresolver = \"2\"\n",
 		"crates/core/Cargo.toml": "[package]\nname = \"core_dbg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
