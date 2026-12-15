@@ -233,9 +233,9 @@ func (s *Service) GetPushPreview(repoRoot string, branch string) (*PushPreview, 
 
 	var args []string
 	if revRange != "" {
-		args = []string{"log", "-n100", "--format=" + format, revRange}
+		args = []string{"log", "--decorate=full", "-n100", "--format=" + format, revRange}
 	} else {
-		args = []string{"log", "-n100", "--format=" + format, branch, "--not", "--remotes"}
+		args = []string{"log", "--decorate=full", "-n100", "--format=" + format, branch, "--not", "--remotes"}
 	}
 
 	out, _, err := runGit(root, "", args...)

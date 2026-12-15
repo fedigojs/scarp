@@ -480,7 +480,7 @@ func (s *Service) GetFileHistory(repoRoot string, relPath string, limit int) ([]
 	}, fieldSep) + recSep
 
 	out, errOut, err := runGit(root, "",
-		"log", "--follow", fmt.Sprintf("-n%d", limit), "--format="+format, "--", relPath,
+		"log", "--decorate=full", "--follow", fmt.Sprintf("-n%d", limit), "--format="+format, "--", relPath,
 	)
 	if err != nil {
 		if strings.Contains(errOut, "does not have any commits yet") {

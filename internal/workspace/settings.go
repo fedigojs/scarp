@@ -83,6 +83,11 @@ type AppSettings struct {
 	ProjectTabOrder []string `json:"projectTabOrder"`
 	PinnedProjects  []string `json:"pinnedProjects"`
 
+	// Branches pinned to the top of the Git Log branch list, as full ref names
+	// (refs/heads/x, refs/remotes/origin/x), keyed by the repository's main
+	// working tree so every worktree of one repository shares them.
+	PinnedBranches map[string][]string `json:"pinnedBranches"`
+
 	// Where each bottom tool window is shown (bottom, left, right or a
 	// floating window) and its sizes, keyed by tool id.
 	ToolWindowDocks map[string]ToolWindowDock `json:"toolWindowDocks"`
@@ -227,6 +232,7 @@ func DefaultSettings() AppSettings {
 		ToolWindowDocks:  map[string]ToolWindowDock{},
 		ProjectTabOrder:  []string{},
 		PinnedProjects:   []string{},
+		PinnedBranches:   map[string][]string{},
 	}
 }
 
@@ -291,6 +297,7 @@ func (cfg *AppSettings) normalize() {
 	cfg.ToolWindowDocks = normalizeToolWindowDocks(cfg.ToolWindowDocks)
 	cfg.ProjectTabOrder = normalizeProjectRoots(cfg.ProjectTabOrder)
 	cfg.PinnedProjects = normalizeProjectRoots(cfg.PinnedProjects)
+	cfg.PinnedBranches = normalizePinnedBranches(cfg.PinnedBranches)
 }
 
 // Limits for the stored project tab order and pins.
@@ -313,6 +320,44 @@ func normalizeProjectRoots(in []string) []string {
 		}
 		seen[r] = true
 		out = append(out, r)
+	}
+	return out
+}
+
+// Limits for stored branch pins.
+const (
+	maxPinnedRepos  = 200
+	maxPinsPerRepo  = 100
+	maxPinnedRefLen = 1024
+)
+
+// normalizePinnedBranches keeps only full branch ref names under a sane repo
+// key, without repeats, and drops repositories left with no pins.
+func normalizePinnedBranches(in map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	for repo, refs := range in {
+		if len(out) >= maxPinnedRepos {
+			break
+		}
+		if repo == "" || len(repo) > maxProjectRootLen || strings.ContainsAny(repo, "\x00\r\n") {
+			continue
+		}
+		kept := []string{}
+		seen := map[string]bool{}
+		for _, r := range refs {
+			if len(kept) >= maxPinsPerRepo {
+				break
+			}
+			if len(r) > maxPinnedRefLen || seen[r] || strings.ContainsAny(r, "\x00\r\n") ||
+				(!strings.HasPrefix(r, "refs/heads/") && !strings.HasPrefix(r, "refs/remotes/")) {
+				continue
+			}
+			seen[r] = true
+			kept = append(kept, r)
+		}
+		if len(kept) > 0 {
+			out[repo] = kept
+		}
 	}
 	return out
 }

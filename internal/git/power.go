@@ -256,7 +256,7 @@ func parseSimpleCommitLog(root string, revRange string, limit int) []CommitEntry
 	const recSep = "\x1e"
 	format := strings.Join([]string{"%H", "%h", "%P", "%an", "%ae", "%aI", "%ar", "%s", "%D"}, fieldSep) + recSep
 
-	out, _, err := runGit(root, "", "log", fmt.Sprintf("-n%d", limit), "--format="+format, "--end-of-options", revRange)
+	out, _, err := runGit(root, "", "log", "--decorate=full", fmt.Sprintf("-n%d", limit), "--format="+format, "--end-of-options", revRange)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return []CommitEntry{}
 	}

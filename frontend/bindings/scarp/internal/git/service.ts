@@ -432,6 +432,19 @@ export function GetCIStatus(repoRoot: string, force: boolean): $CancellablePromi
 }
 
 /**
+ * GetCommitBranches lists the local and remote branches that contain the commit
+ * (`git for-each-ref --contains`), for the commit details pane. The branch checked
+ * out in this working tree comes first with kind "head", then local branches,
+ * then remote ones, each alphabetically. A remote's HEAD symref is left out.
+ * 
+ * On a big repository --contains can take seconds, so the call is bound to ctx:
+ * the frontend cancels it when another commit is selected.
+ */
+export function GetCommitBranches(repoRoot: string, hash: string): $CancellablePromise<$models.CommitRef[] | null> {
+    return $Call.ByID(2231293029, repoRoot, hash);
+}
+
+/**
  * GetCommitDetail returns full commit message metadata and list of files modified in that commit.
  */
 export function GetCommitDetail(repoRoot: string, hash: string): $CancellablePromise<$models.CommitDetail | null> {

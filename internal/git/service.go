@@ -709,6 +709,7 @@ func (s *Service) GetLog(
 
 	args := []string{
 		"log",
+		"--decorate=full",
 		"--date-order",
 		fmt.Sprintf("-n%d", limit),
 		"--format=" + format,
@@ -837,7 +838,7 @@ func (s *Service) GetCommitDetail(repoRoot string, hash string) (*CommitDetail, 
 		"%H", "%h", "%P", "%an", "%ae", "%aI", "%ar", "%s", "%b", "%D",
 	}, sep)
 
-	metaOut, err := runGitOK(root, "show", "-s", "--format="+format, hash)
+	metaOut, err := runGitOK(root, "show", "-s", "--decorate=full", "--format="+format, hash)
 	if err != nil {
 		return nil, err
 	}
@@ -1093,28 +1094,38 @@ func parseNumStat(repoRoot string, hash string) map[string][2]int {
 	return res
 }
 
+// parseDecorations turns a %D line printed with --decorate=full into refs.
+// Full names are needed to tell a local "feat/x" from a remote "origin/x".
+// refs/stash and a remote's HEAD symref (origin/HEAD) are left out: they are
+// not branches and only add noise to the log.
 func parseDecorations(raw string) []CommitRef {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return []CommitRef{}
-	}
-	var refs []CommitRef
-	for _, part := range strings.Split(raw, ",") {
+	refs := []CommitRef{}
+	for _, part := range strings.Split(strings.TrimSpace(raw), ",") {
 		p := strings.TrimSpace(part)
-		if p == "" {
-			continue
+		kind := ""
+		if after, ok := strings.CutPrefix(p, "HEAD -> "); ok {
+			p, kind = after, "head"
+		} else if after, ok := strings.CutPrefix(p, "tag: "); ok {
+			p, kind = after, "tag"
 		}
 		switch {
-		case strings.HasPrefix(p, "HEAD -> "):
-			refs = append(refs, CommitRef{Name: strings.TrimPrefix(p, "HEAD -> "), Kind: "head"})
+		case p == "":
+			continue
 		case p == "HEAD":
 			refs = append(refs, CommitRef{Name: "HEAD", Kind: "head"})
-		case strings.HasPrefix(p, "tag: "):
-			refs = append(refs, CommitRef{Name: strings.TrimPrefix(p, "tag: "), Kind: "tag"})
-		case strings.Contains(p, "/"):
-			refs = append(refs, CommitRef{Name: p, Kind: "remote"})
-		default:
-			refs = append(refs, CommitRef{Name: p, Kind: "local"})
+		case strings.HasPrefix(p, "refs/heads/"):
+			if kind == "" {
+				kind = "local"
+			}
+			refs = append(refs, CommitRef{Name: strings.TrimPrefix(p, "refs/heads/"), Kind: kind})
+		case strings.HasPrefix(p, "refs/remotes/"):
+			name := strings.TrimPrefix(p, "refs/remotes/")
+			if strings.HasSuffix(name, "/HEAD") {
+				continue
+			}
+			refs = append(refs, CommitRef{Name: name, Kind: "remote"})
+		case strings.HasPrefix(p, "refs/tags/"):
+			refs = append(refs, CommitRef{Name: strings.TrimPrefix(p, "refs/tags/"), Kind: "tag"})
 		}
 	}
 	return refs

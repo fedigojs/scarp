@@ -10,6 +10,7 @@ import { appLog, logEntry, work } from "../diag/diagnostics";
 import { confirmDelete, confirmDeleteWithOption, plural } from "./confirm.svelte";
 import { openProjectRootFor, samePath, worktreeName } from "../git/worktreeView";
 import { branchPrCheckDue } from "../git/pullRequests";
+import { branchPinKey, renamePin, togglePin } from "../git/branchPins";
 import * as LSPService from "../../../bindings/scarp/internal/lsp/service";
 import * as RemoteService from "../../../bindings/scarp/internal/remote/service";
 import * as DiagService from "../../../bindings/scarp/internal/diag/service";
@@ -1217,6 +1218,7 @@ class IDEStore {
     toolWindowDocks: {},
     projectTabOrder: [],
     pinnedProjects: [],
+    pinnedBranches: {},
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   /** Background fetches by project root; the value is the running call once it started. */
@@ -2388,6 +2390,30 @@ class IDEStore {
     // Keep the current visual order as the saved one, so only the pin changes.
     const order = this.orderedProjects.map((p) => p.info.root);
     void this.saveSettings({ pinnedProjects: nextPinned, projectTabOrder: order });
+  }
+
+  /** Settings key of the active repository's branch pins (its main working tree). */
+  private branchPinKey(): string {
+    return branchPinKey(this.gitWorktrees, this.gitStatus?.root ?? "");
+  }
+
+  /** Full ref names of the branches pinned in the active repository, in pin order. */
+  get pinnedBranchRefs(): string[] {
+    const key = this.branchPinKey();
+    return (key && this.settings.pinnedBranches?.[key]) || [];
+  }
+
+  private savePinnedBranchRefs(key: string, refs: string[]) {
+    if (!key) return;
+    const all = { ...(this.settings.pinnedBranches ?? {}) };
+    if (refs.length > 0) all[key] = refs;
+    else delete all[key];
+    void this.saveSettings({ pinnedBranches: all });
+  }
+
+  /** Pins a branch to the top of the Git Log branch list, or unpins it. */
+  togglePinBranch(fullName: string) {
+    this.savePinnedBranchRefs(this.branchPinKey(), togglePin(this.pinnedBranchRefs, fullName));
   }
 
   /** Moves a project tab to `slot` (an index among the other tabs), within its pinned/unpinned group. */
@@ -5992,6 +6018,9 @@ class IDEStore {
         () => GitService.RenameBranch(project.info.root, oldName, newName),
         project.info.name,
       );
+      const pins = this.pinnedBranchRefs;
+      const moved = renamePin(pins, oldName, newName);
+      if (moved !== pins) this.savePinnedBranchRefs(this.branchPinKey(), moved);
       await this.refreshGitFor(project);
       this.pushNotification({
         type: "success",
@@ -7753,6 +7782,12 @@ class IDEStore {
         () => GitService.DeleteBranch(project.info.root, name, force),
         project.info.name,
       );
+      if (this.pinnedBranchRefs.includes(`refs/heads/${name}`)) {
+        this.savePinnedBranchRefs(
+          this.branchPinKey(),
+          togglePin(this.pinnedBranchRefs, `refs/heads/${name}`),
+        );
+      }
       await this.refreshGitFor(project);
       this.pushNotification({
         type: "info",

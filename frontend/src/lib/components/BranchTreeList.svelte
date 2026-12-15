@@ -8,7 +8,6 @@
     branchAge,
     branchTooltip,
     longAge,
-    shortAge,
   } from "../git/branchView";
 
   export interface BranchTreeNode {
@@ -39,6 +38,8 @@
     trackedBy?: Map<string, BranchInfo>;
     /** Local branch name -> another worktree it is checked out in. */
     worktreeOf?: Map<string, WorktreeInfo>;
+    /** Full ref names of pinned branches: they get a star. */
+    pinned?: Set<string>;
     /** Single click: select the branch and jump to its last commit. */
     onSelect: (b: BranchInfo) => void;
     /** Double click / Enter: show only this branch in the log (toggles). */
@@ -56,6 +57,7 @@
     now,
     trackedBy,
     worktreeOf,
+    pinned,
     onSelect,
     onFilter,
     onContextMenu,
@@ -67,8 +69,6 @@
     const idx = b.name.lastIndexOf("/");
     return idx === -1 ? b.name : b.name.slice(idx + 1);
   }
-
-  let folderFresh = $derived(node.newest > 0 && now - node.newest < FRESH_SECONDS);
 </script>
 
 {#snippet branchRow(b: BranchInfo)}
@@ -78,6 +78,7 @@
   {@const tracker = isRemoteSection ? trackedBy?.get(b.name) : undefined}
   {@const filtered = activeFilter === b.name}
   {@const elsewhere = isRemoteSection ? undefined : worktreeOf?.get(b.name)}
+  {@const isPinned = pinned?.has(b.fullName) ?? false}
   <div
     class="bt-row"
     class:current={b.isCurrent}
@@ -85,12 +86,14 @@
     class:filtered
     class:merged={!isRemoteSection && !b.isCurrent && b.mergedIntoHead}
     class:stale
-    class:tracked-by-current={tracker?.isCurrent}
+    class:fresh
+    class:gone={!isRemoteSection && b.gone}
     style:padding-left={`${(node.name === "" ? 12 : 22) + depth * 12}px`}
     role="button"
     tabindex="0"
     title={branchTooltip(b, currentBranch, now, tracker) +
-      (elsewhere ? `\nChecked out in worktree ${elsewhere.path}` : "")}
+      (elsewhere ? `\nChecked out in worktree ${elsewhere.path}` : "") +
+      (isPinned ? "\nPinned" : "")}
     onclick={() => onSelect(b)}
     ondblclick={() => onFilter(b)}
     oncontextmenu={(e) => onContextMenu(e, b)}
@@ -98,8 +101,13 @@
       if (e.key === "Enter") onFilter(b);
     }}
   >
-    <span class="bt-ico" class:current={b.isCurrent} class:remote={isRemoteSection}>
-      {b.isCurrent ? "◆" : "⑂"}
+    <span
+      class="bt-ico"
+      class:current={b.isCurrent}
+      class:remote={isRemoteSection}
+      class:pin={isPinned && !b.isCurrent}
+    >
+      {b.isCurrent ? "◆" : isPinned ? "★" : "⑂"}
     </span>
     <span class="bt-name">
       {node.name === "" ? b.name : shortLabel(b)}
@@ -131,30 +139,13 @@
       </svg>
     {/if}
 
+    <!-- Only what needs action stays on the row; age, merge state and the rest are in the tooltip. -->
     <span class="bt-badges">
-      {#if !isRemoteSection}
-        {#if b.gone}
-          <span class="pill gone">gone</span>
-        {:else if b.ahead > 0 && b.behind > 0}
-          <span class="pill diverged">↗{b.ahead} ↙{b.behind}</span>
-        {:else}
-          {#if b.ahead > 0}<span class="pill out">↗{b.ahead}</span>{/if}
-          {#if b.behind > 0}<span class="pill in">↙{b.behind}</span>{/if}
-        {/if}
-        {#if !b.isCurrent}
-          {#if b.mergedIntoHead}
-            <span class="pill merged">✓</span>
-          {:else if b.aheadOfHead > 0}
-            <span class="pill unmerged">+{b.aheadOfHead}</span>
-          {/if}
-        {/if}
+      {#if !isRemoteSection && !b.gone}
+        {#if b.ahead > 0}<span class="mark out">↗{b.ahead}</span>{/if}
+        {#if b.behind > 0}<span class="mark in">↙{b.behind}</span>{/if}
       {:else if tracker && tracker.behind > 0}
-        <span class="pill in">↙{tracker.behind}</span>
-      {/if}
-      {#if age >= 0}
-        <span class="bt-age" class:fresh>
-          {#if fresh}<span class="fresh-dot" aria-hidden="true"></span>{/if}{shortAge(age)}
-        </span>
+        <span class="mark in">↙{tracker.behind}</span>
       {/if}
     </span>
   </div>
@@ -167,7 +158,7 @@
     class:has-current={node.hasCurrent}
     style:padding-left={`${8 + depth * 12}px`}
     title={[
-      node.key,
+      `${node.key} (${node.total} branch${node.total === 1 ? "" : "es"})`,
       node.outgoing > 0 ? `${node.outgoing} commit(s) to push` : "",
       node.incoming > 0 ? `${node.incoming} commit(s) to pull` : "",
       node.newest > 0 ? `Newest commit ${longAge(now - node.newest)}` : "",
@@ -185,8 +176,6 @@
       {#if node.outgoing > 0}<span class="dir-mark out">↗{node.outgoing}</span>{/if}
       {#if node.incoming > 0}<span class="dir-mark in">↙{node.incoming}</span>{/if}
     {/if}
-    {#if folderFresh}<span class="fresh-dot" aria-hidden="true"></span>{/if}
-    <span class="bt-cnt">{node.total}</span>
   </button>
 {/if}
 
@@ -207,6 +196,7 @@
       {now}
       {trackedBy}
       {worktreeOf}
+      {pinned}
       {onSelect}
       {onFilter}
       {onContextMenu}
@@ -229,7 +219,7 @@
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: 12px;
     cursor: pointer;
     text-align: left;
   }
@@ -261,13 +251,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: var(--font-mono);
-    font-size: 11px;
   }
   .dir-mark {
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    font-weight: 600;
+    font-size: 10px;
   }
   .dir-mark.current {
     color: var(--yellow);
@@ -278,24 +264,17 @@
   .dir-mark.in {
     color: var(--blue);
   }
-  .bt-cnt {
-    font-size: 10px;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    min-width: 12px;
-    text-align: right;
-  }
 
   .bt-row {
     position: relative;
     width: 100%;
-    height: 24px;
+    height: 22px;
     display: flex;
     align-items: center;
     gap: 6px;
     padding-right: 8px;
     cursor: pointer;
-    color: var(--text-primary);
+    color: color-mix(in srgb, var(--text-primary) 82%, var(--text-muted));
     font-size: 12px;
     outline: none;
   }
@@ -305,23 +284,9 @@
   .bt-row:focus-visible {
     box-shadow: inset 0 0 0 1px var(--accent);
   }
-  /* Current branch: warm tint and a bar on the left, so it is found at a glance. */
+  .bt-row.fresh,
   .bt-row.current {
-    background: color-mix(in srgb, var(--yellow) 11%, transparent);
-  }
-  .bt-row.current::before,
-  .bt-row.tracked-by-current::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 3px;
-    bottom: 3px;
-    width: 2px;
-    border-radius: 1px;
-    background: var(--yellow);
-  }
-  .bt-row.tracked-by-current::before {
-    opacity: 0.45;
+    color: var(--text-primary);
   }
   .bt-row.selected {
     background: color-mix(in srgb, var(--accent) 16%, transparent);
@@ -329,12 +294,10 @@
   .bt-row.filtered {
     background: color-mix(in srgb, var(--accent) 28%, transparent);
   }
-  .bt-row.current.selected,
-  .bt-row.current.filtered {
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
-  }
 
   .bt-ico {
+    width: 11px;
+    text-align: center;
     font-size: 11px;
     color: var(--text-muted);
     flex-shrink: 0;
@@ -342,9 +305,8 @@
   .bt-ico.current {
     color: var(--yellow);
   }
-  .bt-ico.remote {
-    color: var(--purple);
-    opacity: 0.85;
+  .bt-ico.pin {
+    color: var(--yellow);
   }
   .bt-name {
     flex: 1;
@@ -352,15 +314,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
   }
   .bt-row.current .bt-name {
-    font-weight: 700;
+    font-weight: 600;
   }
   .bt-row.merged .bt-name,
   .bt-row.stale .bt-name {
     color: var(--text-muted);
+  }
+  .bt-row.gone .bt-name {
+    text-decoration: line-through;
   }
   .bt-wt {
     flex-shrink: 0;
@@ -374,63 +337,17 @@
   .bt-badges {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     flex-shrink: 0;
   }
-  .pill {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 14px;
-    padding: 0 4px;
-    border-radius: 7px;
+  .mark {
+    font-size: 10.5px;
     white-space: nowrap;
   }
-  .pill.out {
+  .mark.out {
     color: var(--green);
-    background: color-mix(in srgb, var(--green) 16%, transparent);
   }
-  .pill.in {
+  .mark.in {
     color: var(--blue);
-    background: color-mix(in srgb, var(--blue) 18%, transparent);
-  }
-  .pill.diverged {
-    color: var(--orange);
-    background: color-mix(in srgb, var(--orange) 16%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 45%, transparent);
-  }
-  .pill.unmerged {
-    color: var(--purple);
-    background: color-mix(in srgb, var(--purple) 16%, transparent);
-  }
-  .pill.merged {
-    color: var(--text-muted);
-    font-weight: 400;
-  }
-  .pill.gone {
-    color: var(--text-muted);
-    background: var(--bg-elevated);
-    font-weight: 400;
-    text-decoration: line-through;
-  }
-  .bt-age {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    min-width: 22px;
-    justify-content: flex-end;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--text-muted);
-  }
-  .bt-age.fresh {
-    color: var(--green);
-  }
-  .fresh-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--green);
-    flex-shrink: 0;
   }
 </style>

@@ -180,6 +180,13 @@ export interface AppSettings {
     "pinnedProjects": string[] | null;
 
     /**
+     * Branches pinned to the top of the Git Log branch list, as full ref names
+     * (refs/heads/x, refs/remotes/origin/x), keyed by the repository's main
+     * working tree so every worktree of one repository shares them.
+     */
+    "pinnedBranches": { [_ in string]?: string[] | null } | null;
+
+    /**
      * Where each bottom tool window is shown (bottom, left, right or a
      * floating window) and its sizes, keyed by tool id.
      */

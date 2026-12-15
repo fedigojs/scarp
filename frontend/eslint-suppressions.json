@@ -24,7 +24,7 @@
       "count": 1
     },
     "svelte/require-each-key": {
-      "count": 3
+      "count": 2
     }
   },
   "src/lib/components/RemoteSSHPanel.svelte": {

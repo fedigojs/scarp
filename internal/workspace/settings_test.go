@@ -178,6 +178,10 @@ func TestProjectTabOrderAndPinsPersist(t *testing.T) {
 
 	cfg.ProjectTabOrder = []string{"/dev/zeta", "ssh://box/srv/app", "", "/dev/alpha", "/dev/zeta"}
 	cfg.PinnedProjects = []string{"ssh://box/srv/app", "bad\nroot"}
+	cfg.PinnedBranches = map[string][]string{
+		"/dev/mono": {"refs/heads/feat/x", "refs/remotes/origin/main", "refs/heads/feat/x", "main", "refs/tags/v1"},
+		"/dev/none": {"HEAD"},
+	}
 	if _, err := svc.SaveSettings(*cfg); err != nil {
 		t.Fatalf("SaveSettings failed: %v", err)
 	}
@@ -199,6 +203,12 @@ func TestProjectTabOrderAndPinsPersist(t *testing.T) {
 	}
 	if len(loaded.PinnedProjects) != 1 || loaded.PinnedProjects[0] != "ssh://box/srv/app" {
 		t.Fatalf("pinned = %v", loaded.PinnedProjects)
+	}
+	// Branch pins must survive a save: the backend drops fields it doesn't know.
+	pins := loaded.PinnedBranches["/dev/mono"]
+	if len(loaded.PinnedBranches) != 1 || len(pins) != 2 ||
+		pins[0] != "refs/heads/feat/x" || pins[1] != "refs/remotes/origin/main" {
+		t.Fatalf("pinned branches = %v", loaded.PinnedBranches)
 	}
 }
 

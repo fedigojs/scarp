@@ -9,9 +9,14 @@
   import { theme } from "../theme/theme.svelte";
   import CommitFileTree, { type FileTreeGroup } from "./CommitFileTree.svelte";
   import BranchTreeList, { type BranchTreeNode } from "./BranchTreeList.svelte";
+  import * as GitService from "../../../bindings/scarp/internal/git/service";
+  import { LatestCall } from "../state/busy";
+  import { pinnedBranchList } from "../git/branchPins";
+  import { logDate, refLabels } from "../git/commitRefs";
   import type {
     BranchInfo,
     CommitEntry,
+    CommitRef,
     CommitFileChange,
     TagInfo,
     WorktreeInfo,
@@ -41,6 +46,7 @@
   let branchSearch = $state("");
   let branchTreeMode = $state(true);
   let branchesVisible = $state(true);
+  let pinnedOpen = $state(true);
   let localOpen = $state(true);
   let remoteOpen = $state(true);
   let worktreesOpen = $state(true);
@@ -136,6 +142,13 @@
         (!branchSearch.trim() || b.name.toLowerCase().includes(branchSearch.trim().toLowerCase())),
     ),
   );
+  /** Pinned branches (local and remote), in the order they were pinned. */
+  let pinnedSet = $derived(new Set(ide.pinnedBranchRefs));
+  let pinnedBranches = $derived(
+    pinnedBranchList([...localBranches, ...remoteBranches], ide.pinnedBranchRefs),
+  );
+  let pinnedLocalNode = $derived(buildBranchList(pinnedBranches.filter((b) => !b.isRemote)));
+  let pinnedRemoteNode = $derived(buildBranchList(pinnedBranches.filter((b) => b.isRemote)));
   let localBranchTree = $derived(
     branchTreeMode ? buildBranchTree(localBranches) : buildBranchList(localBranches),
   );
@@ -175,6 +188,56 @@
   let detail = $derived(ide.activeProject?.selectedCommitDetail ?? null);
   let selectedHash = $derived(ide.activeProject?.selectedCommitHash ?? null);
   let selectedHashes = $derived(ide.activeProject?.selectedCommitHashes ?? []);
+  // ---- Branches that contain the selected commit (details pane) ----
+  const COMMIT_BRANCHES_SHOWN = 8;
+  const commitBranchesCall = new LatestCall();
+  let commitBranches = $state<{ hash: string; refs: CommitRef[] } | null>(null);
+  let commitBranchesFailed = $state(false);
+  let showAllCommitBranches = $state(false);
+  $effect(() => {
+    const hash = detail?.hash;
+    const root = ide.activeProject?.info.root;
+    // Re-read after fetch / checkout / new branch: the answer depends on the refs.
+    void ide.gitBranches;
+    if (!hash || !root) {
+      commitBranches = null;
+      return;
+    }
+    commitBranchesFailed = false;
+    commitBranchesCall
+      .run(() => GitService.GetCommitBranches(root, hash))
+      .then((r) => {
+        if (!r.stale) commitBranches = { hash, refs: r.value ?? [] };
+      })
+      .catch(() => {
+        commitBranchesFailed = true;
+        commitBranches = { hash, refs: [] };
+      });
+  });
+  $effect(() => {
+    void detail?.hash;
+    showAllCommitBranches = false;
+  });
+  /** Branches of the commit shown in the details pane; null while they load. */
+  let detailBranches = $derived(
+    detail && commitBranches?.hash === detail.hash ? commitBranches.refs : null,
+  );
+
+  function showBranchFromDetails(ref: CommitRef) {
+    const b = ide.gitBranches.find(
+      (x) => x.name === ref.name && x.isRemote === (ref.kind === "remote"),
+    );
+    if (!b) return;
+    cancelJump();
+    selectedBranch = b;
+    void ide.setGitLogFilter(b.name);
+  }
+
+  /** Author column fits the longest name in the loaded log, within limits. */
+  let authorWidth = $derived(
+    Math.min(170, Math.max(60, Math.max(0, ...ide.gitLog.map((c) => c.author.length)) * 6.6 + 6)),
+  );
+
   let selectedHashSet = $derived(
     new Set(selectedHashes.length > 0 ? selectedHashes : selectedHash ? [selectedHash] : []),
   );
@@ -680,6 +743,10 @@
     items.push({
       label: activeFilter === b.name ? "Show All Branches in Log" : "Show Only This Branch in Log",
       action: () => filterBranchRow(b),
+    });
+    items.push({
+      label: pinnedSet.has(b.fullName) ? "Unpin Branch" : "Pin Branch",
+      action: () => ide.togglePinBranch(b.fullName),
     });
     items.push({ divider: true });
     items.push({
@@ -1452,6 +1519,37 @@
             <span class="b-name">All Branches</span>
           </button>
 
+          {#if pinnedBranches.length > 0}
+            <button type="button" class="sec-toggle" onclick={() => (pinnedOpen = !pinnedOpen)}>
+              <span class="sec-chev" class:open={pinnedOpen}>▸</span>
+              <span>Pinned</span>
+              <span class="sec-cnt">{pinnedBranches.length}</span>
+            </button>
+            {#if pinnedOpen}
+              {#each [pinnedLocalNode, pinnedRemoteNode] as node, i (i)}
+                {#if node.branches.length > 0}
+                  <BranchTreeList
+                    {node}
+                    {activeFilter}
+                    selectedFullName={selectedBranch?.fullName ?? null}
+                    {currentBranch}
+                    isRemoteSection={i === 1}
+                    now={nowSec}
+                    {trackedBy}
+                    {worktreeOf}
+                    pinned={pinnedSet}
+                    onSelect={selectBranchRow}
+                    onFilter={filterBranchRow}
+                    onContextMenu={(e, b) => {
+                      selectedBranch = b;
+                      openBranchMenu(e, b);
+                    }}
+                  />
+                {/if}
+              {/each}
+            {/if}
+          {/if}
+
           <button type="button" class="sec-toggle" onclick={() => (localOpen = !localOpen)}>
             <span class="sec-chev" class:open={localOpen}>▸</span>
             <span>Local</span>
@@ -1472,6 +1570,7 @@
               isRemoteSection={false}
               now={nowSec}
               {worktreeOf}
+              pinned={pinnedSet}
               onSelect={selectBranchRow}
               onFilter={filterBranchRow}
               onContextMenu={(e, b) => {
@@ -1550,6 +1649,7 @@
                 isRemoteSection={true}
                 now={nowSec}
                 {trackedBy}
+                pinned={pinnedSet}
                 onSelect={selectBranchRow}
                 onFilter={filterBranchRow}
                 onContextMenu={(e, b) => {
@@ -1798,6 +1898,7 @@
         {:else}
           {#each ide.gitLog as commit, idx (commit.hash)}
             {@const graphW = Math.max(28, commit.maxLanes * LANE_W + PAD_X + 6)}
+            {@const labels = refLabels(commit.refs ?? [])}
             <div
               class="commit-row"
               class:on-head={commit.onHead}
@@ -1884,7 +1985,7 @@
 
               <span class="c-subject">{commit.subject}</span>
 
-              {#if (commit.refs ?? []).length > 0 || worktreesAt.has(commit.hash)}
+              {#if labels.length > 0 || worktreesAt.has(commit.hash)}
                 <div class="c-refs">
                   {#each worktreesAt.get(commit.hash) ?? [] as wt (wt.path)}
                     <button
@@ -1906,21 +2007,36 @@
                         </span>{/if}{#if wt.locked}&nbsp;🔒{/if}
                     </button>
                   {/each}
-                  {#each commit.refs ?? [] as ref}
+                  {#if labels.length > 0}
+                    {@const first = labels[0]}
                     <span
-                      class="ref-tag"
-                      class:head={ref.kind === "head"}
-                      class:remote={ref.kind === "remote"}
-                      class:tag={ref.kind === "tag"}
+                      class="ref-label {first.kind}"
+                      title={labels.map((l) => l.refs.join("\n")).join("\n")}
                     >
-                      {ref.name}
+                      <svg
+                        class="ref-ico"
+                        viewBox="0 0 16 16"
+                        width="11"
+                        height="11"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        aria-hidden="true"
+                      >
+                        <path d="M2 2.5h6.2l5.8 5.8-5.7 5.7-6.3-6.2z" />
+                        <circle cx="5.3" cy="5.8" r="1" />
+                      </svg>
+                      <span class="ref-text">{first.text}</span>
+                      {#if labels.length > 1}<span class="ref-more">+{labels.length - 1}</span>{/if}
                     </span>
-                  {/each}
+                  {/if}
                 </div>
               {/if}
 
-              <span class="c-author">{commit.author}</span>
-              <span class="c-date">{commit.relDate}</span>
+              <span class="c-author" style:width={`${authorWidth}px`} title={commit.email}>
+                {commit.author}
+              </span>
+              <span class="c-date" title={commit.relDate}>{logDate(commit.dateISO)}</span>
               <span class="c-ci-col">
                 {#if ide.getCommitCI(commit.hash)}
                   {@const cci = ide.getCommitCI(commit.hash)!}
@@ -2021,22 +2137,56 @@
       {#if detail && !ide.compareView}
         <div class="commit-footer">
           <div class="d-subject">{detail.subject}</div>
-          {#if detail.body}
-            <pre class="d-body">{detail.body}</pre>
-          {/if}
-          <div class="d-info">
-            <span>{detail.author}</span>
-            <span>·</span>
-            <span>{detail.relDate}</span>
-            <button
-              type="button"
-              class="hash-btn"
-              title="Copy full commit hash"
-              onclick={() => copyHash(detail.hash)}
-            >
-              {detail.shortHash}
-            </button>
+          <div class="d-meta">
+            <div class="d-line">
+              <button
+                type="button"
+                class="hash-btn"
+                title="Copy full commit hash"
+                onclick={() => copyHash(detail.hash)}
+              >
+                {detail.shortHash}
+              </button>
+              <span class="d-author" title={detail.email}>{detail.author}</span>
+              <span class="d-date" title={detail.relDate}>{logDate(detail.dateISO)}</span>
+            </div>
+            <div class="d-branches">
+              {#if detailBranches === null}
+                <span class="d-muted">Finding branches…</span>
+              {:else if commitBranchesFailed}
+                <span class="d-muted">Could not read the branches of this commit</span>
+              {:else if detailBranches.length === 0}
+                <span class="d-muted">Not on any branch</span>
+              {:else}
+                <span class="d-muted">
+                  In {detailBranches.length}
+                  {detailBranches.length === 1 ? "branch" : "branches"}:
+                </span>
+                {#each showAllCommitBranches ? detailBranches : detailBranches.slice(0, COMMIT_BRANCHES_SHOWN) as ref (ref.kind + ref.name)}
+                  <button
+                    type="button"
+                    class="d-branch {ref.kind}"
+                    title={`Show only '${ref.name}' in the log`}
+                    onclick={() => showBranchFromDetails(ref)}
+                  >
+                    {ref.name}
+                  </button>
+                {/each}
+                {#if !showAllCommitBranches && detailBranches.length > COMMIT_BRANCHES_SHOWN}
+                  <button
+                    type="button"
+                    class="d-branch more"
+                    onclick={() => (showAllCommitBranches = true)}
+                  >
+                    +{detailBranches.length - COMMIT_BRANCHES_SHOWN} more
+                  </button>
+                {/if}
+              {/if}
+            </div>
           </div>
+          {#if detail.body}
+            <div class="d-body">{detail.body}</div>
+          {/if}
         </div>
       {/if}
     </div>
@@ -2231,9 +2381,12 @@
 
   .sec-cnt {
     margin-left: auto;
-    font-family: var(--font-mono);
     font-size: 10px;
     opacity: 0.7;
+  }
+  /* Counts are there when you look for them (hover), not on every header. */
+  .sec-toggle:not(:hover) .sec-cnt {
+    visibility: hidden;
   }
 
   .branches-pane,
@@ -2344,31 +2497,25 @@
   }
   .head-pill,
   .sec-sum {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 600;
+    font-size: 10.5px;
     line-height: 14px;
-    padding: 0 4px;
-    border-radius: 7px;
   }
   .head-pill.out,
   .sec-sum.out {
     color: var(--green);
-    background: color-mix(in srgb, var(--green) 16%, transparent);
   }
   .head-pill.in,
   .sec-sum.in {
     color: var(--blue);
-    background: color-mix(in srgb, var(--blue) 18%, transparent);
   }
   .b-row {
     width: 100%;
-    height: 23px;
+    height: 22px;
     padding: 0 7px 0 8px;
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--text-secondary);
     cursor: pointer;
     text-align: left;
@@ -2462,8 +2609,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .b-acts {
@@ -2683,10 +2829,55 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    background: color-mix(in srgb, var(--wtc) 12%, transparent);
+    background: transparent;
     color: var(--wtc);
-    border-color: color-mix(in srgb, var(--wtc) 50%, transparent);
+    border-color: transparent;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 0 2px;
     cursor: pointer;
+  }
+  .ref-tag.wt-tag:hover {
+    background: var(--bg-hover);
+  }
+
+  /* Branch / tag label in a log row: quiet text with a small tag icon, no box. */
+  .ref-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 220px;
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .ref-label .ref-ico {
+    flex-shrink: 0;
+  }
+  .ref-label .ref-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ref-label.head {
+    color: var(--yellow);
+  }
+  .ref-label.head .ref-text {
+    font-weight: 600;
+  }
+  .ref-label.local .ref-ico {
+    color: var(--accent-text);
+  }
+  .ref-label.remote .ref-ico {
+    color: var(--purple);
+  }
+  .ref-label.tag .ref-ico {
+    color: var(--cyan);
+  }
+  .ref-more {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: var(--text-muted);
+    opacity: 0.85;
   }
   .wt-tag .wt-sq {
     width: 7px;
@@ -2700,29 +2891,9 @@
     font-weight: 600;
   }
 
-  .ref-tag.head {
-    background: color-mix(in srgb, var(--yellow) 20%, transparent);
-    color: var(--yellow);
-    border-color: color-mix(in srgb, var(--yellow) 45%, transparent);
-    font-weight: 600;
-  }
-
-  .ref-tag.remote {
-    background: color-mix(in srgb, var(--purple) 14%, transparent);
-    color: var(--purple);
-    border-color: color-mix(in srgb, var(--purple) 32%, transparent);
-  }
-
-  .ref-tag.tag {
-    background: color-mix(in srgb, var(--cyan) 14%, transparent);
-    color: var(--cyan);
-    border-color: color-mix(in srgb, var(--cyan) 32%, transparent);
-  }
-
   .c-author {
-    font-size: 11px;
-    color: var(--text-muted);
-    max-width: 104px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2730,9 +2901,9 @@
   }
 
   .c-date {
-    font-size: 10.5px;
+    font-size: 11.5px;
     color: var(--text-muted);
-    width: 84px;
+    width: 112px;
     text-align: right;
     white-space: nowrap;
     overflow: hidden;
@@ -2750,40 +2921,88 @@
   }
 
   .d-subject {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--text-primary);
-    line-height: 1.4;
+    line-height: 1.35;
     -webkit-user-select: text;
     user-select: text;
   }
 
   .d-body {
-    margin: 5px 0 0;
-    font-family: var(--font-mono);
-    font-size: 11px;
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--text-secondary);
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     -webkit-user-select: text;
     user-select: text;
   }
 
-  .d-info {
-    margin-top: 6px;
+  .d-meta {
+    margin-top: 7px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .d-line {
     display: flex;
     align-items: center;
-    gap: 5px;
-    font-size: 11px;
+    gap: 8px;
+    min-width: 0;
+  }
+  .d-author {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .d-date {
+    margin-left: auto;
     color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .d-muted {
+    color: var(--text-muted);
+  }
+  .d-branches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 8px;
+  }
+  .d-branch {
+    padding: 0;
+    font-size: 11.5px;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+  .d-branch:hover {
+    text-decoration: underline;
+  }
+  .d-branch.head {
+    color: var(--yellow);
+    font-weight: 600;
+  }
+  .d-branch.remote {
+    color: var(--text-secondary);
+  }
+  .d-branch.more {
+    color: var(--accent-text);
   }
 
   .hash-btn {
-    margin-left: auto;
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 11px;
     color: var(--accent-text);
     padding: 0 4px;
+    margin-left: -4px;
     border-radius: 2px;
+    flex-shrink: 0;
   }
 
   .hash-btn:hover {
