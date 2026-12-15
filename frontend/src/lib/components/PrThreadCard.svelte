@@ -5,6 +5,7 @@
   import { isExternalHttpUrl } from "../security/sanitize";
   import { errText, prMarkdown } from "../git/pullRequests";
   import { splitBodyWithSuggestions } from "../git/prDiff";
+  import PrCommentTools from "./PrCommentTools.svelte";
 
   interface Props {
     root: string;
@@ -22,6 +23,7 @@
   let busy = $state("");
   let error = $state("");
   let appliedKey = $state<Record<string, boolean>>({});
+  let editing = $state<Record<string, boolean>>({});
 
   const comments = $derived(thread.comments ?? []);
   const isCollapsed = $derived(thread.isResolved && !expanded);
@@ -199,43 +201,56 @@
             {/if}
           </div>
 
-          {#each segs as seg, si (si)}
-            {#if seg.kind === "markdown"}
-              <div class="md" role="presentation" onclick={onMdClick}>
-                <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized with DOMPurify -->
-                {@html prMarkdown(seg.text)}
-              </div>
-            {:else}
-              {@const aKey = `${c.id}:${seg.index}`}
-              <div class="sug-card">
-                <div class="sug-hdr">
-                  <span class="sug-title">Suggested change</span>
-                  {#if appliedKey[aKey]}
-                    <span class="sug-applied">✓ Applied to working tree</span>
+          {#if !editing[c.nodeId]}
+            {#each segs as seg, si (si)}
+              {#if seg.kind === "markdown"}
+                <div class="md" role="presentation" onclick={onMdClick}>
+                  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized with DOMPurify -->
+                  {@html prMarkdown(seg.text)}
+                </div>
+              {:else}
+                {@const aKey = `${c.id}:${seg.index}`}
+                <div class="sug-card">
+                  <div class="sug-hdr">
+                    <span class="sug-title">Suggested change</span>
+                    {#if appliedKey[aKey]}
+                      <span class="sug-applied">✓ Applied to working tree</span>
+                    {:else}
+                      <button
+                        type="button"
+                        class="t-btn primary"
+                        disabled={!!busy ||
+                          thread.diffSide === "LEFT" ||
+                          !(thread.line || thread.originalLine)}
+                        title={thread.diffSide === "LEFT"
+                          ? "Suggestions can only be applied to the new (RIGHT) side"
+                          : `Apply suggested lines to ${thread.path}`}
+                        onclick={() => void applySuggestion(c.id, seg.index, seg.code)}
+                      >
+                        {busy === `apply:${aKey}` ? "Applying…" : "Apply suggestion"}
+                      </button>
+                    {/if}
+                  </div>
+                  {#if seg.code === ""}
+                    <div class="sug-del">(deletes line {lineLabel()})</div>
                   {:else}
-                    <button
-                      type="button"
-                      class="t-btn primary"
-                      disabled={!!busy ||
-                        thread.diffSide === "LEFT" ||
-                        !(thread.line || thread.originalLine)}
-                      title={thread.diffSide === "LEFT"
-                        ? "Suggestions can only be applied to the new (RIGHT) side"
-                        : `Apply suggested lines to ${thread.path}`}
-                      onclick={() => void applySuggestion(c.id, seg.index, seg.code)}
-                    >
-                      {busy === `apply:${aKey}` ? "Applying…" : "Apply suggestion"}
-                    </button>
+                    <pre class="sug-code">{seg.code}</pre>
                   {/if}
                 </div>
-                {#if seg.code === ""}
-                  <div class="sug-del">(deletes line {lineLabel()})</div>
-                {:else}
-                  <pre class="sug-code">{seg.code}</pre>
-                {/if}
-              </div>
-            {/if}
-          {/each}
+              {/if}
+            {/each}
+          {/if}
+          <PrCommentTools
+            {root}
+            kind="review"
+            id={c.id}
+            nodeId={c.nodeId}
+            author={c.author}
+            body={c.body}
+            reactions={c.reactions}
+            bind:editing={editing[c.nodeId]}
+            {onupdated}
+          />
         </div>
       {/each}
     </div>

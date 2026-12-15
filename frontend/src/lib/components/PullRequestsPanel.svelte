@@ -18,6 +18,8 @@
   import PrFileDiff from "./PrFileDiff.svelte";
   import PrMergePanel from "./PrMergePanel.svelte";
   import PrThreadCard from "./PrThreadCard.svelte";
+  import PrCommentTools from "./PrCommentTools.svelte";
+  import { prViewer } from "../git/prViewer.svelte";
 
   type Filter = "open" | "mine" | "review" | "closed";
   type DetailTab = "overview" | "files" | "comments";
@@ -39,6 +41,7 @@
   let tokenInput = $state("");
 
   let creating = $state(false);
+  let editingComments = $state<Record<string, boolean>>({});
   let meta = $state<PullRequestMeta | null>(null);
   // Inline edits of the open PR.
   let editTitle = $state<string | null>(null);
@@ -148,6 +151,7 @@
     if (!root) return;
     try {
       auth = await GitService.GetGitHubAuthStatus(root);
+      prViewer.login = auth.login;
     } catch (err) {
       auth = null;
       listError = errText(err);
@@ -1175,15 +1179,28 @@
                 {/if}
               </div>
             {/if}
-            {#each topLevelComments as c, ci (ci)}
+            {#each topLevelComments as c, ci (c.nodeId || ci)}
               <div class="comment">
                 <div class="c-head">
                   <b>{c.author}</b>
                   <span class="muted">{ago(c.createdAt)}</span>
                   {#if c.path}<code>{c.path}{c.line ? `:${c.line}` : ""}</code>{/if}
                 </div>
-                <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized with DOMPurify -->
-                <div class="md" role="presentation" onclick={onMdClick}>{@html md(c.body)}</div>
+                {#if !editingComments[c.nodeId || String(ci)]}
+                  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized with DOMPurify -->
+                  <div class="md" role="presentation" onclick={onMdClick}>{@html md(c.body)}</div>
+                {/if}
+                <PrCommentTools
+                  {root}
+                  kind={c.kind}
+                  id={c.id}
+                  nodeId={c.nodeId}
+                  author={c.author}
+                  body={c.body}
+                  reactions={c.reactions}
+                  bind:editing={editingComments[c.nodeId || String(ci)]}
+                  onupdated={() => void loadDetail()}
+                />
               </div>
             {:else}
               {#if threads.length === 0}

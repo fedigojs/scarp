@@ -192,6 +192,7 @@ Open the **Pull Requests** panel in any local repository whose `origin` remote p
 
   - **Edit** title, description (refuses to overwrite a description someone else changed on GitHub meanwhile, keeping your text), the branch to merge into, reviewers, assignees, labels and milestone; only the names you changed are sent, so others' edits are kept.
   - **Ready for review / Convert to draft**, **Close** and **Reopen**.
+  - **Edit and delete your own comments** (conversation and inline; deleting asks first; an edit made on GitHub meanwhile is never overwritten) and **reactions** (👍 👎 😄 🎉 😕 ❤️ 🚀 👀) on any comment.
   - **Status bar badges:** `PR #N` for the current branch (open, draft, merged or closed) and `Review (N)` whenever open pull requests are waiting for your review; clicking either jumps straight to the Pull Requests panel.
   - **PR Activity Notifications:** quiet background polling notifies you in the Notification Center (with one-click **Open PR #N**) when a PR is newly assigned for your review, or when one of your open PRs receives new comments, a new review (approved / changes requested), or newly failing checks.
   - **Merge Readiness, Branch Update, Local Conflicts & Auto-Merge:**

@@ -60,6 +60,7 @@ export type {
     PullRequestUpdate,
     PushPreview,
     PushRejection,
+    ReactionGroup,
     RebasePlan,
     RebaseTodoItem,
     ReflogEntry,

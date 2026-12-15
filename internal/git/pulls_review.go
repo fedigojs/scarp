@@ -25,6 +25,8 @@ type PullRequestThreadComment struct {
 	StartLine int    `json:"startLine"`
 	DiffSide  string `json:"diffSide"` // "RIGHT" | "LEFT"
 	Outdated  bool   `json:"outdated"`
+
+	Reactions []ReactionGroup `json:"reactions"`
 }
 
 // PullRequestReviewThread is a conversation thread attached to a line (or line range) of a PR diff.
@@ -91,6 +93,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
               createdAt
               url
               outdated
+              reactionGroups { content viewerHasReacted reactors { totalCount } }
             }
           }
         }
@@ -127,6 +130,8 @@ func fetchPullRequestThreads(ctx context.Context, owner, repo string, number int
 								CreatedAt string `json:"createdAt"`
 								URL       string `json:"url"`
 								Outdated  bool   `json:"outdated"`
+
+								ReactionGroups []ghReactionGroup `json:"reactionGroups"`
 							} `json:"nodes"`
 						} `json:"comments"`
 					} `json:"nodes"`
@@ -178,6 +183,7 @@ func fetchPullRequestThreads(ctx context.Context, owner, repo string, number int
 				StartLine: t.StartLine,
 				DiffSide:  t.DiffSide,
 				Outdated:  c.Outdated || t.IsOutdated,
+				Reactions: toReactionGroups(c.ReactionGroups),
 			})
 		}
 		out = append(out, t)

@@ -73,12 +73,16 @@ type PullRequestReview struct {
 
 // PullRequestComment is a conversation or inline review comment.
 type PullRequestComment struct {
-	Author    string `json:"author"`
-	Body      string `json:"body"`
-	CreatedAt string `json:"createdAt"`
-	Path      string `json:"path"` // inline review comments only
-	Line      int    `json:"line"`
-	URL       string `json:"url"`
+	ID        int64           `json:"id"`     // REST id (0 for review summaries)
+	NodeID    string          `json:"nodeId"` // GraphQL id, for reactions
+	Kind      string          `json:"kind"`   // CommentKindIssue | CommentKindReview | CommentKindReviewSummary
+	Reactions []ReactionGroup `json:"reactions"`
+	Author    string          `json:"author"`
+	Body      string          `json:"body"`
+	CreatedAt string          `json:"createdAt"`
+	Path      string          `json:"path"` // inline review comments only
+	Line      int             `json:"line"`
+	URL       string          `json:"url"`
 }
 
 // PullRequestDetail is everything the PR view shows.
@@ -520,6 +524,7 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 	sort.SliceStable(d.Checks, func(i, j int) bool { return checkRank(d.Checks[i]) < checkRank(d.Checks[j]) })
 
 	var reviews []struct {
+		NodeID      string `json:"node_id"`
 		User        ghUser `json:"user"`
 		State       string `json:"state"`
 		SubmittedAt string `json:"submitted_at"`
@@ -529,11 +534,13 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 		for _, r := range reviews {
 			d.Reviews = append(d.Reviews, PullRequestReview{Author: r.User.Login, State: r.State, SubmittedAt: r.SubmittedAt, Body: r.Body})
 			if strings.TrimSpace(r.Body) != "" {
-				d.Comments = append(d.Comments, PullRequestComment{Author: r.User.Login, Body: r.Body, CreatedAt: r.SubmittedAt})
+				d.Comments = append(d.Comments, PullRequestComment{NodeID: r.NodeID, Kind: CommentKindReviewSummary, Author: r.User.Login, Body: r.Body, CreatedAt: r.SubmittedAt})
 			}
 		}
 	}
 	var issueComments []struct {
+		ID        int64  `json:"id"`
+		NodeID    string `json:"node_id"`
 		User      ghUser `json:"user"`
 		Body      string `json:"body"`
 		CreatedAt string `json:"created_at"`
@@ -541,10 +548,12 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 	}
 	if githubDo(ctx, http.MethodGet, fmt.Sprintf("%s/issues/%d/comments?per_page=100", base, number), nil, &issueComments) == nil {
 		for _, c := range issueComments {
-			d.Comments = append(d.Comments, PullRequestComment{Author: c.User.Login, Body: c.Body, CreatedAt: c.CreatedAt, URL: c.HTMLURL})
+			d.Comments = append(d.Comments, PullRequestComment{ID: c.ID, NodeID: c.NodeID, Kind: CommentKindIssue, Author: c.User.Login, Body: c.Body, CreatedAt: c.CreatedAt, URL: c.HTMLURL})
 		}
 	}
 	var reviewComments []struct {
+		ID        int64  `json:"id"`
+		NodeID    string `json:"node_id"`
 		User      ghUser `json:"user"`
 		Body      string `json:"body"`
 		CreatedAt string `json:"created_at"`
@@ -554,7 +563,7 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 	}
 	if githubDo(ctx, http.MethodGet, fmt.Sprintf("%s/pulls/%d/comments?per_page=100", base, number), nil, &reviewComments) == nil {
 		for _, c := range reviewComments {
-			pc := PullRequestComment{Author: c.User.Login, Body: c.Body, CreatedAt: c.CreatedAt, URL: c.HTMLURL, Path: c.Path}
+			pc := PullRequestComment{ID: c.ID, NodeID: c.NodeID, Kind: CommentKindReview, Author: c.User.Login, Body: c.Body, CreatedAt: c.CreatedAt, URL: c.HTMLURL, Path: c.Path}
 			if c.Line != nil {
 				pc.Line = *c.Line
 			}
@@ -562,6 +571,19 @@ func (s *Service) GetPullRequest(repoRoot string, number int) (*PullRequestDetai
 		}
 	}
 	sort.SliceStable(d.Comments, func(i, j int) bool { return d.Comments[i].CreatedAt < d.Comments[j].CreatedAt })
+	var nodeIDs []string
+	for _, c := range d.Comments {
+		if c.NodeID != "" {
+			nodeIDs = append(nodeIDs, c.NodeID)
+		}
+	}
+	reactions, _ := fetchReactions(ctx, nodeIDs) // best effort
+	for i := range d.Comments {
+		d.Comments[i].Reactions = reactions[d.Comments[i].NodeID]
+		if d.Comments[i].Reactions == nil {
+			d.Comments[i].Reactions = []ReactionGroup{}
+		}
+	}
 	if threads, err := fetchPullRequestThreads(ctx, owner, repo, number); err == nil && threads != nil {
 		d.Threads = threads
 	}

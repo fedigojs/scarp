@@ -276,6 +276,14 @@ export function DeleteLocalTag(repoRoot: string, tagName: string): $CancellableP
 }
 
 /**
+ * DeletePullRequestComment deletes a conversation or inline comment. A comment that is already
+ * gone counts as deleted.
+ */
+export function DeletePullRequestComment(repoRoot: string, kind: string, id: number): $CancellablePromise<void> {
+    return $Call.ByID(374194606, repoRoot, kind, id);
+}
+
+/**
  * DeleteRemoteBranch deletes a branch on the remote server (`git push <remote> --delete <branch>`).
  * If remote is empty, remoteBranch may be "origin/feat/foo" and will be split automatically.
  */
@@ -323,6 +331,15 @@ export function DropCommit(repoRoot: string, hash: string): $CancellablePromise<
  */
 export function DropCommits(repoRoot: string, hashes: string[] | null): $CancellablePromise<string> {
     return $Call.ByID(924560589, repoRoot, hashes);
+}
+
+/**
+ * EditPullRequestComment replaces the text of a conversation ("issue") or inline ("review")
+ * comment. expectBody is the text the user started from: when GitHub has a different text now,
+ * the edit is refused instead of silently overwriting someone else's change.
+ */
+export function EditPullRequestComment(repoRoot: string, kind: string, id: number, body: string, expectBody: string): $CancellablePromise<void> {
+    return $Call.ByID(2015830665, repoRoot, kind, id, body, expectBody);
 }
 
 /**
@@ -933,6 +950,14 @@ export function SetGitHubToken(token: string): $CancellablePromise<void> {
  */
 export function SetPullRequestDraft(repoRoot: string, $number: number, draft: boolean): $CancellablePromise<void> {
     return $Call.ByID(3134939163, repoRoot, $number, draft);
+}
+
+/**
+ * SetPullRequestReaction adds (on=true) or removes the user's reaction on a comment (by its
+ * GraphQL node id) and returns the comment's reactions afterwards.
+ */
+export function SetPullRequestReaction(repoRoot: string, subjectNodeID: string, content: string, on: boolean): $CancellablePromise<$models.ReactionGroup[] | null> {
+    return $Call.ByID(3710325123, repoRoot, subjectNodeID, content, on);
 }
 
 /**

@@ -767,6 +767,21 @@ export interface PullRequestCheck {
  * PullRequestComment is a conversation or inline review comment.
  */
 export interface PullRequestComment {
+    /**
+     * REST id (0 for review summaries)
+     */
+    "id": number;
+
+    /**
+     * GraphQL id, for reactions
+     */
+    "nodeId": string;
+
+    /**
+     * CommentKindIssue | CommentKindReview | CommentKindReviewSummary
+     */
+    "kind": string;
+    "reactions": ReactionGroup[] | null;
     "author": string;
     "body": string;
     "createdAt": string;
@@ -1007,6 +1022,7 @@ export interface PullRequestThreadComment {
      */
     "diffSide": string;
     "outdated": boolean;
+    "reactions": ReactionGroup[] | null;
 }
 
 /**
@@ -1088,6 +1104,18 @@ export interface PushRejection {
      * push would remove from the remote branch.
      */
     "remoteCommits": CommitEntry[] | null;
+}
+
+/**
+ * ReactionGroup is one emoji reaction on a comment.
+ */
+export interface ReactionGroup {
+    /**
+     * THUMBS_UP, THUMBS_DOWN, LAUGH, HOORAY, CONFUSED, HEART, ROCKET, EYES
+     */
+    "content": string;
+    "count": number;
+    "viewerHasReacted": boolean;
 }
 
 /**
