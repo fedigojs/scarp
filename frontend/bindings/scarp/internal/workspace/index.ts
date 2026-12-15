@@ -13,6 +13,7 @@ export type {
     FileContent,
     FileEntry,
     FormatResult,
+    ProjectGitSettings,
     ProjectTabsState,
     QuickOpenEntry,
     ReplaceResult,

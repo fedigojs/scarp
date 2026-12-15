@@ -4,6 +4,7 @@
   import { longAge } from "../git/branchView";
   import { GROUP_TITLES, groupCleanup, lossWarning, selectedByDefault } from "../git/branchCleanup";
   import type { CleanupBranch } from "../../../bindings/scarp/internal/git/models";
+  import type { EffectiveGit } from "../git/projectGit";
 
   let picked = $state<Record<string, boolean>>({});
   let busy = $state(false);
@@ -39,8 +40,16 @@
     picked = next;
   }
 
-  async function saveAndReload(patch: Parameters<typeof ide.saveSettings>[0]) {
-    await ide.saveSettings(patch);
+  // The choices here belong to this project (Settings → Git → This Project shows them too).
+  let git = $derived(ide.gitFor(ide.activeProject));
+
+  async function saveAndReload<K extends "cleanupBases" | "cleanupStaleDays" | "cleanupExclude">(
+    key: K,
+    value: EffectiveGit[K],
+  ) {
+    const root = ide.activeProject?.info.root;
+    if (!root) return;
+    await ide.setProjectGit(root, key, value);
     await ide.loadBranchCleanup();
   }
 
@@ -71,22 +80,23 @@
             class="dlg-input mono"
             type="text"
             spellcheck="false"
-            value={ide.settings.gitCleanupBases}
+            value={git.cleanupBases}
             placeholder="main, dev"
             title="Base branches, comma-separated. The remote copy (origin/…) is used when there is one."
             onchange={(e) =>
-              void saveAndReload({ gitCleanupBases: (e.currentTarget as HTMLInputElement).value })}
+              void saveAndReload("cleanupBases", (e.currentTarget as HTMLInputElement).value)}
           />
         </label>
         <label>
           <span>Stale after</span>
           <select
             class="dlg-select"
-            value={String(ide.settings.gitCleanupStaleDays)}
+            value={String(git.cleanupStaleDays)}
             onchange={(e) =>
-              void saveAndReload({
-                gitCleanupStaleDays: Number((e.currentTarget as HTMLSelectElement).value),
-              })}
+              void saveAndReload(
+                "cleanupStaleDays",
+                Number((e.currentTarget as HTMLSelectElement).value),
+              )}
           >
             <option value="0">Never</option>
             <option value="30">30 days</option>
@@ -102,13 +112,11 @@
             class="dlg-input mono"
             type="text"
             spellcheck="false"
-            value={ide.settings.gitCleanupExclude}
+            value={git.cleanupExclude}
             placeholder="release/*, hotfix/*"
             title="Branch name patterns that are never listed, comma-separated."
             onchange={(e) =>
-              void saveAndReload({
-                gitCleanupExclude: (e.currentTarget as HTMLInputElement).value,
-              })}
+              void saveAndReload("cleanupExclude", (e.currentTarget as HTMLInputElement).value)}
           />
         </label>
       </div>

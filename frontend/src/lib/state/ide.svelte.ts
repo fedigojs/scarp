@@ -150,6 +150,13 @@ import {
   type UpdateStrategy,
 } from "../git/updateStrategy";
 import { checkCommitMessage } from "../git/commitMessage";
+import {
+  effectiveGit,
+  fetchDue,
+  withProjectGit,
+  type EffectiveGit,
+  type ProjectGitKey,
+} from "../git/projectGit";
 import { BehindTracker, parseWatchedBranches, resolveWatchedRefs } from "../git/behindNotices";
 import {
   DEFAULT_TOOL_LAYOUT,
@@ -1271,6 +1278,7 @@ class IDEStore {
     projectTabOrder: [],
     pinnedProjects: [],
     pinnedBranches: {},
+    projectGit: {},
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   /** Background fetches by project root; the value is the running call once it started. */
@@ -2048,7 +2056,7 @@ class IDEStore {
         darkColors: cfg.darkThemeColors ?? undefined,
       });
     }
-    this.configureAutoFetch(cfg.gitAutoFetchMinutes);
+    this.configureAutoFetch();
   }
 
   async adjustUIScale(delta: number) {
@@ -2067,39 +2075,76 @@ class IDEStore {
     this.notify("Reset UI scale to 100%");
   }
 
-  private configureAutoFetch(minutes: number) {
-    if (this.autoFetchTimer) {
-      clearInterval(this.autoFetchTimer);
+  /** When each project last fetched in the background (or its clock started), by root. */
+  private lastAutoFetch = new Map<string, number>();
+
+  /**
+   * Background fetch, with each project's own interval (Settings → Git, per project). One
+   * ticker checks every minute which projects are due; it runs only while some project has
+   * auto-fetch on.
+   */
+  private configureAutoFetch() {
+    const anyOn =
+      this.settings.gitAutoFetchMinutes > 0 ||
+      Object.values(this.settings.projectGit ?? {}).some((p) => (p?.autoFetchMinutes ?? 0) > 0);
+    if (!anyOn) {
+      if (this.autoFetchTimer) clearInterval(this.autoFetchTimer);
       this.autoFetchTimer = null;
+      return;
     }
-    if (minutes > 0) {
-      this.autoFetchTimer = setInterval(
-        () => {
-          for (const p of this.projects) {
-            const root = p.info.root;
-            // Never stack fetches: a slow or stuck remote must not spawn a new git process every tick.
-            // A project busy with its own git operation is skipped; other projects still fetch.
-            if (!p.gitStatus?.isRepo || this.isGitBusy(p) || this.autoFetchInFlight.has(root))
-              continue;
-            this.autoFetchInFlight.set(root, null);
-            // Background fetch never asks: a project without a chosen Git account is skipped.
-            void GitAccountsService.GetProjectAccount(root)
-              .then((pa) => {
-                if (!pa.binding || !this.autoFetchInFlight.has(root)) return Promise.reject();
-                const call = GitService.Fetch(root);
-                // Closing the project cancels the call, which kills git (see cancelAutoFetch).
-                this.autoFetchInFlight.set(root, call);
-                return call;
-              })
-              .then(() => this.refreshGitFor(p))
-              .then(() => this.notifyIfBehind(p))
-              .catch(() => {})
-              .finally(() => this.autoFetchInFlight.delete(root));
-          }
-        },
-        minutes * 60 * 1000,
-      );
+    if (this.autoFetchTimer) return;
+    this.autoFetchTimer = setInterval(() => this.autoFetchTick(), 60 * 1000);
+  }
+
+  private autoFetchTick() {
+    const now = Date.now();
+    for (const p of this.projects) {
+      const root = p.info.root;
+      const minutes = this.gitFor(p).autoFetchMinutes;
+      if (minutes <= 0) {
+        this.lastAutoFetch.delete(root);
+        continue;
+      }
+      if (!this.lastAutoFetch.has(root)) {
+        this.lastAutoFetch.set(root, now);
+        continue;
+      }
+      if (!fetchDue(this.lastAutoFetch.get(root), minutes, now)) continue;
+      // Never stack fetches: a slow or stuck remote must not spawn a new git process every tick.
+      // A project busy with its own git operation is skipped; other projects still fetch.
+      if (!p.gitStatus?.isRepo || this.isGitBusy(p) || this.autoFetchInFlight.has(root)) continue;
+      this.lastAutoFetch.set(root, now);
+      this.autoFetchInFlight.set(root, null);
+      // Background fetch never asks: a project without a chosen Git account is skipped.
+      void GitAccountsService.GetProjectAccount(root)
+        .then((pa) => {
+          if (!pa.binding || !this.autoFetchInFlight.has(root)) return Promise.reject();
+          const call = GitService.Fetch(root);
+          // Closing the project cancels the call, which kills git (see cancelAutoFetch).
+          this.autoFetchInFlight.set(root, call);
+          return call;
+        })
+        .then(() => this.refreshGitFor(p))
+        .then(() => this.notifyIfBehind(p))
+        .catch(() => {})
+        .finally(() => this.autoFetchInFlight.delete(root));
     }
+  }
+
+  /** The Git settings in force for a project: its own values, else those for all projects. */
+  gitFor(project: ProjectSession | null | undefined): EffectiveGit {
+    return effectiveGit(this.settings, project?.info.root ?? "");
+  }
+
+  /** Gives the project its own value for a Git setting, or (null) makes it follow the global one. */
+  async setProjectGit<K extends ProjectGitKey>(
+    root: string,
+    key: K,
+    value: EffectiveGit[K] | null,
+  ) {
+    await this.saveSettings({
+      projectGit: withProjectGit(this.settings.projectGit, root, key, value),
+    });
   }
 
   private behindTracker = new BehindTracker();
@@ -2117,7 +2162,8 @@ class IDEStore {
       await this.switchProject(p.info.root);
       if (this.activeProject === p) await run();
     };
-    if (this.settings.gitBehindNotify && st.upstream) {
+    const git = this.gitFor(p);
+    if (git.behindNotify && st.upstream) {
       if (this.behindTracker.isNews(`${key}${st.upstream}`, st.behind)) {
         this.pushNotification({
           type: "info",
@@ -2131,7 +2177,7 @@ class IDEStore {
         });
       }
     }
-    const names = parseWatchedBranches(this.settings.gitWatchedBranches ?? "");
+    const names = parseWatchedBranches(git.watchedBranches ?? "");
     if (names.length === 0) return;
     const watched = resolveWatchedRefs(names, p.gitBranches, st);
     if (watched.length === 0) return;
@@ -2784,6 +2830,7 @@ class IDEStore {
     }
     if (!(await this.stopProjectProcesses(root))) return;
     this.cancelAutoFetch(root);
+    this.lastAutoFetch.delete(root);
     this.behindTracker.forget(`${root}\0`);
     if (proj?.remoteHost || root === "__remote__") {
       const ordered = this.orderedProjects;
@@ -6067,11 +6114,12 @@ class IDEStore {
 
   /** What Settings → Git → Commit Message rules find wrong with a message (empty when fine). */
   commitMessageProblems(message: string): string[] {
-    const conventional = !!this.settings.gitCommitConvention;
+    const git = this.gitFor(this.activeProject);
+    const conventional = !!git.commitConvention;
     return checkCommitMessage(message, {
       conventional,
-      requireIssue: !!this.settings.gitCommitRequireIssue,
-      issuePattern: this.settings.gitCommitIssuePattern ?? "",
+      requireIssue: !!git.commitRequireIssue,
+      issuePattern: git.commitIssuePattern ?? "",
       maxHeader: conventional ? 72 : 0,
     });
   }
@@ -6089,7 +6137,7 @@ class IDEStore {
       });
       return;
     }
-    if (msg && !ignoreRules && this.settings.gitCommitConvention === "block") {
+    if (msg && !ignoreRules && this.gitFor(project).commitConvention === "block") {
       const problems = this.commitMessageProblems(msg);
       if (problems.length) {
         this.pushNotification({
@@ -7163,9 +7211,9 @@ class IDEStore {
     this.branchCleanupLoading = true;
     try {
       const list = await GitService.GetCleanupBranches(project.info.root, {
-        bases: parseWatchedBranches(this.settings.gitCleanupBases ?? ""),
-        staleDays: this.settings.gitCleanupStaleDays ?? 0,
-        exclude: parseWatchedBranches(this.settings.gitCleanupExclude ?? ""),
+        bases: parseWatchedBranches(this.gitFor(project).cleanupBases ?? ""),
+        staleDays: this.gitFor(project).cleanupStaleDays ?? 0,
+        exclude: parseWatchedBranches(this.gitFor(project).cleanupExclude ?? ""),
       });
       this.branchCleanupList = list ?? [];
     } catch (err) {

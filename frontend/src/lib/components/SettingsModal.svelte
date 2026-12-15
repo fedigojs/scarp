@@ -9,6 +9,12 @@
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
   import PathInput from "../ui/PathInput.svelte";
   import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
+  import {
+    effectiveGit,
+    isOverridden,
+    type EffectiveGit,
+    type ProjectGitKey,
+  } from "../git/projectGit";
 
   type Section = SettingsSection;
 
@@ -56,6 +62,20 @@
   ];
 
   let s = $derived(ide.settings);
+
+  // Settings → Git: values for all projects, or the ones the open project overrides.
+  let gitScope = $state<"all" | "project">("all");
+  let gitProject = $derived(
+    ide.activeProject && !ide.activeProject.remoteHost ? ide.activeProject : null,
+  );
+  let gitRoot = $derived(gitProject?.info.root ?? "");
+  let pg = $derived(effectiveGit(s, gitRoot));
+  function own(key: ProjectGitKey): boolean {
+    return isOverridden(s, gitRoot, key);
+  }
+  function setOwn<K extends ProjectGitKey>(key: K, value: EffectiveGit[K] | null) {
+    if (gitRoot) void ide.setProjectGit(gitRoot, key, value);
+  }
 
   // Terminal shell: "" = system default, else a path from the list or typed / picked by hand.
   const CUSTOM_SHELL = "__custom__";
@@ -291,438 +311,630 @@
           {:else if ide.settingsSection === "git"}
             <div class="sec-title">Git &amp; Version Control</div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Update Project Strategy</div>
-                <div class="r-desc">
-                  Used by <code>⌘T</code>, the Update button and branch Update.
-                  {UPDATE_STRATEGIES.find((x) => x.id === updateStrategy(s.gitUpdateStrategy))
-                    ?.hint}
+            {#if gitProject}
+              <div class="row scope-row">
+                <div class="r-info">
+                  <div class="r-desc">
+                    Auto-fetch, behind notices, commit message rules and branch cleanup can be set
+                    for one project; the rest applies to all projects.
+                  </div>
+                </div>
+                <div class="dlg-segmented" role="tablist">
+                  <button
+                    type="button"
+                    class:active={gitScope === "all"}
+                    onclick={() => (gitScope = "all")}
+                  >
+                    All Projects
+                  </button>
+                  <button
+                    type="button"
+                    class:active={gitScope === "project"}
+                    onclick={() => (gitScope = "project")}
+                  >
+                    {gitProject.info.name}
+                  </button>
                 </div>
               </div>
-              <select
-                class="ctrl-select"
-                value={updateStrategy(s.gitUpdateStrategy)}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitUpdateStrategy: (e.currentTarget as HTMLSelectElement).value,
-                    gitUpdateStrategyChosen: true,
-                  })}
-              >
-                {#each UPDATE_STRATEGIES as opt (opt.id)}
-                  <option value={opt.id}>
-                    {opt.label}{opt.id === "ff-only" ? " (Recommended)" : ""}
-                  </option>
-                {/each}
-              </select>
-            </div>
+            {/if}
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Auto-stash on Rebase / Update</div>
-                <div class="r-desc">
-                  Automatically stash &amp; re-apply local uncommitted changes (<code>
-                    --autostash
-                  </code>).
+            {#if gitScope === "project" && gitProject}
+              {#snippet ownMark(key: ProjectGitKey)}
+                {#if own(key)}
+                  <button type="button" class="own-reset" onclick={() => setOwn(key, null)}>
+                    Use value for all projects
+                  </button>
+                {:else}
+                  <span class="own-note">Same as for all projects</span>
+                {/if}
+              {/snippet}
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Background Auto-Fetch</div>
+                  <div class="r-desc">{@render ownMark("autoFetchMinutes")}</div>
                 </div>
+                <select
+                  class="ctrl-select"
+                  value={String(pg.autoFetchMinutes)}
+                  onchange={(e) =>
+                    setOwn(
+                      "autoFetchMinutes",
+                      Number((e.currentTarget as HTMLSelectElement).value),
+                    )}
+                >
+                  <option value="0">Off (Manual)</option>
+                  <option value="2">Every 2 minutes</option>
+                  <option value="5">Every 5 minutes</option>
+                  <option value="10">Every 10 minutes</option>
+                </select>
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitAutoStash}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitAutoStash: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Background Auto-Fetch</div>
-                <div class="r-desc">
-                  Periodically run <code>git fetch --all --prune</code> so incoming commits stay up to
-                  date.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Notify When the Branch Falls Behind</div>
+                  <div class="r-desc">{@render ownMark("behindNotify")}</div>
                 </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={pg.behindNotify}
+                  onchange={(e) =>
+                    setOwn("behindNotify", (e.currentTarget as HTMLInputElement).checked)}
+                />
               </div>
-              <select
-                class="ctrl-select"
-                value={String(s.gitAutoFetchMinutes)}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitAutoFetchMinutes: Number((e.currentTarget as HTMLSelectElement).value),
-                  })}
-              >
-                <option value="0">Off (Manual)</option>
-                <option value="2">Every 2 minutes</option>
-                <option value="5">Every 5 minutes</option>
-                <option value="10">Every 10 minutes</option>
-              </select>
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Notify When the Branch Falls Behind</div>
-                <div class="r-desc">
-                  After a background fetch, tell when the current branch's remote got commits you
-                  don't have yet, with Update right in the notice. Needs Background Auto-Fetch.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Watch Branches for New Commits</div>
+                  <div class="r-desc">{@render ownMark("watchedBranches")}</div>
                 </div>
+                <input
+                  type="text"
+                  class="ctrl-text"
+                  placeholder="main, dev"
+                  spellcheck="false"
+                  value={pg.watchedBranches}
+                  onchange={(e) =>
+                    setOwn("watchedBranches", (e.currentTarget as HTMLInputElement).value)}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitBehindNotify}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitBehindNotify: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Watch Branches for New Commits</div>
-                <div class="r-desc">
-                  After a background fetch, tell when these branches got commits the current branch
-                  doesn't have, e.g. <code>main, dev</code> (the remote copy is used when there is one).
-                  Offers Rebase and Merge. Leave empty to turn it off. Needs Background Auto-Fetch.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Conventional Commits Check</div>
+                  <div class="r-desc">{@render ownMark("commitConvention")}</div>
                 </div>
+                <select
+                  class="ctrl-select"
+                  value={pg.commitConvention}
+                  onchange={(e) =>
+                    setOwn("commitConvention", (e.currentTarget as HTMLSelectElement).value)}
+                >
+                  <option value="">Off</option>
+                  <option value="warn">Warn</option>
+                  <option value="block">Block</option>
+                </select>
               </div>
-              <input
-                type="text"
-                class="ctrl-text"
-                placeholder="main, dev"
-                spellcheck="false"
-                value={s.gitWatchedBranches}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitWatchedBranches: (e.currentTarget as HTMLInputElement).value,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Prune on Fetch</div>
-                <div class="r-desc">
-                  Remove remote branches that were deleted on the server when fetching (<code>
-                    --prune
-                  </code>).
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Require an Issue Key</div>
+                  <div class="r-desc">{@render ownMark("commitRequireIssue")}</div>
                 </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={pg.commitRequireIssue}
+                  onchange={(e) =>
+                    setOwn("commitRequireIssue", (e.currentTarget as HTMLInputElement).checked)}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitPruneOnFetch}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitPruneOnFetch: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Sign Commits &amp; Tags</div>
-                <div class="r-desc">
-                  Follow Git Config uses <code>commit.gpgSign</code> / <code>tag.gpgSign</code>.
-                  Always needs a signing key set up in Git (<code>user.signingKey</code>).
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Issue Key Pattern</div>
+                  <div class="r-desc">{@render ownMark("commitIssuePattern")}</div>
                 </div>
+                <input
+                  type="text"
+                  class="ctrl-text"
+                  spellcheck="false"
+                  placeholder="[A-Z][A-Z0-9]+-\d+"
+                  value={pg.commitIssuePattern}
+                  onchange={(e) =>
+                    setOwn("commitIssuePattern", (e.currentTarget as HTMLInputElement).value)}
+                />
               </div>
-              <select
-                class="ctrl-select"
-                value={s.gitSignCommits}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitSignCommits: (e.currentTarget as HTMLSelectElement).value,
-                  })}
-              >
-                <option value="">Follow Git Config</option>
-                <option value="always">Always</option>
-                <option value="never">Never</option>
-              </select>
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Skip Git Hooks</div>
-                <div class="r-desc">
-                  Commit and push without running pre-commit, commit-msg and pre-push hooks (<code>
-                    --no-verify
-                  </code>). The Commit panel and Push dialog show a warning while this is on.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Clean Up Branches: Merged Into</div>
+                  <div class="r-desc">{@render ownMark("cleanupBases")}</div>
                 </div>
+                <input
+                  type="text"
+                  class="ctrl-text"
+                  spellcheck="false"
+                  placeholder="main, dev"
+                  value={pg.cleanupBases}
+                  onchange={(e) =>
+                    setOwn("cleanupBases", (e.currentTarget as HTMLInputElement).value)}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitSkipHooks}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitSkipHooks: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Git Log Commit Limit</div>
-                <div class="r-desc">Maximum number of commits loaded in the Git Log graph.</div>
-              </div>
-              <select
-                class="ctrl-select"
-                value={String(s.gitLogLimit)}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitLogLimit: Number((e.currentTarget as HTMLSelectElement).value),
-                  })}
-              >
-                <option value="100">100 commits</option>
-                <option value="200">200 commits</option>
-                <option value="500">500 commits</option>
-                <option value="1000">1000 commits</option>
-              </select>
-            </div>
-
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Git Log: First-Parent History Only</div>
-                <div class="r-desc">
-                  Hide commits that merges brought in, so each branch shows its main line (<code>
-                    --first-parent
-                  </code>).
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Clean Up Branches: Stale After</div>
+                  <div class="r-desc">{@render ownMark("cleanupStaleDays")}</div>
                 </div>
+                <select
+                  class="ctrl-select"
+                  value={String(pg.cleanupStaleDays)}
+                  onchange={(e) =>
+                    setOwn(
+                      "cleanupStaleDays",
+                      Number((e.currentTarget as HTMLSelectElement).value),
+                    )}
+                >
+                  <option value="0">Never</option>
+                  <option value="30">30 days</option>
+                  <option value="60">60 days</option>
+                  <option value="90">90 days</option>
+                  <option value="180">180 days</option>
+                  <option value="365">1 year</option>
+                </select>
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitLogFirstParent}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitLogFirstParent: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Collapse Remote Branch Folders</div>
-                <div class="r-desc">
-                  In the Git Log branch tree, folders inside a remote (<code>origin/feat/…</code>)
-                  start collapsed.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Clean Up Branches: Never Offer</div>
+                  <div class="r-desc">{@render ownMark("cleanupExclude")}</div>
                 </div>
+                <input
+                  type="text"
+                  class="ctrl-text"
+                  spellcheck="false"
+                  placeholder="release/*, hotfix/*"
+                  value={pg.cleanupExclude}
+                  onchange={(e) =>
+                    setOwn("cleanupExclude", (e.currentTarget as HTMLInputElement).value)}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitCollapseRemoteFolders}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitCollapseRemoteFolders: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
-
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Show Branch Age</div>
-                <div class="r-desc">
-                  Show how long ago each branch got its last commit (<code>5h</code>,
-                  <code>3d</code>) and mark recently active branches.
+            {:else}
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Update Project Strategy</div>
+                  <div class="r-desc">
+                    Used by <code>⌘T</code>, the Update button and branch Update.
+                    {UPDATE_STRATEGIES.find((x) => x.id === updateStrategy(s.gitUpdateStrategy))
+                      ?.hint}
+                  </div>
                 </div>
+                <select
+                  class="ctrl-select"
+                  value={updateStrategy(s.gitUpdateStrategy)}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitUpdateStrategy: (e.currentTarget as HTMLSelectElement).value,
+                      gitUpdateStrategyChosen: true,
+                    })}
+                >
+                  {#each UPDATE_STRATEGIES as opt (opt.id)}
+                    <option value={opt.id}>
+                      {opt.label}{opt.id === "ff-only" ? " (Recommended)" : ""}
+                    </option>
+                  {/each}
+                </select>
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitBranchShowAge}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitBranchShowAge: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Show Commit Counts</div>
-                <div class="r-desc">
-                  Show commits a branch has that the current one lacks (<code>+3</code>), a
-                  <code>✓</code> for merged branches, and the number of branches in each folder.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Auto-stash on Rebase / Update</div>
+                  <div class="r-desc">
+                    Automatically stash &amp; re-apply local uncommitted changes (<code>
+                      --autostash
+                    </code>).
+                  </div>
                 </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitAutoStash}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitAutoStash: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitBranchShowCounts}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitBranchShowCounts: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Inline Git Blame (Annotate) by Default</div>
-                <div class="r-desc">
-                  Show per-line Git author &amp; commit hash gutter when opening projects.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Background Auto-Fetch</div>
+                  <div class="r-desc">
+                    Periodically run <code>git fetch --all --prune</code> so incoming commits stay up
+                    to date.
+                  </div>
                 </div>
+                <select
+                  class="ctrl-select"
+                  value={String(s.gitAutoFetchMinutes)}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitAutoFetchMinutes: Number((e.currentTarget as HTMLSelectElement).value),
+                    })}
+                >
+                  <option value="0">Off (Manual)</option>
+                  <option value="2">Every 2 minutes</option>
+                  <option value="5">Every 5 minutes</option>
+                  <option value="10">Every 10 minutes</option>
+                </select>
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitBlameByDefault}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitBlameByDefault: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Current Line Blame</div>
-                <div class="r-desc">
-                  Show who last changed the line under the caret, when and in which commit, greyed
-                  out at the end of that line. Click it to show the commit in Git Log.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Notify When the Branch Falls Behind</div>
+                  <div class="r-desc">
+                    After a background fetch, tell when the current branch's remote got commits you
+                    don't have yet, with Update right in the notice. Needs Background Auto-Fetch.
+                  </div>
                 </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitBehindNotify}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitBehindNotify: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitCurrentLineBlame}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitCurrentLineBlame: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Links to the Repository Website</div>
-                <div class="r-desc">
-                  Add <b>Open in Browser</b> and <b>Copy Web Link</b> to the editor and line-number menus:
-                  a link to the selected lines on GitHub, GitLab, Bitbucket or Gitea. It points at the
-                  pushed commit, so the link keeps showing the same lines.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Watch Branches for New Commits</div>
+                  <div class="r-desc">
+                    After a background fetch, tell when these branches got commits the current
+                    branch doesn't have, e.g. <code>main, dev</code> (the remote copy is used when there
+                    is one). Offers Rebase and Merge. Leave empty to turn it off. Needs Background Auto-Fetch.
+                  </div>
                 </div>
+                <input
+                  type="text"
+                  class="ctrl-text"
+                  placeholder="main, dev"
+                  spellcheck="false"
+                  value={s.gitWatchedBranches}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitWatchedBranches: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitWebLinks}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitWebLinks: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Commit Message Completion</div>
-                <div class="r-desc">
-                  While you type a commit message, suggest Conventional Commits types (<code>
-                    feat
-                  </code>, <code>fix</code>…), scopes used before in this repository and the issue
-                  key from the branch name (<code>feature/KSU-123-login</code> →
-                  <code>KSU-123</code>). ↑↓ to choose, Enter or Tab to insert.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Prune on Fetch</div>
+                  <div class="r-desc">
+                    Remove remote branches that were deleted on the server when fetching (<code>
+                      --prune
+                    </code>).
+                  </div>
                 </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitPruneOnFetch}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitPruneOnFetch: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitCommitCompletion}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitCommitCompletion: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Conventional Commits Check</div>
-                <div class="r-desc">
-                  Check that the first line looks like <code>type(scope): what changed</code>, is at
-                  most 72 characters and is followed by an empty line. <b>Warn</b> shows the
-                  problems under the message; <b>Block</b> also stops the commit, with Commit Anyway in
-                  the notice.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Sign Commits &amp; Tags</div>
+                  <div class="r-desc">
+                    Follow Git Config uses <code>commit.gpgSign</code> / <code>tag.gpgSign</code>.
+                    Always needs a signing key set up in Git (<code>user.signingKey</code>).
+                  </div>
                 </div>
+                <select
+                  class="ctrl-select"
+                  value={s.gitSignCommits}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitSignCommits: (e.currentTarget as HTMLSelectElement).value,
+                    })}
+                >
+                  <option value="">Follow Git Config</option>
+                  <option value="always">Always</option>
+                  <option value="never">Never</option>
+                </select>
               </div>
-              <select
-                class="ctrl-select"
-                value={s.gitCommitConvention}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitCommitConvention: (e.currentTarget as HTMLSelectElement).value,
-                  })}
-              >
-                <option value="">Off</option>
-                <option value="warn">Warn</option>
-                <option value="block">Block</option>
-              </select>
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Require an Issue Key</div>
-                <div class="r-desc">
-                  Every commit message must name an issue. Warns or blocks like the check above
-                  (warns when that is off).
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Skip Git Hooks</div>
+                  <div class="r-desc">
+                    Commit and push without running pre-commit, commit-msg and pre-push hooks (<code>
+                      --no-verify
+                    </code>). The Commit panel and Push dialog show a warning while this is on.
+                  </div>
                 </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitSkipHooks}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitSkipHooks: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitCommitRequireIssue}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitCommitRequireIssue: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Issue Key Pattern</div>
-                <div class="r-desc">
-                  Regular expression for issue keys, used for completion and the check above. Empty
-                  means <code>KEY-123</code>; e.g. <code>#\d+</code> for GitHub issues.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Git Log Commit Limit</div>
+                  <div class="r-desc">Maximum number of commits loaded in the Git Log graph.</div>
                 </div>
+                <select
+                  class="ctrl-select"
+                  value={String(s.gitLogLimit)}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitLogLimit: Number((e.currentTarget as HTMLSelectElement).value),
+                    })}
+                >
+                  <option value="100">100 commits</option>
+                  <option value="200">200 commits</option>
+                  <option value="500">500 commits</option>
+                  <option value="1000">1000 commits</option>
+                </select>
               </div>
-              <input
-                type="text"
-                class="ctrl-text"
-                spellcheck="false"
-                placeholder="[A-Z][A-Z0-9]+-\d+"
-                value={s.gitCommitIssuePattern}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitCommitIssuePattern: (e.currentTarget as HTMLInputElement).value,
-                  })}
-              />
-            </div>
 
-            <div class="row">
-              <div class="r-info">
-                <div class="r-lbl">Apply Non-Conflicting Changes Automatically</div>
-                <div class="r-desc">
-                  When the merge window opens, take every change made on one side only, so just the
-                  real conflicts are left for you.
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Git Log: First-Parent History Only</div>
+                  <div class="r-desc">
+                    Hide commits that merges brought in, so each branch shows its main line (<code>
+                      --first-parent
+                    </code>).
+                  </div>
                 </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitLogFirstParent}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitLogFirstParent: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
               </div>
-              <input
-                type="checkbox"
-                class="ctrl-check"
-                checked={s.gitMergeAutoApply}
-                onchange={(e) =>
-                  void ide.saveSettings({
-                    gitMergeAutoApply: (e.currentTarget as HTMLInputElement).checked,
-                  })}
-              />
-            </div>
 
-            <GitAccountsSettings />
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Collapse Remote Branch Folders</div>
+                  <div class="r-desc">
+                    In the Git Log branch tree, folders inside a remote (<code>origin/feat/…</code>)
+                    start collapsed.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitCollapseRemoteFolders}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitCollapseRemoteFolders: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Show Branch Age</div>
+                  <div class="r-desc">
+                    Show how long ago each branch got its last commit (<code>5h</code>,
+                    <code>3d</code>) and mark recently active branches.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitBranchShowAge}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitBranchShowAge: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Show Commit Counts</div>
+                  <div class="r-desc">
+                    Show commits a branch has that the current one lacks (<code>+3</code>), a
+                    <code>✓</code> for merged branches, and the number of branches in each folder.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitBranchShowCounts}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitBranchShowCounts: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Inline Git Blame (Annotate) by Default</div>
+                  <div class="r-desc">
+                    Show per-line Git author &amp; commit hash gutter when opening projects.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitBlameByDefault}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitBlameByDefault: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Current Line Blame</div>
+                  <div class="r-desc">
+                    Show who last changed the line under the caret, when and in which commit, greyed
+                    out at the end of that line. Click it to show the commit in Git Log.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitCurrentLineBlame}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitCurrentLineBlame: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Links to the Repository Website</div>
+                  <div class="r-desc">
+                    Add <b>Open in Browser</b> and <b>Copy Web Link</b> to the editor and line-number
+                    menus: a link to the selected lines on GitHub, GitLab, Bitbucket or Gitea. It points
+                    at the pushed commit, so the link keeps showing the same lines.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitWebLinks}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitWebLinks: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Commit Message Completion</div>
+                  <div class="r-desc">
+                    While you type a commit message, suggest Conventional Commits types (<code>
+                      feat
+                    </code>, <code>fix</code>…), scopes used before in this repository and the issue
+                    key from the branch name (<code>feature/KSU-123-login</code> →
+                    <code>KSU-123</code>). ↑↓ to choose, Enter or Tab to insert.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitCommitCompletion}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitCommitCompletion: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Conventional Commits Check</div>
+                  <div class="r-desc">
+                    Check that the first line looks like <code>type(scope): what changed</code>, is
+                    at most 72 characters and is followed by an empty line. <b>Warn</b> shows the
+                    problems under the message; <b>Block</b> also stops the commit, with Commit Anyway
+                    in the notice.
+                  </div>
+                </div>
+                <select
+                  class="ctrl-select"
+                  value={s.gitCommitConvention}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitCommitConvention: (e.currentTarget as HTMLSelectElement).value,
+                    })}
+                >
+                  <option value="">Off</option>
+                  <option value="warn">Warn</option>
+                  <option value="block">Block</option>
+                </select>
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Require an Issue Key</div>
+                  <div class="r-desc">
+                    Every commit message must name an issue. Warns or blocks like the check above
+                    (warns when that is off).
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitCommitRequireIssue}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitCommitRequireIssue: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Issue Key Pattern</div>
+                  <div class="r-desc">
+                    Regular expression for issue keys, used for completion and the check above.
+                    Empty means <code>KEY-123</code>; e.g. <code>#\d+</code> for GitHub issues.
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  class="ctrl-text"
+                  spellcheck="false"
+                  placeholder="[A-Z][A-Z0-9]+-\d+"
+                  value={s.gitCommitIssuePattern}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitCommitIssuePattern: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Apply Non-Conflicting Changes Automatically</div>
+                  <div class="r-desc">
+                    When the merge window opens, take every change made on one side only, so just
+                    the real conflicts are left for you.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitMergeAutoApply}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitMergeAutoApply: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <GitAccountsSettings />
+            {/if}
           {:else if ide.settingsSection === "editor"}
             <div class="sec-title">Editor</div>
 
@@ -1994,6 +2206,35 @@
     font-size: 12px;
     outline: none;
     flex-shrink: 0;
+  }
+
+  .own-note {
+    color: var(--text-muted);
+  }
+
+  .own-reset {
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--accent-text);
+    font-size: inherit;
+    cursor: pointer;
+  }
+
+  .own-reset:hover {
+    text-decoration: underline;
+  }
+
+  .scope-row {
+    align-items: center;
+  }
+
+  .scope-row .dlg-segmented {
+    flex-shrink: 0;
+  }
+
+  .scope-row .dlg-segmented > button {
+    white-space: nowrap;
   }
 
   .ctrl-text {

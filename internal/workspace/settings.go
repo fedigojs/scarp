@@ -121,6 +121,10 @@ type AppSettings struct {
 	// working tree so every worktree of one repository shares them.
 	PinnedBranches map[string][]string `json:"pinnedBranches"`
 
+	// Git settings that differ for one project (auto-fetch, behind notices, commit message
+	// rules, branch cleanup), keyed by the project's root folder.
+	ProjectGit map[string]ProjectGitSettings `json:"projectGit"`
+
 	// Where each bottom tool window is shown (bottom, left, right or a
 	// floating window) and its sizes, keyed by tool id.
 	ToolWindowDocks map[string]ToolWindowDock `json:"toolWindowDocks"`
@@ -277,6 +281,7 @@ func DefaultSettings() AppSettings {
 		ProjectTabOrder:  []string{},
 		PinnedProjects:   []string{},
 		PinnedBranches:   map[string][]string{},
+		ProjectGit:       map[string]ProjectGitSettings{},
 	}
 }
 
@@ -364,6 +369,7 @@ func (cfg *AppSettings) normalize() {
 	cfg.ProjectTabOrder = normalizeProjectRoots(cfg.ProjectTabOrder)
 	cfg.PinnedProjects = normalizeProjectRoots(cfg.PinnedProjects)
 	cfg.PinnedBranches = normalizePinnedBranches(cfg.PinnedBranches)
+	cfg.ProjectGit = normalizeProjectGit(cfg.ProjectGit)
 }
 
 // Limits for the stored project tab order and pins.

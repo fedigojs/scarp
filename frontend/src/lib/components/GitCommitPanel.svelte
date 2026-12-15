@@ -190,7 +190,7 @@
   );
   let msgBranch = $derived(ide.activeProject?.gitStatus?.branch ?? "");
   let msgIssueKey = $derived(
-    issueKeyFromBranch(msgBranch, ide.settings.gitCommitIssuePattern ?? ""),
+    issueKeyFromBranch(msgBranch, ide.gitFor(ide.activeProject).commitIssuePattern ?? ""),
   );
   let msgProblems = $derived(ide.commitMessageProblems(ide.activeProject?.commitMessage ?? ""));
 
@@ -831,7 +831,10 @@
             {/if}
           </div>
           {#if msgProblems.length}
-            <ul class="msg-problems" class:block={ide.settings.gitCommitConvention === "block"}>
+            <ul
+              class="msg-problems"
+              class:block={ide.gitFor(ide.activeProject).commitConvention === "block"}
+            >
               {#each msgProblems as p (p)}<li>{p}</li>{/each}
             </ul>
           {/if}

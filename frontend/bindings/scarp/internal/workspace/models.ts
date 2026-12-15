@@ -268,6 +268,12 @@ export interface AppSettings {
     "pinnedBranches": { [_ in string]?: string[] | null } | null;
 
     /**
+     * Git settings that differ for one project (auto-fetch, behind notices, commit message
+     * rules, branch cleanup), keyed by the project's root folder.
+     */
+    "projectGit": { [_ in string]?: ProjectGitSettings } | null;
+
+    /**
      * Where each bottom tool window is shown (bottom, left, right or a
      * floating window) and its sizes, keyed by tool id.
      */
@@ -345,6 +351,23 @@ export interface FormatResult {
     "content": string;
     "formatter": string;
     "changed": boolean;
+}
+
+/**
+ * ProjectGitSettings overrides Git settings for one project. A nil field means "same as for
+ * all projects", so a project follows later changes of the global value until it is given
+ * its own.
+ */
+export interface ProjectGitSettings {
+    "autoFetchMinutes"?: number | null;
+    "behindNotify"?: boolean | null;
+    "watchedBranches"?: string | null;
+    "commitConvention"?: string | null;
+    "commitRequireIssue"?: boolean | null;
+    "commitIssuePattern"?: string | null;
+    "cleanupBases"?: string | null;
+    "cleanupStaleDays"?: number | null;
+    "cleanupExclude"?: string | null;
 }
 
 /**
