@@ -17,7 +17,7 @@ import (
 
 // CICheckInfo summarizes CI workflow status for a branch or commit.
 type CICheckInfo struct {
-	Status     string `json:"status"`     // "success" | "failure" | "pending" | "cancelled"
+	Status     string `json:"status"`     // "success" | "failure" | "pending" | "approval" | "cancelled"
 	Workflow   string `json:"workflow"`   // primary workflow name (e.g. "CI")
 	Conclusion string `json:"conclusion"` // raw conclusion or status
 	URL        string `json:"url"`        // clickable URL to the workflow run
@@ -275,6 +275,9 @@ func aggregateGitHubRuns(slug string, runs []ghWorkflowRun) *RepoCIStatus {
 }
 
 func normalizeRunState(r ghWorkflowRun) string {
+	if r.Status == "waiting" { // a deployment review holds the run
+		return "approval"
+	}
 	if r.Status != "completed" {
 		return "pending"
 	}
@@ -289,10 +292,13 @@ func normalizeRunState(r ghWorkflowRun) string {
 }
 
 func statePriority(st string) int {
+	// A run that is going outranks one waiting for a person: the badge says what moves now.
 	switch st {
 	case "failure":
-		return 4
+		return 5
 	case "pending":
+		return 4
+	case "approval":
 		return 3
 	case "cancelled":
 		return 2
@@ -307,7 +313,7 @@ func statePriority(st string) int {
 // commit status posted by an outside CI such as Woodpecker.
 type ciItem struct {
 	Name      string // what the user knows it by: workflow name, or Woodpecker workflow
-	State     string // success | failure | pending | cancelled
+	State     string // success | failure | pending | approval | cancelled
 	Label     string // raw state shown in the summary
 	URL       string
 	UpdatedAt string
@@ -320,6 +326,9 @@ func collapseWorkflowRuns(wfMap map[string]ghWorkflowRun, order []string) CIChec
 		label := r.Conclusion
 		if r.Status != "completed" || label == "" {
 			label = r.Status
+		}
+		if r.Status == "waiting" {
+			label = "awaiting approval"
 		}
 		items = append(items, ciItem{Name: r.Name, State: normalizeRunState(r), Label: label, URL: r.HTMLURL, UpdatedAt: r.UpdatedAt})
 	}

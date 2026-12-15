@@ -42,7 +42,7 @@ const ciRollupQuery = `query($owner: String!, $name: String!, $branches: Int!, $
                   contexts(first: $contexts) {
                     nodes {
                       __typename
-                      ... on StatusContext { context state targetUrl createdAt }
+                      ... on StatusContext { context state description targetUrl createdAt }
                       ... on CheckRun {
                         name status conclusion detailsUrl startedAt completedAt
                         checkSuite { workflowRun { workflow { name } } }
@@ -62,10 +62,11 @@ const ciRollupQuery = `query($owner: String!, $name: String!, $branches: Int!, $
 type rollupContext struct {
 	Typename string `json:"__typename"`
 	// StatusContext
-	Context   string `json:"context"`
-	State     string `json:"state"`
-	TargetURL string `json:"targetUrl"`
-	CreatedAt string `json:"createdAt"`
+	Context     string `json:"context"`
+	State       string `json:"state"`
+	Description string `json:"description"`
+	TargetURL   string `json:"targetUrl"`
+	CreatedAt   string `json:"createdAt"`
 	// CheckRun
 	Name        string `json:"name"`
 	Status      string `json:"status"`
@@ -234,6 +235,14 @@ func statusContextItem(n rollupContext, now time.Time) ciItem {
 	case "SUCCESS":
 		it.State = "success"
 	case "PENDING", "EXPECTED":
+		// Woodpecker says "Pipeline is pending approval" for a pipeline a maintainer has to
+		// approve. It has not started, so it is not shown as running, and however long it waits
+		// it is not abandoned.
+		if strings.Contains(strings.ToLower(n.Description), "approval") {
+			it.State = "approval"
+			it.Label = "awaiting approval"
+			break
+		}
 		it.State = "pending"
 		if t, err := time.Parse(time.RFC3339, n.CreatedAt); err == nil && now.Sub(t) > ciStalePending {
 			it.State = "cancelled"
@@ -258,6 +267,11 @@ func checkRunItem(n rollupContext) ciItem {
 		updated = n.StartedAt
 	}
 	it := ciItem{Name: name, URL: n.DetailsURL, UpdatedAt: updated}
+	if n.Status == "WAITING" { // a deployment review holds the job
+		it.State = "approval"
+		it.Label = "awaiting approval"
+		return it
+	}
 	if n.Status != "COMPLETED" {
 		it.State = "pending"
 		it.Label = strings.ToLower(n.Status)

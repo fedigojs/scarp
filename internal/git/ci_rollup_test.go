@@ -1,6 +1,7 @@
 package git
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -165,5 +166,36 @@ func TestFetchCIStatusSwitchedOffStaysOnActionsRuns(t *testing.T) {
 	res, err := fetchCIStatus(srv.URL, "o", "r", "tok", false)
 	if err != nil || res.ByCommit["ccc333"].Status != "success" {
 		t.Fatalf("fetchCIStatus = %+v, %v", res, err)
+	}
+}
+
+func TestRollupAwaitingApprovalIsNeitherRunningNorAbandoned(t *testing.T) {
+	commit := func(nodes string) rollupCommit {
+		var c rollupCommit
+		if err := json.Unmarshal([]byte(`{"oid":"x","statusCheckRollup":{"contexts":{"nodes":[`+nodes+`]}}}`), &c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	const waiting = `{"__typename":"StatusContext","context":"ci/woodpecker/push/build","state":"PENDING","description":"Pipeline is pending approval","targetUrl":"https://ci.example/repos/2/pipeline/447","createdAt":"2026-09-01T10:00:00Z"}`
+
+	// Months of waiting for a maintainer is still waiting, not a lost pipeline.
+	info, _ := rollupCommitInfo(commit(waiting), rollupNow)
+	if info.Status != "approval" || info.Summary != "build: awaiting approval" {
+		t.Errorf("Woodpecker pipeline awaiting approval = %+v", info)
+	}
+
+	// Something actually running decides the badge over something waiting.
+	running := `{"__typename":"StatusContext","context":"ci/woodpecker/push/build-chat","state":"PENDING","description":"Pipeline is running","targetUrl":"u","createdAt":"2026-12-15T14:50:00Z"}`
+	info, _ = rollupCommitInfo(commit(waiting+","+running), rollupNow)
+	if info.Status != "pending" || info.Workflow != "build-chat" {
+		t.Errorf("running must outrank awaiting approval, got %+v", info)
+	}
+
+	// GitHub Actions: a job held by a deployment review.
+	held := `{"__typename":"CheckRun","name":"deploy","status":"WAITING","conclusion":null,"detailsUrl":"u","checkSuite":{"workflowRun":{"workflow":{"name":"Release"}}}}`
+	info, _ = rollupCommitInfo(commit(held), rollupNow)
+	if info.Status != "approval" || info.Summary != "Release: awaiting approval" {
+		t.Errorf("Actions job waiting for review = %+v", info)
 	}
 }

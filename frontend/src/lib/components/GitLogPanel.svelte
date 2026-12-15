@@ -2054,13 +2054,20 @@
                     class:ok={cci.status === "success"}
                     class:fail={cci.status === "failure"}
                     class:pend={cci.status === "pending"}
+                    class:wait={cci.status === "approval"}
                     title={`CI: ${cci.summary} — click to open the run`}
                     onclick={(e) => {
                       e.stopPropagation();
                       void ide.openExternalURL(cci.url);
                     }}
                   >
-                    {cci.status === "success" ? "✓" : cci.status === "failure" ? "!" : "●"}
+                    {cci.status === "success"
+                      ? "✓"
+                      : cci.status === "failure"
+                        ? "!"
+                        : cci.status === "approval"
+                          ? "⏸"
+                          : "●"}
                   </button>
                 {/if}
               </span>
@@ -3110,6 +3117,12 @@
     color: #1c1608;
     background: #e5c07b;
     animation: ci-pulse 1.4s ease-in-out infinite;
+  }
+
+  /* Waiting for someone to approve: it has not started, so it does not pulse like a run. */
+  .ci-dot.wait {
+    color: var(--text-primary);
+    box-shadow: inset 0 0 0 1px var(--text-muted);
   }
 
   .ci-dot:hover {

@@ -183,7 +183,7 @@ export interface BringInPreview {
  */
 export interface CICheckInfo {
     /**
-     * "success" | "failure" | "pending" | "cancelled"
+     * "success" | "failure" | "pending" | "approval" | "cancelled"
      */
     "status": string;
 

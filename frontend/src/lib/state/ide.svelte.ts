@@ -5149,6 +5149,7 @@ class IDEStore {
       project.ciStatus = keepIfSame(project.ciStatus, ci);
 
       // If any workflow run is still in progress/queued, auto-poll every 12s until it finishes.
+      // A run awaiting approval ("approval") waits for a person, often for hours: no fast poll.
       const hasPending =
         Object.values(ci.byBranch ?? {}).some((c) => c?.status === "pending") ||
         Object.values(ci.byCommit ?? {}).some((c) => c?.status === "pending");
