@@ -919,6 +919,10 @@
     font: inherit;
     cursor: pointer;
   }
+  .primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
   .primary:disabled {
     opacity: 0.5;
     cursor: default;
@@ -1107,6 +1111,10 @@
     background: var(--accent-fill);
     border-color: var(--accent-fill);
     color: var(--on-accent);
+  }
+  .act.primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
   }
   .act:disabled {
     opacity: 0.55;
