@@ -7,7 +7,7 @@ Thank you for your interest in contributing to **Scarp**!
 1. Install prerequisites:
    - Go `1.27.5+`
    - Node.js `26` (Active LTS, see `frontend/.nvmrc`) & `npm`
-   - Wails v3 CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@latest`
+   - Wails v3 CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0` (the version pinned in `go.mod`)
    - [Task](https://taskfile.dev/) (`brew install go-task`)
 2. Install frontend dependencies:
    ```bash

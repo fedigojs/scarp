@@ -54,7 +54,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 
 **Scarp** pairs a native Go backend with a thin Svelte 5 + CodeMirror 6 frontend inside the OS WebView (no bundled Chromium, no JVM):
 
-- **Lightweight native architecture** across multiple open projects, backed by a Go soft memory limit (`GOMEMLIMIT`), compact idle-evicting symbol indexes, and live **Memory & Storage Diagnostics** with history charts and actionable hints.
+- **Lightweight native architecture** across multiple open projects, background Git polling that reloads only what changed, backed by a Go soft memory limit (`GOMEMLIMIT`), compact idle-evicting symbol indexes, and live **Memory & Storage Diagnostics** with history charts and actionable hints.
 - **Complete daily workflow out of the box** — Git Log + 3-Way Merge, GitHub Pull Requests, PostgreSQL/MySQL/SQLite Database Tool, `.http` / `.rest` HTTP Client, Go/Python/TypeScript Debugger & Profiler, Remote SSH, Docker Services, and Run Configurations.
 - **Security-first & local-first** — Workspace Trust (Restricted Mode for untrusted repos), zero telemetry, atomic config writes, isolated secrets storage (`0600`), and verified in-app auto-updates.
 
@@ -76,7 +76,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Commit, Push, Stash & Patch (`⌘K`, `⇧⌘K`)** — Commit panel with **Changes | Stashes** tabs: directory-grouped Commit tree with Unversioned Files and partial hunk staging; a **Stashes** list with one-click **Restore** plus Apply, New Branch from Stash and Drop; **Stash Changes** dialog in plain language (include untracked, keep staged, stash single/selected files); patch actions in the panel's `⋯` menu (**Copy / Save Changes as Patch**, **Apply Patch** checked as you paste); **Git Console** with full ANSI color rendering and a persistent **git log file** (commands, exit codes, HEAD before/after); and 2-pane **Push Commits** dialog (Push Tags, Force Push) that closes at once while the push **runs in the background**. Push, pull and fetch show **live progress** in a balloon: Git's transfer phases and a pre-push hook phase with the time left, estimated from your last pushes.
 - **Git Accounts** — Global GitHub / GitLab / Bitbucket / Gitea / any-server accounts in Settings with tokens in the **system keychain**. Scarp decides who commits and pushes: before the first commit, push, pull or fetch it asks which account the project uses and pins it; the account's author and token are used for that repository only (global identity and credential helpers are switched off), and unbound projects are never pushed or fetched behind your back. *System Git* stays available as an explicit choice. A linked worktree uses its repository's account unless it has its own.
 - **Inline Git Blame, Gutter Hunks & Local History** — Clickable gutter bars to preview/revert individual hunks, clickable blame annotations to jump into Git Log, **Open in Browser / Copy Web Link** for the selected lines on GitHub, GitLab, Bitbucket or Gitea, an optional **Current Line Blame** (author, date and commit of the caret line, greyed out at its end), a right-click menu on line numbers (annotate, show the line's commit, copy a `path:line` reference), and independent **Local History** snapshots on save with named labels and diff rollback.
-- **Behind Notices** — Optional notices after a background fetch when your branch's remote, or a watched branch such as `main` or `dev`, got commits your branch doesn't have yet, with **Update**, **Rebase** or **Merge** right in the notice. Auto-fetch, watched branches, commit message rules and branch cleanup can be set per project.
+- **Behind Notices** — Optional notices after a background fetch when your branch's remote, or a watched branch such as `main` or `dev`, got commits your branch doesn't have yet, with **Update**, **Rebase** or **Merge** right in the notice (Rebase and Merge first fast-forward your local copy of the watched branch). Auto-fetch, watched branches, commit message rules and branch cleanup can be set per project.
 - **Clean Up Branches** — Find merged, remote-deleted and stale local branches, see what deleting each would lose, and delete the ticked ones with a confirmation and a **Restore** button.
 - **Commit Message Help** — Completion of Conventional Commits types, earlier scopes and the branch's issue key while you type, and an optional Conventional Commits / issue-key check that warns or blocks the commit.
 
@@ -329,7 +329,7 @@ Both get one-click **Update & Restart** inside Scarp. The terminal uses PowerShe
 - **Git** CLI (and **OpenSSH** / **Docker** CLI if using Remote SSH or Docker Services)
 - **Wails v3 CLI** and **Task**:
   ```bash
-  go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+  go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0   # the version pinned in go.mod
   brew install go-task   # or see https://taskfile.dev/installation/
   ```
 
