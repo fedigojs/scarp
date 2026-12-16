@@ -16,6 +16,7 @@
   import { createFileLinkProvider } from "../terminal/fileLinks";
   import { loadNerdSymbols, withNerdSymbols } from "../terminal/fonts";
   import { glyphAtlasRefresher } from "../terminal/atlas";
+  import { editingKeySequence } from "../terminal/macKeys";
   import { isExternalHttpUrl } from "../security/sanitize";
   import { work } from "../diag/diagnostics";
   import * as PathPickService from "../../../bindings/scarp/internal/pathpick/service";
@@ -485,6 +486,13 @@
       }
       if (e.metaKey && e.key.toLowerCase() === "c" && term?.hasSelection()) {
         void navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+        return false;
+      }
+      // Option/⌘ + ←/→ (word / line jumps): see editingKeySequence.
+      const seq = term ? editingKeySequence(e, term.buffer.active.type === "alternate") : null;
+      if (seq !== null) {
+        e.preventDefault();
+        term?.input(seq, true);
         return false;
       }
       return true;
