@@ -43,7 +43,9 @@
   let saving = $state(false);
   let addMenu = $state<{ x: number; y: number } | null>(null);
   // Paths are stored relative to the project; the native picker only sees local projects.
-  const projectRoot = $derived(ide.activeProject?.info.root ?? "");
+  // The project whose .scarp/run.json the dialog edits, fixed when it opens.
+  let projectRoot = $state("");
+  let projectName = $state("");
   const canPick = $derived(!!projectRoot && !ide.activeProject?.remoteHost);
 
   function emptyPy(): PyDraft {
@@ -112,11 +114,35 @@
     return env;
   }
 
-  // Load a fresh copy each time the dialog opens.
+  // Saving is off until the project's list is read (and stays off if it can't be read).
+  let loading = $state(false);
+  let loadFailed = $state(false);
+
+  // Load a fresh copy each time the dialog opens. The list is read from disk first: drafts
+  // made from a list that is not loaded yet would replace the file with nothing but them.
   $effect(() => {
     if (!ide.runConfigModalOpen) return;
-    untrack(() => {
-      drafts = ide.runConfigs.map(toDraft);
+    untrack(
+      () => void openFor(ide.activeProject?.info.root ?? "", ide.activeProject?.info.name ?? ""),
+    );
+  });
+
+  async function openFor(root: string, name: string) {
+    projectRoot = root;
+    projectName = name;
+    drafts = [];
+    loadFailed = false;
+    loading = true;
+    await ide.loadRunConfigs(root);
+    loading = false;
+    if (!ide.runConfigModalOpen || projectRoot !== root) return;
+    if (!(root in ide.runConfigsByRoot)) {
+      loadFailed = true;
+      error = "Could not read .scarp/run.json of this project.";
+      return;
+    }
+    {
+      drafts = (ide.runConfigsByRoot[root] ?? []).map(toDraft);
       const idx = drafts.findIndex((d) => d.id === ide.selectedRunConfigId);
       selected = idx >= 0 ? idx : 0;
       error = "";
@@ -135,8 +161,8 @@
         }
       }
       if (drafts.length === 0) addShell();
-    });
-  });
+    }
+  }
 
   function uniqueName(base: string): string {
     const names = new Set(drafts.map((d) => d.name));
@@ -234,13 +260,14 @@
     }
     saving = true;
     const name = drafts[selected]?.name.trim();
-    const ok = await ide.saveRunConfigs(drafts.map(toConfig));
+    const root = projectRoot;
+    const ok = await ide.saveRunConfigs(drafts.map(toConfig), root);
     saving = false;
     if (!ok) return;
-    const sel = ide.runConfigs.find((c) => c.name === name);
-    if (sel) ide.selectedRunConfigId = sel.id;
+    const sel = (ide.runConfigsByRoot[root] ?? []).find((c) => c.name === name);
+    if (sel && ide.activeProject?.info.root === root) ide.selectedRunConfigId = sel.id;
     close();
-    if (runAfter && sel) void ide.runConfiguration(sel.id);
+    if (runAfter && sel) void ide.runConfiguration(sel.id, root);
   }
 
   let cur = $derived(drafts[selected]);
@@ -349,7 +376,7 @@
 
 {#if ide.runConfigModalOpen}
   <Dialog
-    title="Run Configurations"
+    title={projectName ? `Run Configurations: ${projectName}` : "Run Configurations"}
     width={780}
     height={560}
     flush
@@ -650,13 +677,18 @@
 
     {#snippet footer()}
       <button type="button" class="dlg-btn" onclick={close}>Cancel</button>
-      <button type="button" class="dlg-btn" disabled={saving} onclick={() => void save(false)}>
+      <button
+        type="button"
+        class="dlg-btn"
+        disabled={saving || loading || loadFailed}
+        onclick={() => void save(false)}
+      >
         Save
       </button>
       <button
         type="button"
         class="dlg-btn primary"
-        disabled={saving || !cur}
+        disabled={saving || loading || loadFailed || !cur}
         onclick={() => void save(true)}
       >
         Save and Run

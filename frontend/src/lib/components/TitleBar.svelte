@@ -7,7 +7,8 @@
   import ScarpLogo from "./ScarpLogo.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
   import { projectAvatar } from "../ui/projectAvatar";
-  import { runningConfigIds, runToolbarState } from "../state/runToolbar";
+  import { runningPickValues, runToolbarState } from "../state/runToolbar";
+  import { parsePickValue, pickValue } from "../state/runConfigList";
   import {
     openProjectRootFor,
     worktreeBadges,
@@ -33,10 +34,14 @@
     worktrees.length > 1 ? worktrees.find((w) => w.isCurrent) : undefined,
   );
   let runRoot = $derived(ide.activeProject?.info.root ?? "");
-  let runState = $derived(runToolbarState(ide.runSessions, runRoot, ide.selectedRunConfigId));
-  let runningIds = $derived(runningConfigIds(ide.runSessions, runRoot));
+  let runPick = $derived(ide.selectedRun);
+  let runState = $derived(runToolbarState(ide.runSessions, runRoot, runPick));
+  let runningPicks = $derived(runningPickValues(ide.runSessions));
+  let runGroups = $derived(ide.runConfigGroups);
   let selectedRunName = $derived(
-    ide.runConfigs.find((c) => c.id === ide.selectedRunConfigId)?.name ?? "",
+    runPick
+      ? ((ide.runConfigsByRoot[runPick.root] ?? []).find((c) => c.id === runPick.id)?.name ?? "")
+      : "",
   );
 
   /** Stop: the selected configuration when it runs, else a menu of what runs in this project. */
@@ -464,17 +469,27 @@
             🛡 Restricted
           </button>
         {/if}
-        {#if ide.runConfigs.length > 0}
+        {#if runPick}
           <select
             class="run-select"
-            value={ide.selectedRunConfigId}
-            onchange={(e) =>
-              (ide.selectedRunConfigId = (e.currentTarget as HTMLSelectElement).value)}
-            title="Run Configuration"
+            value={pickValue(runPick)}
+            onchange={(e) => {
+              const pick = parsePickValue((e.currentTarget as HTMLSelectElement).value);
+              if (pick) ide.selectRun(pick);
+            }}
+            title={runPick.root === runRoot
+              ? "Run Configuration"
+              : `Run Configuration of ${runGroups.find((g) => g.root === runPick.root)?.name ?? "another project"}`}
           >
-            {#each ide.runConfigs as c (c.id)}
-              <option value={c.id}>{runningIds.has(c.id) ? `● ${c.name}` : c.name}</option>
-            {/each}
+            {#if runGroups.length === 1}
+              {@render runOptions(runGroups[0].root, runGroups[0].configs)}
+            {:else}
+              {#each runGroups as g (g.root)}
+                <optgroup label={g.name}>
+                  {@render runOptions(g.root, g.configs)}
+                </optgroup>
+              {/each}
+            {/if}
           </select>
         {/if}
         {#if runState.selected}
@@ -506,7 +521,7 @@
             type="button"
             class="icon-btn run-btn"
             onclick={() => void ide.runConfiguration()}
-            title={ide.runConfigs.length > 0 ? "Run (⌃R)" : "Add Run Configuration..."}
+            title={runPick ? `Run '${selectedRunName}' (⌃R)` : "Add Run Configuration..."}
           >
             <Icon name="run" size={14} />
           </button>
@@ -576,6 +591,13 @@
     onClose={() => (recentCtx = null)}
   />
 {/if}
+
+{#snippet runOptions(root: string, configs: { id: string; name: string }[])}
+  {#each configs as c (c.id)}
+    {@const value = pickValue({ root, id: c.id })}
+    <option {value}>{runningPicks.has(value) ? `● ${c.name}` : c.name}</option>
+  {/each}
+{/snippet}
 
 <style>
   .titlebar {

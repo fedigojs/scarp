@@ -159,6 +159,12 @@
     void ide.loadRunConfigs(root);
   });
 
+  // The title bar lists the run configurations of every open project.
+  $effect(() => {
+    void ide.projects.length;
+    untrack(() => ide.loadMissingRunConfigs());
+  });
+
   $effect(() => {
     editorRef?.pruneCache(ide.openTabIdSet);
   });

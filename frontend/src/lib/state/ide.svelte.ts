@@ -16,6 +16,7 @@ import {
 } from "../terminal/handoff";
 import { dockAfterToolWindow, opensInWindow, windowMoveTarget } from "./toolWindows";
 import { applyRunExit, applyRunStart } from "./runEvents";
+import { resolvePick, runConfigGroups, type RunConfigGroup, type RunPick } from "./runConfigList";
 import {
   projectBusy,
   runFinishMark,
@@ -1308,7 +1309,8 @@ class IDEStore {
 
   rerunSession(key: string) {
     const r = this.runSessions.find((x) => x.key === key);
-    if (r) void this.runConfiguration(r.configId);
+    // The run's own project: another project can have a configuration with the same id.
+    if (r) void this.runConfiguration(r.configId, r.projectRoot);
   }
 
   closeRunSession(key: string) {
@@ -1597,9 +1599,53 @@ class IDEStore {
   } | null>(null);
 
   // ---- Run Configurations ----
-  runConfigs = $state<RunConfig[]>([]);
-  runConfigsRoot = $state<string>("");
-  selectedRunConfigId = $state<string>("");
+  /** Run configurations of each open local project, by project root (missing = not loaded). */
+  runConfigsByRoot = $state<Record<string, RunConfig[]>>({});
+  /** The configuration picked in the title bar, remembered per project tab. */
+  runPicks = $state<Record<string, RunPick>>({});
+
+  /** The active project's own configurations. */
+  get runConfigs(): RunConfig[] {
+    return this.runConfigsByRoot[this.activeProject?.info.root ?? ""] ?? [];
+  }
+
+  /** The title bar's pick in the active project (it may be another open project's). */
+  get selectedRun(): RunPick | null {
+    const root = this.activeProject?.info.root ?? "";
+    return resolvePick(
+      this.runPicks[root],
+      this.runConfigsByRoot,
+      this.projects.map((p) => p.info.root),
+      root,
+    );
+  }
+
+  /** The picked configuration's id when it is the active project's own ("" otherwise). */
+  get selectedRunConfigId(): string {
+    const pick = this.selectedRun;
+    return pick && pick.root === (this.activeProject?.info.root ?? "") ? pick.id : "";
+  }
+
+  set selectedRunConfigId(id: string) {
+    const root = this.activeProject?.info.root;
+    if (root) this.runPicks[root] = { root, id };
+  }
+
+  selectRun(pick: RunPick) {
+    const root = this.activeProject?.info.root;
+    if (root) this.runPicks[root] = pick;
+  }
+
+  /** Title bar groups: the active project's configurations first, then the other projects'. */
+  get runConfigGroups(): RunConfigGroup<RunConfig>[] {
+    return runConfigGroups(
+      this.projects
+        .filter((p) => !p.remoteHost)
+        .map((p) => ({ root: p.info.root, name: p.info.name })),
+      this.runConfigsByRoot,
+      this.activeProject?.info.root ?? "",
+    );
+  }
   runConfigModalOpen = $state<boolean>(false);
   /** An unsaved configuration the dialog shows on open (e.g. converted from a failed run). */
   runConfigDraft = $state<RunConfig | null>(null);
@@ -3852,31 +3898,33 @@ class IDEStore {
 
   // ================= Run Configurations =================
 
+  /** Loads a project's configurations; each answer goes to its own project, however late. */
   async loadRunConfigs(root?: string) {
     const r = root ?? this.activeProject?.info.root ?? "";
-    if (!r || this.activeProject?.remoteHost) {
-      this.runConfigs = [];
-      this.runConfigsRoot = r;
-      return;
-    }
+    if (!r || this.projects.find((p) => p.info.root === r)?.remoteHost) return;
     try {
-      this.runConfigs = (await RunConfigService.List(r)) ?? [];
+      this.runConfigsByRoot[r] = (await RunConfigService.List(r)) ?? [];
     } catch (err) {
-      this.runConfigs = [];
       this.notify(`Run configurations: ${String(err)}`);
-    }
-    this.runConfigsRoot = r;
-    if (!this.runConfigs.some((c) => c.id === this.selectedRunConfigId)) {
-      this.selectedRunConfigId = this.runConfigs[0]?.id ?? "";
     }
   }
 
-  async saveRunConfigs(configs: RunConfig[]): Promise<boolean> {
-    const root = this.activeProject?.info.root;
-    if (!root) return false;
+  /** Loads the configurations of open projects that have not been loaded yet. */
+  loadMissingRunConfigs() {
+    for (const p of this.projects) {
+      if (!p.remoteHost && !(p.info.root in this.runConfigsByRoot)) {
+        void this.loadRunConfigs(p.info.root);
+      }
+    }
+  }
+
+  /** Writes a project's configurations (the dialog passes the project it was opened for). */
+  async saveRunConfigs(configs: RunConfig[], root?: string): Promise<boolean> {
+    const r = root ?? this.activeProject?.info.root;
+    if (!r) return false;
     try {
-      await RunConfigService.Save(root, configs);
-      await this.loadRunConfigs(root);
+      await RunConfigService.Save(r, configs);
+      await this.loadRunConfigs(r);
       return true;
     } catch (err) {
       this.notify(`Could not save run configurations: ${String(err)}`);
@@ -3884,14 +3932,30 @@ class IDEStore {
     }
   }
 
-  async runConfiguration(id?: string) {
+  /**
+   * Runs a configuration of `root` (default: the title bar's pick). A configuration of another
+   * open project runs in that project: its tab is shown first, so is its output.
+   */
+  async runConfiguration(id?: string, root?: string) {
+    if (!id) {
+      const pick = this.selectedRun;
+      if (pick) {
+        id = pick.id;
+        root = pick.root;
+      }
+    }
+    if (root && root !== this.activeProject?.info.root) {
+      if (!this.projects.some((p) => p.info.root === root)) return;
+      await this.switchProject(root);
+      if (this.activeProject?.info.root !== root) return;
+    }
     const project = this.activeProject;
     if (!project || project.remoteHost) {
       this.notify("Run Configurations are available for local projects");
       return;
     }
-    if (this.runConfigsRoot !== project.info.root) await this.loadRunConfigs(project.info.root);
-    const cfgId = id || this.selectedRunConfigId || this.runConfigs[0]?.id;
+    if (!(project.info.root in this.runConfigsByRoot)) await this.loadRunConfigs(project.info.root);
+    const cfgId = id || this.runConfigs[0]?.id;
     if (!cfgId) {
       this.runConfigModalOpen = true;
       return;
@@ -5393,6 +5457,9 @@ class IDEStore {
 
   /** Watcher events arrive one by one; they are handled in batches (see groupFsEvents). */
   handleFSChange(ev: FileChangeEvent) {
+    if (ev.relPath === ".scarp/run.json" && ev.workspaceRoot in this.runConfigsByRoot) {
+      void this.loadRunConfigs(ev.workspaceRoot);
+    }
     this.fsQueue.push(ev);
     if (this.fsFlushTimer) return;
     this.fsFlushTimer = setTimeout(() => {
