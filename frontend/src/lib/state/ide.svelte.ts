@@ -45,7 +45,10 @@ import * as TrustService from "../../../bindings/scarp/internal/trust/service";
 import * as PathPickService from "../../../bindings/scarp/internal/pathpick/service";
 import * as LogService from "../../../bindings/scarp/internal/applog/service";
 import * as GitAccountsService from "../../../bindings/scarp/internal/gitaccounts/service";
-import type { Account as GitAccount } from "../../../bindings/scarp/internal/gitaccounts/models";
+import type {
+  Account as GitAccount,
+  CreateRepoInput,
+} from "../../../bindings/scarp/internal/gitaccounts/models";
 import * as RunConfigService from "../../../bindings/scarp/internal/runconfig/service";
 import type { Hint, RunConfig } from "../../../bindings/scarp/internal/runconfig/models";
 import * as PortsService from "../../../bindings/scarp/internal/ports/service";
@@ -1475,6 +1478,8 @@ class IDEStore {
   gitInitDialog = $state<{ projectRoot: string; dir: string; preview: InitPreview } | null>(null);
   /** Projects already offered Initialize Git in this session. */
   private gitInitSuggested = new Set<string>();
+  /** Create Repository (on GitHub / Gitea) dialog for a local repository without one there. */
+  createRepoDialog = $state<{ projectRoot: string; repoRoot: string; name: string } | null>(null);
   branchCompareModalOpen = $state<boolean>(false);
   branchCompareData = $state<BranchCompareResult | null>(null);
   branchCompareLoading = $state<boolean>(false);
@@ -8045,7 +8050,12 @@ class IDEStore {
    * Runs git init with the dialog's choices, then (optionally) the first commit. The commit
    * goes through the project's Git account like any other, so the account is chosen first.
    */
-  async initGitRepository(opts: InitOptions, commit: boolean, message: string): Promise<boolean> {
+  async initGitRepository(
+    opts: InitOptions,
+    commit: boolean,
+    message: string,
+    createOnHost = false,
+  ): Promise<boolean> {
     const dlg = this.gitInitDialog;
     const project = dlg ? this.projectByRoot(dlg.projectRoot) : undefined;
     if (!dlg || !project) return false;
@@ -8090,6 +8100,77 @@ class IDEStore {
         ? [this.actOpenPush()]
         : [{ label: "Add Remote...", run: () => void this.openRemotesModal() }],
     });
+    if (createOnHost) this.openCreateRemoteRepo(res.root, project.info.root);
+    return true;
+  }
+
+  /** Opens Create Repository for the active project's repository (or the one given). */
+  openCreateRemoteRepo(repoRoot = "", projectRoot = "") {
+    const project = projectRoot ? this.projectByRoot(projectRoot) : this.activeProject;
+    if (!project || project.remoteHost) return;
+    const root = repoRoot || project.gitStatus?.root || project.info.root;
+    const name = (root.split("/").filter(Boolean).pop() ?? "")
+      .replace(/[^A-Za-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    this.createRepoDialog = { projectRoot: project.info.root, repoRoot: root, name };
+  }
+
+  /**
+   * Creates the repository on the host, adds it as a remote (origin when free), binds the
+   * project to that account (its token pushes) and, when asked, opens Push.
+   */
+  async createRemoteRepo(input: CreateRepoInput, push: boolean): Promise<boolean> {
+    const dlg = this.createRepoDialog;
+    const project = dlg ? this.projectByRoot(dlg.projectRoot) : undefined;
+    if (!dlg || !project) return false;
+    let created;
+    try {
+      created = await GitAccountsService.CreateRemoteRepository(input);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Create Repository Failed",
+        body: this.cleanErr(err),
+      });
+      return false;
+    }
+    if (!created) return false;
+    this.createRepoDialog = null;
+    const problems: string[] = [];
+    let remoteName = "origin";
+    try {
+      const existing = (await GitService.GetRemotes(dlg.repoRoot)) ?? [];
+      // origin taken (another host): name the new remote after its host instead.
+      if (existing.some((r) => r.name === "origin")) {
+        remoteName = (created.fullName.split("/")[0] || "new").toLowerCase();
+      }
+      await GitService.AddRemote(dlg.repoRoot, remoteName, created.cloneUrl);
+    } catch (err) {
+      problems.push(`Could not add it as a remote: ${this.cleanErr(err)}`);
+    }
+    try {
+      await GitAccountsService.SetProjectAccount(dlg.repoRoot, input.accountId);
+      this.gitAccountsVersion++;
+    } catch (err) {
+      problems.push(`Could not use the account for this project: ${this.cleanErr(err)}`);
+    }
+    await this.refreshGitFor(project);
+    if (this.remotesModalOpen) await this.loadRemotes();
+    this.pushNotification({
+      type: problems.length ? "warning" : "success",
+      title: `Created ${created.fullName}`,
+      body: [
+        `${created.private ? "Private" : "Public"} repository, added as remote '${remoteName}'.`,
+        ...problems,
+      ].join("\n"),
+      actions: [
+        { label: "Open in Browser", run: () => void this.openExternalURL(created.htmlUrl) },
+      ],
+    });
+    if (push && !problems.length) {
+      if (this.remotesModalReason === "push" || this.remotesModalOpen) this.closeRemotesModal();
+      if (project.gitStatus?.headHash) await this.openPushDialog();
+    }
     return true;
   }
 

@@ -75,7 +75,10 @@
       </div>
       {#if ide.gitRemotes.length === 0}
         <div class="dlg-empty">
-          No remotes yet. Add one below, usually named <code>origin</code>.
+          No remotes yet. Add one below, usually named <code>origin</code>, or
+          <button type="button" class="linkish" onclick={() => ide.openCreateRemoteRepo()}>
+            create the repository on GitHub
+          </button>.
         </div>
       {:else}
         {#each ide.gitRemotes as r (r.name)}
@@ -290,6 +293,15 @@
 
   .add-row:hover {
     background: none;
+  }
+
+  .linkish {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    cursor: pointer;
+    font: inherit;
   }
 
   code {

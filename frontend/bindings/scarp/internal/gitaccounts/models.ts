@@ -76,6 +76,35 @@ export interface CheckResult {
 }
 
 /**
+ * CreateRepoInput is what the Create Repository dialog sends.
+ */
+export interface CreateRepoInput {
+    "accountId": string;
+
+    /**
+     * the account's login or one of its organizations
+     */
+    "owner": string;
+    "name": string;
+    "description": string;
+    "private": boolean;
+}
+
+/**
+ * CreatedRepo is the new repository on the host.
+ */
+export interface CreatedRepo {
+    "fullName": string;
+
+    /**
+     * HTTPS, so the account's token authenticates pushes
+     */
+    "cloneUrl": string;
+    "htmlUrl": string;
+    "private": boolean;
+}
+
+/**
  * NetworkPlan tells the UI, before a commit, push, pull or fetch, whether it must ask which
  * account the project uses.
  */
@@ -106,4 +135,12 @@ export interface ProjectAccount {
      */
     "binding": string;
     "account": Account | null;
+}
+
+/**
+ * RepoOwners is where the account may create a repository.
+ */
+export interface RepoOwners {
+    "login": string;
+    "orgs": string[] | null;
 }

@@ -470,9 +470,19 @@
       {#if !status.hasRemote && !ide.activeProject?.remoteHost}
         <div class="remote-banner">
           <span>No remote yet: commits stay on this computer.</span>
-          <button type="button" class="sb-btn" onclick={() => void ide.openRemotesModal()}>
-            Add Remote…
-          </button>
+          <span class="rb-acts">
+            <button
+              type="button"
+              class="sb-btn"
+              title="Create an empty repository on GitHub or Gitea and push there"
+              onclick={() => ide.openCreateRemoteRepo()}
+            >
+              Create on GitHub…
+            </button>
+            <button type="button" class="sb-btn" onclick={() => void ide.openRemotesModal()}>
+              Add Remote…
+            </button>
+          </span>
         </div>
       {/if}
 
@@ -1215,6 +1225,11 @@
     background: var(--accent);
     color: var(--on-accent);
     cursor: pointer;
+  }
+
+  .rb-acts {
+    display: flex;
+    gap: 4px;
   }
 
   .remote-banner {

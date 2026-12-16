@@ -10,6 +10,9 @@ export type {
     Account,
     AccountInput,
     CheckResult,
+    CreateRepoInput,
+    CreatedRepo,
     NetworkPlan,
-    ProjectAccount
+    ProjectAccount,
+    RepoOwners
 } from "./models.js";

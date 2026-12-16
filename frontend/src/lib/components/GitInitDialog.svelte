@@ -16,6 +16,7 @@
   let userEmail = $state("");
   let identityGlobal = $state(true);
   let remoteURL = $state("");
+  let remoteMode = $state<"none" | "url" | "host">("none");
   let commit = $state(true);
   let message = $state("Initial commit");
   let allowNested = $state(false);
@@ -27,7 +28,11 @@
   let needsIdentity = $derived(!!preview && (!preview.userName || !preview.userEmail));
   let identityOk = $derived(!needsIdentity || (!!userName.trim() && !!userEmail.trim()));
   let blocked = $derived(
-    !preview || preview.alreadyRepo || (!!preview.outerRepo && !allowNested) || !branch.trim(),
+    !preview ||
+      preview.alreadyRepo ||
+      (!!preview.outerRepo && !allowNested) ||
+      !branch.trim() ||
+      (remoteMode === "url" && !remoteURL.trim()),
   );
 
   function apply(p: InitPreview) {
@@ -50,6 +55,7 @@
       userEmail = "";
       identityGlobal = true;
       remoteURL = "";
+      remoteMode = "none";
       commit = true;
       message = "Initial commit";
       showGitignore = false;
@@ -83,11 +89,12 @@
         userEmail: needsIdentity ? userEmail.trim() : "",
         identityGlobal,
         remoteName: "origin",
-        remoteURL: remoteURL.trim(),
+        remoteURL: remoteMode === "url" ? remoteURL.trim() : "",
         allowNested,
       },
       commit,
       message.trim() || "Initial commit",
+      remoteMode === "host",
     );
     busy = false;
   }
@@ -191,14 +198,27 @@
 
       <span class="dlg-label">Remote</span>
       <div class="dlg-field">
-        <input
-          class="dlg-input mono"
-          bind:value={remoteURL}
-          spellcheck="false"
-          autocomplete="off"
-          placeholder="https://github.com/owner/repo.git (optional)"
-        />
-        <div class="hint">Added as <code>origin</code>. You can add or change it later.</div>
+        <div class="opts">
+          <label><input type="radio" bind:group={remoteMode} value="none" /> Later</label>
+          <label><input type="radio" bind:group={remoteMode} value="url" /> Existing URL</label>
+          <label>
+            <input type="radio" bind:group={remoteMode} value="host" /> Create on GitHub
+          </label>
+        </div>
+        {#if remoteMode === "url"}
+          <input
+            class="dlg-input mono"
+            bind:value={remoteURL}
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="https://github.com/owner/repo.git"
+          />
+          <div class="hint">Added as <code>origin</code>. You can change it in Manage Remotes.</div>
+        {:else if remoteMode === "host"}
+          <div class="hint">
+            After the repository is created here, you pick the account, owner and visibility.
+          </div>
+        {/if}
       </div>
 
       <span class="dlg-label">First commit</span>
@@ -250,6 +270,17 @@
   .note {
     background: var(--bg-active);
     color: var(--text-secondary);
+  }
+  .opts {
+    display: flex;
+    gap: 14px;
+    margin-bottom: 4px;
+  }
+  .opts label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
   }
   .check {
     display: flex;

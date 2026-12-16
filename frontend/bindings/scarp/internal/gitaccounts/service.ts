@@ -24,6 +24,14 @@ export function CheckAccess(id: string, root: string): $CancellablePromise<$mode
 }
 
 /**
+ * CreateRemoteRepository creates an empty repository on the account's host. It is never
+ * initialized there (no README), so the local history can be pushed as it is.
+ */
+export function CreateRemoteRepository($in: $models.CreateRepoInput): $CancellablePromise<$models.CreatedRepo | null> {
+    return $Call.ByID(971266118, $in);
+}
+
+/**
  * DefaultHost returns the usual host for a provider, for the Settings form.
  */
 export function DefaultHost(provider: string): $CancellablePromise<string> {
@@ -42,6 +50,13 @@ export function GetProjectAccount(root: string): $CancellablePromise<$models.Pro
  */
 export function ListAccounts(): $CancellablePromise<$models.Account[] | null> {
     return $Call.ByID(43877472);
+}
+
+/**
+ * ListRepoOwners returns the account's login and the organizations it belongs to.
+ */
+export function ListRepoOwners(accountID: string): $CancellablePromise<$models.RepoOwners | null> {
+    return $Call.ByID(2169734980, accountID);
 }
 
 /**

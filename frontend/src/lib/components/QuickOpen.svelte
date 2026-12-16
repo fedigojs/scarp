@@ -382,6 +382,13 @@
           run: () => void ide.openRemotesModal(),
         },
         {
+          id: "act:git-create-repo",
+          kind: "action",
+          title: "Git: Create Repository on GitHub...",
+          subtitle: "New repository on GitHub or Gitea, added as a remote",
+          run: () => ide.openCreateRemoteRepo(),
+        },
+        {
           id: "act:git-fetch",
           kind: "action",
           title: "Git: Fetch All Remotes",
