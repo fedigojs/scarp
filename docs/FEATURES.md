@@ -407,6 +407,8 @@ Variables from `envFile` are loaded first, with explicit `env` keys overriding t
 
 <p align="center"><img src="images/tests-tree.png" alt="Tests panel: tests related to the open file on top, checked tests run, one failure with its output" width="900" /></p>
 
+**Title bar Run widget:** while the selected configuration runs, the green Run button turns into **Rerun** (a circular arrow with a green dot; `⌃R` restarts it in its own output tab) and a red **Stop** button appears next to it. Running configurations are marked with `●` in the configuration list. When the selected configuration is idle but others of the project run, Stop shows how many and offers each of them and **Stop All**. Only the active project's runs count, so sub-projects of a monorepo opened as separate projects never mix, and it works the same when the Run tool window is in its own window.
+
 **Failure hints:** when a run fails with an error Scarp recognizes, a bar above the output explains it and offers a fix: `uv run` on a `pyproject.toml` without a `[project]` table (**Convert to Python Configuration**, which opens the converted configuration for review), a missing Python module, a script that is not there, a command that is not installed, or a port that is already in use. For a busy port the bar names the port and the process holding it (`Port 8080 is used by node (pid 4120)`), read from the error messages of Go, Node, Python (uvicorn, Flask), Spring, Vite, Puma and Docker, with **Show in Ports** and **Stop It & Rerun** (asks first, stops the holder, waits for the port to free up and starts the configuration again).
 
 ### Ports Tool Window

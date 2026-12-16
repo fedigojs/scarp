@@ -7,6 +7,7 @@
   import ScarpLogo from "./ScarpLogo.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
   import { projectAvatar } from "../ui/projectAvatar";
+  import { runningConfigIds, runToolbarState } from "../state/runToolbar";
   import {
     openProjectRootFor,
     worktreeBadges,
@@ -31,6 +32,44 @@
   let currentWorktree = $derived(
     worktrees.length > 1 ? worktrees.find((w) => w.isCurrent) : undefined,
   );
+  let runRoot = $derived(ide.activeProject?.info.root ?? "");
+  let runState = $derived(runToolbarState(ide.runSessions, runRoot, ide.selectedRunConfigId));
+  let runningIds = $derived(runningConfigIds(ide.runSessions, runRoot));
+  let selectedRunName = $derived(
+    ide.runConfigs.find((c) => c.id === ide.selectedRunConfigId)?.name ?? "",
+  );
+
+  /** Stop: the selected configuration when it runs, else a menu of what runs in this project. */
+  function onStopClick(e: MouseEvent) {
+    if (runState.selected) {
+      void ide.stopRunSession(runState.selected.key);
+      return;
+    }
+    const runs = runState.running;
+    if (runs.length === 1) {
+      void ide.stopRunSession(runs[0].key);
+      return;
+    }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    recentCtx = {
+      x: r.left,
+      y: r.bottom + 4,
+      items: [
+        ...runs.map((run) => ({
+          label: `Stop '${run.name}'`,
+          action: () => void ide.stopRunSession(run.key),
+        })),
+        { divider: true },
+        {
+          label: "Stop All",
+          action: () => {
+            for (const run of runs) void ide.stopRunSession(run.key);
+          },
+        },
+      ],
+    };
+  }
+
   let openRoots = $derived(ide.projects.map((p) => p.info.root));
   let activeAvatar = $derived(ide.workspace ? projectAvatar(ide.workspace.name) : null);
 </script>
@@ -434,18 +473,64 @@
             title="Run Configuration"
           >
             {#each ide.runConfigs as c (c.id)}
-              <option value={c.id}>{c.name}</option>
+              <option value={c.id}>{runningIds.has(c.id) ? `● ${c.name}` : c.name}</option>
             {/each}
           </select>
         {/if}
-        <button
-          type="button"
-          class="icon-btn run-btn"
-          onclick={() => void ide.runConfiguration()}
-          title={ide.runConfigs.length > 0 ? "Run (⌃R)" : "Add Run Configuration..."}
-        >
-          <Icon name="run" size={14} />
-        </button>
+        {#if runState.selected}
+          <button
+            type="button"
+            class="icon-btn run-btn rerun"
+            onclick={() => void ide.runConfiguration()}
+            title={`Rerun '${selectedRunName}' (⌃R)`}
+            aria-label={`Rerun '${selectedRunName}'`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.45"
+            >
+              <path
+                d="M13 8a5 5 0 1 1-1.4-3.5M13 2.75v2.75h-2.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="run-dot" aria-hidden="true"></span>
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="icon-btn run-btn"
+            onclick={() => void ide.runConfiguration()}
+            title={ide.runConfigs.length > 0 ? "Run (⌃R)" : "Add Run Configuration..."}
+          >
+            <Icon name="run" size={14} />
+          </button>
+        {/if}
+        {#if runState.running.length > 0}
+          <button
+            type="button"
+            class="icon-btn stop-btn"
+            onclick={onStopClick}
+            title={runState.selected
+              ? `Stop '${selectedRunName}'`
+              : runState.running.length === 1
+                ? `Stop '${runState.running[0].name}'`
+                : "Stop..."}
+            aria-label="Stop"
+          >
+            <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor">
+              <rect x="3" y="3" width="10" height="10" rx="1.5" />
+            </svg>
+            {#if !runState.selected && runState.running.length > 1}
+              <span class="stop-count">{runState.running.length}</span>
+            {/if}
+          </button>
+        {/if}
         <button
           type="button"
           class="icon-btn"
@@ -745,6 +830,36 @@
 
   .run-btn {
     color: var(--green) !important;
+  }
+
+  .run-btn.rerun {
+    position: relative;
+  }
+
+  .run-dot {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0 1.5px var(--bg-elevated);
+  }
+
+  .stop-btn {
+    position: relative;
+    color: var(--red) !important;
+  }
+
+  .stop-count {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    font-size: 9px;
+    line-height: 1;
+    font-weight: 600;
+    color: var(--red);
   }
 
   .restricted {
