@@ -261,6 +261,7 @@ export const WINDOW_TOOLS: readonly BottomTool[] = [
   "ports",
   "ci",
   "activity",
+  "docker",
 ];
 
 export function opensInWindow(tool: BottomTool): boolean {

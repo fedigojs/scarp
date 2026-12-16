@@ -9,6 +9,7 @@
   import { Events, Window } from "@wailsio/runtime";
   import { ide, type PendingTerminalCmd } from "./lib/state/ide.svelte";
   import * as ToolWindowService from "../bindings/scarp/internal/toolwindow/service";
+  import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
   import BottomPanel from "./lib/components/BottomPanel.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import {
@@ -54,6 +55,9 @@
     const json = terminalState();
     dockingBack = true;
     await ToolWindowService.SetState(tool, json).catch(() => undefined);
+    // Unmounting stops a Docker log stream too, but the window may be gone before that call
+    // reaches Go; stop it first so no stream is left running.
+    if (tool === "docker") await ide.stopDockerLogs().catch(() => undefined);
     // Unmount without stopping terminal sessions: the main window attaches to them.
     withHandoff(() => {
       ready = false;
@@ -105,6 +109,9 @@
           ide.onSettingsChanged(ev?.data);
         },
       ),
+      Events.On("remote:docker-log", (ev: { data?: DockerLogEvent }) => {
+        if (ev?.data) ide.handleDockerLogEvent(ev.data);
+      }),
       Events.On("appearance:changed", () => {
         void ide.loadAppearance();
       }),

@@ -3,6 +3,7 @@ import {
   applyMirror,
   buildMirror,
   FORWARDED_ACTIONS,
+  freshRequest,
   MIRRORS,
   parseForwardedCall,
 } from "../src/lib/state/toolWindowMirror";
@@ -67,5 +68,39 @@ describe("actions forwarded from a tool window", () => {
   it("has a mirror for every tool that opens in its own window", () => {
     for (const tool of WINDOW_TOOLS) expect(MIRRORS[tool], tool).toBeDefined();
     expect(FORWARDED_ACTIONS.has("runProjectCheck")).toBe(true);
+  });
+});
+
+describe("requests from the main window", () => {
+  it("runs a request once, though the mirror arrives again", () => {
+    // Docker in its own window: the user picked another host there after the main window asked
+    // for one. A repeat of the same mirror must not switch the host back.
+    const main = { dockerHostRequest: { host: "prod", seq: 3 }, dockerFocus: null };
+    const json = buildMirror("docker", main, null);
+    const win: Record<string, unknown> = {};
+    let applied = 0;
+    const hosts: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      applyMirror("docker", json, win, () => null);
+      const req = freshRequest(win.dockerHostRequest as { host: string; seq: number }, applied);
+      if (req) {
+        applied = req.seq;
+        hosts.push(req.host);
+      }
+    }
+    expect(hosts).toEqual(["prod"]);
+    expect(freshRequest({ host: "", seq: 4 }, applied)?.host).toBe("");
+    expect(freshRequest(null, applied)).toBeNull();
+  });
+
+  it("lets the Ports window select a port the main window asked for", () => {
+    const json = buildMirror(
+      "ports",
+      { runSessions: [], portsFocus: { port: 8080, seq: 2 } },
+      null,
+    );
+    const win: Record<string, unknown> = {};
+    applyMirror("ports", json, win, () => null);
+    expect(win.portsFocus).toEqual({ port: 8080, seq: 2 });
   });
 });

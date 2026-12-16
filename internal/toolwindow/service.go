@@ -81,6 +81,7 @@ var toolRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
 // Supported lists the tools that can open in their own window.
 var Supported = map[string]bool{
 	"terminal": true, "problems": true, "ports": true, "ci": true, "activity": true,
+	"docker": true,
 }
 
 // Service is bound to the frontend as ToolWindowService.

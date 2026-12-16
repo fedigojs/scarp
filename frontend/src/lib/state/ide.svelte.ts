@@ -17,6 +17,7 @@ import { dockAfterToolWindow, opensInWindow } from "./toolWindows";
 import {
   applyMirror,
   buildMirror,
+  freshRequest,
   MIRRORS,
   parseForwardedCall,
   QUIET_ACTIONS,
@@ -915,6 +916,7 @@ class IDEStore {
       this.notify(`Open in new window failed: ${this.cleanErr(err)}`);
       return;
     }
+    if (tool === "docker") this.requestDockerHost(this.dockerTargetHost);
     withHandoff(() => {
       this.moveToolTo(tool, "window"); // opens the window (the tool is visible)
       flushSync(); // unmount the panels now, while the hand-over is on
@@ -942,12 +944,14 @@ class IDEStore {
 
   private dockToolBack(tool: BottomTool, stateJSON: string, mode: string) {
     this.toolWindowOpen = this.toolWindowOpen.filter((x) => x !== tool);
+    if (tool === "docker") this.dockerHostRequest = null; // a later window must not replay it
     const open = new Set(this.projects.map((p) => p.info.root));
     setPendingState(
       parseToolState(stateJSON, (key) => key === DEFAULT_TERMINAL_KEY || open.has(key)),
     );
     this.moveToolTo(tool, dockAfterToolWindow(mode, this.lastDockOf(tool)));
     this.openTool(tool);
+    if (tool === "docker") void this.refreshDocker(); // the list here is from before the window
   }
 
   /** At startup: a tool that was in its own window when Scarp quit opens there again. */
@@ -1039,6 +1043,14 @@ class IDEStore {
   /** In a tool window: the main window's state of the tool arrived. */
   applyToolWindowMirror(tool: BottomTool, json: string) {
     applyMirror(tool, json, this, (root) => this.projects.find((p) => p.info.root === root));
+    if (tool === "docker") {
+      const req = freshRequest(this.dockerHostRequest, this.appliedDockerRequestSeq);
+      if (req) {
+        this.appliedDockerRequestSeq = req.seq;
+        this.dockerSyncedRoot = this.activeProjectRoot ?? "";
+        void this.refreshDocker(req.host);
+      }
+    }
   }
 
   /**
@@ -1287,6 +1299,11 @@ class IDEStore {
   dockerBusy = $state<boolean>(false);
   dockerInspect = $state<ContainerInspect | null>(null);
   dockerLogStream = $state<DockerLogStreamState | null>(null);
+  /** The project the shown Docker host was last chosen for (see lib/state/dockerHost.ts). */
+  dockerSyncedRoot = $state<string | null>(null);
+  /** Main window -> Docker in its own window: show this host (see freshRequest). */
+  dockerHostRequest = $state<{ host: string; seq: number } | null>(null);
+  private appliedDockerRequestSeq = 0;
   pendingTerminalCmd = $state<PendingTerminalCmd | null>(null);
   runSessions = $state<RunSession[]>([]);
   activeRunKey = $state<string | null>(null);
@@ -10348,11 +10365,19 @@ class IDEStore {
   }
 
   openDockerPanel(hostAlias?: string) {
+    const target = hostAlias !== undefined ? hostAlias : (this.activeProject?.remoteHost ?? "");
+    this.dockerSyncedRoot = this.activeProjectRoot ?? "";
+    if (hostAlias !== undefined && this.toolDocks.docker.mode === "window" && !this.isToolWindow) {
+      this.requestDockerHost(hostAlias);
+    }
     this.bottomTab = "docker";
     this.bottomVisible = true;
-    const target = hostAlias !== undefined ? hostAlias : (this.activeProject?.remoteHost ?? "");
     void this.refreshSSHHosts();
     void this.refreshDocker(target);
+  }
+
+  private requestDockerHost(host: string) {
+    this.dockerHostRequest = { host, seq: (this.dockerHostRequest?.seq ?? 0) + 1 };
   }
 
   async streamDockerLogsInline(container: string, tailLines = 250) {

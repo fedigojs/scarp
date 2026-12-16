@@ -27,7 +27,7 @@ export const MIRRORS: Record<string, MirrorSpec> = {
   },
   ports: {
     project: [],
-    global: ["runSessions"],
+    global: ["runSessions", "portsFocus"],
     forward: [...COMMON_FORWARD, "stopRunSession", "rerunSession"],
   },
   ci: {
@@ -36,6 +36,13 @@ export const MIRRORS: Record<string, MirrorSpec> = {
     forward: [...COMMON_FORWARD, "jumpToCommit"],
   },
   activity: { project: [], global: ["activity"], forward: [...COMMON_FORWARD] },
+  // Docker reads containers, logs and inspect data through Go itself; the main window only
+  // asks it to show a host (Remote SSH "Docker") or a container (Ports "Show Container").
+  docker: {
+    project: [],
+    global: ["dockerHostRequest", "dockerFocus"],
+    forward: [...COMMON_FORWARD, "openDockerExecTerminal"],
+  },
 };
 
 /**
@@ -117,6 +124,18 @@ export function applyMirror(
     }
   }
   return true;
+}
+
+/**
+ * A request the main window sends through the mirror ("show this host"). The mirror arrives
+ * again whenever the window opens or another field changes, so each request runs once: only a
+ * sequence number not seen yet counts.
+ */
+export function freshRequest<T extends { seq: number }>(
+  req: T | null | undefined,
+  lastSeq: number,
+): T | null {
+  return req && typeof req.seq === "number" && req.seq !== lastSeq ? req : null;
 }
 
 /** A forwarded action: what the tool window sends and what the main window may run. */

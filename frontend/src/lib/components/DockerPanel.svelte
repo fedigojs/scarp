@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
+  import { dockerHostToFollow } from "../state/dockerHost";
   import type { DockerContainer } from "../../../bindings/scarp/internal/remote/models";
 
   type Selection = { kind: "container"; name: string } | { kind: "images" } | { kind: "volumes" };
@@ -14,7 +15,6 @@
   let detailTab = $state<DetailTab>("logs");
   let logEl: HTMLDivElement | undefined = $state();
   let leftWidth = $state(275);
-  let lastSyncedProjectRoot = "";
 
   let containers = $derived(ide.dockerResources?.containers ?? []);
   let images = $derived(ide.dockerResources?.images ?? []);
@@ -98,26 +98,21 @@
     void ide.stopDockerLogs();
   });
 
-  // Follow the active project's host automatically (SSH server Docker on Remote SSH tabs, Local Docker on local projects).
+  // Follow the active project's host automatically (SSH server Docker on Remote SSH tabs, Local
+  // Docker on local projects), but keep a host picked on purpose for the same project.
   $effect(() => {
     const projRoot = ide.activeProjectRoot ?? "";
     const host = ide.activeProject?.remoteHost ?? "";
     untrack(() => {
-      if (
-        projRoot === lastSyncedProjectRoot &&
-        ide.dockerResources &&
-        ide.dockerResources.host === ide.dockerTargetHost
-      ) {
-        return;
-      }
-      lastSyncedProjectRoot = projRoot;
-      if (
-        ide.dockerTargetHost !== host ||
-        !ide.dockerResources ||
-        ide.dockerResources.host !== host
-      ) {
-        void ide.refreshDocker(host);
-      }
+      const next = dockerHostToFollow(
+        projRoot,
+        ide.dockerSyncedRoot,
+        host,
+        ide.dockerTargetHost,
+        ide.dockerResources?.host ?? null,
+      );
+      ide.dockerSyncedRoot = projRoot;
+      if (next !== null) void ide.refreshDocker(next);
     });
   });
 
