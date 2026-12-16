@@ -17,6 +17,14 @@ import {
 import { dockAfterToolWindow, opensInWindow, windowMoveTarget } from "./toolWindows";
 import { applyRunExit, applyRunStart } from "./runEvents";
 import {
+  projectBusy,
+  runFinishMark,
+  terminalFinishMark,
+  type ProjectBusy,
+  type ProjectMark,
+  type TermActivity,
+} from "./projectActivity";
+import {
   applyMirror,
   buildMirror,
   encodeForwardedCall,
@@ -1543,6 +1551,42 @@ class IDEStore {
   );
   /** Terminal sessions by id, with the project (terminal panel key) they belong to. */
   private terminalSessions = new Map<string, { projectKey: string; label: string }>();
+
+  /** What each shell session is doing (from Go, whichever window shows the terminal). */
+  terminalActivity = $state<Record<string, TermActivity>>({});
+  /** How the last long command or run of a background project ended (✓ / ✗ on its tab). */
+  projectMarks = $state<Record<string, ProjectMark>>({});
+
+  onTerminalActivity(a: TermActivity) {
+    const projectKey = a.projectKey || this.terminalSessions.get(a.sessionId)?.projectKey || "";
+    const next = { ...a, projectKey };
+    const mark = terminalFinishMark(
+      this.terminalActivity[a.sessionId],
+      next,
+      this.activeProjectRoot,
+    );
+    if (mark) this.projectMarks[projectKey] = mark;
+    this.terminalActivity[a.sessionId] = next;
+  }
+
+  onTerminalSessionExit(sessionId: string) {
+    if (sessionId in this.terminalActivity) delete this.terminalActivity[sessionId];
+  }
+
+  async loadTerminalActivity() {
+    try {
+      for (const a of (await TerminalService.GetActivity()) ?? []) {
+        if (a) this.onTerminalActivity(a);
+      }
+    } catch {
+      // Only a tab indicator: never in the way.
+    }
+  }
+
+  /** Runs and terminal commands going on in a project, for its tab. */
+  projectBusy(root: string): ProjectBusy {
+    return projectBusy(root, this.runSessions, Object.values(this.terminalActivity));
+  }
   /** "Stop running processes?" confirmation (closing a project or quitting). */
   stopPrompt = $state<{
     title: string;
@@ -3133,6 +3177,7 @@ class IDEStore {
     }
 
     this.activeProjectRoot = root;
+    if (root in this.projectMarks) delete this.projectMarks[root];
     this.quickOpenVisible = false;
     if (!target.remoteHost) {
       try {
@@ -3943,7 +3988,13 @@ class IDEStore {
   /** A Run pane saw the process of run `seq` end. Repeats (a pane shown again) change nothing. */
   runExited(key: string, seq: number, code: number, output: string) {
     const r = this.runSessions.find((x) => x.key === key);
-    if (r && applyRunExit(r, seq, code, output)) void this.explainRunFailure(r.key, output);
+    if (!r) return;
+    const wasRunning = r.running && r.seq === seq;
+    if (applyRunExit(r, seq, code, output)) void this.explainRunFailure(r.key, output);
+    if (wasRunning && !this.isToolWindow) {
+      const mark = runFinishMark(r.projectRoot, this.activeProjectRoot, r.name, code);
+      if (mark) this.projectMarks[r.projectRoot] = mark;
+    }
   }
 
   selectRunSession(key: string) {

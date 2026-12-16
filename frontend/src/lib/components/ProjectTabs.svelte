@@ -4,9 +4,12 @@
   import { worktreeColor, worktreeName } from "../git/worktreeView";
   import { sortableTabs } from "../actions/sortableTabs";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+  import { busyTooltip } from "../state/projectActivity";
 
   let tabCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   let projects = $derived(ide.orderedProjects);
+  // Elapsed times in the tooltip are read when the pointer comes in (no ticking timer).
+  let hoverNow = $state(Date.now());
 
   function openTabMenu(e: MouseEvent, root: string) {
     e.preventDefault();
@@ -80,6 +83,9 @@
         {@const av = projectAvatar(project.info.name)}
         {@const tree = treeOf(project)}
         {@const pinned = ide.isProjectPinned(project.info.root)}
+        {@const busy = ide.projectBusy(project.info.root)}
+        {@const mark = active ? null : (ide.projectMarks[project.info.root] ?? null)}
+        {@const activity = busyTooltip(busy, mark, hoverNow)}
         {@const prevActive = idx > 0 && projects[idx - 1]?.info.root === ide.activeProjectRoot}
         {#if idx > 0 && !active && !prevActive}
           <span class="tab-sep" aria-hidden="true"></span>
@@ -96,9 +102,10 @@
           role="tab"
           aria-selected={active}
           tabindex="0"
-          title={tree
+          title={(tree
             ? `${project.info.root}\n${tree.isMain ? "Main working tree" : `Worktree of ${tree.mainName}`}${tree.branch ? ` · ${tree.branch}` : ""}`
-            : project.info.root}
+            : project.info.root) + (activity.length ? `\n\n${activity.join("\n")}` : "")}
+          onmouseenter={() => (hoverNow = Date.now())}
           onclick={() => void ide.switchProject(project.info.root)}
           oncontextmenu={(e) => openTabMenu(e, project.info.root)}
           onauxclick={(e) => {
@@ -167,10 +174,48 @@
               <span class="wt-sq" aria-hidden="true"></span>
             {/if}
             <span class="title">{tabTitle(project)}</span>
+            {#if busy.runs.length > 0}
+              <span class="act-run" aria-label="Run configuration running">
+                <span class="act-dot"></span>{#if busy.runs.length > 1}<span class="act-n">
+                    {busy.runs.length}
+                  </span>{/if}
+              </span>
+            {/if}
+            {#if busy.commands.length > 0}
+              <svg
+                class="act-term"
+                viewBox="0 0 16 16"
+                width="12"
+                height="12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-label="Command running in a terminal"
+              >
+                <path
+                  d="M3 4.5 6.5 8 3 11.5M8 11.5h5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            {/if}
+            {#if mark}
+              <span class="act-mark" class:failed={!mark.ok}>{mark.ok ? "✓" : "✗"}</span>
+            {/if}
             {#if dirty}
               <span class="dirty-dot" title="Unsaved files"></span>
             {/if}
           </span>
+          {#if busy.progress}
+            <span
+              class="act-progress"
+              class:error={busy.progress.state === 2}
+              class:paused={busy.progress.state === 4}
+              class:indeterminate={busy.progress.value === null}
+              style:--p={`${busy.progress.value ?? 100}%`}
+              aria-hidden="true"
+            ></span>
+          {/if}
 
           <span class="right-balance" aria-hidden="true"></span>
         </div>
@@ -313,6 +358,75 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 500;
+  }
+
+  .act-run {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .act-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+  .act-n {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--green);
+  }
+  .act-term {
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+  .act-mark {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--green);
+  }
+  .act-mark.failed {
+    color: var(--red);
+  }
+  .act-progress {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 1px;
+    height: 2px;
+    border-radius: 1px;
+    pointer-events: none;
+    background: linear-gradient(
+      to right,
+      var(--accent) var(--p),
+      color-mix(in srgb, var(--text-muted) 25%, transparent) var(--p)
+    );
+  }
+  .act-progress.error {
+    background: linear-gradient(
+      to right,
+      var(--red) var(--p),
+      color-mix(in srgb, var(--text-muted) 25%, transparent) var(--p)
+    );
+  }
+  .act-progress.paused {
+    opacity: 0.5;
+  }
+  .act-progress.indeterminate {
+    opacity: 0.6;
+    animation: act-pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes act-pulse {
+    50% {
+      opacity: 0.2;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .act-progress.indeterminate {
+      animation: none;
+    }
   }
 
   .dirty-dot {

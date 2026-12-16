@@ -239,3 +239,38 @@ func TestSaveOutputWritesFile(t *testing.T) {
 		t.Errorf("file = %q", b)
 	}
 }
+
+// The project tab learns from Go what runs in a terminal, whichever window shows it.
+func TestShellActivityReportsRunningCommandOfItsProject(t *testing.T) {
+	isolateShell(t)
+	ss := startShell(t, "bash", true)
+	events := make(chan Activity, 64)
+	ss.svc.mu.Lock()
+	ss.svc.emitActivity = func(a Activity) { events <- a }
+	ss.svc.mu.Unlock()
+	ss.svc.Tag(ss.id, "/work/mono/backend", "Terminal")
+	ss.waitFor("\x1b]133;A\a")
+
+	ss.run("sleep 0.4; false")
+	next := func() Activity {
+		t.Helper()
+		select {
+		case a := <-events:
+			return a
+		case <-time.After(8 * time.Second):
+			t.Fatal("no activity event")
+			return Activity{}
+		}
+	}
+	a := next()
+	if !a.Running || a.Command != "sleep 0.4; false" || a.ProjectKey != "/work/mono/backend" || a.SessionID != ss.id {
+		t.Fatalf("start: %+v", a)
+	}
+	if got := ss.svc.GetActivity(); len(got) != 1 || !got[0].Running {
+		t.Fatalf("GetActivity while running: %+v", got)
+	}
+	a = next()
+	if a.Running || a.LastExitCode != 1 || a.LastCommand != "sleep 0.4; false" || a.LastDurationMs < 300 {
+		t.Fatalf("end: %+v", a)
+	}
+}

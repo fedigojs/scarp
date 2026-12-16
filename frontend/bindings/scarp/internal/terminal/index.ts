@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    Activity,
     AttachResult,
     DataEvent,
     ExitEvent,

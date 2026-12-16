@@ -72,6 +72,7 @@
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
   import type { TestEvent } from "../bindings/scarp/internal/testrunner/models";
   import type { DebugEvent } from "../bindings/scarp/internal/debug/models";
+  import type { TermActivity } from "./lib/state/projectActivity";
 
   let editorRef: ReturnType<typeof CodeEditor> | undefined = $state();
   let cursor = $state<CursorInfo>({ line: 1, col: 1, selectedChars: 0, lineCount: 1 });
@@ -1023,6 +1024,16 @@
         }
       }),
     );
+
+    unsubs.push(
+      Events.On("terminal:activity", (ev: { data?: TermActivity }) => {
+        if (ev?.data) ide.onTerminalActivity(ev.data);
+      }),
+      Events.On("terminal:exit", (ev: { data?: { sessionId?: string } }) => {
+        if (ev?.data?.sessionId) ide.onTerminalSessionExit(ev.data.sessionId);
+      }),
+    );
+    void ide.loadTerminalActivity();
 
     unsubs.push(
       Events.On("testrunner:event", (ev: { data?: TestEvent }) => {

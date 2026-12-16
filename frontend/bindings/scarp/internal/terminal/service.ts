@@ -87,6 +87,13 @@ export function CreateSession(cwd: string, cols: number, rows: number): $Cancell
 }
 
 /**
+ * GetActivity lists what every live shell session is doing (for a window that starts late).
+ */
+export function GetActivity(): $CancellablePromise<$models.Activity[] | null> {
+    return $Call.ByID(66850043);
+}
+
+/**
  * GetSessionActivity reports, for each requested session (all sessions when ids is empty),
  * whether something is running in it.
  */

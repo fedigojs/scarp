@@ -57,6 +57,9 @@ type ptySession struct {
 
 	histMu  sync.Mutex
 	history outputHistory
+
+	// activity follows the shell integration marks of a shell session (nil for others).
+	activity *activityScanner
 }
 
 // SessionActivity tells the UI whether closing a session would stop something.
@@ -78,6 +81,8 @@ type Service struct {
 	seq      atomic.Int64
 	emitData func(DataEvent)
 	emitExit func(ExitEvent)
+	// emitActivity replaces the app event in tests.
+	emitActivity func(Activity)
 	// shellPref returns the shell chosen in Settings ("" = system default).
 	shellPref func() string
 	// blocksPref says whether new shells load the command-blocks integration (nil = yes).
@@ -154,10 +159,11 @@ func (s *Service) CreateSession(cwd string, cols int, rows int) (*SessionInfo, e
 	}
 
 	sess := &ptySession{
-		info:    info,
-		proc:    proc,
-		program: cmd.Path,
-		kind:    "shell",
+		info:     info,
+		proc:     proc,
+		program:  cmd.Path,
+		kind:     "shell",
+		activity: &activityScanner{},
 	}
 
 	s.mu.Lock()
@@ -466,6 +472,7 @@ func (s *Service) readLoop(sess *ptySession) {
 			// emoji, box drawing). Sending it as-is turns both halves into U+FFFD, so keep
 			// the incomplete tail for the next read.
 			cut := completeUTF8Prefix(data)
+			s.noteActivity(sess, data[:cut])
 			out.write(data[:cut])
 			carry = append([]byte(nil), data[cut:]...)
 		}
