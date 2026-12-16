@@ -6,19 +6,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/sys/windows"
 )
 
-// relaunchCommand starts the updated Scarp shortly after this one quits, from a hidden
-// PowerShell so the new instance doesn't overlap with this one saving its state. The path goes
-// through the environment, not the script text, so no quoting can break it.
-func relaunchCommand(installTarget string) *exec.Cmd {
+// relaunchCommand starts the updated Scarp once the process oldPID has exited, from a hidden
+// PowerShell. It gives up after a minute (a shutdown that hangs): a second Scarp next to the old
+// one would share its state files. The values go through the environment, not the script text, so
+// no quoting can break it.
+func relaunchCommand(installTarget string, oldPID int) *exec.Cmd {
 	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.Command(ps, "-NoProfile", //nolint:gosec // G702: fixed script; the path is passed via the environment "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
-		"Start-Sleep -Milliseconds 700; Start-Process -FilePath $env:SCARP_RELAUNCH")
-	cmd.Env = append(os.Environ(), "SCARP_RELAUNCH="+installTarget)
+	//nolint:gosec // G702: fixed script; the values are passed via the environment
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+		"$old = Get-Process -Id $env:SCARP_OLD_PID -ErrorAction SilentlyContinue; "+
+			"if ($old -and -not $old.WaitForExit(60000)) { exit 1 }; "+
+			"Start-Process -FilePath $env:SCARP_RELAUNCH")
+	cmd.Env = append(os.Environ(), "SCARP_RELAUNCH="+installTarget, "SCARP_OLD_PID="+strconv.Itoa(oldPID))
 	cmd.Dir = filepath.Dir(installTarget)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,

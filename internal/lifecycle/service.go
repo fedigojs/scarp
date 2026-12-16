@@ -22,6 +22,8 @@ type Service struct {
 	confirmed atomic.Bool
 	quit      func()
 	emit      func()
+	// cancelled runs when the user cancels the quit (an update's restart is dropped then).
+	cancelled func()
 	// focusMain brings the main window forward: the quit dialog shows there.
 	focusMain func()
 	// unsaved is the number of editor tabs with unsaved changes, reported by the UI.
@@ -49,6 +51,11 @@ func SetHooks(s *Service, quit func(), emit func()) {
 // desktop: without it the confirmation is never seen and the quit looks ignored.
 func SetFocusMain(s *Service, focus func()) {
 	s.focusMain = focus
+}
+
+// SetOnCancel wires what happens when the user cancels a quit (main.go; not exposed to the UI).
+func SetOnCancel(s *Service, cancelled func()) {
+	s.cancelled = cancelled
 }
 
 // AllowQuit reports whether the app may quit/close now. When something is still running it
@@ -91,6 +98,13 @@ func (s *Service) ConfirmQuit() {
 	s.term.CloseAll()
 	if s.quit != nil {
 		go s.quit()
+	}
+}
+
+// CancelQuit tells that the user chose not to quit after being asked.
+func (s *Service) CancelQuit() {
+	if s.cancelled != nil {
+		s.cancelled()
 	}
 }
 

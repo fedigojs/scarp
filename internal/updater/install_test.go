@@ -73,6 +73,8 @@ func newInstallFixture(t *testing.T, fr *fakeRelease, target string) *installFix
 	f.svc.webBaseURL = fr.srv.URL + "/fedigojs/scarp"
 	f.svc.findInstallTarget = func() (string, error) { return f.target, nil }
 	f.svc.relaunch = func(p string) { f.relaunch = append(f.relaunch, p) }
+	// The app as main.go wires it: an allowed quit shuts down, which starts the new version.
+	f.svc.quit = func() { RelaunchOnShutdown(f.svc) }
 	f.svc.emitProgress = func(ev UpdateProgressEvent) { f.lastEvent = ev }
 	return f
 }

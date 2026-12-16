@@ -11,6 +11,13 @@
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 /**
+ * CancelQuit tells that the user chose not to quit after being asked.
+ */
+export function CancelQuit(): $CancellablePromise<void> {
+    return $Call.ByID(314383581);
+}
+
+/**
  * ConfirmQuit stops every terminal process and quits (called after the user confirmed).
  */
 export function ConfirmQuit(): $CancellablePromise<void> {

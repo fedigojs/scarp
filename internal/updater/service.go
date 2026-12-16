@@ -86,7 +86,11 @@ type Service struct {
 	// Test seams; nil means the real install target and relaunch.
 	findInstallTarget func() (string, error)
 	relaunch          func(installTarget string)
+	quit              func()
 	goos              string // "" = runtime.GOOS
+
+	// pendingRelaunch is the installed app to start once this one has quit ("" = none).
+	pendingRelaunch string
 }
 
 var (
@@ -559,12 +563,16 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 
 	}
 
-	if s.relaunch != nil {
-		s.relaunch(installTarget)
+	// The quit may be held back (a command still runs, files are unsaved) or cancelled, so the
+	// new version starts from the shutdown itself, never on a timer next to the old one.
+	s.mu.Lock()
+	s.pendingRelaunch = installTarget
+	s.mu.Unlock()
+
+	if s.quit != nil {
+		s.quit()
 		return nil
 	}
-	_ = relaunchCommand(installTarget).Start()
-
 	go func() {
 		time.Sleep(250 * time.Millisecond)
 		if app := application.Get(); app != nil {
@@ -573,6 +581,31 @@ func (s *Service) DownloadAndInstallUpdate(assetURL string, assetName string, ch
 	}()
 
 	return nil
+}
+
+// RelaunchOnShutdown starts the version installed by an update, if one waits for the restart.
+// main.go calls it while the app shuts down; not exposed to the UI.
+func RelaunchOnShutdown(s *Service) {
+	s.mu.Lock()
+	target := s.pendingRelaunch
+	s.pendingRelaunch = ""
+	s.mu.Unlock()
+	if target == "" {
+		return
+	}
+	if s.relaunch != nil {
+		s.relaunch(target)
+		return
+	}
+	_ = relaunchCommand(target, os.Getpid()).Start()
+}
+
+// CancelRelaunch forgets the restart after an update: the user cancelled the quit, so a later
+// ordinary quit must not open Scarp again. The new version runs from the next start.
+func CancelRelaunch(s *Service) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pendingRelaunch = ""
 }
 
 func (s *Service) downloadFileWithProgress(url string, destPath string) (string, error) {

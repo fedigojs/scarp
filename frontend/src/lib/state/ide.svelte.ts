@@ -3421,16 +3421,25 @@ class IDEStore {
 
   /** Quitting with unsaved tabs or processes still running (Cmd+Q, closing the window, tray Quit). */
   async confirmQuitWithRunningProcesses() {
+    let ok = false;
+    try {
+      ok = await this.askQuit();
+    } finally {
+      // Also drops the restart of a just installed update: it waits for the next start.
+      if (!ok) await LifecycleService.CancelQuit();
+    }
+    if (ok) await LifecycleService.ConfirmQuit();
+  }
+
+  /** Settles unsaved tabs and running processes with the user; false = don't quit. */
+  private async askQuit(): Promise<boolean> {
     // Unsaved tabs first: saved (auto-save) or explicitly dropped by the user, or no quit.
-    if (!(await this.settleUnsavedFor(this.unsavedTabs, "Quit"))) return;
+    if (!(await this.settleUnsavedFor(this.unsavedTabs, "Quit"))) return false;
     const items = await this.runningTerminalItems(null);
     if (items.length === 0) {
       // Everything finished in the meantime (or the sessions were never registered here).
       const busy = (await TerminalService.BusySessions().catch(() => [])) ?? [];
-      if (busy.length === 0) {
-        await LifecycleService.ConfirmQuit();
-        return;
-      }
+      if (busy.length === 0) return true;
       for (const b of busy)
         items.push({ projectKey: "", label: (b.processes ?? [])[0] || "process", detail: b.cwd });
     }
@@ -3439,13 +3448,12 @@ class IDEStore {
       const name = it.projectKey ? this.projectLabel(it.projectKey) : "Other";
       (byProject[name] ??= []).push({ label: it.label, detail: it.detail });
     }
-    const ok = await this.askStop({
+    return this.askStop({
       title: "Quit Scarp?",
       message: "These processes are still running. Quitting stops all of them:",
       confirmLabel: "Stop All and Quit",
       groups: Object.entries(byProject).map(([project, list]) => ({ project, items: list })),
     });
-    if (ok) await LifecycleService.ConfirmQuit();
   }
 
   async closeProject(root: string) {

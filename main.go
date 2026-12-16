@@ -242,6 +242,7 @@ func main() {
 		toolwindow.CloseAllForQuit(toolWindowService)
 		app.Quit()
 	}, lifecycle.Emitter())
+	lifecycle.SetOnCancel(lifecycleService, func() { updater.CancelRelaunch(updaterService) })
 	// Asynchronously: AllowQuit can run on the UI thread, which FocusMain's window calls need.
 	lifecycle.SetFocusMain(lifecycleService, func() { go toolWindowService.FocusMain() })
 
@@ -263,6 +264,7 @@ func main() {
 		remoteService.CloseAll()
 		databaseService.CloseAll()
 		appLog.Flush()
+		updater.RelaunchOnShutdown(updaterService)
 	})
 
 	app.Menu.SetApplicationMenu(buildMenu(app))
