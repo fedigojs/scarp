@@ -164,6 +164,8 @@
 
   function openRef(p: LogPiece) {
     if (!p.path || !root) return;
+    // A drag that selected text across the path is a copy, not a click on it.
+    if (!(window.getSelection()?.isCollapsed ?? true)) return;
     void ide.openFileAt(`${root.replace(/\/+$/, "")}/${p.path}`, p.line ?? 1, p.col ?? 1);
   }
 </script>
@@ -338,6 +340,7 @@
     gap: 3px;
     color: var(--text-secondary);
     cursor: pointer;
+    -webkit-user-select: none;
     user-select: none;
   }
   .log {
@@ -349,6 +352,10 @@
     line-height: 1.45;
     padding: 4px 0;
     outline: none;
+    /* The app turns selection off everywhere; a log is read and copied. */
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
   }
   .empty,
   .note {
@@ -388,12 +395,14 @@
     padding-right: 10px;
     text-align: right;
     color: var(--text-muted);
+    -webkit-user-select: none;
     user-select: none;
   }
   .tm {
     flex-shrink: 0;
     padding-right: 10px;
     color: var(--text-muted);
+    -webkit-user-select: none;
     user-select: none;
   }
   .tx {
@@ -413,6 +422,9 @@
     white-space: inherit;
     word-break: inherit;
     text-align: left;
+    /* A button's text is not selectable by default: a selection would stop at each path. */
+    -webkit-user-select: text;
+    user-select: text;
   }
   .live {
     padding: 4px 10px;

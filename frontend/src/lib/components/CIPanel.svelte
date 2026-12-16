@@ -837,6 +837,7 @@
     gap: 5px;
     color: var(--text-secondary);
     cursor: pointer;
+    -webkit-user-select: none;
     user-select: none;
   }
   .spacer {
@@ -1023,6 +1024,13 @@
   .head {
     border-bottom: 1px solid var(--border-subtle);
     padding-bottom: 6px;
+    /* The message, branch and commit are copied as often as read. */
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .head button {
+    -webkit-user-select: none;
+    user-select: none;
   }
   .head .steps-head {
     border-bottom: none;
