@@ -291,6 +291,35 @@ func (s *Service) CloseWorkspace(root string) (*WorkspacesSnapshot, error) {
 	return &snap, nil
 }
 
+// RemoveRecent takes root off the Recent Projects list. It only edits the list: the folder on
+// disk is never touched and an open tab for root stays open. root may name a folder that no
+// longer exists, so it is matched as given (cleaned) and also after resolving symlinks.
+func (s *Service) RemoveRecent(root string) (*WorkspacesSnapshot, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, errors.New("folder path is empty")
+	}
+	match := map[string]bool{filepath.Clean(root): true}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		match[filepath.Clean(resolved)] = true
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	next := make([]string, 0, len(s.recentRoots))
+	for _, r := range s.recentRoots {
+		if !match[r] {
+			next = append(next, r)
+		}
+	}
+	if len(next) != len(s.recentRoots) {
+		s.recentRoots = next
+		s.savePersistedStateLocked()
+	}
+	snap := s.snapshotLocked()
+	return &snap, nil
+}
+
 // GetWorkspaces returns all open project tabs, the active root, and recent projects.
 func (s *Service) GetWorkspaces() *WorkspacesSnapshot {
 	s.mu.RLock()

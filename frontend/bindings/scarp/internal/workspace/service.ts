@@ -157,6 +157,15 @@ export function ReadFile(workspaceRoot: string, filePath: string): $CancellableP
 }
 
 /**
+ * RemoveRecent takes root off the Recent Projects list. It only edits the list: the folder on
+ * disk is never touched and an open tab for root stays open. root may name a folder that no
+ * longer exists, so it is matched as given (cleaned) and also after resolving symlinks.
+ */
+export function RemoveRecent(root: string): $CancellablePromise<$models.WorkspacesSnapshot | null> {
+    return $Call.ByID(1210103220, root);
+}
+
+/**
  * RenamePath renames a file or directory within its parent folder.
  */
 export function RenamePath(workspaceRoot: string, oldPath: string, newName: string): $CancellablePromise<$models.FileEntry | null> {

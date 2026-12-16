@@ -3,6 +3,7 @@
   import Icon from "../icons/Icon.svelte";
   import { ide } from "../state/ide.svelte";
   import BranchPopup from "./BranchPopup.svelte";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
   import { projectAvatar } from "../ui/projectAvatar";
@@ -18,6 +19,7 @@
     /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
   let projectMenuOpen = $state(false);
+  let recentCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   let branchPopupOpen = $state(false);
   let branchBtnEl: HTMLButtonElement | undefined = $state();
   let branchPopupLeft = $state(180);
@@ -121,23 +123,62 @@
             <div class="pm-hdr">Recent Projects</div>
             {#each ide.recentProjects as r (r.root)}
               {@const av = projectAvatar(r.name)}
-              <button
-                type="button"
-                class="pm-item"
-                role="menuitem"
-                onclick={() => {
-                  projectMenuOpen = false;
-                  void ide.openFolder(r.root);
-                }}
-              >
-                <span class="avatar sm" style:background={av.bg} style:color={av.fg}>
-                  {av.initials}
-                </span>
-                <div class="pm-col">
-                  <span class="pm-name">{r.name}</span>
-                  <span class="pm-path">{r.root}</span>
-                </div>
-              </button>
+              <div class="pm-recent">
+                <button
+                  type="button"
+                  class="pm-item"
+                  role="menuitem"
+                  onclick={() => {
+                    projectMenuOpen = false;
+                    void ide.openRecentProject(r.root);
+                  }}
+                  oncontextmenu={(e) => {
+                    e.preventDefault();
+                    recentCtx = {
+                      x: e.clientX,
+                      y: e.clientY,
+                      items: [
+                        {
+                          label: "Open",
+                          action: () => {
+                            projectMenuOpen = false;
+                            void ide.openRecentProject(r.root);
+                          },
+                        },
+                        { divider: true },
+                        {
+                          label: "Remove from Recent Projects",
+                          danger: true,
+                          action: () => {
+                            projectMenuOpen = false;
+                            void ide.removeRecentProject(r.root);
+                          },
+                        },
+                      ],
+                    };
+                  }}
+                >
+                  <span class="avatar sm" style:background={av.bg} style:color={av.fg}>
+                    {av.initials}
+                  </span>
+                  <div class="pm-col">
+                    <span class="pm-name">{r.name}</span>
+                    <span class="pm-path">{r.root}</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  class="pm-remove"
+                  title="Remove from Recent Projects"
+                  aria-label="Remove {r.name} from Recent Projects"
+                  onclick={() => {
+                    projectMenuOpen = false;
+                    void ide.removeRecentProject(r.root);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             {/each}
           {/if}
         </div>
@@ -441,6 +482,15 @@
     </button>
   </div>
 </header>
+
+{#if recentCtx}
+  <ContextMenu
+    x={recentCtx.x}
+    y={recentCtx.y}
+    items={recentCtx.items}
+    onClose={() => (recentCtx = null)}
+  />
+{/if}
 
 <style>
   .titlebar {
@@ -806,6 +856,49 @@
 
   .pm-item.current {
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+
+  .pm-recent {
+    position: relative;
+  }
+
+  .pm-recent .pm-item {
+    padding-right: 28px;
+  }
+
+  .pm-remove {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    font-size: 14px;
+    line-height: 1;
+    color: color-mix(in srgb, var(--on-accent) 78%, transparent);
+  }
+
+  .pm-recent:hover .pm-remove,
+  .pm-remove:focus-visible {
+    display: flex;
+  }
+
+  .pm-remove:hover {
+    color: var(--on-accent);
+    background: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  }
+
+  .pm-recent:hover .pm-item {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+
+  .pm-recent:hover .pm-item .pm-path {
+    color: color-mix(in srgb, var(--on-accent) 78%, transparent);
   }
 
   .pm-col {

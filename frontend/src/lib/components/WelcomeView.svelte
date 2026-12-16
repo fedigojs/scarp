@@ -1,11 +1,31 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+  import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
   interface Props {
     hasWorkspace: boolean;
   }
 
   let { hasWorkspace }: Props = $props();
+
+  let recentCtx = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
+
+  function openRecentMenu(e: MouseEvent, root: string) {
+    e.preventDefault();
+    recentCtx = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: "Open", action: () => void ide.openRecentProject(root) },
+        { divider: true },
+        {
+          label: "Remove from Recent Projects",
+          danger: true,
+          action: () => void ide.removeRecentProject(root),
+        },
+      ],
+    };
+  }
 </script>
 
 <div class="welcome">
@@ -40,10 +60,26 @@
         <div class="recent">
           <div class="recent-label">Recent Projects</div>
           {#each ide.recentProjects.slice(0, 5) as proj (proj.root)}
-            <button type="button" class="recent-row" onclick={() => ide.openFolder(proj.root)}>
-              <span class="r-name">{proj.name}</span>
-              <span class="r-path">{proj.root}</span>
-            </button>
+            <div class="recent-item">
+              <button
+                type="button"
+                class="recent-row"
+                onclick={() => ide.openRecentProject(proj.root)}
+                oncontextmenu={(e) => openRecentMenu(e, proj.root)}
+              >
+                <span class="r-name">{proj.name}</span>
+                <span class="r-path">{proj.root}</span>
+              </button>
+              <button
+                type="button"
+                class="r-remove"
+                title="Remove from Recent Projects"
+                aria-label="Remove {proj.name} from Recent Projects"
+                onclick={() => ide.removeRecentProject(proj.root)}
+              >
+                ×
+              </button>
+            </div>
           {/each}
         </div>
       {/if}
@@ -111,6 +147,15 @@
     </div>
   </div>
 </div>
+
+{#if recentCtx}
+  <ContextMenu
+    x={recentCtx.x}
+    y={recentCtx.y}
+    items={recentCtx.items}
+    onClose={() => (recentCtx = null)}
+  />
+{/if}
 
 <style>
   .welcome {
@@ -276,6 +321,36 @@
     border: 1px solid var(--border-subtle);
   }
 
+  .recent-item {
+    position: relative;
+  }
+  .recent-item .recent-row {
+    padding-right: 30px;
+  }
+  .r-remove {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--text-muted);
+  }
+  .recent-item:hover .r-remove,
+  .r-remove:focus-visible {
+    display: flex;
+  }
+  .r-remove:hover {
+    color: var(--text-primary);
+    background: var(--bg-active, var(--bg-hover));
+  }
+  .recent-item:hover .recent-row,
   .recent-row:hover {
     background: var(--bg-hover);
     border-color: var(--border-strong);

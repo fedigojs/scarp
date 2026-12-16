@@ -2825,6 +2825,53 @@ class IDEStore {
     }
   }
 
+  /** Opens a Recent Projects entry; when its folder is gone, offers to take it off the list. */
+  async openRecentProject(root: string) {
+    try {
+      const ws = await WorkspaceService.OpenFolder(root);
+      if (!ws) return;
+      const snap = await WorkspaceService.GetWorkspaces();
+      if (snap) await this.syncSnapshot(snap);
+      this.log("info", `Opened project: ${ws.name}`);
+      this.notify(`Opened ${ws.name}`);
+    } catch (err) {
+      const msg = this.cleanErr(err);
+      this.log("error", `OpenFolder: ${msg}`);
+      if (/no such file|not a directory|cannot find/i.test(msg)) {
+        await this.removeRecentProject(root, true);
+        return;
+      }
+      this.notify(`Could not open folder: ${msg}`);
+    }
+  }
+
+  /**
+   * Takes a project off the Recent Projects list (title bar menu and Welcome screen).
+   * Only the list entry goes away: the folder on disk and any open tab are not touched.
+   */
+  async removeRecentProject(root: string, missing = false) {
+    const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root;
+    if (
+      !(await confirmDelete({
+        title: missing ? "Folder Not Found" : "Remove from Recent Projects",
+        message: missing
+          ? `The folder of "${name}" no longer exists. Remove it from Recent Projects?`
+          : `Remove "${name}" from Recent Projects?`,
+        items: [root],
+        detail: "The folder on disk is not touched.",
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
+    try {
+      const snap = await WorkspaceService.RemoveRecent(root);
+      if (snap) this.recentProjects = snap.recent ?? [];
+    } catch (err) {
+      this.notify(`Could not remove from Recent Projects: ${this.cleanErr(err)}`);
+      this.log("error", `RemoveRecent: ${this.cleanErr(err)}`);
+    }
+  }
+
   async switchProject(root: string) {
     if (this.activeProjectRoot === root) return;
     await this.handleFocusLossAutoSave();
