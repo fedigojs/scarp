@@ -296,6 +296,8 @@
     margin-top: 4px;
   }
   .link {
+    display: block;
+    text-align: left;
     background: none;
     border: none;
     padding: 0;

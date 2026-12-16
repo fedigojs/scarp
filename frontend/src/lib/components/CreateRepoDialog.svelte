@@ -169,9 +169,11 @@
         </div>
 
         <span class="dlg-label"></span>
-        <label class="dlg-field check">
-          <input type="checkbox" bind:checked={push} /> Push this repository's commits afterwards
-        </label>
+        <div class="dlg-field">
+          <label class="check">
+            <input type="checkbox" bind:checked={push} /> Push this repository's commits afterwards
+          </label>
+        </div>
       </div>
     {/if}
 
@@ -202,12 +204,16 @@
   }
   .opts {
     display: flex;
-    gap: 14px;
+    flex-direction: row;
+    align-items: center;
+    gap: 18px;
     font-size: 12px;
   }
   .opts label,
   .check {
-    display: flex;
+    display: inline-flex;
+    width: auto;
+    white-space: nowrap;
     align-items: center;
     gap: 6px;
     font-size: 12px;

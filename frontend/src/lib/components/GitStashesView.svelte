@@ -21,7 +21,7 @@
   let branchInput = $state<HTMLInputElement | null>(null);
 
   $effect(() => {
-    const root = ide.activeProject?.info.root;
+    const root = ide.activeGitDir;
     if (!root) return;
     for (const st of stashes) {
       if (!st.hash || files[st.hash]) continue;

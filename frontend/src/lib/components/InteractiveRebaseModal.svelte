@@ -63,7 +63,7 @@
 
   async function loadDetail(hash: string) {
     if (!hash || detailCache[hash]) return;
-    const root = ide.workspace?.root;
+    const root = ide.activeGitDir;
     if (!root) return;
     loadingHash = hash;
     try {

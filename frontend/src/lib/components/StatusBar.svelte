@@ -7,6 +7,7 @@
   import type { CursorInfo } from "../editor/CodeEditor.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+  import RepoSwitcher from "./RepoSwitcher.svelte";
 
   interface Props {
     cursor: CursorInfo;
@@ -140,6 +141,7 @@
 
 <footer class="statusbar">
   <div class="left">
+    <RepoSwitcher compact />
     <button
       type="button"
       class="status-item git-chip"

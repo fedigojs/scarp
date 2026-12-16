@@ -42,7 +42,7 @@
   // Suggest a folder next to the main tree until the user types their own.
   $effect(() => {
     const b = branch;
-    const root = ide.activeProject?.info.root;
+    const root = ide.activeGitDir;
     if (!open || folderTouched || !b || !root) return;
     void GitService.SuggestWorktreePath(root, b)
       .then((p) => {

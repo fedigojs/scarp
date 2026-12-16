@@ -364,7 +364,7 @@ class CIState {
 
   private get root(): string {
     const p = ide.activeProject;
-    return p && !p.remoteHost ? p.info.root : "";
+    return p && !p.remoteHost ? ide.gitDirOf(p) : "";
   }
 
   get branch(): string {

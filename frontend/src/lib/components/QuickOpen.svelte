@@ -459,6 +459,17 @@
       );
     }
 
+    for (const r of ide.activeGitRepos.length > 1 ? ide.activeGitRepos : []) {
+      if (r.root === ide.activeGitDir) continue;
+      items.push({
+        id: `act:git-repo:${r.root}`,
+        kind: "action",
+        title: `Git: Switch Repository to ${r.name}`,
+        subtitle: r.root,
+        run: () => void ide.setActiveGitRepo(r.root),
+      });
+    }
+
     if (ide.gitStatus && !isGit && ide.activeProject && !ide.activeProject.remoteHost) {
       items.push({
         id: "act:git-init",

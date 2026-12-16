@@ -199,7 +199,7 @@
   let showAllCommitBranches = $state(false);
   $effect(() => {
     const hash = detail?.hash;
-    const root = ide.activeProject?.info.root;
+    const root = ide.activeGitDir;
     // Re-read after fetch / checkout / new branch: the answer depends on the refs.
     void ide.gitBranches;
     if (!hash || !root) {
@@ -1872,7 +1872,7 @@
           bind:value={pathFilter}
           kind="any"
           title="Choose File or Folder to Filter By"
-          root={ide.activeProject?.info.root ?? ""}
+          root={ide.activeGitDir}
           rootAsEmpty
           pickable={!!ide.activeProject && !ide.activeProject.remoteHost}
           oninput={onSearchInput}

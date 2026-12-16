@@ -117,7 +117,7 @@
     }
   }
 
-  const root = $derived(ide.activeProject?.remoteHost ? "" : (ide.activeProject?.info.root ?? ""));
+  const root = $derived(ide.activeProject?.remoteHost ? "" : ide.activeGitDir);
   const currentBranch = $derived(ide.gitStatus?.branch ?? "");
   const reviewWaitingCount = $derived(
     ide.prReviewRequested && ide.prReviewRequested.root === root

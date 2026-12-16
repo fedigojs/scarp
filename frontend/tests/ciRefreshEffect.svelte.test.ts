@@ -18,6 +18,7 @@ vi.mock("../bindings/scarp/internal/ci/service", () => ({
 vi.mock("../src/lib/state/ide.svelte", () => ({
   ide: {
     activeProject: { info: { root: "/proj" } },
+    gitDirOf: (p: { info: { root: string } }) => p.info.root,
     gitStatus: null,
     cleanErr: (e: unknown) => String(e),
     notify: () => {},

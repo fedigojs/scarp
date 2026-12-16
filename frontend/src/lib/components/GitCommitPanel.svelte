@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RepoSwitcher from "./RepoSwitcher.svelte";
   import HooksOffNote from "../ui/HooksOffNote.svelte";
   import { ide } from "../state/ide.svelte";
   import type { FileChange } from "../../../bindings/scarp/internal/git/models";
@@ -398,6 +399,7 @@
       <span class="title">Commit</span>
     {/if}
   </div>
+  <RepoSwitcher />
 
   {#if !ide.workspace}
     <div class="empty">Open a project to use Git.</div>
@@ -1233,13 +1235,13 @@
   }
 
   .remote-banner {
-    padding: 5px 8px;
+    padding: 6px 8px;
     background: var(--bg-active);
     border-bottom: 1px solid var(--border-subtle);
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
     font-size: 11px;
     color: var(--text-secondary);
   }

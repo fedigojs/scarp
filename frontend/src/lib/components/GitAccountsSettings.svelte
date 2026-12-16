@@ -40,7 +40,7 @@
     username: "",
   });
 
-  let root = $derived(ide.activeProject?.info.root ?? "");
+  let root = $derived(ide.activeGitDir);
   let projectName = $derived(ide.activeProject?.info.name ?? "");
 
   async function reload() {

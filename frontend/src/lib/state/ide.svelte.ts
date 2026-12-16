@@ -132,6 +132,7 @@ import type {
   InitOptions,
   InitPreview,
   RemoteTest,
+  RepoLocation,
 } from "../../../bindings/scarp/internal/git/models";
 import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
 import type {
@@ -174,7 +175,8 @@ import {
   mergeDiagnostics,
   shouldPollGitStatus,
 } from "./backgroundRefresh";
-import { absFromGitPath, gitPrefix, toGitPath } from "../git/repoPaths";
+import { absFromGitPath, projectPathOfGit, toGitPath } from "../git/repoPaths";
+import { chooseGitDir } from "../git/activeRepo";
 import {
   DIVERGED_FALLBACKS,
   strategyLabel,
@@ -326,6 +328,11 @@ export interface ProjectSession {
   gitTags: TagInfo[];
   /** Every working tree of the repository (`git worktree list`), main one first. */
   gitWorktrees: WorktreeInfo[];
+  /**
+   * Repositories of the project: its own (rel "") and those of sub-projects with their own
+   * (monorepo). null until looked up.
+   */
+  gitRepos: RepoLocation[] | null;
   gitLog: CommitEntry[];
   gitStashes: StashEntry[];
   gitAuthors: string[];
@@ -624,6 +631,7 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     gitBranches: [],
     gitTags: [],
     gitWorktrees: [],
+    gitRepos: null,
     gitLog: [],
     gitStashes: [],
     gitAuthors: [],
@@ -1209,7 +1217,7 @@ class IDEStore {
     if (cur?.root !== root || cur.branch !== branch) this.branchPullRequest = null;
     this.branchPrChecked = { root, branch, at: now };
     try {
-      const pr = await GitService.GetBranchPullRequest(root, branch);
+      const pr = await GitService.GetBranchPullRequest(this.gitDirOf(project), branch);
       if (this.activeProject?.info.root === root && this.gitStatus?.branch === branch) {
         this.branchPullRequest = { root, branch, pr: pr ?? null };
       }
@@ -1233,7 +1241,7 @@ class IDEStore {
     if (!force && same && Date.now() - this.prActivityCheckedAt < 3 * 60_000) return;
     this.prActivityCheckedAt = Date.now();
     try {
-      const snap = await GitService.GetPullRequestActivity(root);
+      const snap = await GitService.GetPullRequestActivity(this.gitDirOf(project));
       if (!snap || this.activeProject?.info.root !== root) return;
       const prev = this.prActivitySnapshots.get(root) ?? null;
       this.prActivitySnapshots.set(root, snap);
@@ -1478,6 +1486,8 @@ class IDEStore {
   gitInitDialog = $state<{ projectRoot: string; dir: string; preview: InitPreview } | null>(null);
   /** Projects already offered Initialize Git in this session. */
   private gitInitSuggested = new Set<string>();
+  /** The Initialize Git notice of each project, taken away once the project has a repository. */
+  private gitInitNotice = new Map<string, number>();
   /** Create Repository (on GitHub / Gitea) dialog for a local repository without one there. */
   createRepoDialog = $state<{ projectRoot: string; repoRoot: string; name: string } | null>(null);
   branchCompareModalOpen = $state<boolean>(false);
@@ -1789,10 +1799,11 @@ class IDEStore {
   gitStatusByRelPath = $derived.by<Record<string, FileChange>>(() => {
     const map: Record<string, FileChange> = {};
     const project = this.activeProject;
-    const prefix = project ? gitPrefix(this.gitBaseOf(project), project.gitStatus?.root) : "";
-    for (const ch of project?.gitStatus?.changes ?? []) {
-      if (!ch.path.startsWith(prefix)) continue; // outside this sub-project
-      map[ch.path.slice(prefix.length)] = ch;
+    if (!project) return map;
+    const base = this.gitBaseOf(project);
+    for (const ch of project.gitStatus?.changes ?? []) {
+      const rel = projectPathOfGit(base, project.gitStatus?.root, ch.path);
+      if (rel !== null) map[rel] = ch; // null: outside this sub-project
     }
     return map;
   });
@@ -2446,10 +2457,11 @@ class IDEStore {
       this.lastAutoFetch.set(root, now);
       this.autoFetchInFlight.set(root, null);
       // Background fetch never asks: a project without a chosen Git account is skipped.
-      void GitAccountsService.GetProjectAccount(root)
+      const gitDir = this.gitDirOf(p);
+      void GitAccountsService.GetProjectAccount(gitDir)
         .then((pa) => {
           if (!pa.binding || !this.autoFetchInFlight.has(root)) return Promise.reject();
-          const call = GitService.Fetch(root);
+          const call = GitService.Fetch(gitDir);
           // Closing the project cancels the call, which kills git (see cancelAutoFetch).
           this.autoFetchInFlight.set(root, call);
           return call;
@@ -2523,7 +2535,7 @@ class IDEStore {
     try {
       counts =
         (await GitService.CountBehind(
-          p.info.root,
+          this.gitDirOf(p),
           watched.map((w) => w.ref),
         )) ?? [];
     } catch {
@@ -2533,7 +2545,7 @@ class IDEStore {
     // fast-forward, so it does not stay behind; one with commits of its own is left alone.
     const syncLocal = async (ref: string) => {
       try {
-        await GitService.FastForwardLocalBranch(p.info.root, ref);
+        await GitService.FastForwardLocalBranch(this.gitDirOf(p), ref);
       } catch {
         // best effort: the rebase or merge uses the remote ref either way
       }
@@ -3578,7 +3590,7 @@ class IDEStore {
    */
   async ensureGitAccount(project: ProjectSession, repoDir = ""): Promise<boolean> {
     if (project.remoteHost) return true;
-    const root = repoDir || project.info.root;
+    const root = repoDir || this.gitDirOf(project);
     let plan;
     try {
       plan = await GitAccountsService.PrepareNetwork(root);
@@ -5092,7 +5104,7 @@ class IDEStore {
       if (!sdiff) return;
       this.openDiffInTab(project, {
         kind: "local",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged: false,
         snapshotId,
@@ -5238,7 +5250,7 @@ class IDEStore {
   private async runPollGitStatusFor(project: ProjectSession) {
     let status: RepoStatus | null;
     try {
-      status = await GitService.GetStatus(project.info.root);
+      status = await GitService.GetStatus(this.gitDirOf(project));
     } catch {
       return;
     }
@@ -5326,8 +5338,11 @@ class IDEStore {
         }
         return;
       }
+      if (project.gitRepos === null) await this.loadGitRepos(project);
       const status =
-        knownStatus !== undefined ? knownStatus : await GitService.GetStatus(project.info.root);
+        knownStatus !== undefined
+          ? knownStatus
+          : await GitService.GetStatus(this.gitDirOf(project));
       const hadConflicts = (project.gitStatus?.changes ?? []).some((c) => c.conflicted);
       project.gitStatus = keepIfSame(project.gitStatus, status);
       if (!hadConflicts && (status?.changes ?? []).some((c) => c.conflicted)) {
@@ -5337,14 +5352,14 @@ class IDEStore {
         this.lastFullGitRefresh.set(project.info.root, Date.now());
         const [branches, tags, worktrees, stashes, authors, cctx, consoleEntries] =
           await Promise.all([
-            GitService.GetBranches(project.info.root),
-            GitService.GetTags(project.info.root),
+            GitService.GetBranches(this.gitDirOf(project)),
+            GitService.GetTags(this.gitDirOf(project)),
             // An old git without `worktree list --porcelain` must not break the rest.
-            GitService.GetWorktrees(project.info.root).catch(() => [] as WorktreeInfo[]),
-            GitService.GetStashList(project.info.root),
-            GitService.GetAuthors(project.info.root),
+            GitService.GetWorktrees(this.gitDirOf(project)).catch(() => [] as WorktreeInfo[]),
+            GitService.GetStashList(this.gitDirOf(project)),
+            GitService.GetAuthors(this.gitDirOf(project)),
             status.state !== "normal"
-              ? GitService.GetConflictContext(project.info.root)
+              ? GitService.GetConflictContext(this.gitDirOf(project))
               : Promise.resolve(null),
             GitService.GetConsoleLog(),
           ]);
@@ -5415,7 +5430,7 @@ class IDEStore {
               this.settings.gitLogLimit || 150,
             )
           : await GitService.GetLog(
-              project.info.root,
+              this.gitDirOf(project),
               project.gitLogBranchFilter,
               project.gitLogSearch,
               project.gitLogRegex,
@@ -5490,7 +5505,7 @@ class IDEStore {
       return;
     }
     try {
-      const files = await GitService.GetMultiCommitFiles(project.info.root, uniq);
+      const files = await GitService.GetMultiCommitFiles(this.gitDirOf(project), uniq);
       if (project.selectedCommitHashes.length === uniq.length) {
         project.multiCommitFiles = files ?? [];
       }
@@ -5504,14 +5519,14 @@ class IDEStore {
     if (!project || project.selectedCommitHashes.length < 2) return;
     try {
       const diff = await GitService.GetMultiCommitFileDiff(
-        project.info.root,
+        this.gitDirOf(project),
         project.selectedCommitHashes,
         relPath,
       );
       if (!diff) return;
       this.openDiffInTab(project, {
         kind: "commit",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged: false,
         commitHash: `${project.selectedCommitHashes.length} commits`,
@@ -5529,7 +5544,7 @@ class IDEStore {
       const detail =
         project.remoteHost && project.remoteRoot
           ? await RemoteService.RemoteGitCommitDetail(project.remoteHost, project.remoteRoot, hash)
-          : await GitService.GetCommitDetail(project.info.root, hash);
+          : await GitService.GetCommitDetail(this.gitDirOf(project), hash);
       if (project.selectedCommitHash === hash) {
         project.selectedCommitDetail = detail;
       }
@@ -5555,7 +5570,7 @@ class IDEStore {
       this.ciPollTimers.delete(key);
     }
     try {
-      const ci = await GitService.GetCIStatus(key, force);
+      const ci = await GitService.GetCIStatus(this.gitDirOf(project), force);
       if (!ci) return;
       project.ciStatus = keepIfSame(project.ciStatus, ci);
 
@@ -5612,7 +5627,7 @@ class IDEStore {
     }
     const call = ++this.ciVisibleCall;
     try {
-      const got = await GitService.GetCIStatusForCommits(project.info.root, hashes);
+      const got = await GitService.GetCIStatusForCommits(this.gitDirOf(project), hashes);
       if (call !== this.ciVisibleCall || !got) return;
       const fresh = Object.entries(got).filter(
         (e): e is [string, CICheckInfo] =>
@@ -5645,7 +5660,7 @@ class IDEStore {
     if (!project || project.remoteHost) return;
     try {
       const link = await GitService.GetFileWebLink(
-        project.info.root,
+        this.gitDirOf(project),
         await this.gitPathFor(project, relPath),
         line,
         endLine,
@@ -5696,11 +5711,11 @@ class IDEStore {
               relPath,
               staged,
             )
-          : await GitService.GetFileDiff(project.info.root, relPath, staged);
+          : await GitService.GetFileDiff(this.gitDirOf(project), relPath, staged);
       if (!diff) return;
       this.openDiffInTab(project, {
         kind: "working",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged,
         diff,
@@ -5722,11 +5737,11 @@ class IDEStore {
               hash,
               relPath,
             )
-          : await GitService.GetCommitFileDiff(project.info.root, hash, relPath);
+          : await GitService.GetCommitFileDiff(this.gitDirOf(project), hash, relPath);
       if (!diff) return;
       this.openDiffInTab(project, {
         kind: "commit",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged: false,
         commitHash: hash,
@@ -5755,9 +5770,9 @@ class IDEStore {
     if (!project) return;
     project.activeDiff = null;
     try {
-      const conflict = await GitService.GetConflictFile(project.info.root, relPath);
+      const conflict = await GitService.GetConflictFile(this.gitDirOf(project), relPath);
       if (!conflict) return;
-      project.activeConflict = { repoRoot: project.info.root, relPath, conflict };
+      project.activeConflict = { repoRoot: this.gitDirOf(project), relPath, conflict };
     } catch (err) {
       this.notify(`Cannot open 3-way merge: ${String(err)}`);
     }
@@ -5781,7 +5796,12 @@ class IDEStore {
     if (!project) return;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      await GitService.ResolveConflict(project.info.root, relPath, resolvedContent, stageAfter);
+      await GitService.ResolveConflict(
+        this.gitDirOf(project),
+        relPath,
+        resolvedContent,
+        stageAfter,
+      );
       project.activeConflict = null;
       await this.refreshGitFor(project);
       const abs = this.absOfGitPath(project, relPath);
@@ -5830,7 +5850,7 @@ class IDEStore {
       return;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      await GitService.AcceptConflictSide(project.info.root, relPath, side);
+      await GitService.AcceptConflictSide(this.gitDirOf(project), relPath, side);
       if (project.activeConflict?.relPath === relPath) {
         project.activeConflict = null;
       }
@@ -5872,7 +5892,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Merging '${targetBranch}' into '${cur}'...`,
-        () => GitService.MergeBranch(project.info.root, targetBranch),
+        () => GitService.MergeBranch(this.gitDirOf(project), targetBranch),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -5937,7 +5957,7 @@ class IDEStore {
     try {
       const msg = await this.runBackgroundTask(
         `Aborting ${state}...`,
-        () => GitService.AbortOperation(project.info.root),
+        () => GitService.AbortOperation(this.gitDirOf(project)),
         project.info.name,
       );
       project.activeConflict = null;
@@ -5975,7 +5995,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         "Completing merge commit...",
-        () => GitService.CompleteMerge(project.info.root),
+        () => GitService.CompleteMerge(this.gitDirOf(project)),
         project.info.name,
       );
       project.activeConflict = null;
@@ -6013,7 +6033,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Cherry-picking ${short}...`,
-        () => GitService.CherryPick(project.info.root, hash),
+        () => GitService.CherryPick(this.gitDirOf(project), hash),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -6062,7 +6082,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Reverting ${short}...`,
-        () => GitService.RevertCommit(project.info.root, hash),
+        () => GitService.RevertCommit(this.gitDirOf(project), hash),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -6121,7 +6141,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Resetting (${mode}) to ${short}...`,
-        () => GitService.ResetBranch(project.info.root, hash, mode),
+        () => GitService.ResetBranch(this.gitDirOf(project), hash, mode),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -6150,7 +6170,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const plan = await GitService.GetRebaseTodoFromCommit(project.info.root, commitHash);
+      const plan = await GitService.GetRebaseTodoFromCommit(this.gitDirOf(project), commitHash);
       if (!plan || !plan.items || plan.items.length === 0) {
         this.pushNotification({
           type: "info",
@@ -6160,7 +6180,7 @@ class IDEStore {
         return;
       }
       this.rebaseDialog = {
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         ontoHash: plan.ontoHash,
         ontoLabel: commitLabel,
         items: plan.items,
@@ -6185,7 +6205,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Rebasing ${items.length} commit(s)...`,
-        () => GitService.ExecuteInteractiveRebase(project.info.root, ontoHash, items),
+        () => GitService.ExecuteInteractiveRebase(this.gitDirOf(project), ontoHash, items),
         project.info.name,
       );
       this.rebaseDialog = null;
@@ -6238,7 +6258,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Continuing ${op.toLowerCase()}...`,
-        () => GitService.ContinueOperation(project.info.root),
+        () => GitService.ContinueOperation(this.gitDirOf(project)),
         project.info.name,
       );
       await this.afterOperationStep(project, op, res);
@@ -6264,7 +6284,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         "Skipping commit...",
-        () => GitService.SkipOperation(project.info.root),
+        () => GitService.SkipOperation(this.gitDirOf(project)),
         project.info.name,
       );
       await this.afterOperationStep(project, op, res);
@@ -6374,6 +6394,75 @@ class IDEStore {
     return toGitPath(this.gitBaseOf(project), project.gitStatus?.root, rel);
   }
 
+  /**
+   * The folder git runs in for a project: the repository picked for it (in a monorepo whose
+   * sub-projects have their own repositories) or the project folder. When the project folder
+   * is no repository but sub-projects are, the first of them.
+   */
+  gitDirOf(project: ProjectSession | null | undefined): string {
+    if (!project) return "";
+    if (project.remoteHost) return project.info.root;
+    return chooseGitDir({
+      projectRoot: project.info.root,
+      repos: project.gitRepos ?? [],
+      chosen: this.settings.gitActiveRepo?.[project.info.root],
+    });
+  }
+
+  /** The repository the Git tools of the active project work on. */
+  get activeGitDir(): string {
+    return this.gitDirOf(this.activeProject);
+  }
+
+  /** The repositories of the active project (more than one in a monorepo with sub-repos). */
+  get activeGitRepos(): RepoLocation[] {
+    return this.activeProject?.gitRepos ?? [];
+  }
+
+  /** The active repository entry of a project (null when it has none). */
+  activeRepoOf(project: ProjectSession | null | undefined): RepoLocation | null {
+    if (!project) return null;
+    const dir = this.gitDirOf(project);
+    return (project.gitRepos ?? []).find((r) => r.root === dir) ?? null;
+  }
+
+  /** Looks up the project's repositories (its own and its sub-projects'). */
+  async loadGitRepos(project: ProjectSession) {
+    if (project.remoteHost) {
+      project.gitRepos = [];
+      return;
+    }
+    try {
+      project.gitRepos = keepIfSame(
+        project.gitRepos,
+        (await GitService.FindRepositories(project.info.root)) ?? [],
+      );
+    } catch {
+      project.gitRepos = [];
+    }
+  }
+
+  /** Switches the Git tools of a project to another of its repositories. */
+  async setActiveGitRepo(repoRoot: string, project = this.activeProject) {
+    if (!project || this.gitDirOf(project) === repoRoot) return;
+    const own = (project.gitRepos ?? []).find((r) => r.rel === "");
+    const next = { ...(this.settings.gitActiveRepo ?? {}) };
+    if (own?.root === repoRoot || (!own && repoRoot === project.info.root)) {
+      delete next[project.info.root];
+    } else {
+      next[project.info.root] = repoRoot;
+    }
+    await this.saveSettings({ gitActiveRepo: next });
+    // Nothing of the previous repository may stay on screen as if it belonged to this one.
+    this.closeDiffTabsByKind(project, "working");
+    project.selectedCommitHashes = [];
+    project.blameByRelPath = {};
+    this.gitRemotes = [];
+    this.branchPullRequest = null;
+    await this.refreshGitFor(project);
+    void this.refreshGitLog();
+  }
+
   /** The project folder as git status names it (the server path for SSH projects). */
   private gitBaseOf(project: ProjectSession): string {
     return project.remoteHost && project.remoteRoot ? project.remoteRoot : project.info.root;
@@ -6396,7 +6485,7 @@ class IDEStore {
     if (!project.gitStatus?.isRepo && !project.info.isGitRepo) return;
     try {
       const gitPath = await this.gitPathFor(project, relPath);
-      const hunks = await GitService.GetFileGutter(project.info.root, gitPath);
+      const hunks = await GitService.GetFileGutter(this.gitDirOf(project), gitPath);
       const prev = project.gutterByRelPath[relPath];
       if (prev && keepIfSame(prev, hunks ?? []) === prev) return;
       project.gutterByRelPath = { ...project.gutterByRelPath, [relPath]: hunks ?? [] };
@@ -6418,7 +6507,7 @@ class IDEStore {
     )
       return;
     try {
-      await GitService.RevertGutterHunk(project.info.root, patch);
+      await GitService.RevertGutterHunk(this.gitDirOf(project), patch);
       const abs = `${project.info.root}/${relPath}`;
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
@@ -6441,8 +6530,10 @@ class IDEStore {
     if (!lines) {
       try {
         lines =
-          (await GitService.GetBlame(project.info.root, await this.gitPathFor(project, relPath))) ??
-          [];
+          (await GitService.GetBlame(
+            this.gitDirOf(project),
+            await this.gitPathFor(project, relPath),
+          )) ?? [];
       } catch (err) {
         this.notify(`Git blame failed: ${String(err)}`);
         return null;
@@ -6472,7 +6563,7 @@ class IDEStore {
     if (!project.gitStatus?.isRepo) return;
     try {
       const lines = await GitService.GetBlame(
-        project.info.root,
+        this.gitDirOf(project),
         await this.gitPathFor(project, relPath),
       );
       project.blameByRelPath = { ...project.blameByRelPath, [relPath]: lines ?? [] };
@@ -6496,7 +6587,7 @@ class IDEStore {
         }
         try {
           const entries = await GitService.GetFileHistory(
-            project.info.root,
+            this.gitDirOf(project),
             this.gitPathOf(project, relPath),
             150,
           );
@@ -6534,7 +6625,7 @@ class IDEStore {
       if (project.remoteHost && project.remoteRoot) {
         await RemoteService.RemoteGitStage(project.remoteHost, project.remoteRoot, paths);
       } else {
-        await GitService.StageFiles(project.info.root, paths);
+        await GitService.StageFiles(this.gitDirOf(project), paths);
       }
       await this.refreshGitStatusFor(project);
     } catch (err) {
@@ -6549,7 +6640,7 @@ class IDEStore {
       if (project.remoteHost && project.remoteRoot) {
         await RemoteService.RemoteGitUnstage(project.remoteHost, project.remoteRoot, paths);
       } else {
-        await GitService.UnstageFiles(project.info.root, paths);
+        await GitService.UnstageFiles(this.gitDirOf(project), paths);
       }
       await this.refreshGitStatusFor(project);
     } catch (err) {
@@ -6565,7 +6656,7 @@ class IDEStore {
       if (project.remoteHost && project.remoteRoot) {
         await RemoteService.RemoteGitStage(project.remoteHost, project.remoteRoot, []);
       } else {
-        await GitService.StageAll(project.info.root);
+        await GitService.StageAll(this.gitDirOf(project));
       }
       await this.refreshGitStatusFor(project);
     } catch (err) {
@@ -6580,7 +6671,7 @@ class IDEStore {
       if (project.remoteHost && project.remoteRoot) {
         await RemoteService.RemoteGitUnstage(project.remoteHost, project.remoteRoot, []);
       } else {
-        await GitService.UnstageAll(project.info.root);
+        await GitService.UnstageAll(this.gitDirOf(project));
       }
       await this.refreshGitStatusFor(project);
     } catch (err) {
@@ -6604,7 +6695,7 @@ class IDEStore {
       if (project.remoteHost && project.remoteRoot) {
         await RemoteService.RemoteGitDiscard(project.remoteHost, project.remoteRoot, paths);
       } else {
-        await GitService.DiscardFiles(project.info.root, paths);
+        await GitService.DiscardFiles(this.gitDirOf(project), paths);
       }
       await this.refreshGitStatusFor(project);
       for (const rel of paths) {
@@ -6622,7 +6713,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      await GitService.StageHunk(project.info.root, patch);
+      await GitService.StageHunk(this.gitDirOf(project), patch);
       await this.refreshGitStatusFor(project);
       this.notify("Staged hunk");
     } catch (err) {
@@ -6634,7 +6725,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      await GitService.UnstageHunk(project.info.root, patch);
+      await GitService.UnstageHunk(this.gitDirOf(project), patch);
       await this.refreshGitStatusFor(project);
       this.notify("Unstaged hunk");
     } catch (err) {
@@ -6656,7 +6747,7 @@ class IDEStore {
       if (!ok) return;
     }
     try {
-      await GitService.DiscardHunk(project.info.root, patch);
+      await GitService.DiscardHunk(this.gitDirOf(project), patch);
       await this.refreshGitStatusFor(project);
       this.notify("Reverted hunk");
     } catch (err) {
@@ -6716,7 +6807,7 @@ class IDEStore {
         () =>
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitCommit(project.remoteHost, project.remoteRoot, msg, isAmend)
-            : GitService.Commit(project.info.root, msg, isAmend),
+            : GitService.Commit(this.gitDirOf(project), msg, isAmend),
         project.info.name,
       );
       project.commitMessage = "";
@@ -6759,7 +6850,7 @@ class IDEStore {
         () =>
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitCheckout(project.remoteHost, project.remoteRoot, name)
-            : GitService.CheckoutBranch(project.info.root, name),
+            : GitService.CheckoutBranch(this.gitDirOf(project), name),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -6815,7 +6906,7 @@ class IDEStore {
                 name,
                 startPoint,
               )
-            : GitService.CreateBranch(project.info.root, name, startPoint, checkout),
+            : GitService.CreateBranch(this.gitDirOf(project), name, startPoint, checkout),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -6844,7 +6935,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Renaming '${oldName}' → '${newName}'...`,
-        () => GitService.RenameBranch(project.info.root, oldName, newName),
+        () => GitService.RenameBranch(this.gitDirOf(project), oldName, newName),
         project.info.name,
       );
       const pins = this.pinnedBranchRefs;
@@ -6876,7 +6967,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Checking out ${short}...`,
-        () => GitService.CheckoutRevision(project.info.root, hash),
+        () => GitService.CheckoutRevision(this.gitDirOf(project), hash),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -6908,7 +6999,7 @@ class IDEStore {
     try {
       const stashMsg = await this.runBackgroundTask(
         `Stashing changes and switching to '${name}'...`,
-        () => GitService.StashAndCheckout(project.info.root, name),
+        () => GitService.StashAndCheckout(this.gitDirOf(project), name),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -6943,7 +7034,7 @@ class IDEStore {
       return true;
     let n: number;
     try {
-      n = await GitService.UnreachableAfterLeavingHead(project.info.root);
+      n = await GitService.UnreachableAfterLeavingHead(this.gitDirOf(project));
     } catch {
       return true;
     }
@@ -6972,7 +7063,7 @@ class IDEStore {
     )
       return;
     try {
-      await GitService.RemoveStaleIndexLock(project.info.root);
+      await GitService.RemoveStaleIndexLock(this.gitDirOf(project));
       await this.refreshGitFor(project);
       this.pushNotification({
         type: "success",
@@ -6994,7 +7085,7 @@ class IDEStore {
     if (!project || project.remoteHost) return;
     let op: Awaited<ReturnType<typeof GitService.GetLastOperation>>;
     try {
-      op = await GitService.GetLastOperation(project.info.root);
+      op = await GitService.GetLastOperation(this.gitDirOf(project));
     } catch (err) {
       this.pushNotification({ type: "error", title: "Undo Failed", body: this.cleanErr(err) });
       return;
@@ -7030,7 +7121,7 @@ class IDEStore {
     try {
       const msg = await this.runBackgroundTask(
         `Undoing ${op.name.toLowerCase()}...`,
-        () => GitService.UndoLastOperation(project.info.root),
+        () => GitService.UndoLastOperation(this.gitDirOf(project)),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7073,7 +7164,7 @@ class IDEStore {
     this.rerereOffered.add(root);
     let state: string;
     try {
-      state = await GitService.GetRerereState(root);
+      state = await GitService.GetRerereState(this.gitDirOf(project));
     } catch {
       return;
     }
@@ -7095,7 +7186,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || project.remoteHost) return;
     try {
-      await GitService.SetRerereState(project.info.root, state);
+      await GitService.SetRerereState(this.gitDirOf(project), state);
       if (state !== "declined") {
         this.pushNotification({
           type: "success",
@@ -7122,7 +7213,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || project.remoteHost) return "off";
     try {
-      return await GitService.GetRerereState(project.info.root);
+      return await GitService.GetRerereState(this.gitDirOf(project));
     } catch {
       return "off";
     }
@@ -7135,7 +7226,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         "Undoing last commit...",
-        () => GitService.UndoLastCommit(project.info.root),
+        () => GitService.UndoLastCommit(this.gitDirOf(project)),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7173,7 +7264,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Dropping commit ${short}...`,
-        () => GitService.DropCommit(project.info.root, hash),
+        () => GitService.DropCommit(this.gitDirOf(project), hash),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7219,7 +7310,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Rewording ${short}...`,
-        () => GitService.RewordCommit(project.info.root, hash, newMessage),
+        () => GitService.RewordCommit(this.gitDirOf(project), hash, newMessage),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7247,7 +7338,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Creating tag '${tagName}'...`,
-        () => GitService.CreateTag(project.info.root, tagName, hash),
+        () => GitService.CreateTag(this.gitDirOf(project), tagName, hash),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7285,7 +7376,7 @@ class IDEStore {
     try {
       const msg = await this.runBackgroundTask(
         `Deleting remote branch '${remoteBranchName}'...`,
-        () => GitService.DeleteRemoteBranch(project.info.root, "", remoteBranchName),
+        () => GitService.DeleteRemoteBranch(this.gitDirOf(project), "", remoteBranchName),
         project.info.name,
       );
       if (project.gitLogBranchFilter === remoteBranchName) {
@@ -7317,7 +7408,7 @@ class IDEStore {
     try {
       const msg = await this.runGitNetworkTask(
         "Fetching & pruning remotes...",
-        () => GitService.FetchPrune(project.info.root),
+        () => GitService.FetchPrune(this.gitDirOf(project)),
         project,
         ["fetch"],
       );
@@ -7348,7 +7439,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Checking out tag '${tagName}'...`,
-        () => GitService.CheckoutTag(project.info.root, tagName),
+        () => GitService.CheckoutTag(this.gitDirOf(project), tagName),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7378,7 +7469,7 @@ class IDEStore {
     try {
       const msg = await this.runGitNetworkTask(
         `Pushing tag '${tagName}'...`,
-        () => GitService.PushTag(project.info.root, remote, tagName),
+        () => GitService.PushTag(this.gitDirOf(project), remote, tagName),
         project,
         ["push"],
       );
@@ -7413,7 +7504,7 @@ class IDEStore {
       return;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      await GitService.DeleteLocalTag(project.info.root, tagName);
+      await GitService.DeleteLocalTag(this.gitDirOf(project), tagName);
       if (project.gitLogBranchFilter === tagName) {
         project.gitLogBranchFilter = "ALL";
       }
@@ -7450,7 +7541,7 @@ class IDEStore {
     try {
       const msg = await this.runBackgroundTask(
         `Deleting remote tag '${tagName}'...`,
-        () => GitService.DeleteRemoteTag(project.info.root, remote, tagName),
+        () => GitService.DeleteRemoteTag(this.gitDirOf(project), remote, tagName),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7489,11 +7580,11 @@ class IDEStore {
         `Deleting tag '${tagName}' locally & on remote...`,
         async () => {
           try {
-            await GitService.DeleteRemoteTag(project.info.root, remote, tagName);
+            await GitService.DeleteRemoteTag(this.gitDirOf(project), remote, tagName);
           } catch {
             // Remote tag might not exist; still remove local tag.
           }
-          await GitService.DeleteLocalTag(project.info.root, tagName);
+          await GitService.DeleteLocalTag(this.gitDirOf(project), tagName);
         },
         project.info.name,
       );
@@ -7532,7 +7623,7 @@ class IDEStore {
       return;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      await GitService.CheckoutFileFromCommit(project.info.root, ref, relPath);
+      await GitService.CheckoutFileFromCommit(this.gitDirOf(project), ref, relPath);
       await this.refreshGitFor(project);
       await this.reloadAllTabsFor(project);
       this.pushNotification({
@@ -7559,7 +7650,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Cherry-picking ${hashes.length} commit(s)...`,
-        () => GitService.CherryPickCommits(project.info.root, hashes),
+        () => GitService.CherryPickCommits(this.gitDirOf(project), hashes),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7618,7 +7709,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Dropping ${hashes.length} commit(s)...`,
-        () => GitService.DropCommits(project.info.root, hashes),
+        () => GitService.DropCommits(this.gitDirOf(project), hashes),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7664,7 +7755,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Squashing ${hashes.length} commits...`,
-        () => GitService.SquashCommits(project.info.root, hashes, newMessage),
+        () => GitService.SquashCommits(this.gitDirOf(project), hashes, newMessage),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -7709,7 +7800,7 @@ class IDEStore {
     this.branchCompareLoading = true;
     this.branchCompareData = null;
     try {
-      const data = await GitService.CompareBranches(project.info.root, baseRef, targetRef);
+      const data = await GitService.CompareBranches(this.gitDirOf(project), baseRef, targetRef);
       this.branchCompareData = data ?? null;
     } catch (err) {
       this.pushNotification({
@@ -7728,7 +7819,7 @@ class IDEStore {
     if (!project) return;
     try {
       const diff = await GitService.GetBranchCompareFileDiff(
-        project.info.root,
+        this.gitDirOf(project),
         baseRef,
         targetRef,
         relPath,
@@ -7737,7 +7828,7 @@ class IDEStore {
       this.branchCompareModalOpen = false;
       this.openDiffInTab(project, {
         kind: "commit",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged: false,
         commitHash: `${baseRef}..${targetRef}`,
@@ -7762,7 +7853,7 @@ class IDEStore {
     if (!project || !project.gitStatus?.isRepo || project.remoteHost) return;
     this.branchCleanupLoading = true;
     try {
-      const list = await GitService.GetCleanupBranches(project.info.root, {
+      const list = await GitService.GetCleanupBranches(this.gitDirOf(project), {
         bases: parseWatchedBranches(this.gitFor(project).cleanupBases ?? ""),
         staleDays: this.gitFor(project).cleanupStaleDays ?? 0,
         exclude: parseWatchedBranches(this.gitFor(project).cleanupExclude ?? ""),
@@ -7798,7 +7889,7 @@ class IDEStore {
     for (const b of selected) expected[b.name] = b.hash;
     let res: { name: string; hash: string; error: string }[];
     try {
-      res = (await GitService.DeleteBranches(project.info.root, expected)) ?? [];
+      res = (await GitService.DeleteBranches(this.gitDirOf(project), expected)) ?? [];
     } catch (err) {
       this.pushNotification({
         type: "error",
@@ -7813,7 +7904,7 @@ class IDEStore {
     const restore = async () => {
       for (const d of deleted) {
         try {
-          await GitService.CreateBranch(project.info.root, d.name, d.hash, false);
+          await GitService.CreateBranch(this.gitDirOf(project), d.name, d.hash, false);
         } catch (err) {
           this.notify(`Restore '${d.name}': ${this.cleanErr(err)}`);
         }
@@ -7847,7 +7938,7 @@ class IDEStore {
     if (!project || !project.gitStatus?.isRepo) return;
     this.reflogLoading = true;
     try {
-      const rows = await GitService.GetReflog(project.info.root, 120);
+      const rows = await GitService.GetReflog(this.gitDirOf(project), 120);
       this.reflogEntries = rows ?? [];
     } catch (err) {
       this.notify(`Reflog error: ${String(err)}`);
@@ -7870,7 +7961,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project || !project.gitStatus?.isRepo) return;
     try {
-      const list = await GitService.GetRemotes(project.info.root);
+      const list = await GitService.GetRemotes(this.gitDirOf(project));
       this.gitRemotes = list ?? [];
     } catch (err) {
       this.notify(`Remotes error: ${String(err)}`);
@@ -7882,7 +7973,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      await GitService.AddRemote(project.info.root, name, url);
+      await GitService.AddRemote(this.gitDirOf(project), name, url);
       await this.loadRemotes();
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -7907,7 +7998,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      await GitService.SetRemoteURL(project.info.root, name, url);
+      await GitService.SetRemoteURL(this.gitDirOf(project), name, url);
       await this.loadRemotes();
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -7931,7 +8022,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return false;
     try {
-      await GitService.RenameRemote(project.info.root, oldName, newName);
+      await GitService.RenameRemote(this.gitDirOf(project), oldName, newName);
       await this.loadRemotes();
       await this.refreshGitFor(project);
       const { [oldName]: _old, ...tests } = this.remoteTests;
@@ -7966,7 +8057,7 @@ class IDEStore {
     )
       return;
     try {
-      await GitService.RemoveRemote(project.info.root, name);
+      await GitService.RemoveRemote(this.gitDirOf(project), name);
       await this.loadRemotes();
       await this.refreshGitFor(project);
       this.pushNotification({
@@ -7996,7 +8087,7 @@ class IDEStore {
     if (!(await this.ensureGitAccount(project))) return;
     this.remoteTests = { ...this.remoteTests, [name]: "testing" };
     try {
-      const res = await GitService.TestRemote(project.info.root, name);
+      const res = await GitService.TestRemote(this.gitDirOf(project), name);
       if (res) this.remoteTests = { ...this.remoteTests, [name]: res };
     } catch (err) {
       this.remoteTests = {
@@ -8022,11 +8113,7 @@ class IDEStore {
     try {
       const preview = await GitService.PreviewInit(target);
       if (!preview) return;
-      if (preview.alreadyRepo) {
-        this.notify(`${target} is already a Git repository`);
-        await this.refreshGitFor(project);
-        return;
-      }
+      // A folder that already is a repository still opens the dialog: pick another one there.
       this.gitInitDialog = { projectRoot: project.info.root, dir: target, preview };
     } catch (err) {
       this.pushNotification({
@@ -8175,7 +8262,15 @@ class IDEStore {
   }
 
   /** A repository was just created under the project: show it in the Git tools. */
-  private async afterRepositoryCreated(project: ProjectSession, _repoRoot: string) {
+  private async afterRepositoryCreated(project: ProjectSession, repoRoot: string) {
+    const notice = this.gitInitNotice.get(project.info.root);
+    if (notice !== undefined) this.removeNotification(notice);
+    this.gitInitNotice.delete(project.info.root);
+    await this.loadGitRepos(project);
+    if (this.gitDirOf(project) !== repoRoot && project.gitRepos?.some((r) => r.root === repoRoot)) {
+      await this.setActiveGitRepo(repoRoot, project);
+      return;
+    }
     await this.refreshGitFor(project);
   }
 
@@ -8203,7 +8298,7 @@ class IDEStore {
       (preview.nestedRepos ?? []).length > 0
     )
       return;
-    this.pushNotification({
+    const id = this.pushNotification({
       type: "info",
       title: "This Project Isn't Under Git",
       body: `${project.info.name} has no Git repository yet. Initialize one to track changes and push them to a remote.`,
@@ -8219,6 +8314,7 @@ class IDEStore {
         },
       ],
     });
+    this.gitInitNotice.set(root, id);
   }
 
   openStashModal(paths: string[] = []) {
@@ -8268,7 +8364,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const patch = await GitService.CreateChangesPatch(project.info.root);
+      const patch = await GitService.CreateChangesPatch(this.gitDirOf(project));
       if (!patch.trim()) {
         this.pushNotification({
           type: "info",
@@ -8305,7 +8401,7 @@ class IDEStore {
         startDir: "~/Desktop",
       });
       if (!dest) return;
-      const files = await GitService.SaveChangesPatch(project.info.root, dest);
+      const files = await GitService.SaveChangesPatch(this.gitDirOf(project), dest);
       this.pushNotification({
         type: "success",
         title: "Patch Saved",
@@ -8325,7 +8421,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return "No project is open.";
     try {
-      await GitService.ApplyPatchContent(project.info.root, patchContent, true);
+      await GitService.ApplyPatchContent(this.gitDirOf(project), patchContent, true);
       return null;
     } catch (err) {
       return this.cleanErr(err);
@@ -8341,7 +8437,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Creating branch ${branch} from ${ref}...`,
-        () => GitService.StashBranch(project.info.root, ref, branch),
+        () => GitService.StashBranch(this.gitDirOf(project), ref, branch),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -8381,7 +8477,7 @@ class IDEStore {
     this.gitBusyTracker.begin(project?.info.root);
     try {
       await GitService.StashSaveOptions(
-        project.info.root,
+        this.gitDirOf(project),
         message,
         includeUntracked,
         keepIndex,
@@ -8422,7 +8518,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return "";
     try {
-      const patch = await GitService.CreatePatch(project.info.root, paths, staged);
+      const patch = await GitService.CreatePatch(this.gitDirOf(project), paths, staged);
       if (!patch.trim()) {
         this.pushNotification({
           type: "info",
@@ -8453,7 +8549,11 @@ class IDEStore {
     if (!project) return false;
     this.gitBusyTracker.begin(project?.info.root);
     try {
-      const msg = await GitService.ApplyPatchContent(project.info.root, patchContent, checkOnly);
+      const msg = await GitService.ApplyPatchContent(
+        this.gitDirOf(project),
+        patchContent,
+        checkOnly,
+      );
       if (!checkOnly) {
         await this.refreshGitFor(project);
         await this.refreshTree();
@@ -8482,7 +8582,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      await GitService.SetBranchUpstream(project.info.root, branch, upstream);
+      await GitService.SetBranchUpstream(this.gitDirOf(project), branch, upstream);
       await this.refreshGitFor(project);
       this.pushNotification({
         type: "success",
@@ -8504,7 +8604,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const urls = await GitService.GetWebURLs(project.info.root, hash, "");
+      const urls = await GitService.GetWebURLs(this.gitDirOf(project), hash, "");
       if (urls?.commitUrl) {
         await this.openExternalURL(urls.commitUrl);
       } else {
@@ -8520,7 +8620,7 @@ class IDEStore {
     if (!project) return;
     const targetBranch = branch || project.gitStatus?.branch || "";
     try {
-      const urls = await GitService.GetWebURLs(project.info.root, "", targetBranch);
+      const urls = await GitService.GetWebURLs(this.gitDirOf(project), "", targetBranch);
       if (urls?.prUrl) {
         await this.openExternalURL(urls.prUrl);
       } else if (urls?.repoUrl) {
@@ -8569,7 +8669,7 @@ class IDEStore {
     try {
       const preview = await this.runBackgroundTask(
         "Preparing push preview...",
-        () => GitService.GetPushPreview(project.info.root, branch),
+        () => GitService.GetPushPreview(this.gitDirOf(project), branch),
         project.info.name,
       );
       if (preview) {
@@ -8614,7 +8714,7 @@ class IDEStore {
         () =>
           expectedRemoteSha
             ? GitService.ForcePushWithLease(
-                project.info.root,
+                this.gitDirOf(project),
                 branch,
                 remote,
                 dest,
@@ -8622,7 +8722,7 @@ class IDEStore {
                 pushTags,
               )
             : GitService.PushBranch(
-                project.info.root,
+                this.gitDirOf(project),
                 branch,
                 remote,
                 dest,
@@ -8675,7 +8775,13 @@ class IDEStore {
     };
     let r: Awaited<ReturnType<typeof GitService.ExplainPushRejection>>;
     try {
-      r = await GitService.ExplainPushRejection(project.info.root, branch, remote, dest, message);
+      r = await GitService.ExplainPushRejection(
+        this.gitDirOf(project),
+        branch,
+        remote,
+        dest,
+        message,
+      );
     } catch {
       r = null;
     }
@@ -8842,11 +8948,16 @@ class IDEStore {
     if (!project) return;
     project.activeConflict = null;
     try {
-      const diff = await GitService.GetRangeFileDiff(project.info.root, baseRef, headRef, relPath);
+      const diff = await GitService.GetRangeFileDiff(
+        this.gitDirOf(project),
+        baseRef,
+        headRef,
+        relPath,
+      );
       if (!diff) return;
       this.openDiffInTab(project, {
         kind: "commit",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged: false,
         commitHash: headRef,
@@ -8867,7 +8978,7 @@ class IDEStore {
     try {
       const msg = await this.runGitNetworkTask(
         `Pushing '${branch}' up to ${short}...`,
-        () => GitService.PushUpToCommit(project.info.root, hash, branch, "origin"),
+        () => GitService.PushUpToCommit(this.gitDirOf(project), hash, branch, "origin"),
         project,
         ["push"],
       );
@@ -8903,7 +9014,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const files = await GitService.CompareRefWithLocal(project.info.root, ref);
+      const files = await GitService.CompareRefWithLocal(this.gitDirOf(project), ref);
       project.compareView = { ref, label, files: files ?? [] };
       this.bottomTab = "git";
       this.bottomVisible = true;
@@ -8928,11 +9039,11 @@ class IDEStore {
     if (!project) return;
     project.activeConflict = null;
     try {
-      const diff = await GitService.GetRefWorkingFileDiff(project.info.root, ref, relPath);
+      const diff = await GitService.GetRefWorkingFileDiff(this.gitDirOf(project), ref, relPath);
       if (!diff) return;
       this.openDiffInTab(project, {
         kind: "commit",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged: false,
         commitHash: ref,
@@ -8961,7 +9072,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Deleting branch '${name}'...`,
-        () => GitService.DeleteBranch(project.info.root, name, force),
+        () => GitService.DeleteBranch(this.gitDirOf(project), name, force),
         project.info.name,
       );
       if (this.pinnedBranchRefs.includes(`refs/heads/${name}`)) {
@@ -9028,7 +9139,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      await GitService.RevealWorktree(project.info.root, wt.path);
+      await GitService.RevealWorktree(this.gitDirOf(project), wt.path);
     } catch (err) {
       this.notify(`Could not open folder: ${this.cleanErr(err)}`);
     }
@@ -9078,7 +9189,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Removing worktree '${name}'...`,
-        () => GitService.RemoveWorktree(project.info.root, wt.path, dirty, answer.option),
+        () => GitService.RemoveWorktree(this.gitDirOf(project), wt.path, dirty, answer.option),
         project.info.name,
       );
       this.pushNotification({
@@ -9108,7 +9219,7 @@ class IDEStore {
     if (!project || wt.isCurrent) return;
     this.bringIn = { wt, preview: null, error: "", busy: false };
     try {
-      const preview = await GitService.PreviewBringIn(project.info.root, wt.path);
+      const preview = await GitService.PreviewBringIn(this.gitDirOf(project), wt.path);
       if (this.bringIn?.wt === wt) this.bringIn.preview = preview;
     } catch (err) {
       if (this.bringIn?.wt === wt) this.bringIn.error = this.cleanErr(err);
@@ -9134,8 +9245,8 @@ class IDEStore {
         `Bringing work from '${name}'...`,
         () =>
           mode === "squash"
-            ? GitService.BringInSquash(project.info.root, wt.path, message)
-            : GitService.MergeBranch(project.info.root, preview.source),
+            ? GitService.BringInSquash(this.gitDirOf(project), wt.path, message)
+            : GitService.MergeBranch(this.gitDirOf(project), preview.source),
         project.info.name,
       );
       this.bringIn = null;
@@ -9196,7 +9307,8 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Creating worktree '${branch}'...`,
-        () => GitService.CreateWorktree(project.info.root, path, branch, newBranch, startPoint),
+        () =>
+          GitService.CreateWorktree(this.gitDirOf(project), path, branch, newBranch, startPoint),
         project.info.name,
       );
     } catch (err) {
@@ -9234,7 +9346,7 @@ class IDEStore {
     )
       return;
     try {
-      const pruned = await GitService.PruneWorktrees(project.info.root);
+      const pruned = await GitService.PruneWorktrees(this.gitDirOf(project));
       this.notify(`Pruned ${plural(pruned?.length ?? 0, "worktree")}`);
     } catch (err) {
       this.pushNotification({
@@ -9259,7 +9371,7 @@ class IDEStore {
         () =>
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitFetch(project.remoteHost, project.remoteRoot)
-            : GitService.Fetch(project.info.root),
+            : GitService.Fetch(this.gitDirOf(project)),
         project,
         ["fetch"],
       );
@@ -9318,7 +9430,7 @@ class IDEStore {
         () =>
           project.remoteHost && project.remoteRoot
             ? RemoteService.RemoteGitPull(project.remoteHost, project.remoteRoot, strategy)
-            : GitService.UpdateBranch(project.info.root, branchName, strategy, autoStash),
+            : GitService.UpdateBranch(this.gitDirOf(project), branchName, strategy, autoStash),
         project,
         ["pull", "fetch"],
       );
@@ -9419,7 +9531,7 @@ class IDEStore {
         remoteBranch
           ? `Pulling & rebasing onto '${remoteBranch}'...`
           : `Pulling & rebasing '${cur}'...`,
-        () => GitService.PullRebase(project.info.root, remoteBranch),
+        () => GitService.PullRebase(this.gitDirOf(project), remoteBranch),
         project,
         ["pull"],
       );
@@ -9476,7 +9588,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Rebasing '${cur}' onto '${target}'...`,
-        () => GitService.RebaseOnto(project.info.root, target),
+        () => GitService.RebaseOnto(this.gitDirOf(project), target),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -9529,7 +9641,7 @@ class IDEStore {
     try {
       const res = await this.runBackgroundTask(
         `Checkout '${branch}' & rebase onto '${onto}'...`,
-        () => GitService.CheckoutAndRebase(project.info.root, branch, onto),
+        () => GitService.CheckoutAndRebase(this.gitDirOf(project), branch, onto),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -9584,7 +9696,7 @@ class IDEStore {
     try {
       const res = await this.runGitNetworkTask(
         `Pushing '${cur}'...`,
-        () => GitService.Push(project.info.root),
+        () => GitService.Push(this.gitDirOf(project)),
         project,
         ["push"],
       );
@@ -9653,7 +9765,7 @@ class IDEStore {
     const project = this.activeProject;
     if (!project) return;
     try {
-      const files = await GitService.GetStashFiles(project.info.root, ref);
+      const files = await GitService.GetStashFiles(this.gitDirOf(project), ref);
       project.compareView = { kind: "stash", ref, label: `${ref}: ${label}`, files: files ?? [] };
       this.bottomTab = "git";
       this.bottomVisible = true;
@@ -9671,11 +9783,11 @@ class IDEStore {
     if (!project) return;
     project.activeConflict = null;
     try {
-      const diff = await GitService.GetStashFileDiff(project.info.root, ref, relPath);
+      const diff = await GitService.GetStashFileDiff(this.gitDirOf(project), ref, relPath);
       if (!diff) return;
       this.openDiffInTab(project, {
         kind: "commit",
-        repoRoot: project.info.root,
+        repoRoot: this.gitDirOf(project),
         relPath,
         staged: false,
         commitHash: ref,
@@ -9693,7 +9805,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Applying ${ref}...`,
-        () => GitService.StashApply(project.info.root, ref),
+        () => GitService.StashApply(this.gitDirOf(project), ref),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -9723,7 +9835,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Restoring ${ref}...`,
-        () => GitService.StashPop(project.info.root, ref),
+        () => GitService.StashPop(this.gitDirOf(project), ref),
         project.info.name,
       );
       await this.refreshGitFor(project);
@@ -9762,7 +9874,7 @@ class IDEStore {
     try {
       await this.runBackgroundTask(
         `Dropping ${ref}...`,
-        () => GitService.StashDrop(project.info.root, ref),
+        () => GitService.StashDrop(this.gitDirOf(project), ref),
         project.info.name,
       );
       await this.refreshGitStatusFor(project);

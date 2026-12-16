@@ -98,7 +98,7 @@
     selectedCommitHash = hash;
     selectedFilePath = null;
     if (commitFilesCache[hash]) return;
-    const root = ide.workspace?.root;
+    const root = ide.activeGitDir;
     if (!root) return;
     loadingCommitHash = hash;
     try {
