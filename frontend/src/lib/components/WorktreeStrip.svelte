@@ -44,7 +44,7 @@
       action: () => void ide.revealWorktree(wt),
     });
     items.push({ divider: true });
-    items.push({ label: "New Worktree...", action: () => (ide.newWorktreeFrom = "") });
+    items.push({ label: "New Worktree...", action: () => ide.startNewWorktree("") });
     if (!wt.isMain && !wt.isCurrent && usable) {
       items.push({
         label: wt.locked ? "Remove Worktree (locked)" : "Remove Worktree...",
@@ -90,7 +90,7 @@
       type="button"
       class="wt-add"
       title="New Worktree: another folder of this repository on its own branch"
-      onclick={() => (ide.newWorktreeFrom = "")}
+      onclick={() => ide.startNewWorktree("")}
     >
       +
     </button>

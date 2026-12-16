@@ -470,14 +470,14 @@
             <button
               type="button"
               class:active={ide.historyMode === "local"}
-              onclick={() => (ide.historyMode = "local")}
+              onclick={() => ide.setHistoryMode("local")}
             >
               Local History ({ide.localHistorySnapshots.length})
             </button>
             <button
               type="button"
               class:active={ide.historyMode === "git"}
-              onclick={() => (ide.historyMode = "git")}
+              onclick={() => ide.setHistoryMode("git")}
             >
               Git History ({ide.fileHistoryEntries.length})
             </button>

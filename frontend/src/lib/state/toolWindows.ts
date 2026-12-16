@@ -257,6 +257,7 @@ export function sameLayout(a: ToolLayout, b: ToolLayout): boolean {
 /** Tools that can open in their own native window (see internal/toolwindow Supported). */
 export const WINDOW_TOOLS: readonly BottomTool[] = [
   "terminal",
+  "gitLog",
   "problems",
   "ports",
   "ci",

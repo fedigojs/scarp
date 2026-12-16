@@ -321,7 +321,8 @@
   // A Woodpecker pipeline of a connected server opens in the CI tool window; anything else
   // (GitHub Actions, a server Scarp has no token for) opens in the browser.
   async function openCIBadge(url: string) {
-    if (await ci.showLink(url)) return;
+    // In the Git window the CI tool is not here: the browser shows it.
+    if (!ide.isToolWindow && (await ci.showLink(url))) return;
     void ide.openExternalURL(url);
   }
 
@@ -509,7 +510,7 @@
           action: () => void ide.setRerere(rerere === "on" ? "off" : "on"),
         },
         { divider: true },
-        { label: "New Worktree...", action: () => (ide.newWorktreeFrom = "") },
+        { label: "New Worktree...", action: () => ide.startNewWorktree("") },
         { label: "Manage Remotes...", action: () => void ide.openRemotesModal() },
         { label: "Stash Changes...", action: () => ide.openStashModal([]) },
         { label: "Show Stashes", action: () => ide.showStashes() },
@@ -806,7 +807,7 @@
     });
     items.push({
       label: `New Worktree from '${b.name}'...`,
-      action: () => (ide.newWorktreeFrom = b.name),
+      action: () => ide.startNewWorktree(b.name),
     });
     if (!b.isCurrent) {
       items.push({
@@ -1023,7 +1024,7 @@
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: "New Worktree...", action: () => (ide.newWorktreeFrom = "") },
+        { label: "New Worktree...", action: () => ide.startNewWorktree("") },
         { divider: true },
         {
           label: "Prune Missing Worktrees...",

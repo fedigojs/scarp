@@ -59,7 +59,7 @@ describe("actions forwarded from a tool window", () => {
       args: ["/a", 3],
     });
     // A message on the shared event bus must not run anything else in the main window.
-    for (const call of ["resetSettings", "deleteBranch", "constructor", "__proto__", "init"]) {
+    for (const call of ["resetSettings", "closeProject", "constructor", "__proto__", "init"]) {
       expect(parseForwardedCall(JSON.stringify({ call, args: [] }))).toBeNull();
     }
     expect(parseForwardedCall("not json")).toBeNull();

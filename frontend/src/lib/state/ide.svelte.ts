@@ -833,7 +833,11 @@ class IDEStore {
 
   set bottomTab(tab: BottomTab) {
     this.focusTab = tab;
-    this.toolTabs[toolOfBottomTab(tab)] = tab;
+    const tool = toolOfBottomTab(tab);
+    this.toolTabs[tool] = tab;
+    if (!this.isToolWindow && this.toolDocks[tool].mode === "window") {
+      this.tabRequests = { ...this.tabRequests, [tool]: { tab, seq: ++this.tabRequestSeq } };
+    }
   }
 
   get bottomVisible(): boolean {
@@ -1095,6 +1099,20 @@ class IDEStore {
   /** In a tool window: the main window's state of the tool arrived. */
   applyToolWindowMirror(tool: BottomTool, json: string) {
     applyMirror(tool, json, this, (root) => this.projects.find((p) => p.info.root === root));
+    const tabReq = freshRequest(this.tabRequests[tool], this.appliedTabRequestSeq[tool] ?? 0);
+    if (tabReq && toolOfBottomTab(tabReq.tab) === tool) {
+      this.appliedTabRequestSeq[tool] = tabReq.seq;
+      this.toolTabs[tool] = tabReq.tab;
+    }
+    if (tool === "gitLog") {
+      // The PR panel clears the request once it has shown it; the mirror must not bring it back.
+      const pr = this.pullRequestFocus;
+      if (pr && typeof pr.seq === "number" && pr.seq > this.appliedPullRequestFocusSeq) {
+        this.appliedPullRequestFocusSeq = pr.seq;
+      } else {
+        this.pullRequestFocus = null;
+      }
+    }
     if (tool === "docker") {
       const req = freshRequest(this.dockerHostRequest, this.appliedDockerRequestSeq);
       if (req) {
@@ -1281,7 +1299,7 @@ class IDEStore {
     create?: boolean;
     filter?: "open" | "mine" | "review" | "closed";
   }) {
-    this.pullRequestFocus = req;
+    this.pullRequestFocus = { ...req, seq: ++this.pullRequestFocusSeq };
     this.showBottomTab("prs");
   }
 
@@ -1336,6 +1354,11 @@ class IDEStore {
   } | null>(null);
   /** "New Worktree" dialog; `from` preselects the branch to start from. */
   newWorktreeFrom = $state<string | null>(null);
+
+  /** Opens the New Worktree dialog, starting from `from` ("" = the current branch). */
+  startNewWorktree(from: string) {
+    this.newWorktreeFrom = from;
+  }
   conflictContext = $state<ConflictContext | null>(null);
   gitConsole = $state<ConsoleEntry[]>([]);
 
@@ -1415,7 +1438,18 @@ class IDEStore {
     number?: number;
     create?: boolean;
     filter?: "open" | "mine" | "review" | "closed";
+    /** Counts requests: a Git window takes each one once (see applyToolWindowMirror). */
+    seq?: number;
   } | null>(null);
+  private pullRequestFocusSeq = 0;
+  private appliedPullRequestFocusSeq = 0;
+  /**
+   * Tabs the main window asked tools in a window to show ("Show File History" with Git in its
+   * own window): each request runs once there (freshRequest).
+   */
+  tabRequests = $state<Partial<Record<BottomTool, { tab: BottomTab; seq: number }>>>({});
+  private tabRequestSeq = 0;
+  private appliedTabRequestSeq: Partial<Record<BottomTool, number>> = {};
   trustPrompt = $state<{ root: string; action: string; resolve: (ok: boolean) => void } | null>(
     null,
   );
@@ -1447,6 +1481,11 @@ class IDEStore {
     this.navIdx >= 0 && this.navIdx < this.navHistory.length - 1,
   );
   historyMode = $state<"local" | "git">("local");
+
+  /** File History shows Scarp's local snapshots or the file's git commits. */
+  setHistoryMode(mode: "local" | "git") {
+    this.historyMode = mode;
+  }
   settingsOpen = $state<boolean>(false);
   settingsSection = $state<SettingsSection>("git");
   resourceUsage = $state<ResourceUsage | null>(null);
@@ -1672,8 +1711,14 @@ class IDEStore {
   private gitBusyTracker = new BusyCounts(this.gitBusyCounts);
   /** A git operation is running in the active project. */
   get gitBusy(): boolean {
+    if (this.isToolWindow) return this.mirroredGitBusy;
     return this.gitBusyTracker.busy(this.activeProject?.info.root);
   }
+  /** In a tool window only: the main window's gitBusy, from the Git mirror. */
+  set gitBusy(v: boolean) {
+    if (this.isToolWindow) this.mirroredGitBusy = !!v;
+  }
+  private mirroredGitBusy = $state(false);
   isGitBusy(p: { info: { root: string } } | null | undefined): boolean {
     return this.gitBusyTracker.busy(p?.info.root);
   }

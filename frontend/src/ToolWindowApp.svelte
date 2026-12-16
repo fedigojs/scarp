@@ -14,6 +14,7 @@
   import type { DockerLogEvent } from "../bindings/scarp/internal/remote/models";
   import BottomPanel from "./lib/components/BottomPanel.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
+  import GitAccountPromptModal from "./lib/components/GitAccountPromptModal.svelte";
   import ToolWindowIcon from "./lib/components/ToolWindowIcon.svelte";
   import {
     DEFAULT_TERMINAL_KEY,
@@ -214,6 +215,8 @@
     <div class="tw-toast" role="status">{ide.toast}</div>
   {/if}
   <ConfirmDialog />
+  <!-- Pull Requests asks which Git account to use here, in the Git window. -->
+  <GitAccountPromptModal />
 </div>
 
 <style>
