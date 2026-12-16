@@ -957,6 +957,8 @@
   .tr-tree {
     border-right: 1px solid var(--border-subtle);
     overflow: auto;
+    /* Room for the scrollbar is kept, so expanding a group does not shift the rows. */
+    scrollbar-gutter: stable;
     padding: 4px;
     display: flex;
     flex-direction: column;
