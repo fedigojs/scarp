@@ -92,8 +92,8 @@ type Service struct {
 	wins       map[string]Window
 	groups     map[string][]string // window key -> tools it shows (one, or several when shared)
 	opening    map[string]bool     // window being created (Open runs NewWindow without the lock)
-	openingAt  map[string]Frame  // where those windows go (new ones cascade away from them)
-	closing    map[string]string // tool -> mode to dock into, for windows being closed on purpose
+	openingAt  map[string]Frame    // where those windows go (new ones cascade away from them)
+	closing    map[string]string   // window key -> mode to dock into, for windows closed on purpose
 	state      map[string]string
 	mainState  string
 	mirrors    map[string]string

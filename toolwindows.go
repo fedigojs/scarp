@@ -25,8 +25,10 @@ func (w wailsToolWindow) Frame() toolwindow.Frame {
 	return toolwindow.Frame{X: b.X, Y: b.Y, W: b.Width, H: b.Height}
 }
 
-func (p *wailsToolWindows) NewWindow(tool string, f toolwindow.Frame, onClosing func() bool) toolwindow.Window {
-	win := p.app.Window.NewWithOptions(application.WebviewWindowOptions{
+// toolWindowOptions are the native options of a tool window showing tool (or the shared Tools
+// Window) at frame.
+func toolWindowOptions(tool string, f toolwindow.Frame) application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
 		Name:      "toolwindow-" + tool,
 		Title:     "Scarp",
 		Width:     f.W,
@@ -35,14 +37,15 @@ func (p *wailsToolWindows) NewWindow(tool string, f toolwindow.Frame, onClosing 
 		MinHeight: 200,
 		// Placed with SetBounds below: the frame was read with Bounds, in the same coordinates.
 		Hidden: true,
-		Mac: application.MacWindow{
-			Backdrop:                     application.MacBackdropNormal,
-			Appearance:                   application.NSAppearanceNameDarkAqua,
-			DisableEscapeExitsFullscreen: true,
-		},
+		// A plain window, also over a full-screen main window.
+		Mac:              toolwindow.MacOptions(),
 		BackgroundColour: application.NewRGB(14, 15, 18),
 		URL:              "/?toolwindow=" + url.QueryEscape(tool),
-	})
+	}
+}
+
+func (p *wailsToolWindows) NewWindow(tool string, f toolwindow.Frame, onClosing func() bool) toolwindow.Window {
+	win := p.app.Window.NewWithOptions(toolWindowOptions(tool, f))
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if !onClosing() {
 			e.Cancel()
