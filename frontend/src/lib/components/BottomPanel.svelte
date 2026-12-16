@@ -25,7 +25,9 @@
     TOOL_TITLES,
     type BottomTab,
     type BottomTool,
+    opensInWindow,
   } from "../state/toolWindows";
+  import { pendingKeys } from "../terminal/handoff";
   import type { DockMode } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
@@ -48,14 +50,17 @@
     left: "Dock Left",
     right: "Dock Right",
     float: "Float",
+    window: "Open in New Window",
   };
 
   let dockMenuItems = $derived<ContextMenuItem[]>(
-    (["bottom", "left", "right", "float"] as DockMode[]).map((m) => ({
-      label: DOCK_LABELS[m],
-      disabled: m === mode,
-      action: () => ide.moveToolTo(tool, m),
-    })),
+    (["bottom", "left", "right", "float", "window"] as DockMode[])
+      .filter((m) => m !== "window" || opensInWindow(tool))
+      .map((m) => ({
+        label: DOCK_LABELS[m],
+        disabled: m === mode,
+        action: () => (m === "window" ? void ide.detachTool(tool) : ide.moveToolTo(tool, m)),
+      })),
   );
 
   function onHeaderDown(e: PointerEvent) {
@@ -63,7 +68,10 @@
     onHeaderPointerDown?.(e);
   }
 
-  let mountedTerminalKeys = $state<string[]>([]);
+  // Panels handed back from the Terminal's own window mount at once, with their sessions.
+  let mountedTerminalKeys = $state<string[]>(
+    untrack(() => (tool === "terminal" ? pendingKeys() : [])),
+  );
   let activeTermKey = $derived(ide.activeProjectRoot || "__default__");
   let labelOpen = $state(false);
   let labelText = $state("");
@@ -166,6 +174,26 @@
           </svg>
         {/if}
       </button>
+      {#if opensInWindow(tool)}
+        <button
+          type="button"
+          class="head-btn"
+          title="Open in New Window (move it to another monitor)"
+          onclick={() => void ide.detachTool(tool)}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.35"
+          >
+            <rect x="1.8" y="4.2" width="9.5" height="9.5" rx="1.2" />
+            <path d="M9 1.8h5.2V7M14.2 1.8 8 8" />
+          </svg>
+        </button>
+      {/if}
       <button
         type="button"
         class="head-btn"

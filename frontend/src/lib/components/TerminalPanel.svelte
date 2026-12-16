@@ -2,6 +2,13 @@
   import { onMount, setContext, untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import { portal } from "../actions/portal";
+  import {
+    nextIdAfter,
+    registerPanel,
+    snapshotPanel,
+    takePendingPanel,
+    type TabState,
+  } from "../terminal/handoff";
   import TerminalPane from "./TerminalPane.svelte";
   import TerminalSplitNode, {
     type SplitDir,
@@ -150,11 +157,25 @@
   let activePane = $derived(activeTab ? findPane(activeTab.root, activeTab.focusedPaneId) : null);
 
   onMount(() => {
+    // Tabs moved here from another window (Terminal opened in its own window, or docked back).
+    const restored = takePendingPanel(projectKey);
+    if (restored && tabs.length === 0) {
+      nextId = Math.max(nextId, nextIdAfter(restored));
+      tabs = restored.tabs as TermTab[];
+      activeId = restored.activeId;
+    }
     if (tabs.length === 0) {
       const first = makeTabFromPane(makeDefaultPane());
       tabs = [first];
       activeId = first.id;
     }
+    return registerPanel(projectKey, () =>
+      snapshotPanel(
+        $state.snapshot(tabs) as TabState[],
+        activeId,
+        (paneId) => paneRefs[paneId]?.currentSession() ?? null,
+      ),
+    );
   });
 
   function registerSlot(paneId: number, el: HTMLElement | undefined) {
@@ -403,6 +424,7 @@
                 program={p.program}
                 args={p.args}
                 run={p.run}
+                attach={p.attach}
                 onFocus={() => focusPaneInTab(t.id, p.id)}
               />
             </div>

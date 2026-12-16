@@ -4,6 +4,16 @@ import { themes, type ThemeFile } from "../theme/registry.svelte";
 import { icons } from "../icons/icons.svelte";
 import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
+import * as ToolWindowService from "../../../bindings/scarp/internal/toolwindow/service";
+import { flushSync } from "svelte";
+import {
+  DEFAULT_TERMINAL_KEY,
+  parseToolState,
+  setPendingState,
+  snapshotAll,
+  withHandoff,
+} from "../terminal/handoff";
+import { dockAfterToolWindow, opensInWindow } from "./toolWindows";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import { appLog, logEntry, work } from "../diag/diagnostics";
@@ -410,8 +420,9 @@ export interface DockerLogStreamState {
   paused: boolean;
 }
 
-export type DockMode = "bottom" | "left" | "right" | "float";
-export type DockArea = Exclude<DockMode, "float">;
+/** "window": the tool is in its own native window (see internal/toolwindow). */
+export type DockMode = "bottom" | "left" | "right" | "float" | "window";
+export type DockArea = Exclude<DockMode, "float" | "window">;
 
 export interface FloatRect {
   x: number;
@@ -763,6 +774,12 @@ class IDEStore {
   floatStack = $state<BottomTool[]>([]);
   private toolDocksLoaded = false;
   private lastDocks: Partial<Record<BottomTool, DockArea>> = {};
+  /** Tools whose own native window is open now. */
+  toolWindowOpen = $state<BottomTool[]>([]);
+  /** This webview is a tool window, not the main window. */
+  isToolWindow = false;
+  /** Tells this window's settings saves apart from other windows'. */
+  readonly windowId = `w${Math.random().toString(36).slice(2, 10)}`;
 
   /** Where a floating tool goes back to when docked with one click. */
   lastDockOf(tool: BottomTool): DockArea {
@@ -795,6 +812,7 @@ class IDEStore {
 
   isToolVisible(tool: BottomTool): boolean {
     const mode = this.toolDocks[tool].mode;
+    if (mode === "window") return this.toolWindowOpen.includes(tool);
     if (mode === "float") return this.floatStack.includes(tool);
     return this.areaOpen[mode] && this.areaTool[mode] === tool;
   }
@@ -807,7 +825,9 @@ class IDEStore {
 
   openTool(tool: BottomTool) {
     const mode = this.toolDocks[tool].mode;
-    if (mode === "float") {
+    if (mode === "window") {
+      void this.openToolWindow(tool);
+    } else if (mode === "float") {
       this.floatStack = [...this.floatStack.filter((t) => t !== tool), tool];
     } else {
       this.areaTool[mode] = tool;
@@ -817,7 +837,9 @@ class IDEStore {
 
   closeTool(tool: BottomTool) {
     const mode = this.toolDocks[tool].mode;
-    if (mode === "float") {
+    if (mode === "window") {
+      // Its own window stays open: it is closed (and the tool docked back) from that window.
+    } else if (mode === "float") {
       this.floatStack = this.floatStack.filter((t) => t !== tool);
     } else if (this.areaTool[mode] === tool) {
       this.areaOpen[mode] = false;
@@ -854,7 +876,7 @@ class IDEStore {
     const wasVisible = this.isToolVisible(tool);
     this.closeTool(tool);
     const dock = this.toolDocks[tool];
-    if (dock.mode !== "float") this.lastDocks[tool] = dock.mode;
+    if (dock.mode !== "float" && dock.mode !== "window") this.lastDocks[tool] = dock.mode;
     dock.mode = mode;
     if (rect) Object.assign(dock, rect);
     if (mode === "float" && (dock.w < 200 || dock.h < 120)) {
@@ -866,6 +888,132 @@ class IDEStore {
 
   saveToolDocks() {
     void this.saveSettings({ toolWindowDocks: { ...this.toolDocks } });
+  }
+
+  // ---- Tool windows: a tool in its own native window (another monitor) ----
+
+  /**
+   * Moves a tool into its own window. Its panels are handed over through Go and unmounted here
+   * without stopping their terminal sessions; the new window attaches to them.
+   */
+  async detachTool(tool: BottomTool) {
+    if (!opensInWindow(tool) || this.isToolWindow || this.toolDocks[tool].mode === "window") return;
+    try {
+      await ToolWindowService.SetState(tool, JSON.stringify(snapshotAll()));
+    } catch (err) {
+      this.notify(`Open in new window failed: ${this.cleanErr(err)}`);
+      return;
+    }
+    withHandoff(() => {
+      this.moveToolTo(tool, "window"); // opens the window (the tool is visible)
+      flushSync(); // unmount the panels now, while the hand-over is on
+    });
+  }
+
+  private async openToolWindow(tool: BottomTool) {
+    try {
+      await ToolWindowService.Open(tool);
+      if (!this.toolWindowOpen.includes(tool)) this.toolWindowOpen = [...this.toolWindowOpen, tool];
+    } catch (err) {
+      this.notify(`Open in new window failed: ${this.cleanErr(err)}`);
+      this.dockToolBack(tool, await ToolWindowService.TakeState(tool).catch(() => ""), "");
+    }
+  }
+
+  /** The tool's window closed: show the tool here again, with the panels it handed back. */
+  async onToolWindowClosed(tool: string, mode: string) {
+    if (this.isToolWindow || !(tool in this.toolDocks)) return;
+    const t = tool as BottomTool;
+    const state = await ToolWindowService.TakeState(t).catch(() => "");
+    this.dockToolBack(t, state, mode);
+  }
+
+  private dockToolBack(tool: BottomTool, stateJSON: string, mode: string) {
+    this.toolWindowOpen = this.toolWindowOpen.filter((x) => x !== tool);
+    const open = new Set(this.projects.map((p) => p.info.root));
+    setPendingState(
+      parseToolState(stateJSON, (key) => key === DEFAULT_TERMINAL_KEY || open.has(key)),
+    );
+    this.moveToolTo(tool, dockAfterToolWindow(mode, this.lastDockOf(tool)));
+    this.openTool(tool);
+  }
+
+  /** At startup: a tool that was in its own window when Scarp quit opens there again. */
+  restoreToolWindows() {
+    for (const tool of Object.keys(this.toolDocks) as BottomTool[]) {
+      if (this.toolDocks[tool].mode !== "window") continue;
+      if (opensInWindow(tool)) void this.openToolWindow(tool);
+      else this.toolDocks[tool].mode = "bottom";
+    }
+  }
+
+  /** What tool windows need to know about the main window's projects. */
+  toolWindowMainState(activeKey: string): string {
+    return JSON.stringify({
+      activeKey,
+      defaultFolder: this.defaultFolder,
+      projects: this.projects.map((p) => ({
+        key: p.info.root,
+        root: p.info.root,
+        name: p.info.name,
+        remoteHost: p.remoteHost ?? "",
+        remoteRoot: p.remoteRoot ?? "",
+      })),
+    });
+  }
+
+  /** A file path clicked in a terminal: tool windows open it in the main window. */
+  openFileFromTerminal(abs: string, line: number, col: number) {
+    if (this.isToolWindow) {
+      void ToolWindowService.ShowInMain(JSON.stringify({ openFile: { path: abs, line, col } }));
+      return;
+    }
+    void this.openFileAt(abs, line, col);
+  }
+
+  /** A request from a tool window (see openFileFromTerminal). */
+  handleShowInMain(payload: string) {
+    if (this.isToolWindow) return;
+    try {
+      const req = JSON.parse(payload) as { openFile?: { path: string; line: number; col: number } };
+      const f = req.openFile;
+      if (f && typeof f.path === "string") void this.openFileAt(f.path, f.line || 1, f.col || 1);
+    } catch {
+      // not ours
+    }
+  }
+
+  /** Terminal commands (SSH, docker exec) go to the Terminal wherever it is shown. */
+  private queueTerminalCmd(cmd: PendingTerminalCmd) {
+    if (!this.isToolWindow && this.toolDocks.terminal.mode === "window") {
+      void ToolWindowService.Send("terminal", JSON.stringify(cmd)).catch((err) =>
+        this.notify(`Terminal: ${this.cleanErr(err)}`),
+      );
+      return;
+    }
+    this.pendingTerminalCmd = cmd;
+  }
+
+  /** Settings saved in another window. */
+  onSettingsChanged(ev: { origin?: string; settings?: AppSettings } | undefined) {
+    if (!ev?.settings || ev.origin === this.windowId) return;
+    this.applySettingsLocally(ev.settings);
+  }
+
+  /** A tool window starts: only settings and appearance, none of the main window's work. */
+  async initToolWindow() {
+    this.isToolWindow = true;
+    try {
+      const [defDir, cfg] = await Promise.all([
+        WorkspaceService.GetDefaultFolder(),
+        WorkspaceService.GetSettings(),
+      ]);
+      this.defaultFolder = defDir || "";
+      if (cfg) this.applySettingsLocally(cfg);
+    } catch (err) {
+      this.log("error", `Tool window init: ${String(err)}`);
+    }
+    await this.loadAppearance();
   }
 
   /** Run sessions of the active project, in launch order. */
@@ -2332,9 +2480,9 @@ class IDEStore {
     const prevFirstParent = this.settings.gitLogFirstParent;
     const prevCIOutside = this.settings.gitCIOutsideStatuses;
     const prevLineBlame = this.settings.gitCurrentLineBlame;
-    const next: AppSettings = { ...this.settings, ...patch };
     try {
-      const saved = await WorkspaceService.SaveSettings(next);
+      // Only the changed keys: another window may have saved other settings meanwhile.
+      const saved = await WorkspaceService.PatchSettings(JSON.stringify(patch), this.windowId);
       if (saved) {
         this.applySettingsLocally(saved);
         if (saved.showHiddenFiles !== prevShowHidden) {
@@ -2701,6 +2849,8 @@ class IDEStore {
 
   registerTerminalSession(sessionId: string, projectKey: string, label: string) {
     this.terminalSessions.set(sessionId, { projectKey, label });
+    // Kept in Go too: the terminal may be shown in another window when its project closes.
+    void TerminalService.Tag(sessionId, projectKey, label).catch(() => undefined);
   }
 
   unregisterTerminalSession(sessionId: string) {
@@ -2711,10 +2861,17 @@ class IDEStore {
     return root || "__default__";
   }
 
-  private sessionIdsFor(projectKey: string | null): string[] {
-    const out: string[] = [];
+  /** Sessions of a project (all when null), in this window and in tool windows. */
+  private async sessionsFor(
+    projectKey: string | null,
+  ): Promise<Record<string, { projectKey: string; label: string }>> {
+    const out: Record<string, { projectKey: string; label: string }> = {};
     for (const [id, meta] of this.terminalSessions) {
-      if (projectKey === null || meta.projectKey === projectKey) out.push(id);
+      if (projectKey === null || meta.projectKey === projectKey) out[id] = meta;
+    }
+    const tagged = (await TerminalService.TaggedSessions(projectKey ?? "").catch(() => [])) ?? [];
+    for (const t of tagged) {
+      out[t.id] ??= { projectKey: t.projectKey, label: t.label };
     }
     return out;
   }
@@ -2723,7 +2880,8 @@ class IDEStore {
   private async runningTerminalItems(
     projectKey: string | null,
   ): Promise<Array<{ projectKey: string; label: string; detail: string }>> {
-    const ids = this.sessionIdsFor(projectKey);
+    const sessions = await this.sessionsFor(projectKey);
+    const ids = Object.keys(sessions);
     if (ids.length === 0) return [];
     let activity: Awaited<ReturnType<typeof TerminalService.GetSessionActivity>>;
     try {
@@ -2734,7 +2892,7 @@ class IDEStore {
     const out: Array<{ projectKey: string; label: string; detail: string }> = [];
     for (const a of activity ?? []) {
       if (!a.busy) continue;
-      const meta = this.terminalSessions.get(a.id);
+      const meta = sessions[a.id];
       const procs = (a.processes ?? []).filter(Boolean);
       const kind =
         a.kind === "run" ? "Run configuration" : a.kind === "command" ? "Session" : "Terminal";
@@ -2799,7 +2957,7 @@ class IDEStore {
       });
       if (!ok) return false;
     }
-    const ids = this.sessionIdsFor(key);
+    const ids = Object.keys(await this.sessionsFor(key));
     if (ids.length) {
       try {
         await TerminalService.CloseSessions(ids);
@@ -9892,19 +10050,19 @@ class IDEStore {
     this.bottomVisible = true;
     if (remoteDir && remoteDir.trim() !== "") {
       const safeDir = remoteDir.replace(/'/g, "'\\''");
-      this.pendingTerminalCmd = {
+      this.queueTerminalCmd({
         seq: this.termCmdSeq++,
         title: `ssh: ${alias}`,
         program: "ssh",
         args: ["-t", alias, `cd -- '${safeDir}' && exec "\${SHELL:-/bin/sh}" -l`],
-      };
+      });
     } else {
-      this.pendingTerminalCmd = {
+      this.queueTerminalCmd({
         seq: this.termCmdSeq++,
         title: `ssh: ${alias}`,
         program: "ssh",
         args: [alias],
-      };
+      });
     }
   }
 
@@ -9913,7 +10071,7 @@ class IDEStore {
     this.bottomVisible = true;
     const isRemote = hostAlias.trim() !== "" && hostAlias !== "local";
     if (!isRemote) {
-      this.pendingTerminalCmd = {
+      this.queueTerminalCmd({
         seq: this.termCmdSeq++,
         title: `exec: ${container}`,
         program: "docker",
@@ -9925,10 +10083,10 @@ class IDEStore {
           "-c",
           "command -v bash >/dev/null 2>&1 && exec bash || exec sh",
         ],
-      };
+      });
     } else {
       const safeName = container.replace(/'/g, "'\\''");
-      this.pendingTerminalCmd = {
+      this.queueTerminalCmd({
         seq: this.termCmdSeq++,
         title: `exec: ${hostAlias}/${container}`,
         program: "ssh",
@@ -9937,7 +10095,7 @@ class IDEStore {
           hostAlias,
           `docker exec -it -- '${safeName}' sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'`,
         ],
-      };
+      });
     }
   }
 

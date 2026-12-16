@@ -7,10 +7,12 @@ export {
 };
 
 export type {
+    AttachResult,
     DataEvent,
     ExitEvent,
     SessionActivity,
     SessionInfo,
     SessionProc,
+    SessionTag,
     ShellOptions
 } from "./models.js";

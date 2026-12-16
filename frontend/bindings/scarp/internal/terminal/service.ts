@@ -15,6 +15,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * Attach returns the recent output of a running or recently ended session. The caller must
+ * listen to terminal:data before calling it and drop events with Seq <= the returned Seq:
+ * those are already in Data. Later events continue the output without a gap.
+ */
+export function Attach(sessionID: string): $CancellablePromise<$models.AttachResult> {
+    return $Call.ByID(3326177107, sessionID);
+}
+
+/**
  * BusySessions returns only the sessions where something is running.
  */
 export function BusySessions(): $CancellablePromise<$models.SessionActivity[] | null> {
@@ -112,6 +121,20 @@ export function SaveOutput(dest: string, text: string): $CancellablePromise<void
  */
 export function SnapshotRunningSessions(): $CancellablePromise<$models.SessionProc[] | null> {
     return $Call.ByID(874603772);
+}
+
+/**
+ * Tag records the project of a running session. Tags go away with the session.
+ */
+export function Tag(sessionID: string, projectKey: string, label: string): $CancellablePromise<void> {
+    return $Call.ByID(3377208498, sessionID, projectKey, label);
+}
+
+/**
+ * TaggedSessions lists the running sessions of a project ("" = of every project).
+ */
+export function TaggedSessions(projectKey: string): $CancellablePromise<$models.SessionTag[] | null> {
+    return $Call.ByID(4161769187, projectKey);
 }
 
 /**

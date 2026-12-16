@@ -22,6 +22,7 @@
   import * as PathPickService from "../../../bindings/scarp/internal/pathpick/service";
   import { CommandBlocks, type CommandBlock } from "../terminal/commandBlocks";
   import CommandBlocksOverlay from "./CommandBlocksOverlay.svelte";
+  import { isHandingOff, sessionsToClose } from "../terminal/handoff";
 
   export interface RunSpec {
     command: string;
@@ -38,6 +39,8 @@
     run?: RunSpec;
     /** Project the session belongs to; defaults to the enclosing TerminalPanel's project. */
     projectKey?: string;
+    /** Show this existing session (moved from another window) instead of starting one. */
+    attach?: string;
     onFocus?: () => void;
     /** Called when a process starts (with its terminal session id) and when it exits (with its exit code). */
     onStart?: (sessionId: string) => void;
@@ -55,6 +58,7 @@
     args,
     run,
     projectKey,
+    attach,
     onFocus,
     onStart,
     onExit,
@@ -77,6 +81,14 @@
   let wrapEl: HTMLDivElement | undefined = $state();
   let searchInputEl: HTMLInputElement | undefined = $state();
   let sessionId = $state<string | null>(null);
+  // The session that ended last: Go keeps its output so the pane can move to another window.
+  let lastSessionId: string | null = null;
+  // Output sequence of the shown session (see TerminalService.Attach): events at or below it
+  // are already on screen.
+  let lastSeq = 0;
+  // Events that arrive while attaching wait here until the replayed output is written.
+  let attachQueue: Array<{ kind: "data"; ev: DataEvent } | { kind: "exit"; ev: ExitEvent }> | null =
+    null;
   let term: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
   let searchAddon: SearchAddon | null = null;
@@ -177,6 +189,19 @@
     }
   }
 
+  /** The session this pane shows (running or ended), for moving it to another window. */
+  export function currentSession(): string | null {
+    return sessionId ?? lastSessionId;
+  }
+
+  /** Drops the output Go keeps for the session that ended last. */
+  function forgetEnded() {
+    if (!lastSessionId) return;
+    const old = lastSessionId;
+    lastSessionId = null;
+    void TerminalService.CloseSession(old);
+  }
+
   export function scrollToBottom() {
     term?.scrollToBottom();
   }
@@ -260,8 +285,10 @@
       trackSession(null);
       await TerminalService.CloseSession(old);
     }
+    forgetEnded();
     if (!term || !fitAddon) return;
     term.reset();
+    lastSeq = 0;
     blocks?.reset();
     selectedBlockId = null;
     highlighter?.reset();
@@ -436,7 +463,7 @@
     term.registerLinkProvider(
       createFileLinkProvider(term, {
         baseDir: () => cwd || ide.workspace?.root || ide.defaultFolder || "",
-        open: (abs, line, col) => void ide.openFileAt(abs, line, col),
+        open: (abs, line, col) => ide.openFileFromTerminal(abs, line, col),
       }),
     );
 
@@ -508,10 +535,8 @@
       Events.On("terminal:data", (ev: { data?: DataEvent }) => {
         if (ev?.data && ev.data.sessionId === sessionId) {
           work.event("terminal:data");
-          const raw = ev.data.data;
-          term?.write(
-            ide.settings.terminalSmartHighlight && highlighter ? highlighter.transform(raw) : raw,
-          );
+          if (attachQueue) attachQueue.push({ kind: "data", ev: ev.data });
+          else applyData(ev.data);
         }
       }),
     );
@@ -519,18 +544,8 @@
     unsubs.push(
       Events.On("terminal:exit", (ev: { data?: ExitEvent }) => {
         if (ev?.data && ev.data.sessionId === sessionId) {
-          trackSession(null);
-          const code = ev.data.exitCode ?? 0;
-          exited = { code };
-          onExit?.(code, run && code !== 0 ? outputTail(120) : "");
-          if (run) {
-            const color = code === 0 ? "32" : "31";
-            term?.writeln(`\r\n\x1b[${color}m■ Process finished with exit code ${code}\x1b[0m`);
-          } else {
-            term?.writeln(
-              "\r\n\x1b[90m[shell exited — click Restart to open a new session]\x1b[0m",
-            );
-          }
+          if (attachQueue) attachQueue.push({ kind: "exit", ev: ev.data });
+          else applyExit(ev.data.exitCode ?? 0);
         }
       }),
     );
@@ -544,8 +559,78 @@
     });
     resizeObserver.observe(hostEl);
 
-    void restart(cwd);
+    if (attach) void attachTo(attach);
+    else void restart(cwd);
   });
+
+  function writeOutput(raw: string) {
+    term?.write(
+      ide.settings.terminalSmartHighlight && highlighter ? highlighter.transform(raw) : raw,
+    );
+  }
+
+  function applyData(ev: DataEvent) {
+    // Already on screen: part of the output replayed by attachTo.
+    if (ev.seq && ev.seq <= lastSeq) return;
+    if (ev.seq) lastSeq = ev.seq;
+    writeOutput(ev.data);
+  }
+
+  function applyExit(code: number) {
+    if (!sessionId) return;
+    lastSessionId = sessionId;
+    trackSession(null);
+    exited = { code };
+    onExit?.(code, run && code !== 0 ? outputTail(120) : "");
+    if (run) {
+      const color = code === 0 ? "32" : "31";
+      term?.writeln(`\r\n\x1b[${color}m■ Process finished with exit code ${code}\x1b[0m`);
+    } else {
+      term?.writeln("\r\n\x1b[90m[shell exited — click Restart to open a new session]\x1b[0m");
+    }
+  }
+
+  /**
+   * Shows a session that was running in another window: replays its recent output, then
+   * continues with live output. Events that arrive meanwhile are queued, and those already in
+   * the replay are skipped by their sequence number, so nothing is lost or shown twice.
+   */
+  async function attachTo(id: string) {
+    attachQueue = [];
+    sessionId = id;
+    let res: Awaited<ReturnType<typeof TerminalService.Attach>> | null;
+    try {
+      res = await TerminalService.Attach(id);
+    } catch {
+      res = null;
+    }
+    const queued = attachQueue ?? [];
+    attachQueue = null;
+    if (!res?.found) {
+      // The session is gone (e.g. stopped with its project): start a new one like a new pane.
+      sessionId = null;
+      await restart(cwd);
+      return;
+    }
+    if (res.data) writeOutput(res.data);
+    lastSeq = res.seq;
+    if (res.exited) {
+      sessionId = null;
+      lastSessionId = id;
+      exited = { code: res.exitCode };
+    } else {
+      trackSession(id);
+    }
+    for (const q of queued) {
+      if (q.kind === "data") applyData(q.ev);
+      else applyExit(q.ev.exitCode ?? 0);
+    }
+    // The new window may have another size: the shell (and a full-screen program) redraws.
+    if (fitAddon && term) {
+      fitAddon.fit();
+      if (sessionId) void TerminalService.Resize(sessionId, term.cols, term.rows);
+    }
+  }
 
   /** The last `lines` lines of the terminal as plain text (wrapped rows joined back). */
   function outputTail(lines: number): string {
@@ -565,11 +650,11 @@
   onDestroy(() => {
     for (const off of unsubs) off();
     resizeObserver?.disconnect();
-    if (sessionId) {
-      const old = sessionId;
-      trackSession(null);
-      void TerminalService.CloseSession(old);
-    }
+    // Moving to another window: the session keeps running there.
+    const handingOff = isHandingOff();
+    const close = sessionsToClose({ handingOff, sessionId, lastSessionId });
+    if (sessionId && !handingOff) ide.unregisterTerminalSession(sessionId);
+    for (const id of close) void TerminalService.CloseSession(id);
     if (blocksFrame) cancelAnimationFrame(blocksFrame);
     blocks?.dispose();
     webglAddon?.dispose();

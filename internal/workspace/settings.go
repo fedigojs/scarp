@@ -2,11 +2,13 @@ package workspace
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -151,7 +153,7 @@ type ToolWindowDock struct {
 	H    float64 `json:"h"`
 }
 
-var dockModes = map[string]bool{"bottom": true, "left": true, "right": true, "float": true}
+var dockModes = map[string]bool{"bottom": true, "left": true, "right": true, "float": true, "window": true}
 
 // normalizeToolWindowDocks drops unknown modes and malformed ids and keeps
 // sizes in a sane range.
@@ -536,8 +538,56 @@ func (s *Service) GetSettings() (*AppSettings, error) {
 	return &cfg, nil
 }
 
+// settingsMu serializes settings writes: several windows (the main one and detached tool
+// windows) save settings, and a read-modify-write must not interleave with another.
+var settingsMu sync.Mutex
+
 // SaveSettings normalizes and persists user settings to disk.
 func (s *Service) SaveSettings(cfg AppSettings) (*AppSettings, error) {
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	return s.saveSettingsLocked(cfg, "")
+}
+
+// PatchSettings changes only the settings named in patchJSON (a JSON object with AppSettings
+// keys) and keeps every other value as it is on disk. Each window holds its own copy of the
+// settings, so saving a whole copy would undo what another window changed in the meantime.
+// origin identifies the window that saved, so it can ignore its own settings:changed event.
+func (s *Service) PatchSettings(patchJSON string, origin string) (*AppSettings, error) {
+	var patch map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(patchJSON), &patch); err != nil {
+		return nil, fmt.Errorf("settings patch: %w", err)
+	}
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	cur, err := s.GetSettings()
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(cur)
+	if err != nil {
+		return nil, err
+	}
+	var merged map[string]json.RawMessage
+	if err := json.Unmarshal(data, &merged); err != nil {
+		return nil, err
+	}
+	for k, v := range patch {
+		merged[k] = v
+	}
+	if data, err = json.Marshal(merged); err != nil {
+		return nil, err
+	}
+	// Decoded into a zero value: decoding into a copy of cur would merge maps (a removed key
+	// would survive) instead of replacing them.
+	var next AppSettings
+	if err := json.Unmarshal(data, &next); err != nil {
+		return nil, fmt.Errorf("settings patch: %w", err)
+	}
+	return s.saveSettingsLocked(next, origin)
+}
+
+func (s *Service) saveSettingsLocked(cfg AppSettings, origin string) (*AppSettings, error) {
 	cfg.normalize()
 	p := s.settingsPath()
 	if p != "" {
@@ -553,16 +603,17 @@ func (s *Service) SaveSettings(cfg AppSettings) (*AppSettings, error) {
 		}
 	}
 	if fn := settingsObserver.Load(); fn != nil {
-		(*fn)(cfg)
+		(*fn)(cfg, origin)
 	}
 	return &cfg, nil
 }
 
-var settingsObserver atomic.Pointer[func(AppSettings)]
+var settingsObserver atomic.Pointer[func(AppSettings, string)]
 
 // SetSettingsObserver registers fn to run after settings are saved (the log switch takes effect
-// at once). A package function so the frontend bindings don't expose it.
-func SetSettingsObserver(fn func(AppSettings)) {
+// at once; other windows pick up the change). origin is the saving window's id from
+// PatchSettings ("" for a whole save). A package function so the frontend bindings don't expose it.
+func SetSettingsObserver(fn func(cfg AppSettings, origin string)) {
 	settingsObserver.Store(&fn)
 }
 

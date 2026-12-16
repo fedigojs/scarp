@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -235,8 +236,8 @@ func TestDiagnosticLoggingDefaultAndSwitch(t *testing.T) {
 	}
 
 	var seen []bool
-	SetSettingsObserver(func(c AppSettings) { seen = append(seen, c.DiagnosticLogging) })
-	t.Cleanup(func() { SetSettingsObserver(func(AppSettings) {}) })
+	SetSettingsObserver(func(c AppSettings, _ string) { seen = append(seen, c.DiagnosticLogging) })
+	t.Cleanup(func() { SetSettingsObserver(func(AppSettings, string) {}) })
 	cfg.DiagnosticLogging = false
 	if _, err := svc.SaveSettings(*cfg); err != nil {
 		t.Fatal(err)
@@ -357,5 +358,45 @@ func TestCommitMessageSettingsNormalize(t *testing.T) {
 	cfg.GitCommitConvention = "block"
 	if saved, err = svc.SaveSettings(*cfg); err != nil || saved.GitCommitConvention != "block" {
 		t.Fatalf("block must be kept: %q (%v)", saved.GitCommitConvention, err)
+	}
+}
+
+// Two windows each hold a copy of the settings. A save from one must not undo what the other
+// saved a moment earlier: a patch touches only its own keys.
+func TestPatchSettingsKeepsOtherWindowsChanges(t *testing.T) {
+	dir := t.TempDir()
+	svc := newServiceWithStatePath(filepath.Join(dir, "projects.json"))
+	stale, err := svc.GetSettings() // the tool window's copy, read before the main window saves
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mainCopy, _ := svc.GetSettings()
+	mainCopy.ToolWindowDocks = map[string]ToolWindowDock{"terminal": {Mode: "window"}}
+	mainCopy.PinnedBranches = map[string][]string{"/repo": {"refs/heads/main"}}
+	if _, err := svc.SaveSettings(*mainCopy); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.PatchSettings(fmt.Sprintf(`{"terminalFontSize": %d}`, stale.TerminalFontSize+3), "tw"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := svc.GetSettings()
+	if got.TerminalFontSize != stale.TerminalFontSize+3 {
+		t.Fatalf("patched value not saved: %d", got.TerminalFontSize)
+	}
+	if got.ToolWindowDocks["terminal"].Mode != "window" || len(got.PinnedBranches["/repo"]) != 1 {
+		t.Fatalf("patch undid the other window's change: %+v %+v", got.ToolWindowDocks, got.PinnedBranches)
+	}
+
+	// A patched map replaces the old one: a removed entry stays removed.
+	if _, err := svc.PatchSettings(`{"pinnedBranches": {}}`, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = svc.GetSettings(); len(got.PinnedBranches) != 0 {
+		t.Fatalf("removed pin came back: %+v", got.PinnedBranches)
+	}
+	if _, err := svc.PatchSettings(`not json`, "main"); err == nil {
+		t.Fatal("bad patch accepted")
 	}
 }

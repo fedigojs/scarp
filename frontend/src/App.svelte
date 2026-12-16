@@ -64,6 +64,7 @@
     RemoteFSChangeEvent,
   } from "../bindings/scarp/internal/remote/models";
   import { ci } from "./lib/ci/ci.svelte";
+  import * as ToolWindowService from "../bindings/scarp/internal/toolwindow/service";
   import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
   import type { ProgressEvent as GitProgressEvent } from "../bindings/scarp/internal/git/models";
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
@@ -199,6 +200,12 @@
     });
   });
 
+  // Tool windows show the Terminal of the project active here.
+  $effect(() => {
+    const state = ide.toolWindowMainState(ide.activeProjectRoot || "__default__");
+    void ToolWindowService.SetMainState(state).catch(() => undefined);
+  });
+
   let floatTools = $derived(
     (Object.keys(BOTTOM_TOOL_TABS) as BottomTool[]).filter(
       (t) => ide.toolDocks[t].mode === "float" && ide.floatStack.includes(t),
@@ -225,6 +232,7 @@
     if (!ide.isToolVisible(tool)) return parkEl;
     const mode = ide.toolDocks[tool].mode;
     if (mode === "float") return floatEls[tool] ?? parkEl;
+    if (mode === "window") return parkEl; // not mounted here: its own window shows it
     return { bottom: bottomSlotEl, left: leftSlotEl, right: rightSlotEl }[mode] ?? parkEl;
   }
 
@@ -822,7 +830,7 @@
     ci.startWatching();
     ci.startBranchStatus();
     unsubs.push(installDiagnostics());
-    void ide.init();
+    void ide.init().then(() => ide.restoreToolWindows());
 
     const onWindowBlur = () => {
       void ide.handleFocusLossAutoSave();
@@ -873,6 +881,22 @@
         if (ev?.data) {
           void ide.handleFSChange(ev.data);
         }
+      }),
+    );
+
+    // Tool windows (a tool in its own native window) and settings saved in them.
+    unsubs.push(
+      Events.On(
+        "settings:changed",
+        (ev: { data?: Parameters<typeof ide.onSettingsChanged>[0] }) => {
+          ide.onSettingsChanged(ev?.data);
+        },
+      ),
+      Events.On("toolwindow:closed", (ev: { data?: { tool?: string; mode?: string } }) => {
+        if (ev?.data?.tool) void ide.onToolWindowClosed(ev.data.tool, ev.data.mode ?? "");
+      }),
+      Events.On("toolwindow:show-in-main", (ev: { data?: string }) => {
+        if (typeof ev?.data === "string") ide.handleShowInMain(ev.data);
       }),
     );
 
@@ -1269,7 +1293,8 @@
        whichever dock or floating window shows them, so terminals and running
        processes survive being moved, hidden or torn off. -->
   <div class="tool-park" bind:this={parkEl}>
-    {#each mountedTools as tool (tool)}
+    <!-- A tool in its own window is not mounted here: that window shows it. -->
+    {#each mountedTools.filter((t) => ide.toolDocks[t].mode !== "window") as tool (tool)}
       <div class="tool-host" use:portal={targetFor(tool)}>
         <BottomPanel {tool} onHeaderPointerDown={(e) => startHeaderDrag(tool, e)} />
       </div>

@@ -28,6 +28,8 @@ const (
 type DataEvent struct {
 	SessionID string `json:"sessionId"`
 	Data      string `json:"data"`
+	// Seq is the session's output byte count after this chunk (see Attach).
+	Seq int64 `json:"seq"`
 }
 
 // ExitEvent notifies the frontend that a PTY session has terminated.
@@ -52,6 +54,9 @@ type ptySession struct {
 	program string // executable path, for logs
 	kind    string // "shell" | "command" (ssh / docker exec) | "run" (Run Configuration)
 	label   string // what to show in "still running" warnings for command/run sessions
+
+	histMu  sync.Mutex
+	history outputHistory
 }
 
 // SessionActivity tells the UI whether closing a session would stop something.
@@ -79,6 +84,12 @@ type Service struct {
 	blocksPref func() bool
 	integMu    sync.Mutex
 	integDir   string // folder with the integration scripts ("" = not written yet)
+
+	// finished keeps the output of ended sessions (see Attach), oldest dropped first.
+	finished    map[string]*finishedSession
+	finishedSeq int64
+	// tags maps a session to the project it belongs to, whichever window shows it.
+	tags map[string]SessionTag
 }
 
 // NewService creates a Terminal Service.
@@ -365,6 +376,8 @@ func (s *Service) detach(ids []string) []processTree {
 			list = append(list, sess)
 			delete(s.sessions, id)
 		}
+		delete(s.finished, id)
+		delete(s.tags, id)
 	}
 	s.mu.Unlock()
 	trees := make([]processTree, 0, len(list))
@@ -437,7 +450,8 @@ func (s *Service) readLoop(sess *ptySession) {
 	pid := sess.proc.Pid()
 	applog.Info("term", "process started", "id", sess.info.ID, "kind", sess.kind, "program", program, "pid", pid)
 	out := newOutputBatcher(func(chunk string) {
-		s.sendData(DataEvent{SessionID: sess.info.ID, Data: chunk})
+		seq := sess.record(chunk)
+		s.sendData(DataEvent{SessionID: sess.info.ID, Data: chunk, Seq: seq})
 	})
 	buf := make([]byte, 32*1024)
 	var carry []byte
@@ -468,7 +482,13 @@ func (s *Service) readLoop(sess *ptySession) {
 		"exit", exitCode, "ran", time.Since(started))
 
 	s.mu.Lock()
-	delete(s.sessions, sess.info.ID)
+	// A session closed by the user (CloseSession) is no longer in the table: nobody will
+	// attach to it, so its output is not kept.
+	if s.sessions[sess.info.ID] == sess {
+		delete(s.sessions, sess.info.ID)
+		delete(s.tags, sess.info.ID)
+		s.keepFinishedLocked(sess, exitCode)
+	}
 	s.mu.Unlock()
 
 	s.sendExit(ExitEvent{SessionID: sess.info.ID, ExitCode: exitCode})

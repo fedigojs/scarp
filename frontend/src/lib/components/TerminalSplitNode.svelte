@@ -10,6 +10,8 @@
     program?: "ssh" | "docker";
     args?: string[];
     run?: { command: string; env: Record<string, string> };
+    /** A running (or ended) session to show instead of starting a new one. */
+    attach?: string;
   }
 
   export type TermSplitNode =

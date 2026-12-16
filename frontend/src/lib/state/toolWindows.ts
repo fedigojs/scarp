@@ -253,3 +253,23 @@ export function moveTool(
 export function sameLayout(a: ToolLayout, b: ToolLayout): boolean {
   return STRIPES.every((s) => a[s].length === b[s].length && a[s].every((t, i) => b[s][i] === t));
 }
+
+/** Tools that can open in their own native window (see internal/toolwindow Supported). */
+export const WINDOW_TOOLS: readonly BottomTool[] = ["terminal"];
+
+export function opensInWindow(tool: BottomTool): boolean {
+  return WINDOW_TOOLS.includes(tool);
+}
+
+/**
+ * Where a tool goes when its own window closes: the place asked for ("bottom", "left",
+ * "right"), otherwise where it was docked before it got its own window.
+ */
+export function dockAfterToolWindow(
+  requested: string,
+  lastDock: "bottom" | "left" | "right",
+): "bottom" | "left" | "right" {
+  return requested === "bottom" || requested === "left" || requested === "right"
+    ? requested
+    : lastDock;
+}

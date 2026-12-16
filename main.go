@@ -32,6 +32,7 @@ import (
 	"scarp/internal/terminal"
 	"scarp/internal/testrunner"
 	"scarp/internal/tools"
+	"scarp/internal/toolwindow"
 	"scarp/internal/trust"
 	"scarp/internal/updater"
 	"scarp/internal/workspace"
@@ -52,6 +53,8 @@ var trayIcon []byte
 const (
 	eventMenuCommand = "menu:command"
 	eventFocusLost   = "app:focus-lost"
+	// eventSettingsChanged tells every window that settings were saved (settingsChangedEvent).
+	eventSettingsChanged = "settings:changed"
 )
 
 func init() {
@@ -97,9 +100,13 @@ func main() {
 	} else {
 		applyLogging(appLog, true)
 	}
-	workspace.SetSettingsObserver(func(cfg workspace.AppSettings) {
+	workspace.SetSettingsObserver(func(cfg workspace.AppSettings, origin string) {
 		applyLogging(appLog, cfg.DiagnosticLogging)
 		applyGitPreferences(cfg)
+		// Every window keeps its own copy of the settings (the main one and tool windows).
+		if app := application.Get(); app != nil {
+			app.Event.Emit(eventSettingsChanged, settingsChangedEvent{Origin: origin, Settings: cfg})
+		}
 	})
 	logStartup()
 	gitService := git.NewService()
@@ -135,6 +142,7 @@ func main() {
 	runConfigService := runconfig.NewService()
 	httpClientService := httpclient.NewService()
 	lifecycleService := lifecycle.NewService(termService)
+	toolWindowService := toolwindow.NewService(toolwindow.DefaultFramesPath())
 	databaseService := database.NewService()
 	pathPickService := pathpick.NewService()
 	appearanceService := appearance.NewService()
@@ -196,6 +204,7 @@ func main() {
 			application.NewService(portsService),
 			application.NewService(ciService),
 			application.NewService(logService),
+			application.NewService(toolWindowService),
 		},
 		Logger:       appSlogLogger(),
 		PanicHandler: logPanic,
@@ -217,7 +226,14 @@ func main() {
 		},
 		// Cmd+Q / Dock "Quit": hold the quit while terminals still run something and let the
 		// UI confirm (it then calls LifecycleService.ConfirmQuit).
-		ShouldQuit: func() bool { return lifecycle.AllowQuit(lifecycleService) },
+		ShouldQuit: func() bool {
+			if !lifecycle.AllowQuit(lifecycleService) {
+				return false
+			}
+			// Tool windows close with the app; they must not try to dock their tools back.
+			toolwindow.CloseAllForQuit(toolWindowService)
+			return true
+		},
 	})
 	git.SetProgressEmitter(func(ev git.ProgressEvent) { app.Event.Emit(git.EventProgress, ev) })
 	// History-changing git commands go to git.log (turned on/off with the other logs in applyLogging).
@@ -230,6 +246,7 @@ func main() {
 
 	app.OnShutdown(func() {
 		stopWatchdog()
+		toolwindow.MarkQuitting(toolWindowService)
 		applog.Info("start", "Scarp quitting")
 		testRunnerService.StopTestRun()
 		debugService.StopDebug()
@@ -281,11 +298,15 @@ func main() {
 	win.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
 		app.Event.Emit(eventFocusLost, "window-minimize")
 	})
-	// Closing the (last) window quits the app: same confirmation as Cmd+Q.
+	toolwindow.SetPlatform(toolWindowService, &wailsToolWindows{app: app, main: win})
+	// Closing the main window quits the app: same confirmation as Cmd+Q. Tool windows (a
+	// terminal on another monitor) close with it.
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if !lifecycle.AllowQuit(lifecycleService) {
 			e.Cancel()
+			return
 		}
+		go toolwindow.CloseAllForQuit(toolWindowService)
 	})
 	win.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 		app.Event.Emit(eventFocusLost, "window-closing")
@@ -318,6 +339,7 @@ func main() {
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit Scarp").OnClick(func(_ *application.Context) {
 		if lifecycle.AllowQuit(lifecycleService) {
+			toolwindow.CloseAllForQuit(toolWindowService)
 			app.Quit()
 			return
 		}
@@ -474,4 +496,11 @@ func applyGitPreferences(cfg workspace.AppSettings) {
 		CIOutsideStatuses: cfg.GitCIOutsideStatuses,
 	})
 	ci.SetActionsAllowed(cfg.CIAllowActions)
+}
+
+// settingsChangedEvent is the payload of eventSettingsChanged. Origin is the id of the window
+// that saved (it already has these settings).
+type settingsChangedEvent struct {
+	Origin   string                `json:"origin"`
+	Settings workspace.AppSettings `json:"settings"`
 }

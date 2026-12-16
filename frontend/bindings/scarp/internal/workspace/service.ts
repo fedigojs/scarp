@@ -140,6 +140,16 @@ export function OpenFolderDialog(): $CancellablePromise<$models.WorkspaceInfo | 
 }
 
 /**
+ * PatchSettings changes only the settings named in patchJSON (a JSON object with AppSettings
+ * keys) and keeps every other value as it is on disk. Each window holds its own copy of the
+ * settings, so saving a whole copy would undo what another window changed in the meantime.
+ * origin identifies the window that saved, so it can ignore its own settings:changed event.
+ */
+export function PatchSettings(patchJSON: string, origin: string): $CancellablePromise<$models.AppSettings | null> {
+    return $Call.ByID(3677002386, patchJSON, origin);
+}
+
+/**
  * ReadFile reads a file within workspaceRoot (or active workspace if empty).
  */
 export function ReadFile(workspaceRoot: string, filePath: string): $CancellablePromise<$models.FileContent | null> {
@@ -192,7 +202,8 @@ export function SaveSettings(cfg: $models.AppSettings): $CancellablePromise<$mod
 /**
  * SearchInWorkspace runs a fast concurrent text/regex search across workspaceRoot. ctx is the
  * call's context: when the frontend cancels the call (the user typed a newer query), the walk
- * and the workers stop and ctx.Err() is returned.
+ * and the workers stop and nothing is returned, with no error: Wails reports a cancelled call
+ * that still fails as an unhandled rejection, and nobody waits for this answer anymore.
  */
 export function SearchInWorkspace(workspaceRoot: string, query: string, isRegex: boolean, caseSensitive: boolean, includeGlob: string, maxResults: number): $CancellablePromise<$models.SearchResponse | null> {
     return $Call.ByID(3994848733, workspaceRoot, query, isRegex, caseSensitive, includeGlob, maxResults);
