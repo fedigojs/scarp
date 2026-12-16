@@ -612,6 +612,86 @@ export interface GutterHunk {
 }
 
 /**
+ * InitOptions are the choices made in the Initialize Git dialog.
+ */
+export interface InitOptions {
+    "branch": string;
+
+    /**
+     * Gitignore is written as .gitignore when the folder has none ("" = don't create one).
+     */
+    "gitignore": string;
+    "userName": string;
+    "userEmail": string;
+
+    /**
+     * IdentityGlobal saves the name/email for all repositories (git config --global).
+     */
+    "identityGlobal": boolean;
+    "remoteName": string;
+    "remoteURL": string;
+
+    /**
+     * AllowNested must be set to create a repository inside another one.
+     */
+    "allowNested": boolean;
+}
+
+/**
+ * InitPreview is what the Initialize Git dialog shows before anything is written.
+ */
+export interface InitPreview {
+    "dir": string;
+
+    /**
+     * AlreadyRepo: dir is the top folder of a repository already.
+     */
+    "alreadyRepo": boolean;
+
+    /**
+     * OuterRepo: dir sits inside this repository; a new one would be nested in it.
+     */
+    "outerRepo": string;
+
+    /**
+     * NestedRepos: repositories inside dir (relative paths), e.g. sub-projects of a monorepo.
+     */
+    "nestedRepos": string[] | null;
+    "hasGitignore": boolean;
+
+    /**
+     * suggested content when there is none
+     */
+    "gitignore": string;
+
+    /**
+     * detected: Go, Node.js, Python, Rust, Java
+     */
+    "stacks": string[] | null;
+    "defaultBranch": string;
+
+    /**
+     * the author git would use now ("" when unset)
+     */
+    "userName": string;
+    "userEmail": string;
+
+    /**
+     * IsHome: dir is the user's home folder (never suggest putting it under Git).
+     */
+    "isHome": boolean;
+}
+
+/**
+ * InitResult is the new repository; Warnings list the steps after git init that failed (the
+ * repository exists anyway).
+ */
+export interface InitResult {
+    "root": string;
+    "warnings": string[] | null;
+}
+
+/**
  * LastOperation is the most recent history-changing operation Scarp ran in a repository
  * (rebase, merge, pull, reset, cherry-pick, revert, drop, squash, ...): where the branch was
  * before it and where the operation left it. "Undo Last Operation" moves the branch back.
@@ -1237,6 +1317,20 @@ export interface RemoteInfo {
 }
 
 /**
+ * RemoteTest is the result of Test Connection for a remote.
+ */
+export interface RemoteTest {
+    "ok": boolean;
+    "branches": number;
+
+    /**
+     * reachable, but has no branches yet (new repository)
+     */
+    "empty": boolean;
+    "error": string;
+}
+
+/**
  * RepoCIStatus holds CI check badges mapped by commit SHA and by branch name.
  */
 export interface RepoCIStatus {
@@ -1263,6 +1357,23 @@ export interface RepoCIStatus {
 }
 
 /**
+ * RepoLocation is one repository of a project: the project folder's own or a sub-project's.
+ */
+export interface RepoLocation {
+    "root": string;
+
+    /**
+     * Rel is the path from the project folder ("" for the repository containing the project).
+     */
+    "rel": string;
+
+    /**
+     * Name is what the UI shows: the project name for Rel "", else Rel.
+     */
+    "name": string;
+}
+
+/**
  * RepoStatus summarizes repository HEAD, branch tracking, and working tree changes.
  */
 export interface RepoStatus {
@@ -1280,6 +1391,11 @@ export interface RepoStatus {
      */
     "state": string;
     "changes": FileChange[] | null;
+
+    /**
+     * HasRemote: at least one remote is configured (commits can be pushed somewhere).
+     */
+    "hasRemote": boolean;
 }
 
 /**

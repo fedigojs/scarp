@@ -266,7 +266,13 @@ func (s *Service) GetStatus(repoRoot string) (*RepoStatus, error) {
 			st.Changes = append(st.Changes, makeFileChange(p, "", '?', '?', true, false))
 		}
 	}
-
+	// A branch with an upstream proves there is a remote; only otherwise ask git (one cheap call).
+	st.HasRemote = st.Upstream != ""
+	if !st.HasRemote {
+		if out, _, err := runGit(root, "", "remote"); err == nil && strings.TrimSpace(out) != "" {
+			st.HasRemote = true
+		}
+	}
 	return st, nil
 }
 

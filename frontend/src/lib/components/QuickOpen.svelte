@@ -375,6 +375,13 @@
           run: () => void ide.updateBranch(""),
         },
         {
+          id: "act:git-remotes",
+          kind: "action",
+          title: "Git: Manage Remotes...",
+          subtitle: "Add, change, rename, remove or test remotes",
+          run: () => void ide.openRemotesModal(),
+        },
+        {
           id: "act:git-fetch",
           kind: "action",
           title: "Git: Fetch All Remotes",
@@ -443,6 +450,16 @@
           run: () => void ide.abortCurrentOperation(),
         },
       );
+    }
+
+    if (ide.gitStatus && !isGit && ide.activeProject && !ide.activeProject.remoteHost) {
+      items.push({
+        id: "act:git-init",
+        kind: "action",
+        title: "Git: Initialize Repository...",
+        subtitle: "git init with .gitignore, author, remote and first commit",
+        run: () => void ide.openInitGit(),
+      });
     }
 
     return items;

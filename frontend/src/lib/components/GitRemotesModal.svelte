@@ -10,8 +10,13 @@
 
   function close() {
     editingName = null;
-    ide.remotesModalOpen = false;
+    ide.closeRemotesModal();
   }
+
+  // The usual first remote is "origin": prefill it when there is none.
+  $effect(() => {
+    if (ide.remotesModalOpen && ide.gitRemotes.length === 0 && !newName) newName = "origin";
+  });
 
   async function submitAdd() {
     if (!newName.trim() || !newURL.trim()) return;
@@ -29,10 +34,10 @@
   async function saveEdit(origName: string) {
     if (!editNewName.trim() || !editURL.trim()) return;
     const targetName = editNewName.trim();
-    if (targetName !== origName) {
-      await ide.renameRemote(origName, targetName);
-    }
-    await ide.setRemoteURL(targetName, editURL.trim());
+    // A failed rename leaves the remote as it was: don't go on and change its URL.
+    if (targetName !== origName && !(await ide.renameRemote(origName, targetName))) return;
+    const current = ide.gitRemotes.find((r) => r.name === targetName)?.fetchUrl;
+    if (current !== editURL.trim()) await ide.setRemoteURL(targetName, editURL.trim());
     editingName = null;
   }
 </script>
@@ -56,6 +61,12 @@
       </button>
     {/snippet}
 
+    {#if ide.remotesModalReason === "push"}
+      <div class="reason">
+        There is nowhere to push yet. Add a remote (usually <code>origin</code>) with the URL of the
+        repository on your Git host; the push continues once it's added.
+      </div>
+    {/if}
     <div class="table">
       <div class="thead">
         <span>Name</span>
@@ -90,8 +101,33 @@
               </span>
             {:else}
               <span class="name">{r.name}</span>
-              <span class="url" title={r.fetchUrl}>{r.fetchUrl}</span>
+              <span class="url-cell">
+                <span class="url" title={r.fetchUrl}>{r.fetchUrl}</span>
+                {#if ide.remoteTests[r.name]}
+                  {@const t = ide.remoteTests[r.name]}
+                  {#if t === "testing"}
+                    <span class="test">Testing…</span>
+                  {:else if t.ok}
+                    <span class="test ok">
+                      ✓ Reachable{t.empty
+                        ? ": empty repository"
+                        : ` · ${t.branches} branch${t.branches === 1 ? "" : "es"}`}
+                    </span>
+                  {:else}
+                    <span class="test bad" title={t.error}>✗ {t.error}</span>
+                  {/if}
+                {/if}
+              </span>
               <span class="acts">
+                <button
+                  type="button"
+                  class="dlg-btn small"
+                  disabled={ide.remoteTests[r.name] === "testing"}
+                  title="Check that this remote can be reached with the project's Git account"
+                  onclick={() => void ide.testRemote(r.name)}
+                >
+                  Test
+                </button>
                 <button
                   type="button"
                   class="dlg-btn small"
@@ -163,7 +199,7 @@
   .thead,
   .trow {
     display: grid;
-    grid-template-columns: 140px minmax(0, 1fr) 150px;
+    grid-template-columns: 120px minmax(0, 1fr) 190px;
     align-items: center;
     gap: 10px;
     padding: 0 10px;
@@ -204,6 +240,38 @@
     white-space: nowrap;
     -webkit-user-select: text;
     user-select: text;
+  }
+
+  .url-cell {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 4px 0;
+  }
+
+  .test {
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .test.ok {
+    color: var(--green);
+  }
+
+  .test.bad {
+    color: var(--red);
+  }
+
+  .reason {
+    margin: 12px 16px 0;
+    padding: 8px 10px;
+    border-radius: 5px;
+    background: var(--accent-soft);
+    font-size: 12px;
+    line-height: 1.45;
   }
 
   .acts {

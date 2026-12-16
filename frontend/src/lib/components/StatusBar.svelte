@@ -192,6 +192,16 @@
         <span class="muted">No Git</span>
       {/if}
     </button>
+    {#if ide.gitStatus && !ide.gitStatus.isRepo && ide.activeProject && !ide.activeProject.remoteHost}
+      <button
+        type="button"
+        class="status-item"
+        title="Put this project under Git"
+        onclick={() => void ide.openInitGit()}
+      >
+        Initialize Git…
+      </button>
+    {/if}
     {#if branchPr}
       <button
         type="button"

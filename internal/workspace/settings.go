@@ -137,6 +137,13 @@ type AppSettings struct {
 	// rules, branch cleanup), keyed by the project's root folder.
 	ProjectGit map[string]ProjectGitSettings `json:"projectGit"`
 
+	// Project folders (no Git yet) for which "Never for This Project" was chosen on the
+	// Initialize Git suggestion.
+	GitInitDismissed []string `json:"gitInitDismissed"`
+	// The repository the Git tools work on, keyed by project folder: for a monorepo whose
+	// sub-projects have their own repositories ("" or missing = the project folder's own).
+	GitActiveRepo map[string]string `json:"gitActiveRepo"`
+
 	// Where each bottom tool window is shown (bottom, left, right or a
 	// floating window) and its sizes, keyed by tool id.
 	ToolWindowDocks map[string]ToolWindowDock `json:"toolWindowDocks"`
@@ -297,6 +304,8 @@ func DefaultSettings() AppSettings {
 		PinnedProjects:   []string{},
 		PinnedBranches:   map[string][]string{},
 		ProjectGit:       map[string]ProjectGitSettings{},
+		GitInitDismissed: []string{},
+		GitActiveRepo:    map[string]string{},
 	}
 }
 
@@ -385,6 +394,25 @@ func (cfg *AppSettings) normalize() {
 	cfg.PinnedProjects = normalizeProjectRoots(cfg.PinnedProjects)
 	cfg.PinnedBranches = normalizePinnedBranches(cfg.PinnedBranches)
 	cfg.ProjectGit = normalizeProjectGit(cfg.ProjectGit)
+	cfg.GitInitDismissed = normalizeProjectRoots(cfg.GitInitDismissed)
+	cfg.GitActiveRepo = normalizeActiveRepos(cfg.GitActiveRepo)
+}
+
+// normalizeActiveRepos keeps sane project -> repository folder pairs ("" values are dropped:
+// they mean the project's own repository).
+func normalizeActiveRepos(in map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range in {
+		if len(out) >= maxPinnedRepos {
+			break
+		}
+		if k == "" || v == "" || len(k) > maxProjectRootLen || len(v) > maxProjectRootLen ||
+			strings.ContainsAny(k+v, "\x00\r\n") {
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // Limits for the stored project tab order and pins.

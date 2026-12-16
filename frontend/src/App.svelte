@@ -31,6 +31,7 @@
   import GitReflogModal from "./lib/components/GitReflogModal.svelte";
   import BranchCleanupModal from "./lib/components/BranchCleanupModal.svelte";
   import GitRemotesModal from "./lib/components/GitRemotesModal.svelte";
+  import GitInitDialog from "./lib/components/GitInitDialog.svelte";
   import GitBranchCompareModal from "./lib/components/GitBranchCompareModal.svelte";
   import BringInDialog from "./lib/components/BringInDialog.svelte";
   import NewWorktreeDialog from "./lib/components/NewWorktreeDialog.svelte";
@@ -1386,6 +1387,7 @@
   <GitReflogModal />
   <BranchCleanupModal />
   <GitRemotesModal />
+  <GitInitDialog />
   <GitBranchCompareModal />
   <BringInDialog />
   <NewWorktreeDialog />

@@ -577,3 +577,14 @@ func firstNonEmptyString(values ...string) string {
 	}
 	return ""
 }
+
+// ForgetTopLevels drops the cached repository locations: after git init a folder (or the
+// folders under it) belongs to a different repository than before.
+func ForgetTopLevels() {
+	topMu.Lock()
+	clear(topCache)
+	topMu.Unlock()
+	mainMu.Lock()
+	clear(mainCache)
+	mainMu.Unlock()
+}

@@ -12,6 +12,8 @@ type RepoStatus struct {
 	Detached bool         `json:"detached"`
 	State    string       `json:"state"` // "normal" | "merging" | "rebasing"
 	Changes  []FileChange `json:"changes"`
+	// HasRemote: at least one remote is configured (commits can be pushed somewhere).
+	HasRemote bool `json:"hasRemote"`
 }
 
 // FileChange represents a single changed/untracked/conflicted path in git status.

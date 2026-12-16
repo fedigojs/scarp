@@ -404,6 +404,11 @@
   {:else if !status?.isRepo}
     <div class="empty">
       <p><strong>{ide.workspace.name}</strong> is not a Git repository.</p>
+      {#if !ide.activeProject?.remoteHost}
+        <button type="button" class="init-btn" onclick={() => void ide.openInitGit()}>
+          Initialize Git Repository…
+        </button>
+      {/if}
     </div>
   {:else}
     {#if ide.commitPanelTab === "stashes"}
@@ -459,6 +464,15 @@
               Abort
             </button>
           </div>
+        </div>
+      {/if}
+
+      {#if !status.hasRemote && !ide.activeProject?.remoteHost}
+        <div class="remote-banner">
+          <span>No remote yet: commits stay on this computer.</span>
+          <button type="button" class="sb-btn" onclick={() => void ide.openRemotesModal()}>
+            Add Remote…
+          </button>
         </div>
       {/if}
 
@@ -1190,6 +1204,29 @@
 
   .empty p {
     margin: 0;
+  }
+
+  .init-btn {
+    margin-top: 10px;
+    padding: 4px 10px;
+    font-size: 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+    cursor: pointer;
+  }
+
+  .remote-banner {
+    padding: 5px 8px;
+    background: var(--bg-active);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-secondary);
   }
 
   .state-banner {

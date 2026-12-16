@@ -196,3 +196,46 @@ func TestBoundProjectPushesWithAccountTokenAndAuthor(t *testing.T) {
 		}
 	}
 }
+
+// A sub-project initialized inside a repository bound to an account is a new, unbound
+// repository: its commits must not silently take the outer project's account as author (the
+// repository location of the folder was cached before git init).
+func TestNestedInitDoesNotInheritOuterAccount(t *testing.T) {
+	gitaccounts.IsolateGit(t)
+	accounts := gitaccounts.UseTestShared(t)
+	if err := os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), []byte("[user]\n\tname = Own Me\n\temail = own@example.com\n[commit]\n\tgpgsign = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := accounts.SaveAccount(gitaccounts.AccountInput{
+		Provider: gitaccounts.ProviderOther, Host: "git.example.com", Username: "me",
+		Name: "Work Me", Email: "work@example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer := newRepo(t)
+	if err := accounts.SetProjectAccount(outer, acc.ID); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(outer, "service")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	svc := git.NewService()
+	// Scarp asks about the folder before it becomes a repository (status refresh).
+	if _, err := svc.GetStatus(sub); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.InitRepository(sub, git.InitOptions{AllowNested: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "x.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.InitialCommit(sub, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(t, sub, "log", "-1", "--format=%ae"); got != "own@example.com" {
+		t.Fatalf("nested repository committed as %q, want the user's own identity", got)
+	}
+}

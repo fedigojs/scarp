@@ -126,6 +126,9 @@ import type {
   TagInfo,
   WorktreeInfo,
   BringInPreview,
+  InitOptions,
+  InitPreview,
+  RemoteTest,
 } from "../../../bindings/scarp/internal/git/models";
 import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
 import type {
@@ -1464,6 +1467,14 @@ class IDEStore {
   reflogLoading = $state<boolean>(false);
   remotesModalOpen = $state<boolean>(false);
   gitRemotes = $state<RemoteInfo[]>([]);
+  /** Why the Remotes dialog opened: "push" = Push found no remote (push once one is added). */
+  remotesModalReason = $state<"" | "push">("");
+  /** Test Connection results in the Remotes dialog, by remote name. */
+  remoteTests = $state<Record<string, RemoteTest | "testing">>({});
+  /** Initialize Git dialog: the project, the folder and what git init would do there. */
+  gitInitDialog = $state<{ projectRoot: string; dir: string; preview: InitPreview } | null>(null);
+  /** Projects already offered Initialize Git in this session. */
+  private gitInitSuggested = new Set<string>();
   branchCompareModalOpen = $state<boolean>(false);
   branchCompareData = $state<BranchCompareResult | null>(null);
   branchCompareLoading = $state<boolean>(false);
@@ -1595,6 +1606,8 @@ class IDEStore {
     pinnedProjects: [],
     pinnedBranches: {},
     projectGit: {},
+    gitInitDismissed: [],
+    gitActiveRepo: {},
   });
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   /** Background fetches by project root; the value is the running call once it started. */
@@ -3558,9 +3571,9 @@ class IDEStore {
    * project without a Git account always asks once (the choice is pinned to the project), and
    * with no accounts at all the user is sent to add one. Resolves false when nothing was chosen.
    */
-  async ensureGitAccount(project: ProjectSession): Promise<boolean> {
+  async ensureGitAccount(project: ProjectSession, repoDir = ""): Promise<boolean> {
     if (project.remoteHost) return true;
-    const root = project.info.root;
+    const root = repoDir || project.info.root;
     let plan;
     try {
       plan = await GitAccountsService.PrepareNetwork(root);
@@ -5350,6 +5363,7 @@ class IDEStore {
         if (project.info.root === this.activeProjectRoot) {
           this.conflictContext = null;
         }
+        if (status) void this.maybeSuggestGitInit(project);
       }
 
       await this.refreshWorkingViews(project, status);
@@ -7838,9 +7852,11 @@ class IDEStore {
     }
   }
 
-  async openRemotesModal() {
+  async openRemotesModal(reason: "" | "push" = "") {
     const project = this.activeProject;
     if (!project || !project.gitStatus?.isRepo) return;
+    this.remotesModalReason = reason;
+    this.remoteTests = {};
     this.remotesModalOpen = true;
     await this.loadRemotes();
   }
@@ -7869,6 +7885,10 @@ class IDEStore {
         title: "Remote Added",
         body: `Added remote '${name}'.`,
       });
+      if (this.remotesModalReason === "push") {
+        this.closeRemotesModal();
+        await this.openPushDialog();
+      }
     } catch (err) {
       this.pushNotification({
         type: "error",
@@ -7888,8 +7908,11 @@ class IDEStore {
       this.pushNotification({
         type: "success",
         title: "Remote Updated",
-        body: `Updated URL for '${name}'.`,
+        body: `Updated URL for '${name}'. Fetch to see its branches.`,
+        actions: [{ label: "Fetch Now", run: () => void this.fetchRepo() }],
       });
+      const { [name]: _old, ...tests } = this.remoteTests;
+      this.remoteTests = tests;
     } catch (err) {
       this.pushNotification({
         type: "error",
@@ -7899,24 +7922,28 @@ class IDEStore {
     }
   }
 
-  async renameRemote(oldName: string, newName: string) {
+  async renameRemote(oldName: string, newName: string): Promise<boolean> {
     const project = this.activeProject;
-    if (!project) return;
+    if (!project) return false;
     try {
       await GitService.RenameRemote(project.info.root, oldName, newName);
       await this.loadRemotes();
       await this.refreshGitFor(project);
+      const { [oldName]: _old, ...tests } = this.remoteTests;
+      this.remoteTests = tests;
       this.pushNotification({
         type: "success",
         title: "Remote Renamed",
         body: `'${oldName}' → '${newName}'.`,
       });
+      return true;
     } catch (err) {
       this.pushNotification({
         type: "error",
         title: "Rename Remote Failed",
         body: this.cleanErr(err),
       });
+      return false;
     }
   }
 
@@ -7949,6 +7976,168 @@ class IDEStore {
         body: this.cleanErr(err),
       });
     }
+  }
+
+  closeRemotesModal() {
+    this.remotesModalOpen = false;
+    this.remotesModalReason = "";
+    this.remoteTests = {};
+  }
+
+  /** Test Connection: can this project reach the remote with its Git account? */
+  async testRemote(name: string) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost) return;
+    if (!(await this.ensureGitAccount(project))) return;
+    this.remoteTests = { ...this.remoteTests, [name]: "testing" };
+    try {
+      const res = await GitService.TestRemote(project.info.root, name);
+      if (res) this.remoteTests = { ...this.remoteTests, [name]: res };
+    } catch (err) {
+      this.remoteTests = {
+        ...this.remoteTests,
+        [name]: { ok: false, branches: 0, empty: false, error: this.cleanErr(err) },
+      };
+    }
+  }
+
+  private projectByRoot(root: string): ProjectSession | undefined {
+    return this.projects.find((p) => p.info.root === root);
+  }
+
+  /** Opens Initialize Git for a folder of the project (the project folder by default). */
+  async openInitGit(dir = "", projectRoot = "") {
+    const project = projectRoot ? this.projectByRoot(projectRoot) : this.activeProject;
+    if (!project) return;
+    if (project.remoteHost) {
+      this.notify("Initialize Git is available for local projects");
+      return;
+    }
+    const target = dir || project.info.root;
+    try {
+      const preview = await GitService.PreviewInit(target);
+      if (!preview) return;
+      if (preview.alreadyRepo) {
+        this.notify(`${target} is already a Git repository`);
+        await this.refreshGitFor(project);
+        return;
+      }
+      this.gitInitDialog = { projectRoot: project.info.root, dir: target, preview };
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Initialize Git Failed",
+        body: this.cleanErr(err),
+      });
+    }
+  }
+
+  /** Re-reads what git init would do in another folder (the dialog's folder field changed). */
+  async previewInitGit(dir: string): Promise<InitPreview | null> {
+    try {
+      return await GitService.PreviewInit(dir);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Runs git init with the dialog's choices, then (optionally) the first commit. The commit
+   * goes through the project's Git account like any other, so the account is chosen first.
+   */
+  async initGitRepository(opts: InitOptions, commit: boolean, message: string): Promise<boolean> {
+    const dlg = this.gitInitDialog;
+    const project = dlg ? this.projectByRoot(dlg.projectRoot) : undefined;
+    if (!dlg || !project) return false;
+    let res;
+    try {
+      res = await GitService.InitRepository(dlg.dir, opts);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Initialize Git Failed",
+        body: this.cleanErr(err),
+      });
+      return false;
+    }
+    if (!res) return false;
+    this.gitInitDialog = null;
+    await this.afterRepositoryCreated(project, res.root);
+    const warnings = [...(res.warnings ?? [])];
+    let committed = "";
+    if (commit) {
+      if (await this.ensureGitAccount(project, res.root)) {
+        try {
+          committed = await GitService.InitialCommit(res.root, message);
+        } catch (err) {
+          warnings.push(`The first commit was not created: ${this.cleanErr(err)}`);
+        }
+      } else {
+        warnings.push("The first commit was not created: no Git account was chosen.");
+      }
+      await this.refreshGitFor(project);
+    }
+    const branch = opts.branch || "main";
+    const hasRemote = !!opts.remoteURL?.trim();
+    this.pushNotification({
+      type: warnings.length ? "warning" : "success",
+      title: "Git Repository Initialized",
+      body: [
+        `${committed ? `${committed} on` : "Created with"} branch ${branch}.`,
+        ...warnings,
+      ].join("\n"),
+      actions: hasRemote
+        ? [this.actOpenPush()]
+        : [{ label: "Add Remote...", run: () => void this.openRemotesModal() }],
+    });
+    return true;
+  }
+
+  /** A repository was just created under the project: show it in the Git tools. */
+  private async afterRepositoryCreated(project: ProjectSession, _repoRoot: string) {
+    await this.refreshGitFor(project);
+  }
+
+  /**
+   * Offers Initialize Git once per session for a local project without a repository (never for
+   * the home folder, a folder inside another repository, or a monorepo with repositories in
+   * its sub-projects). "Never for This Project" is remembered.
+   */
+  private async maybeSuggestGitInit(project: ProjectSession) {
+    const root = project.info.root;
+    if (project.remoteHost || this.gitInitSuggested.has(root)) return;
+    this.gitInitSuggested.add(root);
+    if ((this.settings.gitInitDismissed ?? []).includes(root)) return;
+    let preview: InitPreview | null;
+    try {
+      preview = await GitService.PreviewInit(root);
+    } catch {
+      return;
+    }
+    if (
+      !preview ||
+      preview.alreadyRepo ||
+      preview.outerRepo ||
+      preview.isHome ||
+      (preview.nestedRepos ?? []).length > 0
+    )
+      return;
+    this.pushNotification({
+      type: "info",
+      title: "This Project Isn't Under Git",
+      body: `${project.info.name} has no Git repository yet. Initialize one to track changes and push them to a remote.`,
+      timeoutMs: 20000,
+      actions: [
+        { label: "Initialize Git...", run: () => void this.openInitGit("", root) },
+        {
+          label: "Never for This Project",
+          run: () =>
+            void this.saveSettings({
+              gitInitDismissed: [...(this.settings.gitInitDismissed ?? []), root],
+            }),
+        },
+      ],
+    });
   }
 
   openStashModal(paths: string[] = []) {
@@ -8289,6 +8478,11 @@ class IDEStore {
       } finally {
         this.gitBusyTracker.end(project?.info.root);
       }
+      return;
+    }
+    // Nowhere to push yet: add a remote first, then the push continues.
+    if (!project.gitStatus.hasRemote) {
+      await this.openRemotesModal("push");
       return;
     }
     try {

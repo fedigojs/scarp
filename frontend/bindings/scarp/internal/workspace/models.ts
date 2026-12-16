@@ -297,6 +297,18 @@ export interface AppSettings {
     "projectGit": { [_ in string]?: ProjectGitSettings } | null;
 
     /**
+     * Project folders (no Git yet) for which "Never for This Project" was chosen on the
+     * Initialize Git suggestion.
+     */
+    "gitInitDismissed": string[] | null;
+
+    /**
+     * The repository the Git tools work on, keyed by project folder: for a monorepo whose
+     * sub-projects have their own repositories ("" or missing = the project folder's own).
+     */
+    "gitActiveRepo": { [_ in string]?: string } | null;
+
+    /**
      * Where each bottom tool window is shown (bottom, left, right or a
      * floating window) and its sizes, keyed by tool id.
      */

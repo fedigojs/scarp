@@ -421,6 +421,15 @@ export function FetchPrune(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
+ * FindRepositories lists the repositories of a project: the one containing the project folder
+ * (if any) and those of its sub-projects, so a monorepo whose parts each have their own
+ * repository can work with all of them.
+ */
+export function FindRepositories(projectRoot: string): $CancellablePromise<$models.RepoLocation[] | null> {
+    return $Call.ByID(4204962447, projectRoot);
+}
+
+/**
  * ForcePushWithLease replaces remote/targetBranch with the local branch, but only if the remote
  * tip is still expectedSHA, the tip the user was shown (ExplainPushRejection.RemoteSHA) together
  * with the commits that get replaced. Pinning the lease to that exact commit keeps it safe
@@ -502,7 +511,9 @@ export function GetCleanupBranches(repoRoot: string, opts: $models.CleanupOption
  * then remote ones, each alphabetically. A remote's HEAD symref is left out.
  * 
  * On a big repository --contains can take seconds, so the call is bound to ctx:
- * the frontend cancels it when another commit is selected.
+ * the frontend cancels it when another commit is selected. A cancelled call answers
+ * nothing, with no error: Wails reports a cancelled call that still fails as an
+ * unhandled rejection, and nobody waits for this answer anymore.
  */
 export function GetCommitBranches(repoRoot: string, hash: string): $CancellablePromise<$models.CommitRef[] | null> {
     return $Call.ByID(2231293029, repoRoot, hash);
@@ -777,6 +788,23 @@ export function GetWorktrees(repoRoot: string): $CancellablePromise<$models.Work
 }
 
 /**
+ * InitRepository runs git init in dir and the setup chosen in the dialog. It refuses a folder
+ * that already is a repository, and one inside another repository unless AllowNested is set.
+ */
+export function InitRepository(dir: string, opts: $models.InitOptions): $CancellablePromise<$models.InitResult | null> {
+    return $Call.ByID(2864827978, dir, opts);
+}
+
+/**
+ * InitialCommit commits every file that isn't ignored as the repository's first commit. It
+ * refuses a repository that already has commits, and stops before committing when the files
+ * look like a mistake (too many, or too large to push), naming them so .gitignore can be fixed.
+ */
+export function InitialCommit(repoRoot: string, message: string): $CancellablePromise<string> {
+    return $Call.ByID(3923015321, repoRoot, message);
+}
+
+/**
  * ListPullRequests lists PRs. filter: "open" | "closed" | "all" | "mine" | "review".
  */
 export function ListPullRequests(repoRoot: string, filter: string): $CancellablePromise<$models.PullRequestSummary[] | null> {
@@ -819,6 +847,13 @@ export function OpenExternalURL(rawURL: string): $CancellablePromise<void> {
  */
 export function PreviewBringIn(repoRoot: string, path: string): $CancellablePromise<$models.BringInPreview | null> {
     return $Call.ByID(2792980367, repoRoot, path);
+}
+
+/**
+ * PreviewInit reports what Initialize Git would do in dir, without changing anything.
+ */
+export function PreviewInit(dir: string): $CancellablePromise<$models.InitPreview | null> {
+    return $Call.ByID(266905966, dir);
 }
 
 /**
@@ -1143,6 +1178,13 @@ export function SubmitPullRequestReview(repoRoot: string, $number: number, opts:
  */
 export function SuggestWorktreePath(repoRoot: string, branch: string): $CancellablePromise<string> {
     return $Call.ByID(426642300, repoRoot, branch);
+}
+
+/**
+ * TestRemote checks that a remote (by name or URL) is reachable with the project's credentials.
+ */
+export function TestRemote(repoRoot: string, remote: string): $CancellablePromise<$models.RemoteTest | null> {
+    return $Call.ByID(4249711162, repoRoot, remote);
 }
 
 /**
