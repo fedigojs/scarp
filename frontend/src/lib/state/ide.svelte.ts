@@ -12053,7 +12053,7 @@ class IDEStore {
     };
     try {
       const call = await this.testRelatedCall.run(async () => {
-        let changed: string[] = [];
+        let changed: string[];
         let subject = file;
         if (scope === "file") {
           changed = [file];
