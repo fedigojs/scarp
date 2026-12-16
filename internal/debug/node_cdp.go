@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"scarp/internal/fsutil"
+	"scarp/internal/procgroup"
 
 	"scarp/internal/testrunner"
 	"scarp/internal/tools"
@@ -60,6 +61,7 @@ type cdpSession struct {
 	adapter  string
 	filePath string
 	cmd      *exec.Cmd
+	exited   chan struct{} // closed once cmd has exited and its process group is gone
 	ws       *websocket.Conn
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -147,6 +149,9 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 	cmd := exec.Command(nodeBin, args...)
 	cmd.Dir = dir
 	cmd.Env = append(tools.AugmentedEnv(), "NO_COLOR=1", "FORCE_COLOR=0")
+	// Its own process group: the runner's workers and whatever the debugged program starts
+	// are stopped with it.
+	procgroup.Own(cmd)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -163,7 +168,8 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 	// Wait for Node inspector HTTP endpoint /json/list to expose the WebSocket URL.
 	wsURL, err := waitForNodeInspectorWS(port, waitInspector)
 	if err != nil {
-		_ = cmd.Process.Kill()
+		_ = procgroup.Kill(cmd)
+		_ = cmd.Wait()
 		return nil, fmt.Errorf("connect to Node.js inspector: %w", err)
 	}
 
@@ -173,7 +179,8 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 	dialCancel()
 	if err != nil {
 		cancel()
-		_ = cmd.Process.Kill()
+		_ = procgroup.Kill(cmd)
+		_ = cmd.Wait()
 		return nil, fmt.Errorf("dial Node.js inspector websocket: %w", err)
 	}
 	ws.SetReadLimit(16 << 20)
@@ -191,6 +198,7 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 		adapter:       "Node.js V8 Inspector",
 		filePath:      req.FilePath,
 		cmd:           cmd,
+		exited:        make(chan struct{}),
 		ws:            ws,
 		ctx:           ctx,
 		cancel:        cancel,
@@ -216,6 +224,9 @@ func (s *Service) startNodeCDP(req DebugLaunchRequest) (*cdpSession, error) {
 	go sess.readLoop()
 	go func() {
 		_ = cmd.Wait()
+		// Whatever the program started and left running goes with it.
+		_ = procgroup.Kill(cmd)
+		close(sess.exited)
 		sess.markTerminated()
 	}()
 
@@ -341,8 +352,12 @@ func (c *cdpSession) call(ctx context.Context, method string, params any) (json.
 	}
 }
 
+// disconnectGrace is how long node may keep running after the inspector connection closed
+// before its process group is killed (vitest still reports and writes its cache then).
+var disconnectGrace = 5 * time.Second
+
 func (c *cdpSession) readLoop() {
-	defer c.markTerminated()
+	defer c.inspectorGone()
 	for {
 		_, data, err := c.ws.Read(c.ctx)
 		if err != nil {
@@ -457,16 +472,36 @@ func (c *cdpSession) handleCDPEvent(method string, params json.RawMessage) {
 	}
 }
 
-func (c *cdpSession) markTerminated() {
-	if c.closed.Swap(true) {
+// inspectorGone runs when the inspector connection closed. The session is over only once the
+// process is: "terminated" used to be sent while the test runner was still running and
+// writing into the project, and nothing stopped it afterwards.
+func (c *cdpSession) inspectorGone() {
+	c.failPending()
+	if c.exited == nil {
+		c.markTerminated()
 		return
 	}
+	select {
+	case <-c.exited:
+	case <-time.After(disconnectGrace):
+		_ = procgroup.Kill(c.cmd)
+	}
+}
+
+func (c *cdpSession) failPending() {
 	c.pendingMu.Lock()
 	for k, ch := range c.pending {
 		close(ch)
 		delete(c.pending, k)
 	}
 	c.pendingMu.Unlock()
+}
+
+func (c *cdpSession) markTerminated() {
+	if c.closed.Swap(true) {
+		return
+	}
+	c.failPending()
 	if c.onEvent != nil {
 		c.onEvent(DebugEvent{Type: "terminated"})
 	}
@@ -873,8 +908,8 @@ func (c *cdpSession) close() {
 	if c.ws != nil {
 		_ = c.ws.Close(websocket.StatusNormalClosure, "stop")
 	}
-	if c.cmd != nil && c.cmd.Process != nil {
-		_ = c.cmd.Process.Kill()
+	if c.cmd != nil {
+		_ = procgroup.Kill(c.cmd)
 	}
 }
 

@@ -93,6 +93,7 @@ describe("calc", () => {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	sess := nodeSession(t, svc)
 	select {
 	case <-stopped:
 	case <-time.After(60 * time.Second):
@@ -119,4 +120,21 @@ describe("calc", () => {
 	case <-time.After(30 * time.Second):
 		t.Fatal("debug session did not end after the test run finished")
 	}
+	// The session ends with the process, not with the inspector connection: vitest kept
+	// running (reporting, writing its cache into the project) after "terminated", and
+	// cleaning the project up then failed with "directory not empty".
+	if sess.cmd.ProcessState == nil {
+		t.Fatal(`"terminated" was sent while vitest was still running`)
+	}
+}
+
+func nodeSession(t *testing.T, svc *Service) *cdpSession {
+	t.Helper()
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	sess, ok := svc.session.(*cdpSession)
+	if !ok {
+		t.Fatalf("session is %T, want a Node.js inspector session", svc.session)
+	}
+	return sess
 }

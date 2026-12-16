@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"scarp/internal/procgroup"
 	"scarp/internal/pyenv"
 	"scarp/internal/tools"
 
@@ -383,7 +384,10 @@ func (s *Service) runOne(ctx context.Context, runID string, c *runCmd, acc *accu
 	if c.env != nil {
 		cmd.Env = append(cmd.Env, c.env...)
 	}
-	ownProcessGroup(cmd)
+	// Runners start workers (vitest pools, cargo test binaries, pytest-xdist) that would
+	// outlive a killed parent: cancellation kills the whole group.
+	procgroup.Own(cmd)
+	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 3 * time.Second
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
