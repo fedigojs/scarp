@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ide } from "../state/ide.svelte";
   import {
@@ -13,9 +14,19 @@
     selectionTargets,
     toggleNode,
     visibleRows,
+    leafStatus,
+    type ResultIndex,
     type Status,
     type TestNode,
   } from "../testrunner/testTree";
+  import { historyResults, testMark } from "../testrunner/testHistory";
+  import {
+    ancestorsOf,
+    formatMs,
+    nextFailed,
+    relatedGroup,
+    statusGroups,
+  } from "../testrunner/testViews";
   import TestCommandDialog from "./TestCommandDialog.svelte";
 
   let query = $state("");
@@ -43,10 +54,37 @@
     if (ide.testTree?.root !== root) void ide.loadTestTree();
   });
 
+  // Grouping, related tests, failed-test navigation and history (Settings → Tests).
+  const tools = $derived(ide.settings.testTreeTools);
+  type GroupBy = "folders" | "files" | "status";
+  const GROUP_KEY = "scarp.testGroupBy";
+  let groupBy = $state<GroupBy>(storedGroupBy());
+  let historyOpen = $state(false);
+
+  function storedGroupBy(): GroupBy {
+    try {
+      const v = localStorage.getItem(GROUP_KEY);
+      return v === "files" || v === "status" ? v : "folders";
+    } catch {
+      return "folders";
+    }
+  }
+
+  function setGroupBy(v: GroupBy) {
+    groupBy = v;
+    if (v === "status") for (const k of ["g:running", "g:failed"]) expanded.add(k);
+    try {
+      localStorage.setItem(GROUP_KEY, v);
+    } catch {
+      // not remembered
+    }
+  }
+
+  /** The tree runs are planned from: with folders when the extras are on (pytest folder runs). */
   const roots = $derived.by(() => {
     const t = ide.testTree;
     if (!t || t.root !== projectRoot) return [] as TestNode[];
-    return buildTree(t.projects, t.items);
+    return buildTree(t.projects, t.items, { folders: tools });
   });
 
   // A tree with one sub-project opens it right away.
@@ -59,9 +97,42 @@
     if (r.length <= 3) for (const n of r) expanded.add(n.key);
   });
 
-  const idx = $derived(indexResults(ide.testResults.values()));
+  // Statuses from earlier sessions fill in for tests that have not run in this one.
+  const idx = $derived(
+    tools
+      ? indexResults([...historyResults(ide.testHistory), ...ide.testResults.values()])
+      : indexResults(ide.testResults.values()),
+  );
   const selected = $derived(new Set(ide.testSelected));
-  const filtered = $derived(filterTree(roots, query, failedOnly, idx));
+
+  const related = $derived(tools && ide.testRelated?.root === projectRoot ? ide.testRelated : null);
+
+  function relatedLabel(r: NonNullable<typeof related>): string {
+    if (r.scope === "file") return `Related to ${r.subject.split("/").pop()}`;
+    if (r.scope === "branch")
+      return `Affected by Branch Changes${r.subject ? ` (vs ${r.subject})` : ""}`;
+    return "Affected by Uncommitted Changes";
+  }
+
+  /** What the tree shows: the run tree, or another view of it, with related tests on top. */
+  const viewRoots = $derived.by(() => {
+    if (!tools) return roots;
+    let base = roots;
+    if (groupBy === "status") {
+      base = statusGroups(roots, {
+        idx,
+        history: ide.testHistory,
+        durationOf: (id) => ide.testResults.get(id)?.durationMs ?? 0,
+      });
+    } else if (groupBy === "files") {
+      const t = ide.testTree;
+      base = t ? buildTree(t.projects, t.items) : [];
+    }
+    const g = related ? relatedGroup(roots, related.files, relatedLabel(related)) : null;
+    return g ? [g, ...base] : base;
+  });
+
+  const filtered = $derived(filterTree(viewRoots, query, failedOnly, idx));
   const filtering = $derived(query.trim() !== "" || failedOnly);
   const rows = $derived(visibleRows(filtered, expanded, filtering));
   const allLeaves = $derived(roots.reduce((n, r) => n + r.leaves.length, 0));
@@ -110,7 +181,76 @@
       if (n.children.length > 0) expanded.add(n.key);
       n.children.forEach(walk);
     };
-    roots.forEach(walk);
+    viewRoots.forEach(walk);
+  }
+
+  /** Passed, failed and all tests under a group, sub-project or folder row. */
+  function counts(n: TestNode, ix: ResultIndex): { passed: number; failed: number; total: number } {
+    let passed = 0;
+    let failed = 0;
+    for (const id of n.leaves) {
+      const st = leafStatus(id, ix);
+      if (st === "passed") passed++;
+      else if (st === "failed") failed++;
+    }
+    return { passed, failed, total: n.leaves.length };
+  }
+
+  async function gotoFailed(dir: 1 | -1) {
+    const n = nextFailed(filtered, focusedKey, dir, idx);
+    if (!n) {
+      ide.notify("No failed tests");
+      return;
+    }
+    for (const k of ancestorsOf(filtered, n.key) ?? []) expanded.add(k);
+    focusedKey = n.key;
+    await tick();
+    const el = treeEl?.querySelector<HTMLElement>(`[data-key="${CSS.escape(n.key)}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+    el?.focus();
+  }
+
+  let treeEl = $state<HTMLDivElement | null>(null);
+
+  function showRelated(scope: string) {
+    if (scope === "file") {
+      const tab = ide.activeTab;
+      if (!tab || tab.remoteHost || !projectRoot || !tab.id.startsWith(projectRoot + "/")) {
+        ide.notify("Open a file of this project in the editor first");
+        return;
+      }
+      void ide.loadRelatedTests("file", tab.id);
+    } else if (scope === "uncommitted" || scope === "branch") {
+      void ide.loadRelatedTests(scope);
+    }
+    expanded.add("g:related");
+  }
+
+  // Uncommitted changes move as the user edits: follow the git status while that group shows.
+  let relatedTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastChanges: unknown = null;
+  $effect(() => {
+    const changes = ide.gitStatus?.changes;
+    if (related?.scope !== "uncommitted" || changes === lastChanges) return;
+    const first = lastChanges === null;
+    lastChanges = changes;
+    if (first) return;
+    if (relatedTimer) clearTimeout(relatedTimer);
+    relatedTimer = setTimeout(() => {
+      relatedTimer = null;
+      ide.refreshRelatedTests();
+    }, 1000);
+  });
+  $effect(() => () => {
+    if (relatedTimer) clearTimeout(relatedTimer);
+  });
+
+  function timeAgo(at: number): string {
+    const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    return new Date(at).toLocaleDateString();
   }
 
   function toggleCheck(n: TestNode) {
@@ -139,7 +279,10 @@
   }
 
   function onRowKey(e: KeyboardEvent, n: TestNode) {
-    if (e.key === "Enter") {
+    if (e.key === "F8" && tools) {
+      e.preventDefault();
+      void gotoFailed(e.shiftKey ? -1 : 1);
+    } else if (e.key === "Enter") {
       e.preventDefault();
       if (e.metaKey || e.ctrlKey) runNode(n);
       else openNode(n);
@@ -240,6 +383,56 @@
       >
         Failed
       </button>
+      {#if tools}
+        <select
+          class="tb-select"
+          title="Group the tests"
+          aria-label="Group By"
+          value={groupBy}
+          onchange={(e) => setGroupBy((e.currentTarget as HTMLSelectElement).value as GroupBy)}
+        >
+          <option value="folders">By Folder</option>
+          <option value="files">By File</option>
+          <option value="status">By Status</option>
+        </select>
+        <select
+          class="tb-select"
+          title="Show the tests related to a change on top of the tree"
+          aria-label="Related Tests"
+          value=""
+          disabled={!projectRoot || roots.length === 0}
+          onchange={(e) => {
+            const el = e.currentTarget as HTMLSelectElement;
+            showRelated(el.value);
+            el.value = "";
+          }}
+        >
+          <option value="" disabled>Related…</option>
+          <option value="uncommitted">Affected by Uncommitted Changes</option>
+          <option value="branch">Affected by Branch Changes</option>
+          <option value="file">Related to Current File</option>
+        </select>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Previous Failed Test (Shift+F8)"
+          aria-label="Previous Failed Test"
+          disabled={failedIds.length === 0}
+          onclick={() => void gotoFailed(-1)}
+        >
+          ↑✕
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Next Failed Test (F8)"
+          aria-label="Next Failed Test"
+          disabled={failedIds.length === 0}
+          onclick={() => void gotoFailed(1)}
+        >
+          ↓✕
+        </button>
+      {/if}
     </div>
 
     <div class="tb-right">
@@ -256,6 +449,58 @@
         <span class="dur">{ide.testSummary.durationMs} ms</span>
       {/if}
       <span class="sep"></span>
+      {#if tools}
+        <div class="hist-wrap">
+          <button
+            type="button"
+            class="icon-btn"
+            class:active={historyOpen}
+            title="Run History"
+            aria-label="Run History"
+            aria-expanded={historyOpen}
+            onclick={() => (historyOpen = !historyOpen)}
+          >
+            ◷
+          </button>
+          {#if historyOpen}
+            <div class="hist-pop" role="dialog" aria-label="Run History">
+              <div class="hist-head">
+                <span>Recent Runs</span>
+                <button
+                  type="button"
+                  class="link-btn"
+                  disabled={ide.testHistory.runs.length === 0 &&
+                    Object.keys(ide.testHistory.tests).length === 0}
+                  onclick={() => {
+                    historyOpen = false;
+                    void ide.clearTestHistory();
+                  }}
+                >
+                  Clear History…
+                </button>
+              </div>
+              {#if ide.testHistory.runs.length === 0}
+                <div class="hist-empty">No runs recorded yet.</div>
+              {:else}
+                {#each [...ide.testHistory.runs].reverse() as run (run.at)}
+                  <div class="hist-row">
+                    <span class="hist-when" title={new Date(run.at).toLocaleString()}>
+                      {timeAgo(run.at)}
+                    </span>
+                    <span class="pill ok">✓ {run.passed}</span>
+                    {#if run.failed > 0}<span class="pill err">✕ {run.failed}</span>{/if}
+                    {#if run.skipped > 0}<span class="pill dim">○ {run.skipped}</span>{/if}
+                    {#if run.newFailures > 0}
+                      <span class="mark mark-new">{run.newFailures} new</span>
+                    {/if}
+                    <span class="hist-dur">{formatMs(run.durationMs)}</span>
+                  </div>
+                {/each}
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
       <button
         type="button"
         class="icon-btn"
@@ -299,7 +544,7 @@
   </div>
 
   <div class="tr-split">
-    <div class="tr-tree" role="tree" aria-label="Tests">
+    <div class="tr-tree" role="tree" aria-label="Tests" bind:this={treeEl}>
       {#if !projectRoot}
         <div class="empty">The test runner works with local projects.</div>
       {:else if ide.testTreeError}
@@ -329,13 +574,55 @@
             </button>
           {/if}
         </div>
+        {#if related}
+          <div class="related-bar">
+            <span class="related-title">{relatedLabel(related)}</span>
+            <span class="related-state" class:err={!!related.error}>
+              {#if related.loading}
+                Looking for related tests...
+              {:else if related.error}
+                {related.error}
+              {:else if related.changedCount === 0}
+                {related.scope === "file" ? "" : "No changed files."}
+              {:else if related.files.length === 0}
+                No test is related to {related.changedCount} changed file{related.changedCount === 1
+                  ? ""
+                  : "s"}.
+              {:else}
+                {related.files.length} test file{related.files.length === 1 ? "" : "s"} for {related.changedCount}
+                changed file{related.changedCount === 1 ? "" : "s"}
+              {/if}
+            </span>
+            <button
+              type="button"
+              class="icon-btn"
+              title="Look Again"
+              aria-label="Look for Related Tests Again"
+              disabled={related.loading}
+              onclick={() => ide.refreshRelatedTests()}
+            >
+              ⟳
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              title="Hide Related Tests"
+              aria-label="Hide Related Tests"
+              onclick={() => ide.closeRelatedTests()}
+            >
+              ✕
+            </button>
+          </div>
+        {/if}
         {#each rows as { node, depth } (node.key)}
           {@const st = nodeStatus(node, idx)}
           {@const cs = checkState(node, selected)}
           <div
             class="tc-row"
             class:selected={focusedKey === node.key}
-            class:project={node.kind === "project"}
+            class:project={node.kind === "project" || node.kind === "group"}
+            class:group={node.kind === "group"}
+            data-key={node.key}
             role="treeitem"
             aria-selected={focusedKey === node.key}
             aria-expanded={node.children.length > 0
@@ -380,16 +667,50 @@
             <span
               class="tc-name"
               class:file={node.kind === "file"}
-              title={node.filePath ?? node.label}
+              class:dir={node.kind === "dir"}
+              title={node.filePath ?? node.dirPath ?? node.label}
             >
               {node.label}
             </span>
+            {#if node.hint && tools}
+              <span class="tc-hint" title={node.hint}>{node.hint}</span>
+            {/if}
+            {#if tools && (node.kind === "group" || node.kind === "project" || node.kind === "dir") && node.leaves.length > 0 && !(node.kind === "project" && node.project.kind === "custom")}
+              {@const c = counts(node, idx)}
+              <span class="tc-counts" title="Failed, passed and all tests">
+                {#if c.failed > 0}<span class="cnt-err">✕{c.failed}</span>{/if}
+                {#if c.passed > 0}<span class="cnt-ok">✓{c.passed}</span>{/if}
+                <span class="cnt-all">{c.total}</span>
+              </span>
+            {/if}
             {#if node.kind === "project"}
               <span class="runner" title={runnerLabel(node)}>{runnerLabel(node)}</span>
             {:else if node.kind === "test" && node.item}
               {@const r = ide.testResults.get(node.item.id)}
+              {@const rec = tools ? ide.testHistory.tests[node.item.id] : undefined}
+              {#if tools}
+                {@const m = testMark(rec)}
+                {#if m.mark === "new"}
+                  <span class="mark mark-new" title="Failed in the last run after passing before">
+                    new
+                  </span>
+                {:else if m.mark === "flaky"}
+                  <span
+                    class="mark mark-flaky"
+                    title={`Flipped between passing and failing ${m.count} times in its recent runs`}
+                  >
+                    flaky
+                  </span>
+                {:else if m.mark === "streak"}
+                  <span class="mark mark-streak" title={`Failed ${m.count} runs in a row`}>
+                    ×{m.count}
+                  </span>
+                {/if}
+              {/if}
               {#if r && r.durationMs > 0}
                 <span class="tc-dur">{r.durationMs}ms</span>
+              {:else if rec && rec.d > 0}
+                <span class="tc-dur" title="Duration of the last run">{rec.d}ms</span>
               {/if}
             {/if}
             <div class="tc-acts">
@@ -784,6 +1105,179 @@
     font-size: 10px;
     color: var(--text-muted);
     flex-shrink: 0;
+  }
+
+  .tc-hint {
+    font-size: 10px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .tc-name.dir {
+    color: var(--text-secondary);
+  }
+
+  .tc-row.group .tc-name {
+    font-weight: 600;
+  }
+
+  .tc-counts {
+    display: inline-flex;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+
+  .cnt-err {
+    color: var(--red);
+  }
+
+  .cnt-ok {
+    color: var(--green);
+  }
+
+  .cnt-all {
+    color: var(--text-muted);
+  }
+
+  .mark {
+    height: 15px;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 9.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    text-transform: uppercase;
+  }
+
+  .mark-new {
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 16%, transparent);
+  }
+
+  .mark-flaky {
+    color: var(--orange);
+    background: color-mix(in srgb, var(--orange) 16%, transparent);
+  }
+
+  .mark-streak {
+    color: var(--red);
+    background: var(--bg-active);
+    text-transform: none;
+  }
+
+  .tb-select {
+    height: 21px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 11px;
+    background: var(--bg-input, var(--bg-surface));
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    max-width: 130px;
+  }
+
+  .icon-btn.active {
+    background: var(--bg-active);
+    color: var(--text-primary);
+  }
+
+  .tb-left .icon-btn {
+    width: auto;
+    padding: 0 4px;
+    font-size: 11px;
+  }
+
+  .related-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .related-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .related-state {
+    color: var(--text-muted);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .related-state.err {
+    color: var(--red);
+  }
+
+  .hist-wrap {
+    position: relative;
+  }
+
+  .hist-pop {
+    position: absolute;
+    right: 0;
+    top: 24px;
+    z-index: 20;
+    width: 320px;
+    max-height: 320px;
+    overflow: auto;
+    padding: 6px;
+    border-radius: 6px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  }
+
+  .hist-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    padding: 2px 4px 6px;
+  }
+
+  .hist-empty {
+    font-size: 11px;
+    color: var(--text-muted);
+    padding: 6px 4px;
+  }
+
+  .hist-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 4px;
+    font-size: 11px;
+  }
+
+  .hist-when {
+    width: 80px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .hist-dur {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
   }
 
   .tc-acts {

@@ -65,6 +65,22 @@ export interface BlameLine {
 }
 
 /**
+ * BranchChanges lists the files a branch changed since it left its base, plus the working
+ * tree's edits and new files.
+ */
+export interface BranchChanges {
+    /**
+     * the ref compared with, e.g. origin/main
+     */
+    "base": string;
+
+    /**
+     * absolute paths
+     */
+    "files": string[] | null;
+}
+
+/**
  * BranchCompareResult summarizes differences between two Git refs (baseRef vs targetRef).
  */
 export interface BranchCompareResult {

@@ -38,6 +38,17 @@ export function ListTestCommands(root: string): $CancellablePromise<$models.Test
 }
 
 /**
+ * RelatedTests finds the test files that a change may break, without running any of the
+ * project's code. A test file is related when it changed itself, imports a changed module
+ * (Python, JS/TS), shares a package with a changed file (Go), sits in the same crate (Rust),
+ * belongs to the same Django app, lies under a changed conftest.py, or is named after a changed
+ * file (test_models.py for models.py).
+ */
+export function RelatedTests(req: $models.RelatedTestsRequest): $CancellablePromise<$models.RelatedTest[] | null> {
+    return $Call.ByID(1341356028, req);
+}
+
+/**
  * RunSelected runs a selection from the test tree: each sub-project with its own runner, from
  * its own folder, one command after another, streaming results as TestEvents.
  */

@@ -70,9 +70,17 @@ import type {
   TestEvent,
   TestItem,
   TestProject,
+  RelatedTest,
   TestRunSummary,
 } from "../../../bindings/scarp/internal/testrunner/models";
 import { buildTree, pruneSelection, type RunTarget } from "../testrunner/testTree";
+import {
+  emptyHistory,
+  parseHistory,
+  pruneHistory,
+  recordRun,
+  type TestHistory,
+} from "../testrunner/testHistory";
 import type {
   AdapterStatus,
   DebugEvent,
@@ -1521,6 +1529,23 @@ class IDEStore {
   testSelected = $state<string[]>([]);
   /** Latest result of every test run this session, by result ID (tree statuses). */
   testResults = new SvelteMap<string, TestCaseResult>();
+  /** Run history of the tree's project (Settings → Tests tool window extras). */
+  testHistory = $state<TestHistory>(emptyHistory());
+  /**
+   * Test files related to a change, shown as a group on top of the tree: the uncommitted
+   * changes, the branch's changes since its base, or one file (the one open in the editor).
+   */
+  testRelated = $state<{
+    root: string;
+    scope: "uncommitted" | "branch" | "file";
+    /** What the scope compared with or looked at: origin/main, models.py. */
+    subject: string;
+    files: RelatedTest[];
+    changedCount: number;
+    loading: boolean;
+    error: string;
+  } | null>(null);
+  private testRelatedCall = new LatestCall();
   private testRunId = "";
   private testRunLeaves: string[] = [];
   private testTreeCall = new LatestCall();
@@ -1579,6 +1604,7 @@ class IDEStore {
     ciAllowActions: false,
     ciNotifyFailures: false,
     ciStatusBar: false,
+    testTreeTools: false,
     gitAutoStash: true,
     gitAutoFetchMinutes: 0,
     gitBehindNotify: false,
@@ -2662,6 +2688,7 @@ class IDEStore {
     const prevLogLimit = this.settings.gitLogLimit;
     const prevFirstParent = this.settings.gitLogFirstParent;
     const prevCIOutside = this.settings.gitCIOutsideStatuses;
+    const prevTestTools = this.settings.testTreeTools;
     const prevLineBlame = this.settings.gitCurrentLineBlame;
     try {
       // Only the changed keys: another window may have saved other settings meanwhile.
@@ -2676,6 +2703,11 @@ class IDEStore {
           this.activeProject?.gitStatus?.isRepo
         ) {
           await this.refreshGitLogFor(this.activeProject);
+        }
+        if (saved.testTreeTools !== prevTestTools) {
+          this.testRelated = null;
+          if (!saved.testTreeTools) this.testHistory = emptyHistory();
+          else if (this.testTree) void this.loadTestTree();
         }
         if (saved.gitCIOutsideStatuses !== prevCIOutside && this.activeProject) {
           for (const p of this.projects) p.ciCommits = {};
@@ -11902,6 +11934,13 @@ class IDEStore {
       this.testTree = tree;
       const roots = buildTree(tree.projects, tree.items);
       this.testSelected = [...pruneSelection(roots, this.loadTestSelection(root))];
+      if (this.settings.testTreeTools) {
+        const known = new Set(roots.flatMap((r) => r.leaves));
+        const h = parseHistory(this.readStorage(this.testHistoryKey(root)));
+        // A truncated walk misses tests that still exist: keep their history.
+        this.testHistory = tree.truncated ? h : pruneHistory(h, known);
+        if (this.testRelated?.root === root) void this.refreshRelatedTests();
+      }
     } catch (err) {
       this.testTreeError = this.cleanErr(err);
     } finally {
@@ -11947,6 +11986,125 @@ class IDEStore {
     } catch {
       // storage full or disabled: the selection just isn't remembered
     }
+  }
+
+  private testHistoryKey(root: string) {
+    return `scarp.testHistory:${root}`;
+  }
+
+  private readStorage(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Adds a finished run to the project's history (only with the Tests extras turned on). */
+  private recordTestHistory(summary: TestRunSummary) {
+    const root = this.testTree?.root;
+    if (!this.settings.testTreeTools || !root || !summary.cases?.length) return;
+    const { history } = recordRun(this.testHistory, summary.cases, Date.now(), summary.durationMs);
+    this.testHistory = history;
+    try {
+      localStorage.setItem(this.testHistoryKey(root), JSON.stringify(history));
+    } catch {
+      // storage full or disabled: the history lasts for this session only
+    }
+  }
+
+  async clearTestHistory() {
+    const root = this.testTree?.root;
+    const ok = await confirmDelete({
+      title: "Clear Test History",
+      message: `Forget the statuses, durations and past runs of ${plural(Object.keys(this.testHistory.tests).length, "test")}?`,
+      detail: "New failures and flaky tests are found again from the next runs on.",
+      confirmLabel: "Clear History",
+    });
+    if (!ok || this.testTree?.root !== root) return;
+    this.testHistory = emptyHistory();
+    if (!root) return;
+    try {
+      localStorage.removeItem(this.testHistoryKey(root));
+    } catch {
+      // nothing stored
+    }
+  }
+
+  /**
+   * Finds the test files related to a change. scope "uncommitted" takes the git status,
+   * "branch" what the branch changed since it left its base (origin/HEAD, main or master), and
+   * "file" the given file alone.
+   */
+  async loadRelatedTests(scope: "uncommitted" | "branch" | "file", file = "") {
+    const project = this.activeProject;
+    const tree = this.testTree;
+    if (!project || project.remoteHost || !tree || tree.root !== project.info.root) return;
+    const root = tree.root;
+    const prev = this.testRelated;
+    this.testRelated = {
+      root,
+      scope,
+      subject: scope === "file" ? file : prev?.scope === scope ? prev.subject : "",
+      files: prev?.root === root && prev.scope === scope ? prev.files : [],
+      changedCount: 0,
+      loading: true,
+      error: "",
+    };
+    try {
+      const call = await this.testRelatedCall.run(async () => {
+        let changed: string[] = [];
+        let subject = file;
+        if (scope === "file") {
+          changed = [file];
+        } else {
+          const st = project.gitStatus;
+          if (!st?.isRepo) throw new Error("The project is not a git repository");
+          if (scope === "uncommitted") {
+            changed = (st.changes ?? []).map((c) => `${st.root}/${c.path}`);
+            subject = "";
+          } else {
+            const res = await GitService.BranchChangedFiles(root, "");
+            changed = res?.files ?? [];
+            subject = res?.base ?? "";
+          }
+        }
+        const testFiles = [...new Set(tree.items.map((it) => it.filePath))];
+        const files =
+          changed.length === 0
+            ? []
+            : ((await TestRunnerService.RelatedTests({
+                workspaceRoot: root,
+                changed,
+                testFiles,
+              })) ?? []);
+        return { files, subject, changedCount: changed.length };
+      });
+      if (call.stale || this.testRelated?.root !== root) return;
+      this.testRelated = {
+        root,
+        scope,
+        subject: call.value.subject,
+        files: call.value.files,
+        changedCount: call.value.changedCount,
+        loading: false,
+        error: "",
+      };
+    } catch (err) {
+      if (this.testRelated?.root !== root) return;
+      this.testRelated = { ...this.testRelated, loading: false, error: this.cleanErr(err) };
+    }
+  }
+
+  /** Runs the related-tests search again with its scope (after a save or a new tree). */
+  refreshRelatedTests() {
+    const r = this.testRelated;
+    if (!r) return;
+    void this.loadRelatedTests(r.scope, r.scope === "file" ? r.subject : "");
+  }
+
+  closeRelatedTests() {
+    this.testRelated = null;
   }
 
   private pendingTestCases: TestCaseResult[] = [];
@@ -12005,6 +12163,7 @@ class IDEStore {
     if (summary) {
       this.testSummary = summary;
       if (summary.cases?.length) this.testCases = summary.cases;
+      this.recordTestHistory(summary);
       for (const c of summary.cases ?? []) this.pendingTestCases.push(c);
     }
     this.flushTestResults();

@@ -11,6 +11,7 @@ export type {
     AutoMergeOptions,
     BehindCount,
     BlameLine,
+    BranchChanges,
     BranchCompareResult,
     BranchInfo,
     BringCommit,

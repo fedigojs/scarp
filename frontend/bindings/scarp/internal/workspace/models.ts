@@ -188,6 +188,13 @@ export interface AppSettings {
     "gitConflictAutoResolve": boolean;
 
     /**
+     * Tests tool window: group the tree by folder (Django apps…) or by status, the tests related
+     * to the branch's changes, previous/next failed test, and a per-project run history with
+     * new-failure and flaky marks. Off by default: the tree stays sub-project → file → test.
+     */
+    "testTreeTools": boolean;
+
+    /**
      * Interface & Terminal
      */
     "showHiddenFiles": boolean;

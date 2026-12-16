@@ -8,6 +8,8 @@ export {
 
 export type {
     ProjectTests,
+    RelatedTest,
+    RelatedTestsRequest,
     RunSelectedRequest,
     TestCaseResult,
     TestCommand,

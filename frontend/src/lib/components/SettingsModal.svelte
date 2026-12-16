@@ -1393,6 +1393,28 @@
               />
             </div>
 
+            <div class="sec-title sub">Tests</div>
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Test Tree: Groups, Related Tests and History</div>
+                <div class="r-desc">
+                  Group the Tests tree by folder (Django apps…), file or status, with pass and fail
+                  counts on every group. Show the tests affected by uncommitted or branch changes,
+                  or related to the open file. Jump between failed tests with F8, and keep a run
+                  history that marks new failures and flaky tests.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.testTreeTools}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    testTreeTools: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
             <div class="sec-title sub">Diagnostics</div>
             <div class="row">
               <div class="r-info">

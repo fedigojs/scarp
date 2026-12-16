@@ -1,5 +1,6 @@
-// The project test tree: sub-project → file → suite → test, with checkbox selection and the
-// statuses of the latest results. Pure functions, so the panel and the store share one model.
+// The project test tree: sub-project → (folder →) file → suite → test, with checkbox selection
+// and the statuses of the latest results. Pure functions, so the panel and the store share one
+// model. Folders are optional: with them a Django backend reads backend → tests/access → files.
 
 export interface TreeProject {
   id: string;
@@ -28,7 +29,7 @@ export interface TreeResult {
   status: string;
 }
 
-export type NodeKind = "project" | "file" | "suite" | "test";
+export type NodeKind = "group" | "project" | "dir" | "file" | "suite" | "test";
 
 export interface TestNode {
   key: string;
@@ -39,8 +40,12 @@ export interface TestNode {
   leaves: string[];
   project: TreeProject;
   filePath?: string;
+  /** Absolute folder of a dir node. */
+  dirPath?: string;
   line?: number;
   item?: TreeItem;
+  /** Dim text after the label: why a file is related, where a slow test lives. */
+  hint?: string;
 }
 
 export type Status = "failed" | "running" | "passed" | "skipped" | "none";
@@ -60,7 +65,16 @@ function relPath(project: TreeProject, file: string): string {
   return file.startsWith(dir) ? file.slice(dir.length) : file;
 }
 
-export function buildTree(projects: TreeProject[], items: TreeItem[]): TestNode[] {
+export interface BuildOptions {
+  /** Put files in their folders (single-child folder chains merge into one row). */
+  folders?: boolean;
+}
+
+export function buildTree(
+  projects: TreeProject[],
+  items: TreeItem[],
+  opts: BuildOptions = {},
+): TestNode[] {
   const byProject = new Map<string, TreeItem[]>();
   for (const it of items) {
     const pid = it.projectId ?? "";
@@ -138,10 +152,76 @@ export function buildTree(projects: TreeProject[], items: TreeItem[]): TestNode[
         item: it,
       });
     }
+    if (opts.folders) {
+      root.children = foldersOf(p, root.children);
+      // backend → tests → access… reads better as backend (tests/) → access…
+      const only = root.children.length === 1 ? root.children[0] : null;
+      if (only?.kind === "dir") {
+        root.children = only.children;
+        root.hint = only.label + "/";
+      }
+    }
     fillLeaves(root);
     roots.push(root);
   }
   return roots;
+}
+
+interface DirTrie {
+  dirs: Map<string, DirTrie>;
+  files: TestNode[];
+}
+
+/**
+ * Regroups a sub-project's file nodes into folder nodes. A folder whose only child is a folder
+ * merges with it (tests/access), and the labels of files become their bare names.
+ */
+function foldersOf(p: TreeProject, files: TestNode[]): TestNode[] {
+  const top: DirTrie = { dirs: new Map(), files: [] };
+  for (const f of files) {
+    const parts = f.label.split("/");
+    let at = top;
+    for (const d of parts.slice(0, -1)) {
+      let next = at.dirs.get(d);
+      if (!next) at.dirs.set(d, (next = { dirs: new Map(), files: [] }));
+      at = next;
+    }
+    f.label = parts[parts.length - 1];
+    at.files.push(f);
+  }
+  const base = p.dir.endsWith("/") ? p.dir.slice(0, -1) : p.dir;
+  const emit = (t: DirTrie, rel: string): TestNode[] => {
+    const out: TestNode[] = [];
+    const names = [...t.dirs.keys()].sort();
+    for (const name of names) {
+      let sub = t.dirs.get(name)!;
+      let label = name;
+      while (sub.files.length === 0 && sub.dirs.size === 1) {
+        const [n, only] = [...sub.dirs.entries()][0];
+        label += "/" + n;
+        sub = only;
+      }
+      const path = rel ? `${rel}/${label}` : label;
+      out.push({
+        key: `d:${p.id}:${path}`,
+        kind: "dir",
+        label,
+        children: emit(sub, path),
+        leaves: [],
+        project: p,
+        dirPath: `${base}/${path}`,
+      });
+    }
+    return out.concat(t.files);
+  };
+  return emit(top, "");
+}
+
+/** File nodes under n, through folders. */
+export function fileNodes(n: TestNode): TestNode[] {
+  if (n.kind === "file") return [n];
+  if (n.kind === "suite" || n.kind === "test") return [];
+  return n.children.flatMap(fileNodes);
 }
 
 function fillLeaves(n: TestNode): string[] {
@@ -212,7 +292,7 @@ export function failedLeaves(roots: TestNode[], idx: ResultIndex): string[] {
     for (const id of r.leaves) if (leafStatus(id, idx) === "failed") out.push(id);
   // A file that failed to load fails all of its tests.
   for (const r of roots) {
-    for (const f of r.children) {
+    for (const f of fileNodes(r)) {
       if (f.filePath && idx.byFile.get(f.filePath) === "failed") {
         for (const id of f.leaves) if (!out.includes(id)) out.push(id);
       }
@@ -263,11 +343,33 @@ export interface RunTarget {
 
 /**
  * Turns selected test IDs into run targets as coarse as possible: a fully selected sub-project
- * runs whole (one plain `go test ./...`, `pytest`…), a fully selected file runs as a file, and
- * only partly selected files list single tests. Runners then don't get huge filters.
+ * runs whole (one plain `go test ./...`, `pytest`…), a fully selected folder of a pytest
+ * sub-project runs as that folder (`pytest tests/access`), a fully selected file runs as a file,
+ * and only partly selected files list single tests. Runners then don't get huge filters.
  */
 export function selectionTargets(roots: TestNode[], selected: ReadonlySet<string>): RunTarget[] {
   const out: RunTarget[] = [];
+  const walk = (p: TestNode, n: TestNode) => {
+    for (const c of n.children) {
+      const cs = checkState(c, selected);
+      if (cs === "none") continue;
+      if (c.kind === "dir") {
+        // Only pytest takes a folder; other runners get the folder's files.
+        if (cs === "all" && c.dirPath && p.project.runner === "pytest") {
+          out.push({ projectId: p.project.id, filePath: c.dirPath, tests: [] });
+        } else walk(p, c);
+        continue;
+      }
+      if (c.kind !== "file" || !c.filePath) continue;
+      if (cs === "all") {
+        out.push({ projectId: p.project.id, filePath: c.filePath, tests: [] });
+        continue;
+      }
+      const tests: TreeItem[] = [];
+      collectItems(c, selected, tests);
+      out.push({ projectId: p.project.id, filePath: c.filePath, tests });
+    }
+  };
   for (const p of roots) {
     const st = checkState(p, selected);
     if (st === "none") continue;
@@ -275,17 +377,7 @@ export function selectionTargets(roots: TestNode[], selected: ReadonlySet<string
       out.push({ projectId: p.project.id, filePath: "", tests: [] });
       continue;
     }
-    for (const f of p.children) {
-      const fs = checkState(f, selected);
-      if (fs === "none" || !f.filePath) continue;
-      if (fs === "all") {
-        out.push({ projectId: p.project.id, filePath: f.filePath, tests: [] });
-        continue;
-      }
-      const tests: TreeItem[] = [];
-      collectItems(f, selected, tests);
-      out.push({ projectId: p.project.id, filePath: f.filePath, tests });
-    }
+    walk(p, p);
   }
   return out;
 }

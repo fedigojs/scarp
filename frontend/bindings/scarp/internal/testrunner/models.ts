@@ -15,6 +15,32 @@ export interface ProjectTests {
 }
 
 /**
+ * RelatedTest is one test file and why it is related to the changes.
+ */
+export interface RelatedTest {
+    "file": string;
+    "reasons": string[] | null;
+}
+
+/**
+ * RelatedTestsRequest asks which test files cover a set of changed files (uncommitted edits,
+ * a branch's diff, or the file open in the editor).
+ */
+export interface RelatedTestsRequest {
+    "workspaceRoot": string;
+
+    /**
+     * absolute paths
+     */
+    "changed": string[] | null;
+
+    /**
+     * absolute paths of the tree's test files
+     */
+    "testFiles": string[] | null;
+}
+
+/**
  * RunSelectedRequest runs a selection made in the test tree.
  */
 export interface RunSelectedRequest {

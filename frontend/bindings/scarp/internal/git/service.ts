@@ -77,6 +77,15 @@ export function ApplyPullRequestSuggestion(repoRoot: string, opts: $models.Apply
 }
 
 /**
+ * BranchChangedFiles returns what the current branch changed since its merge base with base
+ * (the remote's default branch when base is ""), including uncommitted and untracked files.
+ * Changes that only base got after the branch left it are not listed.
+ */
+export function BranchChangedFiles(repoRoot: string, base: string): $CancellablePromise<$models.BranchChanges | null> {
+    return $Call.ByID(1166368683, repoRoot, base);
+}
+
+/**
  * BringInSquash adds the other tree's work to this branch as ONE new commit. It refuses when
  * the dry run predicts conflicts (use a merge then: the merge flow handles conflicts) or when
  * files are already staged here (they would end up in that commit). If git still stops, the
