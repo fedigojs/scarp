@@ -83,6 +83,13 @@ type AppSettings struct {
 	GitCommitIssuePattern string `json:"gitCommitIssuePattern"`
 	// Merge window: apply non-conflicting changes as soon as it opens
 	GitMergeAutoApply bool `json:"gitMergeAutoApply"`
+	// Merge window: also merge simple conflicts (different words changed) as soon as it opens
+	GitMergeAutoSimple bool `json:"gitMergeAutoSimple"`
+	// Conflicts dialog: resolve files with only simple conflicts in one click, and revert a
+	// resolution back to the conflict
+	GitConflictWand bool `json:"gitConflictWand"`
+	// Conflicts dialog: resolve such files as soon as a merge or rebase step stops (needs GitConflictWand)
+	GitConflictAutoResolve bool `json:"gitConflictAutoResolve"`
 
 	// Interface & Terminal
 	ShowHiddenFiles  bool `json:"showHiddenFiles"`

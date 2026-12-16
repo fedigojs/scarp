@@ -953,6 +953,66 @@
                 />
               </div>
 
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Resolve Simple Conflicts When the Merge Window Opens</div>
+                  <div class="r-desc">
+                    Also merge conflicts where both sides changed the same lines but different
+                    words. Undo with ⌘Z.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitMergeAutoSimple}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitMergeAutoSimple: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Simple Conflicts Wand in the Conflicts Dialog</div>
+                  <div class="r-desc">
+                    Find the files whose conflicts can all be merged automatically and resolve them
+                    in one click, without opening each file. Resolved files can be put back into
+                    conflict.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  checked={s.gitConflictWand}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitConflictWand: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Resolve Simple Conflicts on Every Step</div>
+                  <div class="r-desc">
+                    When a merge, rebase step or cherry-pick stops on conflicts, resolve those files
+                    right away and leave only the real conflicts. The operation still waits for you
+                    to continue.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="ctrl-check"
+                  disabled={!s.gitConflictWand}
+                  checked={s.gitConflictAutoResolve}
+                  onchange={(e) =>
+                    void ide.saveSettings({
+                      gitConflictAutoResolve: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+              </div>
+
               <GitAccountsSettings />
               <CIServersSettings />
             {/if}

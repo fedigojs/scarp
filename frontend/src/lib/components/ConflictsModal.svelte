@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
   import type { FileChange } from "../../../bindings/scarp/internal/git/models";
+  import type { ConflictVerdict } from "../editor/autoResolve";
 
   let status = $derived(ide.gitStatus);
   let repoState = $derived(status?.state ?? "normal");
@@ -18,6 +20,62 @@
       }
     }
   });
+
+  // Simple conflicts wand (Settings → Git): which files can be resolved without a person, and
+  // which were resolved in this step (they can be put back into conflict).
+  let wand = $derived(ide.settings.gitConflictWand);
+  let verdicts = $state<Record<string, ConflictVerdict>>({});
+  let resolvedFiles = $state<string[]>([]);
+  // One merge/rebase stop; the automatic resolution runs once per stop.
+  let stopKey = $derived(
+    `${repoState}|${ctx?.commitHash ?? ""}|${ctx?.rebaseStep ?? 0}|${ide.activeProject?.info.root ?? ""}`,
+  );
+  let scanKey = $derived(`${stopKey}|${conflictedFiles.map((f) => f.path).join("\0")}`);
+  let autoPaths = $derived(
+    conflictedFiles.filter((f) => verdicts[f.path]?.kind === "auto").map((f) => f.path),
+  );
+  let autoDoneFor = "";
+  let scanToken = 0;
+
+  $effect(() => {
+    if (!ide.conflictsDialogOpen || !wand) return;
+    // Only the key is tracked: a status refresh that keeps the same files must not rescan.
+    const key = scanKey;
+    const stop = stopKey;
+    const paths = untrack(() => conflictedFiles.map((f) => f.path));
+    const token = ++scanToken;
+    void (async () => {
+      const [v, resolved] = await Promise.all([
+        ide.scanConflictFiles(paths),
+        ide.listResolvedConflicts(),
+      ]);
+      if (token !== scanToken || key !== scanKey) return;
+      verdicts = v;
+      resolvedFiles = resolved.filter((p) => !paths.includes(p));
+      if (ide.settings.gitConflictAutoResolve && autoDoneFor !== stop) {
+        autoDoneFor = stop;
+        const todo = paths.filter((p) => v[p]?.kind === "auto");
+        if (todo.length > 0) await ide.resolveSimpleConflictFiles(todo, true);
+      }
+    })();
+  });
+
+  function verdictTitle(v: ConflictVerdict): string {
+    if (v.kind === "auto") {
+      return v.simple > 0
+        ? `Can be merged automatically (${v.simple} simple conflict${v.simple === 1 ? "" : "s"}: different words changed)`
+        : "Can be merged automatically: the changes do not overlap";
+    }
+    if (v.kind === "conflicts") {
+      return `${v.count} conflict${v.count === 1 ? "" : "s"} need${v.count === 1 ? "s" : ""} you`;
+    }
+    return `Needs you: ${v.reason}`;
+  }
+
+  async function resolveSimple(paths: string[]) {
+    confirmClose = false;
+    await ide.resolveSimpleConflictFiles(paths);
+  }
 
   let oursBtnLabel = $derived(repoState === "rebasing" ? "Accept Target" : "Accept Yours");
   let theirsBtnLabel = $derived(repoState === "rebasing" ? "Accept Commit" : "Accept Theirs");
@@ -172,7 +230,32 @@
             >
               <span class="badge">U</span>
               <span class="path" title={f.path}>{f.path}</span>
+              {#if wand && verdicts[f.path]}
+                {@const v = verdicts[f.path]}
+                <span class="verdict" class:auto={v.kind === "auto"} title={verdictTitle(v)}>
+                  {v.kind === "auto"
+                    ? "✨ auto"
+                    : v.kind === "conflicts"
+                      ? `${v.count} conflict${v.count === 1 ? "" : "s"}`
+                      : "manual"}
+                </span>
+              {/if}
               <div class="row-acts">
+                {#if wand && verdicts[f.path]?.kind === "auto"}
+                  <button
+                    type="button"
+                    class="act-btn wand"
+                    disabled={ide.gitBusy}
+                    title="Resolve this file automatically and stage it"
+                    aria-label="Resolve simple conflicts in this file"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void resolveSimple([f.path]);
+                    }}
+                  >
+                    ✨
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="act-btn"
@@ -208,6 +291,26 @@
                   }}
                 >
                   Merge...
+                </button>
+              </div>
+            </div>
+          {/each}
+        {/if}
+        {#if wand && resolvedFiles.length > 0}
+          <div class="resolved-head">Resolved in this step</div>
+          {#each resolvedFiles as p (p)}
+            <div class="row resolved">
+              <span class="badge ok">✓</span>
+              <span class="path ok" title={p}>{p}</span>
+              <div class="row-acts">
+                <button
+                  type="button"
+                  class="act-btn"
+                  disabled={ide.gitBusy}
+                  title="Put the file back into conflict, with its conflict markers"
+                  onclick={() => void ide.revertConflictResolution(p)}
+                >
+                  Revert Resolution
                 </button>
               </div>
             </div>
@@ -281,6 +384,19 @@
         </div>
 
         <div class="foot-right">
+          {#if wand && conflictedFiles.length > 0}
+            <button
+              type="button"
+              class="dlg-btn"
+              disabled={autoPaths.length === 0 || ide.gitBusy}
+              title={autoPaths.length === 0
+                ? "No file has only simple conflicts"
+                : "Resolve and stage every file whose conflicts can all be merged automatically"}
+              onclick={() => void resolveSimple(autoPaths)}
+            >
+              ✨ Resolve Simple{autoPaths.length ? ` (${autoPaths.length})` : ""}
+            </button>
+          {/if}
           <button type="button" class="dlg-btn" onclick={requestClose}>
             {conflictedFiles.length > 0 ? "Cancel" : "Close"}
           </button>
@@ -472,6 +588,46 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+  }
+
+  .verdict {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border-radius: 8px;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    background: var(--bg-active);
+  }
+
+  .verdict.auto {
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+  }
+
+  .act-btn.wand {
+    padding: 0 6px;
+  }
+
+  .resolved-head {
+    padding: 8px 12px 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .row.resolved {
+    cursor: default;
+  }
+
+  .badge.ok {
+    background: color-mix(in srgb, var(--green) 20%, transparent);
+    color: var(--green);
+  }
+
+  .path.ok {
+    color: var(--text-secondary);
   }
 
   .path {

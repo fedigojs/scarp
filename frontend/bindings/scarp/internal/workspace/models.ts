@@ -172,6 +172,22 @@ export interface AppSettings {
     "gitMergeAutoApply": boolean;
 
     /**
+     * Merge window: also merge simple conflicts (different words changed) as soon as it opens
+     */
+    "gitMergeAutoSimple": boolean;
+
+    /**
+     * Conflicts dialog: resolve files with only simple conflicts in one click, and revert a
+     * resolution back to the conflict
+     */
+    "gitConflictWand": boolean;
+
+    /**
+     * Conflicts dialog: resolve such files as soon as a merge or rebase step stops (needs GitConflictWand)
+     */
+    "gitConflictAutoResolve": boolean;
+
+    /**
      * Interface & Terminal
      */
     "showHiddenFiles": boolean;

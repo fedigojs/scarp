@@ -882,12 +882,13 @@
     refreshAllDecorations();
     requestAnimationFrame(() => {
       drawConnectorsNow();
-      // Take every one-sided change right away, so only the
-      // real conflicts are left (Settings → Git; undo with ⌘Z).
-      if (ide.settings.gitMergeAutoApply && unresolvedNonConflicts.length > 0) {
-        applyAllNonConflicting();
-        return;
-      }
+      // Take every one-sided change right away, and merge the simple conflicts when that is
+      // switched on too, so only the real conflicts are left (Settings → Git; undo with ⌘Z).
+      const autoApply = ide.settings.gitMergeAutoApply && unresolvedNonConflicts.length > 0;
+      const autoSimple = ide.settings.gitMergeAutoSimple && simpleConflicts.length > 0;
+      if (autoApply) applyAllNonConflicting();
+      if (autoSimple) resolveSimpleConflicts();
+      if (autoApply || autoSimple) return;
       // Jump automatically to the first conflict (or first change)
       const firstConflict =
         initialHunks.find((h) => h.region.kind === "conflict") ?? initialHunks[0];

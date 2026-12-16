@@ -150,6 +150,7 @@ import type {
 } from "../../../bindings/scarp/internal/lsp/models";
 import { setCustomLanguages } from "../editor/languages";
 import { isUncommittedHash } from "../editor/gutterMenu";
+import { classifyConflictFile, type ConflictVerdict } from "../editor/autoResolve";
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { diffPullRequestActivity } from "../git/prNotifications";
 import { BusyCounts, LatestCall } from "./busy";
@@ -1594,6 +1595,9 @@ class IDEStore {
     gitCommitIssuePattern: "",
     gitCurrentLineBlame: false,
     gitMergeAutoApply: true,
+    gitMergeAutoSimple: false,
+    gitConflictWand: false,
+    gitConflictAutoResolve: false,
     showHiddenFiles: true,
     multiRowTabs: true,
     terminalFontSize: 12,
@@ -5872,6 +5876,131 @@ class IDEStore {
       });
     } finally {
       this.gitBusyTracker.end(project?.info.root);
+    }
+  }
+
+  /** True when an editor tab of this repo path has edits that are not saved yet. */
+  private conflictUnsaved(project: ProjectSession, relPath: string): boolean {
+    const abs = this.absOfGitPath(project, relPath);
+    return project.tabs.some((t) => t.id === abs && t.dirty);
+  }
+
+  /** Classifies each conflicted file for the Conflicts dialog (see classifyConflictFile). */
+  async scanConflictFiles(paths: string[]): Promise<Record<string, ConflictVerdict>> {
+    const project = this.activeProject;
+    const out: Record<string, ConflictVerdict> = {};
+    if (!project) return out;
+    for (const p of paths) {
+      try {
+        const cf = await GitService.GetConflictFile(project.info.root, p);
+        if (cf) out[p] = classifyConflictFile(cf, this.conflictUnsaved(project, p));
+      } catch {
+        out[p] = { kind: "manual", reason: "cannot read the conflict" };
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Resolves and stages every listed file whose conflicts can all be merged automatically.
+   * Each file is read again right before it is written, so a file edited in the meantime is
+   * left alone. Returns the paths it resolved.
+   */
+  async resolveSimpleConflictFiles(paths: string[], automatic = false): Promise<string[]> {
+    const project = this.activeProject;
+    if (!project || paths.length === 0) return [];
+    const done: string[] = [];
+    const failed: string[] = [];
+    this.gitBusyTracker.begin(project.info.root);
+    try {
+      for (const p of paths) {
+        try {
+          const cf = await GitService.GetConflictFile(project.info.root, p);
+          if (!cf) continue;
+          const v = classifyConflictFile(cf, this.conflictUnsaved(project, p));
+          if (v.kind !== "auto") continue;
+          await GitService.ResolveConflict(project.info.root, p, v.text, true);
+          done.push(p);
+        } catch (err) {
+          failed.push(`${p}: ${this.cleanErr(err)}`);
+        }
+      }
+      if (done.length > 0) {
+        if (project.activeConflict && done.includes(project.activeConflict.relPath)) {
+          project.activeConflict = null;
+        }
+        await this.refreshGitFor(project);
+        for (const p of done) {
+          const abs = this.absOfGitPath(project, p);
+          if (project.tabs.some((t) => t.id === abs)) await this.reloadTabFor(project, abs);
+        }
+      }
+    } finally {
+      this.gitBusyTracker.end(project.info.root);
+    }
+    if (failed.length > 0) {
+      this.pushNotification({
+        type: "error",
+        title: "Resolve Simple Conflicts Failed",
+        body: failed.join("\n"),
+      });
+    }
+    if (done.length > 0) {
+      const remaining = (project.gitStatus?.changes ?? []).filter((c) => c.conflicted).length;
+      this.pushNotification({
+        type: "success",
+        title: automatic ? "Simple Conflicts Resolved Automatically" : "Simple Conflicts Resolved",
+        body:
+          `Resolved ${plural(done.length, "file")}: ${done.join(", ")}.` +
+          (remaining > 0
+            ? ` ${plural(remaining, "file")} still need${remaining === 1 ? "s" : ""} you.`
+            : " Nothing is left to resolve."),
+      });
+    } else if (!automatic && failed.length === 0) {
+      this.notify("No file has only simple conflicts");
+    }
+    return done;
+  }
+
+  /** Files resolved so far in the operation in progress (they can be reverted). */
+  async listResolvedConflicts(): Promise<string[]> {
+    const project = this.activeProject;
+    if (!project) return [];
+    try {
+      return (await GitService.ListResolvedConflicts(project.info.root)) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Puts a resolved file back into conflict; its resolved content is lost. */
+  async revertConflictResolution(relPath: string) {
+    const project = this.activeProject;
+    if (!project) return;
+    if (
+      !(await confirmDelete({
+        title: "Revert Resolution",
+        message:
+          "The file gets its conflict markers back and is in conflict again. The resolved content is replaced.",
+        items: [relPath],
+        confirmLabel: "Revert Resolution",
+      }))
+    )
+      return;
+    this.gitBusyTracker.begin(project.info.root);
+    try {
+      await GitService.RevertConflictResolution(project.info.root, relPath);
+      await this.refreshGitFor(project);
+      const abs = this.absOfGitPath(project, relPath);
+      if (project.tabs.some((t) => t.id === abs)) await this.reloadTabFor(project, abs);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Revert Resolution Failed",
+        body: this.cleanErr(err),
+      });
+    } finally {
+      this.gitBusyTracker.end(project.info.root);
     }
   }
 

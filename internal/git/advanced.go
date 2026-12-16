@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,14 @@ type ConflictFile struct {
 	WorkingContent string          `json:"workingContent"`
 	Chunks         []ConflictChunk `json:"chunks"`
 	Context        ConflictContext `json:"context"`
+	// TextMerge is true when the file can be merged as text: both sides kept it, every
+	// stage is a regular file and none is binary. Only then may the Conflicts dialog try
+	// to resolve it on its own; a deletion, symlink, submodule or binary always needs a person.
+	TextMerge bool `json:"textMerge"`
+	// EditedSinceStop is true when the file in the working tree was written after git stopped
+	// on the conflict, i.e. someone has been resolving it by hand. Resolving it automatically
+	// would throw that work away.
+	EditedSinceStop bool `json:"editedSinceStop"`
 }
 
 // BlameLine represents per-line git blame metadata for inline Annotate.
@@ -211,16 +220,108 @@ func (s *Service) GetConflictFile(repoRoot string, relPath string) (*ConflictFil
 		return nil, fmt.Errorf("read conflicted file: %w", err)
 	}
 
+	textMerge := false
+	if stages := conflictStages(root, relPath); stages[2] != "" && stages[3] != "" {
+		textMerge = true
+		for _, mode := range stages {
+			if mode != "100644" && mode != "100755" {
+				textMerge = false
+			}
+		}
+		if hasNullByte(baseBytes) || hasNullByte(oursBytes) || hasNullByte(theirsBytes) {
+			textMerge = false
+		}
+	}
+
 	return &ConflictFile{
-		Path:           relPath,
-		Language:       workspace.DetectLanguage(relPath),
-		BaseContent:    string(baseBytes),
-		OursContent:    string(oursBytes),
-		TheirsContent:  string(theirsBytes),
-		WorkingContent: workingStr,
-		Chunks:         parseConflictChunks(workingStr),
-		Context:        readConflictContext(root),
+		TextMerge:       textMerge,
+		EditedSinceStop: editedSinceStop(root, abs),
+		Path:            relPath,
+		Language:        workspace.DetectLanguage(relPath),
+		BaseContent:     string(baseBytes),
+		OursContent:     string(oursBytes),
+		TheirsContent:   string(theirsBytes),
+		WorkingContent:  workingStr,
+		Chunks:          parseConflictChunks(workingStr),
+		Context:         readConflictContext(root),
 	}, nil
+}
+
+// editedSinceStop reports whether the working file is newer than MERGE_MSG, which git writes
+// right after it has written the conflicted files (merge, rebase, cherry-pick and revert all
+// leave it). Without MERGE_MSG, or without the file, nothing can be told and it returns false.
+func editedSinceStop(root, abs string) bool {
+	out, _, err := runGit(root, "", "rev-parse", "--git-path", "MERGE_MSG")
+	if err != nil {
+		return false
+	}
+	msgPath := strings.TrimSpace(out)
+	if !filepath.IsAbs(msgPath) {
+		msgPath = filepath.Join(root, msgPath)
+	}
+	msg, err := os.Stat(msgPath)
+	if err != nil {
+		return false
+	}
+	file, err := os.Stat(abs)
+	if err != nil {
+		return false
+	}
+	return file.ModTime().After(msg.ModTime())
+}
+
+// ListResolvedConflicts returns the files that were in conflict in the operation in progress
+// and have been resolved since (git keeps their original stages as "resolve-undo" data in the
+// index). Outside a merge, rebase, cherry-pick or revert it returns nothing: git keeps that
+// data after a merge commit, and by then there is nothing left to undo.
+func (s *Service) ListResolvedConflicts(repoRoot string) ([]string, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return []string{}, nil
+	}
+	if detectRepoState(root) == "normal" {
+		return []string{}, nil
+	}
+	return resolveUndoPaths(root), nil
+}
+
+// resolveUndoPaths lists the paths with resolve-undo data, without duplicates. An old git
+// without `ls-files --resolve-undo` yields an empty list.
+func resolveUndoPaths(root string) []string {
+	paths := []string{}
+	out, _, err := runGit(root, "", "ls-files", "-z", "--resolve-undo")
+	if err != nil {
+		return paths
+	}
+	seen := map[string]bool{}
+	for _, rec := range strings.Split(out, "\x00") {
+		_, path, ok := strings.Cut(rec, "\t")
+		if !ok || path == "" || seen[path] {
+			continue
+		}
+		seen[path] = true
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+// RevertConflictResolution puts a resolved file back into conflict (`git checkout -m`): the
+// conflict stages return to the index and the file gets its conflict markers again. The
+// resolution in the working tree is lost, so the UI confirms first. Refused outside an
+// operation in progress and for a file git has no resolve-undo data for.
+func (s *Service) RevertConflictResolution(repoRoot string, relPath string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	if detectRepoState(root) == "normal" {
+		return errors.New("no merge, rebase, cherry-pick or revert in progress")
+	}
+	if !slices.Contains(resolveUndoPaths(root), relPath) {
+		return fmt.Errorf("%s has no conflict resolution to revert", relPath)
+	}
+	_, err := runGitOK(root, "checkout", "-m", "--", relPath)
+	return err
 }
 
 // hasUnresolvedConflictMarkers reports leftover conflict markers. Every conflict block starts

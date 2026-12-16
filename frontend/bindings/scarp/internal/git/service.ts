@@ -812,6 +812,16 @@ export function ListPullRequests(repoRoot: string, filter: string): $Cancellable
 }
 
 /**
+ * ListResolvedConflicts returns the files that were in conflict in the operation in progress
+ * and have been resolved since (git keeps their original stages as "resolve-undo" data in the
+ * index). Outside a merge, rebase, cherry-pick or revert it returns nothing: git keeps that
+ * data after a merge commit, and by then there is nothing left to undo.
+ */
+export function ListResolvedConflicts(repoRoot: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1197780075, repoRoot);
+}
+
+/**
  * MergeBranch merges targetBranch into the currently checked-out branch.
  * Returns a status string ("merged" or "conflicts") so UI can open 3-way merge when needed.
  */
@@ -997,6 +1007,16 @@ export function RevealWorktree(repoRoot: string, path: string): $CancellableProm
  */
 export function RevertCommit(repoRoot: string, hash: string): $CancellablePromise<string> {
     return $Call.ByID(41759011, repoRoot, hash);
+}
+
+/**
+ * RevertConflictResolution puts a resolved file back into conflict (`git checkout -m`): the
+ * conflict stages return to the index and the file gets its conflict markers again. The
+ * resolution in the working tree is lost, so the UI confirms first. Refused outside an
+ * operation in progress and for a file git has no resolve-undo data for.
+ */
+export function RevertConflictResolution(repoRoot: string, relPath: string): $CancellablePromise<void> {
+    return $Call.ByID(1307172262, repoRoot, relPath);
 }
 
 /**

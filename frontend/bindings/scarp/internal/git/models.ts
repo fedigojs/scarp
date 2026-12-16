@@ -366,6 +366,20 @@ export interface ConflictFile {
     "workingContent": string;
     "chunks": ConflictChunk[] | null;
     "context": ConflictContext;
+
+    /**
+     * TextMerge is true when the file can be merged as text: both sides kept it, every
+     * stage is a regular file and none is binary. Only then may the Conflicts dialog try
+     * to resolve it on its own; a deletion, symlink, submodule or binary always needs a person.
+     */
+    "textMerge": boolean;
+
+    /**
+     * EditedSinceStop is true when the file in the working tree was written after git stopped
+     * on the conflict, i.e. someone has been resolving it by hand. Resolving it automatically
+     * would throw that work away.
+     */
+    "editedSinceStop": boolean;
 }
 
 /**
