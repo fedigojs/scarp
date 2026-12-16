@@ -14,6 +14,13 @@ import {
   withHandoff,
 } from "../terminal/handoff";
 import { dockAfterToolWindow, opensInWindow } from "./toolWindows";
+import {
+  applyMirror,
+  buildMirror,
+  MIRRORS,
+  parseForwardedCall,
+  QUIET_ACTIONS,
+} from "./toolWindowMirror";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
 import { appLog, logEntry, work } from "../diag/diagnostics";
@@ -899,7 +906,11 @@ class IDEStore {
   async detachTool(tool: BottomTool) {
     if (!opensInWindow(tool) || this.isToolWindow || this.toolDocks[tool].mode === "window") return;
     try {
-      await ToolWindowService.SetState(tool, JSON.stringify(snapshotAll()));
+      // Only the Terminal hands panels over; other tools read their state from this window.
+      await ToolWindowService.SetState(
+        tool,
+        tool === "terminal" ? JSON.stringify(snapshotAll()) : "",
+      );
     } catch (err) {
       this.notify(`Open in new window failed: ${this.cleanErr(err)}`);
       return;
@@ -911,6 +922,7 @@ class IDEStore {
   }
 
   private async openToolWindow(tool: BottomTool) {
+    if (this.isToolWindow) return; // already shown: this is its window
     try {
       await ToolWindowService.Open(tool);
       if (!this.toolWindowOpen.includes(tool)) this.toolWindowOpen = [...this.toolWindowOpen, tool];
@@ -971,9 +983,28 @@ class IDEStore {
     void this.openFileAt(abs, line, col);
   }
 
-  /** A request from a tool window (see openFileFromTerminal). */
+  /** A request from a tool window: open a file, or run an action of a tool shown there. */
   handleShowInMain(payload: string) {
     if (this.isToolWindow) return;
+    const fwd = parseForwardedCall(payload);
+    if (fwd) {
+      const fn = (this as unknown as Record<string, unknown>)[fwd.call];
+      if (typeof fn === "function") {
+        void Promise.resolve(fn.apply(this, fwd.args)).catch((err: unknown) =>
+          this.notify(`${fwd.call}: ${this.cleanErr(err)}`),
+        );
+        // Show this window when the result is here, or when the action opened a dialog here.
+        setTimeout(() => {
+          if (
+            !QUIET_ACTIONS.has(fwd.call) ||
+            document.querySelector("[role='dialog'], [aria-modal='true']")
+          ) {
+            void ToolWindowService.FocusMain().catch(() => undefined);
+          }
+        }, 250);
+      }
+      return;
+    }
     try {
       const req = JSON.parse(payload) as { openFile?: { path: string; line: number; col: number } };
       const f = req.openFile;
@@ -1000,9 +1031,63 @@ class IDEStore {
     this.applySettingsLocally(ev.settings);
   }
 
+  /** The main window's state of a tool in its own window, as JSON (see toolWindowMirror.ts). */
+  toolWindowMirror(tool: BottomTool): string {
+    return buildMirror(tool, this, this.activeProject);
+  }
+
+  /** In a tool window: the main window's state of the tool arrived. */
+  applyToolWindowMirror(tool: BottomTool, json: string) {
+    applyMirror(tool, json, this, (root) => this.projects.find((p) => p.info.root === root));
+  }
+
+  /**
+   * In a tool window: the main window's projects. Each becomes an empty session here (nothing
+   * is loaded); the tool's mirror fills in what it shows.
+   */
+  applyMainProjects(json: string) {
+    let m: {
+      activeKey?: string;
+      defaultFolder?: string;
+      projects?: Array<{ root: string; name: string; remoteHost?: string; remoteRoot?: string }>;
+    };
+    try {
+      m = JSON.parse(json);
+    } catch {
+      return;
+    }
+    if (!m || !Array.isArray(m.projects)) return;
+    const next = m.projects
+      .filter((p) => p && typeof p.root === "string")
+      .map((p) => {
+        const old = this.projects.find((x) => x.info.root === p.root);
+        if (old) {
+          old.info.name = p.name;
+          return old;
+        }
+        const sess = createProjectSession({ root: p.root, name: p.name, isGitRepo: false });
+        sess.remoteHost = p.remoteHost || undefined;
+        sess.remoteRoot = p.remoteRoot || undefined;
+        return sess;
+      });
+    this.projects = next;
+    const active =
+      m.activeKey && next.some((p) => p.info.root === m.activeKey) ? m.activeKey : null;
+    this.activeProjectRoot = active;
+    if (m.defaultFolder) this.defaultFolder = m.defaultFolder;
+  }
+
   /** A tool window starts: only settings and appearance, none of the main window's work. */
-  async initToolWindow() {
+  async initToolWindow(tool?: BottomTool) {
     this.isToolWindow = true;
+    // The tool's actions that belong to the main window run there.
+    const self = this as unknown as Record<string, unknown>;
+    for (const call of tool ? (MIRRORS[tool]?.forward ?? []) : []) {
+      self[call] = (...args: unknown[]) => {
+        void ToolWindowService.CallInMain(JSON.stringify({ call, args })).catch(() => undefined);
+        return Promise.resolve(undefined);
+      };
+    }
     try {
       const [defDir, cfg] = await Promise.all([
         WorkspaceService.GetDefaultFolder(),

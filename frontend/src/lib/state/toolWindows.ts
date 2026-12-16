@@ -255,7 +255,13 @@ export function sameLayout(a: ToolLayout, b: ToolLayout): boolean {
 }
 
 /** Tools that can open in their own native window (see internal/toolwindow Supported). */
-export const WINDOW_TOOLS: readonly BottomTool[] = ["terminal"];
+export const WINDOW_TOOLS: readonly BottomTool[] = [
+  "terminal",
+  "problems",
+  "ports",
+  "ci",
+  "activity",
+];
 
 export function opensInWindow(tool: BottomTool): boolean {
   return WINDOW_TOOLS.includes(tool);

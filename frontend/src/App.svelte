@@ -206,6 +206,14 @@
     void ToolWindowService.SetMainState(state).catch(() => undefined);
   });
 
+  // Tools in their own window show this window's state of them (toolWindowMirror.ts).
+  $effect(() => {
+    for (const tool of ide.toolWindowOpen) {
+      const state = ide.toolWindowMirror(tool);
+      void ToolWindowService.SetMirror(tool, state).catch(() => undefined);
+    }
+  });
+
   let floatTools = $derived(
     (Object.keys(BOTTOM_TOOL_TABS) as BottomTool[]).filter(
       (t) => ide.toolDocks[t].mode === "float" && ide.floatStack.includes(t),

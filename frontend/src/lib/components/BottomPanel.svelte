@@ -36,9 +36,11 @@
     tool: BottomTool;
     /** Pointer down on the header: lets the caller drag the window (tear off / move). */
     onHeaderPointerDown?: (e: PointerEvent) => void;
+    /** Shown in its own window: the header docks it back (mode "" = where it was). */
+    onDockBack?: (mode: string) => void;
   }
 
-  let { tool, onHeaderPointerDown }: Props = $props();
+  let { tool, onHeaderPointerDown, onDockBack }: Props = $props();
 
   let current = $derived(ide.toolTabs[tool]);
   let visible = $derived(ide.isToolVisible(tool));
@@ -54,13 +56,18 @@
   };
 
   let dockMenuItems = $derived<ContextMenuItem[]>(
-    (["bottom", "left", "right", "float", "window"] as DockMode[])
-      .filter((m) => m !== "window" || opensInWindow(tool))
-      .map((m) => ({
-        label: DOCK_LABELS[m],
-        disabled: m === mode,
-        action: () => (m === "window" ? void ide.detachTool(tool) : ide.moveToolTo(tool, m)),
-      })),
+    onDockBack
+      ? (["bottom", "left", "right"] as const).map((m) => ({
+          label: DOCK_LABELS[m],
+          action: () => onDockBack(m),
+        }))
+      : (["bottom", "left", "right", "float", "window"] as DockMode[])
+          .filter((m) => m !== "window" || opensInWindow(tool))
+          .map((m) => ({
+            label: DOCK_LABELS[m],
+            disabled: m === mode,
+            action: () => (m === "window" ? void ide.detachTool(tool) : ide.moveToolTo(tool, m)),
+          })),
   );
 
   function onHeaderDown(e: PointerEvent) {
@@ -142,57 +149,68 @@
     </div>
 
     <div class="head-acts">
-      <button
-        type="button"
-        class="head-btn"
-        title={mode === "float" ? "Dock back" : "Float (drag the header to move or dock it)"}
-        onclick={() => ide.moveToolTo(tool, mode === "float" ? ide.lastDockOf(tool) : "float")}
-      >
-        {#if mode === "float"}
-          <svg
-            viewBox="0 0 16 16"
-            width="12"
-            height="12"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.35"
-          >
-            <rect x="2" y="2.5" width="12" height="11" rx="1.3" />
-            <path d="M2 9.5h12" />
-          </svg>
-        {:else}
-          <svg
-            viewBox="0 0 16 16"
-            width="12"
-            height="12"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.35"
-          >
-            <rect x="1.8" y="4.8" width="8.6" height="8.4" rx="1.2" />
-            <path d="M5.6 4.8V2.8h8.6v8.4h-3.8" />
-          </svg>
-        {/if}
-      </button>
-      {#if opensInWindow(tool)}
+      {#if onDockBack}
+        <button
+          type="button"
+          class="head-btn text"
+          title="Put it back into the main window, where it was docked"
+          onclick={() => onDockBack("")}
+        >
+          Dock Back
+        </button>
+      {:else}
         <button
           type="button"
           class="head-btn"
-          title="Open in New Window (move it to another monitor)"
-          onclick={() => void ide.detachTool(tool)}
+          title={mode === "float" ? "Dock back" : "Float (drag the header to move or dock it)"}
+          onclick={() => ide.moveToolTo(tool, mode === "float" ? ide.lastDockOf(tool) : "float")}
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="12"
-            height="12"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.35"
-          >
-            <rect x="1.8" y="4.2" width="9.5" height="9.5" rx="1.2" />
-            <path d="M9 1.8h5.2V7M14.2 1.8 8 8" />
-          </svg>
+          {#if mode === "float"}
+            <svg
+              viewBox="0 0 16 16"
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.35"
+            >
+              <rect x="2" y="2.5" width="12" height="11" rx="1.3" />
+              <path d="M2 9.5h12" />
+            </svg>
+          {:else}
+            <svg
+              viewBox="0 0 16 16"
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.35"
+            >
+              <rect x="1.8" y="4.8" width="8.6" height="8.4" rx="1.2" />
+              <path d="M5.6 4.8V2.8h8.6v8.4h-3.8" />
+            </svg>
+          {/if}
         </button>
+        {#if opensInWindow(tool)}
+          <button
+            type="button"
+            class="head-btn"
+            title="Open in New Window (move it to another monitor)"
+            onclick={() => void ide.detachTool(tool)}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.35"
+            >
+              <rect x="1.8" y="4.2" width="9.5" height="9.5" rx="1.2" />
+              <path d="M9 1.8h5.2V7M14.2 1.8 8 8" />
+            </svg>
+          </button>
+        {/if}
       {/if}
       <button
         type="button"
@@ -209,9 +227,11 @@
           <circle cx="12.5" cy="8" r="1.2" />
         </svg>
       </button>
-      <button type="button" class="close-btn" title="Hide" onclick={() => ide.closeTool(tool)}>
-        ×
-      </button>
+      {#if !onDockBack}
+        <button type="button" class="close-btn" title="Hide" onclick={() => ide.closeTool(tool)}>
+          ×
+        </button>
+      {/if}
     </div>
   </div>
   {#if dockMenu}
@@ -685,6 +705,11 @@
     justify-content: center;
   }
 
+  .head-btn.text {
+    width: auto;
+    padding: 0 7px;
+    font-size: 11px;
+  }
   .head-btn:hover {
     background: var(--bg-hover);
     color: var(--text-primary);

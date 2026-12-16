@@ -172,7 +172,7 @@ func TestFrameRememberedAcrossRestart(t *testing.T) {
 	if got := p2.wins[0].frame; got != (Frame{X: 1600, Y: 100, W: 1000, H: 600}) {
 		t.Fatalf("frame after restart: %+v", got)
 	}
-	if err := s2.Open("git"); err == nil {
+	if err := s2.Open("nosuchtool"); err == nil {
 		t.Fatal("unsupported tool opened")
 	}
 }

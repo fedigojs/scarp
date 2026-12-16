@@ -26,8 +26,11 @@ const (
 	// EventCommand passes a command from the main window to a tool window (open an SSH
 	// terminal, run something).
 	EventCommand = "toolwindow:command"
-	// EventShowInMain asks the main window to do something only it can (open a file).
+	// EventShowInMain asks the main window to do something only it can (open a file, run an
+	// action of a tool that the main window owns).
 	EventShowInMain = "toolwindow:show-in-main"
+	// EventMirror carries the main window's state of a tool to that tool's window.
+	EventMirror = "toolwindow:mirror"
 )
 
 // ClosedEvent is the payload of EventClosed.
@@ -76,7 +79,9 @@ const closeGrace = 3 * time.Second
 var toolRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,31}$`)
 
 // Supported lists the tools that can open in their own window.
-var Supported = map[string]bool{"terminal": true}
+var Supported = map[string]bool{
+	"terminal": true, "problems": true, "ports": true, "ci": true, "activity": true,
+}
 
 // Service is bound to the frontend as ToolWindowService.
 type Service struct {
@@ -87,6 +92,7 @@ type Service struct {
 	closing    map[string]string // tool -> mode to dock into, for windows being closed on purpose
 	state      map[string]string
 	mainState  string
+	mirrors    map[string]string
 	frames     map[string]Frame
 	framesPath string
 	quitting   bool
@@ -100,6 +106,7 @@ func NewService(framesPath string) *Service {
 		opening:    map[string]bool{},
 		closing:    map[string]string{},
 		state:      map[string]string{},
+		mirrors:    map[string]string{},
 		frames:     map[string]Frame{},
 		framesPath: framesPath,
 		grace:      closeGrace,
@@ -322,14 +329,51 @@ func (s *Service) Send(tool, payload string) error {
 
 // ShowInMain asks the main window to do something (JSON) and brings it forward.
 func (s *Service) ShowInMain(payload string) {
+	s.CallInMain(payload)
+	s.FocusMain()
+}
+
+// CallInMain asks the main window to do something (JSON) without bringing it forward: an
+// action started in a tool window whose result shows in the tool window.
+func (s *Service) CallInMain(payload string) {
 	s.mu.Lock()
 	p := s.platform
 	s.mu.Unlock()
-	if p == nil {
+	if p != nil {
+		p.Emit(EventShowInMain, payload)
+	}
+}
+
+// FocusMain brings the main window forward (a dialog opened there).
+func (s *Service) FocusMain() {
+	s.mu.Lock()
+	p := s.platform
+	s.mu.Unlock()
+	if p != nil {
+		p.FocusMain()
+	}
+}
+
+// SetMirror stores the main window's state of tool (JSON) and passes it to the tool's window.
+func (s *Service) SetMirror(tool, state string) {
+	if !toolRe.MatchString(tool) {
 		return
 	}
-	p.Emit(EventShowInMain, payload)
-	p.FocusMain()
+	s.mu.Lock()
+	changed := s.mirrors[tool] != state
+	s.mirrors[tool] = state
+	p := s.platform
+	s.mu.Unlock()
+	if changed && p != nil {
+		p.Emit(EventMirror, ToolEvent{Tool: tool, Payload: state})
+	}
+}
+
+// GetMirror returns the last state of tool from the main window ("" = none yet).
+func (s *Service) GetMirror(tool string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mirrors[tool]
 }
 
 func (s *Service) loadFrames() {

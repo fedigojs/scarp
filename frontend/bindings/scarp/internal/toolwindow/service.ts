@@ -11,6 +11,14 @@
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 /**
+ * CallInMain asks the main window to do something (JSON) without bringing it forward: an
+ * action started in a tool window whose result shows in the tool window.
+ */
+export function CallInMain(payload: string): $CancellablePromise<void> {
+    return $Call.ByID(2703604250, payload);
+}
+
+/**
  * DockBack closes tool's window after it handed its state over; the main window shows the
  * tool again in mode ("" = where it was docked before).
  */
@@ -19,10 +27,24 @@ export function DockBack(tool: string, mode: string): $CancellablePromise<void> 
 }
 
 /**
+ * FocusMain brings the main window forward (a dialog opened there).
+ */
+export function FocusMain(): $CancellablePromise<void> {
+    return $Call.ByID(3295699097);
+}
+
+/**
  * GetMainState returns the last projects JSON from the main window.
  */
 export function GetMainState(): $CancellablePromise<string> {
     return $Call.ByID(341256942);
+}
+
+/**
+ * GetMirror returns the last state of tool from the main window ("" = none yet).
+ */
+export function GetMirror(tool: string): $CancellablePromise<string> {
+    return $Call.ByID(824636227, tool);
 }
 
 /**
@@ -58,6 +80,13 @@ export function Send(tool: string, payload: string): $CancellablePromise<void> {
  */
 export function SetMainState(state: string): $CancellablePromise<void> {
     return $Call.ByID(1651049114, state);
+}
+
+/**
+ * SetMirror stores the main window's state of tool (JSON) and passes it to the tool's window.
+ */
+export function SetMirror(tool: string, state: string): $CancellablePromise<void> {
+    return $Call.ByID(2553719471, tool, state);
 }
 
 /**
