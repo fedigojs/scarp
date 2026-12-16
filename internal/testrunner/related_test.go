@@ -61,7 +61,7 @@ func TestRelatedTestsDjangoBackend(t *testing.T) {
 		"backend/budget/tests/test_report.py": {"imports access.services.grants"},
 		"backend/tests/access/test_admin.py":  {"app access"},
 		"backend/tests/access/test_models.py": {"app access"},
-		"backend/tests/access/test_grants.py": {"imports access.services.grants", "app access"},
+		"backend/tests/access/test_grants.py": {"imports access.services.grants", "app access", "named after grants.py"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("grants.py changed:\n got %v\nwant %v", got, want)
