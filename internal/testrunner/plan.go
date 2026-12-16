@@ -699,7 +699,11 @@ func BuildRustTest(ctx context.Context, root, file, name, suite string, progress
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	// Wait closes the pipes, so stderr must be read to its end before it: otherwise progress
+	// could still be called after BuildRustTest returned (a data race with the caller).
+	stderrDone := make(chan struct{})
 	go func() {
+		defer close(stderrDone)
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
 			if progress != nil {
@@ -729,6 +733,7 @@ func BuildRustTest(ctx context.Context, root, file, name, suite string, progress
 			exe = *msg.Executable
 		}
 	}
+	<-stderrDone
 	if err := cmd.Wait(); err != nil {
 		return nil, fmt.Errorf("cargo test --no-run failed: %w", err)
 	}
