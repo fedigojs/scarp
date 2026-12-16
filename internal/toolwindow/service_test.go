@@ -12,11 +12,16 @@ type fakeWindow struct {
 	onClosing func() bool
 	mu        sync.Mutex
 	closed    bool
+	// uiThread runs inside Frame: a native window reads its frame on the UI thread.
+	uiThread func()
 }
 
 func (w *fakeWindow) Show()  {}
 func (w *fakeWindow) Focus() {}
 func (w *fakeWindow) Frame() Frame {
+	if w.uiThread != nil {
+		w.uiThread()
+	}
 	return w.frame
 }
 
@@ -218,5 +223,91 @@ func TestConcurrentOpenMakesOneWindow(t *testing.T) {
 	p.mu.Unlock()
 	if n != 1 {
 		t.Fatalf("%d windows for one tool", n)
+	}
+}
+
+// Every tool window without a remembered place opened centred on the primary screen, so the
+// second one (Docker) covered the first (Terminal) exactly and the Terminal looked closed.
+func TestNewWindowsDoNotOpenOnTopOfEachOther(t *testing.T) {
+	s, p := newTestService(t)
+	var wg sync.WaitGroup
+	for _, tool := range []string{"terminal", "docker", "run", "ports"} {
+		wg.Add(1)
+		go func() { // at startup the windows of the last session reopen at the same time
+			defer wg.Done()
+			if err := s.Open(tool); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	seen := map[[2]int]bool{}
+	for _, w := range p.wins {
+		at := [2]int{w.frame.X, w.frame.Y}
+		if seen[at] {
+			t.Fatalf("two tool windows at %v", at)
+		}
+		seen[at] = true
+	}
+}
+
+func TestCascadeStaysOnTheScreen(t *testing.T) {
+	screen := Frame{X: 0, Y: 25, W: 1440, H: 875}
+	f := Frame{X: 500, Y: 400, W: 900, H: 420}
+	var others []Frame
+	for range 40 {
+		f2 := Cascade(f, others, []Frame{screen})
+		if f2.X < screen.X || f2.Y < screen.Y || f2.X+f2.W > screen.X+screen.W ||
+			f2.Y+f2.H > screen.Y+screen.H {
+			t.Fatalf("window left the screen: %+v", f2)
+		}
+		others = append(others, f2)
+	}
+	// A window with its own remembered place where nothing else is stays there.
+	if got := Cascade(Frame{X: 10, Y: 30, W: 900, H: 420}, others[:1], []Frame{screen}); got.X != 10 || got.Y != 30 {
+		t.Fatalf("moved a window that was not in the way: %+v", got)
+	}
+}
+
+// A window's frame comes from the UI thread. When the app quits, the UI thread calls
+// MarkQuitting (it takes the service lock) while tool windows close: reading the frame with the
+// lock held hung the app on quit.
+func TestWindowFrameIsNotReadUnderTheLock(t *testing.T) {
+	s, p := newTestService(t)
+	if err := s.Open("terminal"); err != nil {
+		t.Fatal(err)
+	}
+	w := p.wins[0]
+	w.uiThread = func() {
+		busy := make(chan struct{})
+		go func() { // the UI thread is busy quitting: Frame waits for it
+			MarkQuitting(s)
+			close(busy)
+		}()
+		<-busy
+	}
+	finishes := func(name string, f func()) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			f()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s hung: the window frame was read with the lock held", name)
+		}
+	}
+	finishes("opening another window", func() {
+		if err := s.Open("ports"); err != nil {
+			t.Error(err)
+		}
+	})
+	finishes("closing the window", func() { s.DockBack("terminal", "") })
+	if s.IsOpen("terminal") || !w.isClosed() {
+		t.Fatal("window not closed")
 	}
 }

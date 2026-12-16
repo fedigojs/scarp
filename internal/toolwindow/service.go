@@ -90,6 +90,7 @@ type Service struct {
 	platform   Platform
 	wins       map[string]Window
 	opening    map[string]bool   // window being created (Open runs NewWindow without the lock)
+	openingAt  map[string]Frame  // where those windows go (new ones cascade away from them)
 	closing    map[string]string // tool -> mode to dock into, for windows being closed on purpose
 	state      map[string]string
 	mainState  string
@@ -105,6 +106,7 @@ func NewService(framesPath string) *Service {
 	s := &Service{
 		wins:       map[string]Window{},
 		opening:    map[string]bool{},
+		openingAt:  map[string]Frame{},
 		closing:    map[string]string{},
 		state:      map[string]string{},
 		mirrors:    map[string]string{},
@@ -155,23 +157,40 @@ func (s *Service) Open(tool string) error {
 		return errors.New("windows are not available")
 	}
 	s.opening[tool] = true
+	saved := s.frames[tool]
+	open := make([]Window, 0, len(s.wins))
+	for _, w := range s.wins {
+		open = append(open, w)
+	}
+	s.mu.Unlock()
+
+	// Window calls go to the UI thread, which may be waiting for s.mu (quitting): never make them
+	// with the lock held.
+	others := make([]Frame, 0, len(open))
+	for _, w := range open {
+		others = append(others, w.Frame())
+	}
+	areas := p.WorkAreas()
+	frame := ClampFrame(saved, areas)
+	s.mu.Lock()
+	// Windows that other calls are opening right now are not in others yet.
+	for _, f := range s.openingAt {
+		others = append(others, f)
+	}
+	frame = Cascade(frame, others, areas)
+	s.openingAt[tool] = frame
 	s.mu.Unlock()
 
 	// Created without the lock: a platform may run window events synchronously.
-	w := p.NewWindow(tool, ClampFrame(s.savedFrame(tool), p.WorkAreas()), func() bool { return s.onClosing(tool) })
+	w := p.NewWindow(tool, frame, func() bool { return s.onClosing(tool) })
 	s.mu.Lock()
 	s.wins[tool] = w
 	delete(s.opening, tool)
+	delete(s.openingAt, tool)
 	s.mu.Unlock()
 	w.Show()
 	w.Focus()
 	return nil
-}
-
-func (s *Service) savedFrame(tool string) Frame {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.frames[tool]
 }
 
 // IsOpen reports whether tool has its own window now.
@@ -203,7 +222,15 @@ func (s *Service) onClosing(tool string) bool {
 	w := s.wins[tool]
 	mode, onPurpose := s.closing[tool]
 	if s.quitting || onPurpose || w == nil {
-		s.forgetLocked(tool, w)
+		s.mu.Unlock()
+		// Read without the lock: the frame comes from the UI thread, which may be waiting for
+		// s.mu right now (the app quitting), and the app would hang.
+		var f Frame
+		if w != nil {
+			f = w.Frame()
+		}
+		s.mu.Lock()
+		s.forgetLocked(tool, w, f)
 		quitting, p := s.quitting, s.platform
 		s.mu.Unlock()
 		if !quitting && p != nil && w != nil {
@@ -233,14 +260,14 @@ func (s *Service) onClosing(tool string) bool {
 	return false
 }
 
-// forgetLocked drops a closing window and remembers where it was.
-func (s *Service) forgetLocked(tool string, w Window) {
+// forgetLocked drops a closing window and remembers where it was (f, read before the lock).
+func (s *Service) forgetLocked(tool string, w Window, f Frame) {
 	delete(s.closing, tool)
-	if w == nil {
+	if w == nil || s.wins[tool] != w {
 		return
 	}
 	delete(s.wins, tool)
-	if f := w.Frame(); f.W > 0 && f.H > 0 {
+	if f.W > 0 && f.H > 0 {
 		s.frames[tool] = f
 		s.saveFramesLocked()
 	}
@@ -453,6 +480,46 @@ func ClampFrame(f Frame, screens []Frame) Frame {
 	f.X = min(max(f.X, sc.X), sc.X+sc.W-f.W)
 	f.Y = min(max(f.Y, sc.Y), sc.Y+sc.H-f.H)
 	return f
+}
+
+// cascadeStep is how far a new tool window moves from one already at the same place.
+const cascadeStep = 32
+
+// Cascade moves frame down and right, in steps, until no other tool window sits at the same
+// place: without it every new window opened exactly on top of the last one and hid it. A
+// step that would leave the frame's screen starts again at the screen's top left corner.
+func Cascade(f Frame, others []Frame, screens []Frame) Frame {
+	sc := Frame{X: f.X, Y: f.Y, W: f.W, H: f.H}
+	for _, s := range screens {
+		if f.X >= s.X && f.X < s.X+s.W && f.Y >= s.Y && f.Y < s.Y+s.H {
+			sc = s
+			break
+		}
+	}
+	taken := func(x, y int) bool {
+		for _, o := range others {
+			if abs(o.X-x) < cascadeStep/2 && abs(o.Y-y) < cascadeStep/2 {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 0; i < 64 && taken(f.X, f.Y); i++ {
+		f.X += cascadeStep
+		f.Y += cascadeStep
+		if f.X+f.W > sc.X+sc.W || f.Y+f.H > sc.Y+sc.H {
+			f.X = sc.X + (i%8)*cascadeStep/2
+			f.Y = sc.Y
+		}
+	}
+	return f
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func overlap(a1, a2, b1, b2 int) int {
