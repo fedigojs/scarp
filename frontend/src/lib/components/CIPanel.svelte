@@ -62,27 +62,10 @@
   $effect(() => {
     if (!active) return;
     void ide.activeProject?.info.root;
-    void ci.loadServers();
-    void ci.refresh();
-    let timer: ReturnType<typeof setTimeout>;
-    const loop = () => {
-      timer = setTimeout(
-        () => {
-          nowSec = Math.floor(Date.now() / 1000);
-          if (!document.hidden) {
-            if (ci.view === "deployments") void ci.loadDeployments();
-            else void ci.refresh();
-            if (ci.open && isOpen(ci.open.status)) void ci.refreshOpen();
-          }
-          loop();
-        },
-        ci.view === "deployments" ? 60_000 : ci.pollMs,
-      );
-    };
-    loop();
+    const stop = ci.startPolling();
     const clock = setInterval(() => (nowSec = Math.floor(Date.now() / 1000)), 1000);
     return () => {
-      clearTimeout(timer);
+      stop();
       clearInterval(clock);
     };
   });

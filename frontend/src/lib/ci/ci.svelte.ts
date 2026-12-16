@@ -5,6 +5,7 @@
  * pipelines in the background and tells when one fails.
  */
 import { Events } from "@wailsio/runtime";
+import { untrack } from "svelte";
 import * as CIService from "../../../bindings/scarp/internal/ci/service";
 import type {
   DeployOptions,
@@ -402,6 +403,34 @@ class CIState {
     await this.loadServers();
     this.project = null;
     void this.refresh(true);
+  }
+
+  /**
+   * Loads the panel's data now and keeps it fresh while the panel is on screen: faster while
+   * something runs. Returns the function that stops it. Runs untracked: the effect that starts it
+   * must not depend on what it reads and changes (pipelines, project), or it restarts forever.
+   */
+  startPolling(): () => void {
+    return untrack(() => {
+      void this.loadServers();
+      void this.refresh();
+      let timer: ReturnType<typeof setTimeout>;
+      const loop = () => {
+        timer = setTimeout(
+          () => {
+            if (!document.hidden) {
+              if (this.view === "deployments") void this.loadDeployments();
+              else void this.refresh();
+              if (this.open && isOpen(this.open.status)) void this.refreshOpen();
+            }
+            loop();
+          },
+          this.view === "deployments" ? 60_000 : this.pollMs,
+        );
+      };
+      loop();
+      return () => clearTimeout(timer);
+    });
   }
 
   /** Finds the project's server (when the project changed) and reloads the pipeline list. */
