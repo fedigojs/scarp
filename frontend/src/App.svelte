@@ -202,6 +202,14 @@
     });
   });
 
+  // Each project keeps its own tool panels; save the active one's when they change.
+  $effect(() => {
+    const root = ide.activeProjectRoot;
+    if (!root || ide.isToolWindow) return;
+    const json = ide.activePanelJSON();
+    untrack(() => ide.queuePanelSave(root, json));
+  });
+
   // Tool windows show the Terminal of the project active here.
   $effect(() => {
     const state = ide.toolWindowMainState(ide.activeProjectRoot || "__default__");

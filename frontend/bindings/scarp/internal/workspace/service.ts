@@ -77,6 +77,13 @@ export function GetDefaultFolder(): $CancellablePromise<string> {
 }
 
 /**
+ * GetProjectPanels returns the saved panel state of every project, by project root.
+ */
+export function GetProjectPanels(): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(481967773);
+}
+
+/**
  * GetProjectTabs returns the persisted open file paths and active file path for workspaceRoot.
  */
 export function GetProjectTabs(workspaceRoot: string): $CancellablePromise<$models.ProjectTabsState | null> {
@@ -192,6 +199,14 @@ export function ResetSettings(): $CancellablePromise<$models.AppSettings | null>
  */
 export function ResolveEditorConfig(workspaceRoot: string, filePath: string): $CancellablePromise<$models.EditorConfig | null> {
     return $Call.ByID(1289360310, workspaceRoot, filePath);
+}
+
+/**
+ * SaveProjectPanel stores the panel state (JSON) of the project at root. The root is kept as the
+ * frontend names the project, so remote projects (ssh://host/path) keep their key.
+ */
+export function SaveProjectPanel(root: string, panel: string): $CancellablePromise<void> {
+    return $Call.ByID(2059386863, root, panel);
 }
 
 /**

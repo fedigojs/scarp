@@ -5,7 +5,8 @@ import { icons } from "../icons/icons.svelte";
 import * as GitService from "../../../bindings/scarp/internal/git/service";
 import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
 import * as ToolWindowService from "../../../bindings/scarp/internal/toolwindow/service";
-import { flushSync } from "svelte";
+import { flushSync, untrack } from "svelte";
+import { ProjectPanels, type PanelMode, type ProjectPanel } from "./projectPanels";
 import {
   DEFAULT_TERMINAL_KEY,
   parseToolState,
@@ -686,7 +687,28 @@ export const GIT_ACCOUNT_ADD = "__add__";
 
 class IDEStore {
   projects = $state<ProjectSession[]>([]);
-  activeProjectRoot = $state<string | null>(null);
+  private activeRoot = $state<string | null>(null);
+
+  /** The project shown. Switching it shows that project's own tool panels (projectPanels.ts). */
+  get activeProjectRoot(): string | null {
+    return this.activeRoot;
+  }
+
+  set activeProjectRoot(root: string | null) {
+    const prev = this.activeRoot;
+    if (prev === root) return;
+    if (!this.isToolWindow) {
+      untrack(() => {
+        const current = this.currentPanel();
+        if (prev) {
+          this.panels.remember(prev, current);
+          this.savePanelNow(prev, current);
+        }
+        if (root) this.applyPanel(this.panels.panelFor(root, this.dockModes(), current));
+      });
+    }
+    this.activeRoot = root;
+  }
   recentProjects = $state<WorkspaceInfo[]>([]);
   defaultFolder = $state<string>("");
 
@@ -821,6 +843,67 @@ class IDEStore {
   isToolWindow = false;
   /** Tells this window's settings saves apart from other windows'. */
   readonly windowId = `w${Math.random().toString(36).slice(2, 10)}`;
+
+  // ---- Each project's own tool panels (projectPanels.ts) ----
+  private panels = new ProjectPanels();
+  private panelSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private panelSaved = new Map<string, string>();
+
+  private currentPanel(): ProjectPanel {
+    return {
+      focusTab: this.focusTab,
+      toolTabs: this.toolTabs,
+      areaTool: this.areaTool,
+      areaOpen: this.areaOpen,
+      floats: this.floatStack,
+    };
+  }
+
+  private applyPanel(p: ProjectPanel) {
+    this.focusTab = p.focusTab;
+    this.toolTabs = p.toolTabs;
+    this.areaTool = p.areaTool;
+    this.areaOpen = p.areaOpen;
+    this.floatStack = p.floats;
+  }
+
+  private dockModes(): Record<BottomTool, PanelMode> {
+    return Object.fromEntries(
+      (Object.keys(this.toolDocks) as BottomTool[]).map((t) => [t, this.toolDocks[t].mode]),
+    ) as Record<BottomTool, PanelMode>;
+  }
+
+  /** The active project's panels as JSON; App saves it whenever it changes. */
+  activePanelJSON(): string {
+    return JSON.stringify(this.currentPanel());
+  }
+
+  /** Saves a project's panels a moment after the last change. */
+  queuePanelSave(root: string, json: string) {
+    if (this.isToolWindow || this.panelSaved.get(root) === json) return;
+    clearTimeout(this.panelSaveTimers.get(root));
+    this.panelSaveTimers.set(
+      root,
+      setTimeout(() => {
+        this.panelSaveTimers.delete(root);
+        this.writePanel(root, json);
+      }, 600),
+    );
+  }
+
+  private savePanelNow(root: string, panel: ProjectPanel) {
+    clearTimeout(this.panelSaveTimers.get(root));
+    this.panelSaveTimers.delete(root);
+    this.writePanel(root, JSON.stringify(panel));
+  }
+
+  private writePanel(root: string, json: string) {
+    if (this.panelSaved.get(root) === json) return;
+    this.panelSaved.set(root, json);
+    void WorkspaceService.SaveProjectPanel(root, json).catch((err) =>
+      this.log("error", `SaveProjectPanel: ${this.cleanErr(err)}`),
+    );
+  }
 
   /** Where a floating tool goes back to when docked with one click. */
   lastDockOf(tool: BottomTool): DockArea {
@@ -2359,13 +2442,18 @@ class IDEStore {
 
   async init() {
     try {
-      const [snap, defDir, loadedSettings, remState, curVer] = await Promise.all([
+      const [snap, defDir, loadedSettings, remState, curVer, panels] = await Promise.all([
         WorkspaceService.GetWorkspaces(),
         WorkspaceService.GetDefaultFolder(),
         WorkspaceService.GetSettings(),
         RemoteService.GetRemoteState().catch(() => null),
         UpdaterService.GetCurrentVersion().catch(() => "1.0.0"),
+        WorkspaceService.GetProjectPanels().catch(() => null),
       ]);
+      this.panels.load(panels);
+      for (const [root, json] of Object.entries(panels ?? {})) {
+        if (json) this.panelSaved.set(root, json);
+      }
       this.appVersion = curVer || "1.0.0";
       setTimeout(() => {
         void this.checkForUpdates(true);
