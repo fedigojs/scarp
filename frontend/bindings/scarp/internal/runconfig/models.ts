@@ -105,4 +105,10 @@ export interface RunConfig {
      * optional .env file, relative to the project root
      */
     "envFile": string;
+
+    /**
+     * Shared configurations are kept in the project's .scarp/run.json (never written to a file:
+     * where a configuration is read from says whether it is shared).
+     */
+    "shared"?: boolean;
 }

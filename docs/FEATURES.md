@@ -360,8 +360,8 @@ X-Request-Id: {{$uuid}}
 
 ## 7. Run Configurations, Ports & Pro Split Terminal
 
-### Run Configurations (`.scarp/run.json`)
-Store team-shared launch commands in `<project>/.scarp/run.json` (editable via the **Run Configurations** modal):
+### Run Configurations
+Named launch commands per project, edited in the **Run Configurations** dialog (its title names the project). Scarp keeps them in its own settings folder (`<ConfigDir>/scarp/runconfigs/`), so nothing new appears in the project's Git status. Tick **Share** on a configuration to store it in `<project>/.scarp/run.json` instead, for your team to commit; unticking asks first, and the file is removed when nothing shared is left in it. A `run.json` from the repository is read as shared configurations. The shared file looks like this:
 
 ```json
 {

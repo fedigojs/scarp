@@ -3922,6 +3922,22 @@ class IDEStore {
   async saveRunConfigs(configs: RunConfig[], root?: string): Promise<boolean> {
     const r = root ?? this.activeProject?.info.root;
     if (!r) return false;
+    // Taking configurations out of .scarp/run.json removes them from the team's copy (and the
+    // file itself when nothing shared is left): ask first.
+    const before = this.runConfigsByRoot[r] ?? [];
+    const keptShared = new Set(configs.filter((c) => c.shared).map((c) => c.id));
+    const unshared = before.filter((c) => c.shared && !keptShared.has(c.id));
+    if (unshared.length > 0) {
+      const ok = await confirmDelete({
+        title: "Remove from .scarp/run.json",
+        message:
+          "These configurations will be removed from the project's .scarp/run.json. Ones you kept are stored by Scarp on this computer only; teammates lose them once you commit.",
+        items: unshared.map((c) => c.name),
+        detail: keptShared.size === 0 ? "The file .scarp/run.json will be deleted." : undefined,
+        confirmLabel: "Remove",
+      });
+      if (!ok) return false;
+    }
     try {
       await RunConfigService.Save(r, configs);
       await this.loadRunConfigs(r);

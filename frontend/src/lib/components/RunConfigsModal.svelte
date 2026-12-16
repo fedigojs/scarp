@@ -28,6 +28,7 @@
     cwd: string;
     envFile: string;
     envText: string; // KEY=VALUE per line
+    shared: boolean; // kept in the project's .scarp/run.json for the team
   }
 
   const PY_MODES: [PyMode, string][] = [
@@ -74,6 +75,7 @@
       envText: Object.entries(env)
         .map(([k, v]) => `${k}=${v}`)
         .join("\n"),
+      shared: !!c.shared,
     };
   }
 
@@ -84,6 +86,7 @@
       cwd: d.cwd.trim(),
       envFile: d.envFile.trim(),
       env: parseEnv(d.envText),
+      shared: d.shared,
     };
     if (d.type === "python") {
       return {
@@ -185,6 +188,7 @@
       cwd: "",
       envFile: "",
       envText: "",
+      shared: false,
     });
   }
 
@@ -385,7 +389,7 @@
     onsubmit={() => void save()}
   >
     {#snippet subtitleSnippet()}
-      Stored in <code>.scarp/run.json</code>, commit it to share with the team
+      Kept by Scarp; tick Share to store one in <code>.scarp/run.json</code> for the team
     {/snippet}
 
     <div class="split">
@@ -472,6 +476,19 @@
                 bind:value={cur.name}
                 placeholder="API server"
               />
+            </div>
+
+            <span class="dlg-label">Share</span>
+            <div class="dlg-field">
+              <label class="share-check">
+                <input type="checkbox" bind:checked={cur.shared} />
+                <span>
+                  Store in the project (<code>.scarp/run.json</code>) to commit it for the team
+                </span>
+              </label>
+              {#if !cur.shared}
+                <span class="share-hint">Kept by Scarp on this computer, outside the project.</span>
+              {/if}
             </div>
 
             {#if cur.type === "python"}
@@ -705,6 +722,22 @@
 {/if}
 
 <style>
+  .share-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .share-check code {
+    font-size: 11.5px;
+  }
+  .share-hint {
+    display: block;
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
   .split {
     display: flex;
     height: 100%;

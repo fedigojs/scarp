@@ -1,16 +1,21 @@
-// Package runconfig stores named Run Configurations per project (like "Run/Debug
-// Configurations" in other IDEs): a shell command, a working directory, environment variables
-// and an optional .env file. They live in <project>/.scarp/run.json so a team can commit them.
+// Package runconfig stores named Run Configurations per project: a shell command, a working
+// directory, environment variables and an optional .env file. Scarp keeps them in its own
+// settings folder, so nothing new shows up in the project's Git status; a configuration marked
+// Shared lives in <project>/.scarp/run.json instead, for the team to commit.
 package runconfig
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 
 	"scarp/internal/fsutil"
 	"scarp/internal/pyenv"
@@ -28,6 +33,9 @@ type RunConfig struct {
 	Cwd     string            `json:"cwd"`     // relative to the project root ("" = root)
 	Env     map[string]string `json:"env"`     // extra environment variables
 	EnvFile string            `json:"envFile"` // optional .env file, relative to the project root
+	// Shared configurations are kept in the project's .scarp/run.json (never written to a file:
+	// where a configuration is read from says whether it is shared).
+	Shared bool `json:"shared,omitempty"`
 }
 
 // ResolvedRun is what the terminal needs to start a configuration.
@@ -44,7 +52,9 @@ type fileFormat struct {
 }
 
 // Service is exposed to the frontend as RunConfigService.
-type Service struct{}
+type Service struct {
+	mu sync.Mutex // one Save at a time: it writes two files
+}
 
 // NewService creates the Run Configurations service.
 func NewService() *Service { return &Service{} }
@@ -57,35 +67,101 @@ func configPath(root string) (string, error) {
 	return filepath.Join(root, ".scarp", "run.json"), nil
 }
 
-// List returns the project's Run Configurations (empty when none are defined).
+// List returns the project's Run Configurations, the shared ones (from .scarp/run.json) marked,
+// in the order they were last saved. Empty when none are defined.
 func (s *Service) List(root string) ([]RunConfig, error) {
 	p, err := configPath(root)
 	if err != nil {
 		return []RunConfig{}, nil
 	}
+	shared, err := readConfigFile(p)
+	if err != nil {
+		return nil, err
+	}
+	local := localFile{}
+	if lp := localPath(root); lp != "" {
+		if data, err := os.ReadFile(lp); err == nil {
+			if err := json.Unmarshal(data, &local); err != nil {
+				return nil, fmt.Errorf("parse %s: %w", lp, err)
+			}
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	out := make([]RunConfig, 0, len(shared.Configurations)+len(local.Configurations))
+	ids := map[string]bool{}
+	for _, c := range shared.Configurations {
+		c.Shared = true
+		ids[c.ID] = true
+		out = append(out, c)
+	}
+	for _, c := range local.Configurations {
+		if ids[c.ID] {
+			continue // the shared copy wins (both files edited by hand)
+		}
+		c.Shared = false
+		out = append(out, c)
+	}
+	if len(local.Order) > 0 {
+		pos := map[string]int{}
+		for i, id := range local.Order {
+			pos[id] = i
+		}
+		sort.SliceStable(out, func(i, j int) bool { return orderOf(pos, out[i].ID) < orderOf(pos, out[j].ID) })
+	}
+	return out, nil
+}
+
+func orderOf(pos map[string]int, id string) int {
+	if i, ok := pos[id]; ok {
+		return i
+	}
+	return len(pos) // not saved here yet (added to run.json by someone else): last
+}
+
+func readConfigFile(p string) (fileFormat, error) {
+	f := fileFormat{}
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []RunConfig{}, nil
+			return f, nil
 		}
-		return nil, err
+		return f, err
 	}
-	var f fileFormat
 	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", p, err)
+		return f, fmt.Errorf("parse %s: %w", p, err)
 	}
-	if f.Configurations == nil {
-		f.Configurations = []RunConfig{}
-	}
-	return f.Configurations, nil
+	return f, nil
 }
 
-// Save replaces the project's Run Configurations.
+// localFile is a project's own configurations in Scarp's settings folder, plus the order of
+// all its configurations (shared ones included) as the dialog last saved them.
+type localFile struct {
+	Version        int         `json:"version"`
+	Root           string      `json:"root"`
+	Order          []string    `json:"order,omitempty"`
+	Configurations []RunConfig `json:"configurations"`
+}
+
+// localPath is where Scarp keeps a project's own configurations ("" without a settings folder).
+func localPath(root string) string {
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(root)))
+	return filepath.Join(dir, "scarp", "runconfigs", hex.EncodeToString(sum[:8])+".json")
+}
+
+// Save replaces the project's Run Configurations: shared ones go to .scarp/run.json, the rest
+// to Scarp's settings folder. When none is shared any more, the project file is removed.
 func (s *Service) Save(root string, configs []RunConfig) error {
 	p, err := configPath(root)
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	seen := map[string]bool{}
 	clean := make([]RunConfig, 0, len(configs))
 	for i, c := range configs {
@@ -133,7 +209,46 @@ func (s *Service) Save(root string, configs []RunConfig) error {
 		}
 		clean = append(clean, c)
 	}
-	data, err := json.MarshalIndent(fileFormat{Version: 1, Configurations: clean}, "", "  ")
+	var shared, local []RunConfig
+	order := make([]string, 0, len(clean))
+	for _, c := range clean {
+		order = append(order, c.ID)
+		isShared := c.Shared
+		c.Shared = false
+		if isShared {
+			shared = append(shared, c)
+		} else {
+			local = append(local, c)
+		}
+	}
+	lp := localPath(root)
+	if lp == "" && len(local) > 0 {
+		return errors.New("no settings folder to keep run configurations in: mark them Shared")
+	}
+	if lp != "" {
+		if local == nil {
+			local = []RunConfig{}
+		}
+		data, err := json.MarshalIndent(localFile{Version: 1, Root: filepath.Clean(root), Order: order, Configurations: local}, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(lp), 0o700); err != nil {
+			return err
+		}
+		if err := fsutil.WriteFileAtomic(lp, append(data, '\n'), 0o600); err != nil {
+			return err
+		}
+	}
+	if len(shared) == 0 {
+		// Nothing shared: the project keeps no file of ours (it was moved to Scarp's folder).
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		_ = os.Remove(filepath.Dir(p)) // only if .scarp is now empty
+		return nil
+	}
+	data, err := json.MarshalIndent(fileFormat{Version: 1, Configurations: shared}, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -34,7 +34,8 @@ export function ExplainFailure(root: string, id: string, output: string): $Cance
 }
 
 /**
- * List returns the project's Run Configurations (empty when none are defined).
+ * List returns the project's Run Configurations, the shared ones (from .scarp/run.json) marked,
+ * in the order they were last saved. Empty when none are defined.
  */
 export function List(root: string): $CancellablePromise<$models.RunConfig[] | null> {
     return $Call.ByID(3239028369, root);
@@ -73,7 +74,8 @@ export function Resolve(root: string, id: string): $CancellablePromise<$models.R
 }
 
 /**
- * Save replaces the project's Run Configurations.
+ * Save replaces the project's Run Configurations: shared ones go to .scarp/run.json, the rest
+ * to Scarp's settings folder. When none is shared any more, the project file is removed.
  */
 export function Save(root: string, configs: $models.RunConfig[] | null): $CancellablePromise<void> {
     return $Call.ByID(3396180504, root, configs);

@@ -22,6 +22,16 @@ vi.mock("../bindings/scarp/internal/runconfig/service", async (orig) => ({
   Save: async (root: string, configs: unknown) => void saved.push([root, configs]),
 }));
 
+const confirms: string[] = [];
+let confirmAnswer = false;
+vi.mock("../src/lib/state/confirm.svelte", async (orig) => ({
+  ...(await orig<object>()),
+  confirmDelete: async (req: { title: string }) => {
+    confirms.push(req.title);
+    return confirmAnswer;
+  },
+}));
+
 const { ide } = await import("../src/lib/state/ide.svelte");
 
 function project(root: string, name: string) {
@@ -88,5 +98,24 @@ describe("run configurations of open projects", () => {
       1,
     );
     expect(ide.selectedRun).toEqual({ root: "/b", id: "run-1" });
+  });
+
+  it("asks before taking configurations out of the project's run.json", async () => {
+    ide.runConfigsByRoot["/b"] = [{ ...cfg("run-1", "team"), shared: true }];
+    const before = saved.length;
+    confirmAnswer = false;
+    expect(await ide.saveRunConfigs([{ ...cfg("run-1", "team"), shared: false }], "/b")).toBe(
+      false,
+    );
+    expect(confirms.at(-1)).toBe("Remove from .scarp/run.json");
+    expect(saved.length).toBe(before);
+    // Keeping it shared asks nothing.
+    confirms.length = 0;
+    const save = ide.saveRunConfigs([{ ...cfg("run-1", "team"), shared: true }], "/b");
+    await Promise.resolve();
+    await Promise.resolve();
+    pending.get("/b")!([{ ...cfg("run-1", "team"), shared: true }]);
+    expect(await save).toBe(true);
+    expect(confirms).toEqual([]);
   });
 });
