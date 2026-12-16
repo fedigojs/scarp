@@ -956,9 +956,10 @@
 
   .tr-tree {
     border-right: 1px solid var(--border-subtle);
-    overflow: auto;
-    /* Room for the scrollbar is kept, so expanding a group does not shift the rows. */
-    scrollbar-gutter: stable;
+    /* The scrollbar's 6px are always taken (its track is transparent), so expanding a group
+       does not shift the rows. WebKit ignores scrollbar-gutter. */
+    overflow-x: auto;
+    overflow-y: scroll;
     padding: 4px;
     display: flex;
     flex-direction: column;
