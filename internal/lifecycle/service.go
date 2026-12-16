@@ -22,6 +22,8 @@ type Service struct {
 	confirmed atomic.Bool
 	quit      func()
 	emit      func()
+	// focusMain brings the main window forward: the quit dialog shows there.
+	focusMain func()
 	// unsaved is the number of editor tabs with unsaved changes, reported by the UI.
 	unsaved atomic.Int32
 
@@ -42,6 +44,13 @@ func SetHooks(s *Service, quit func(), emit func()) {
 	s.quit, s.emit = quit, emit
 }
 
+// SetFocusMain wires what brings the main window forward (main.go; not exposed to the UI). The
+// quit can be asked for from a tool window (Cmd+Q there) while the main window is on another
+// desktop: without it the confirmation is never seen and the quit looks ignored.
+func SetFocusMain(s *Service, focus func()) {
+	s.focusMain = focus
+}
+
 // AllowQuit reports whether the app may quit/close now. When something is still running it
 // asks the UI to confirm instead and returns false. Not meant to be called from the UI.
 func AllowQuit(s *Service) bool {
@@ -58,6 +67,9 @@ func AllowQuit(s *Service) bool {
 		s.lastAsked = time.Now()
 	}
 	s.mu.Unlock()
+	if ask && s.focusMain != nil {
+		s.focusMain()
+	}
 	if ask && s.emit != nil {
 		s.emit()
 	}

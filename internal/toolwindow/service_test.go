@@ -14,6 +14,8 @@ type fakeWindow struct {
 	closed    bool
 	// uiThread runs inside Frame: a native window reads its frame on the UI thread.
 	uiThread func()
+	// destroyed: closes without running the close hook (a quitting app tears windows down).
+	destroyed bool
 }
 
 func (w *fakeWindow) Show()  {}
@@ -27,7 +29,7 @@ func (w *fakeWindow) Frame() Frame {
 
 // Close behaves like a native window: the close hook can keep it open.
 func (w *fakeWindow) Close() {
-	if w.onClosing() {
+	if w.destroyed || w.onClosing() {
 		w.mu.Lock()
 		w.closed = true
 		w.mu.Unlock()
@@ -420,5 +422,27 @@ func TestQuitKeepsSharedToolsInTheirWindow(t *testing.T) {
 	CloseAllForQuit(s)
 	if !p.wins[0].isClosed() || len(closedTools(p)) != 0 {
 		t.Fatalf("quit: closed=%v events=%v", p.wins[0].isClosed(), closedTools(p))
+	}
+}
+
+// Quitting may destroy tool windows without the close hook that remembers their frames: a
+// window the user moved reopened at its old place (and the others swapped places).
+func TestQuitRemembersWhereWindowsWere(t *testing.T) {
+	s, p := newTestService(t)
+	_ = s.Open("ports")
+	_ = s.OpenShared("terminal")
+	for _, w := range p.wins {
+		w.destroyed = true
+	}
+	p.wins[0].frame = Frame{X: 342, Y: 490, W: 700, H: 400} // moved by the user
+	p.wins[1].frame = Frame{X: 900, Y: 100, W: 800, H: 500}
+	CloseAllForQuit(s)
+
+	again := NewService(s.framesPath)
+	if got := again.frames["ports"]; got != (Frame{X: 342, Y: 490, W: 700, H: 400}) {
+		t.Fatalf("ports frame after restart = %+v", got)
+	}
+	if got := again.frames[SharedWindow]; got != (Frame{X: 900, Y: 100, W: 800, H: 500}) {
+		t.Fatalf("tools window frame after restart = %+v", got)
 	}
 }

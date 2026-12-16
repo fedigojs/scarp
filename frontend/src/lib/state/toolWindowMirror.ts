@@ -131,6 +131,29 @@ export const QUIET_ACTIONS: ReadonlySet<string> = new Set([
   "stopProfile",
 ]);
 
+/** Forwarded actions whose result shows in another tool (which may be in a window too). */
+const RESULT_TOOL: Record<string, string> = {
+  openDockerExecTerminal: "terminal",
+  showRunSession: "run",
+  showDockerContainer: "docker",
+};
+
+/**
+ * Whether the main window comes forward after running a forwarded action: when it opened a
+ * dialog there, or when its result shows there. A result shown by a tool that is in a window
+ * (Exec opens its shell in the Terminal's window) leaves the main window where it is.
+ */
+export function focusMainAfter(
+  call: string,
+  dialogOpen: boolean,
+  inWindow: (tool: string) => boolean,
+): boolean {
+  if (dialogOpen) return true;
+  if (QUIET_ACTIONS.has(call)) return false;
+  const tool = RESULT_TOOL[call];
+  return !(tool && inWindow(tool));
+}
+
 /** Forwarded actions that report a failure by returning its text instead of throwing. */
 export const RETURNS_ERROR_TEXT: ReadonlySet<string> = new Set(["saveTestCommand"]);
 

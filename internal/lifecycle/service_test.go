@@ -76,9 +76,17 @@ func TestAllowQuitAsksWhileTabsAreUnsaved(t *testing.T) {
 	var asked, quit atomic.Int32
 	SetHooks(s, func() { quit.Add(1) }, func() { asked.Add(1) })
 
+	var focused atomic.Int32
+	SetFocusMain(s, func() { focused.Add(1) })
+
 	s.SetUnsavedFiles(2)
 	if AllowQuit(s) {
 		t.Fatal("quit must be held while tabs have unsaved changes")
+	}
+	// Cmd+Q in a tool window: the confirmation shows in the main window, which must come
+	// forward or the quit looks ignored.
+	if focused.Load() != 1 {
+		t.Fatalf("main window brought forward %d times, want 1", focused.Load())
 	}
 	if asked.Load() != 1 {
 		t.Fatalf("UI asked %d times, want 1", asked.Load())

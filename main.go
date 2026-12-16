@@ -237,7 +237,13 @@ func main() {
 	})
 	git.SetProgressEmitter(func(ev git.ProgressEvent) { app.Event.Emit(git.EventProgress, ev) })
 	// History-changing git commands go to git.log (turned on/off with the other logs in applyLogging).
-	lifecycle.SetHooks(lifecycleService, app.Quit, lifecycle.Emitter())
+	// Quit from the UI (after the confirmation): tool windows first, so their places are saved.
+	lifecycle.SetHooks(lifecycleService, func() {
+		toolwindow.CloseAllForQuit(toolWindowService)
+		app.Quit()
+	}, lifecycle.Emitter())
+	// Asynchronously: AllowQuit can run on the UI thread, which FocusMain's window calls need.
+	lifecycle.SetFocusMain(lifecycleService, func() { go toolWindowService.FocusMain() })
 
 	watchdogCtx, stopWatchdog := context.WithCancel(context.Background())
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {

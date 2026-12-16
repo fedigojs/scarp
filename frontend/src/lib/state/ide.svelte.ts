@@ -19,10 +19,10 @@ import {
   applyMirror,
   buildMirror,
   encodeForwardedCall,
+  focusMainAfter,
   forwardedActions,
   freshRequest,
   parseForwardedCall,
-  QUIET_ACTIONS,
   RETURNS_ERROR_TEXT,
 } from "./toolWindowMirror";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
@@ -1028,10 +1028,10 @@ class IDEStore {
           .catch((err: unknown) => this.notify(`${fwd.call}: ${this.cleanErr(err)}`));
         // Show this window when the result is here, or when the action opened a dialog here.
         setTimeout(() => {
-          if (
-            !QUIET_ACTIONS.has(fwd.call) ||
-            document.querySelector("[role='dialog'], [aria-modal='true']")
-          ) {
+          const dialog = !!document.querySelector("[role='dialog'], [aria-modal='true']");
+          const inWindow = (t: string) =>
+            t in this.toolDocks && this.toolDocks[t as BottomTool].mode === "window";
+          if (focusMainAfter(fwd.call, dialog, inWindow)) {
             void ToolWindowService.FocusMain().catch(() => undefined);
           }
         }, 250);

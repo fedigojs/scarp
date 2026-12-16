@@ -4,6 +4,9 @@ import "./lib/ui/dialog.css";
 import App from "./App.svelte";
 import ToolWindowApp from "./ToolWindowApp.svelte";
 import { SHARED_WINDOW, WINDOW_TOOLS } from "./lib/state/toolWindows";
+import { installNoAutocorrect } from "./lib/ui/noAutocorrect";
+
+installNoAutocorrect(document);
 
 // A tool window (bottom tools in their own native window) loads the same page with
 // ?toolwindow=<tool>, or ?toolwindow=tools for the shared Tools Window.

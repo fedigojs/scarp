@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forwardedActions } from "../src/lib/state/toolWindowMirror";
+import { focusMainAfter, forwardedActions } from "../src/lib/state/toolWindowMirror";
 import { windowMoveTarget, withoutTool } from "../src/lib/state/toolWindows";
 
 describe("forwardedActions", () => {
@@ -40,5 +40,21 @@ describe("windowMoveTarget", () => {
     expect(windowMoveTarget("move:own")).toBe("own");
     expect(windowMoveTarget("")).toBeNull();
     expect(windowMoveTarget("bottom")).toBeNull();
+  });
+});
+
+describe("focusMainAfter", () => {
+  const none = () => false;
+  it("leaves the main window behind when the result shows in a tool window", () => {
+    // Docker's Exec in a window opens the shell in the Terminal's window.
+    expect(focusMainAfter("openDockerExecTerminal", false, (t) => t === "terminal")).toBe(false);
+    expect(focusMainAfter("openDockerExecTerminal", false, none)).toBe(true);
+    expect(focusMainAfter("showRunSession", false, (t) => t === "run")).toBe(false);
+  });
+
+  it("brings the main window forward for its own results and dialogs", () => {
+    expect(focusMainAfter("openFileAt", false, () => true)).toBe(true);
+    expect(focusMainAfter("runProjectCheck", false, none)).toBe(false);
+    expect(focusMainAfter("runProjectCheck", true, none)).toBe(true);
   });
 });

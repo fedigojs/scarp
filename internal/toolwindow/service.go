@@ -372,13 +372,32 @@ func MarkQuitting(s *Service) {
 }
 
 // CloseAllForQuit closes every tool window without handing state back (the app is quitting).
+// Their frames are saved first: a quitting app may destroy windows without the close hook that
+// remembers them, and they would reopen where they were before the user moved them.
 // Not bound: main.go calls it.
 func CloseAllForQuit(s *Service) {
 	s.mu.Lock()
 	s.quitting = true
+	keys := make([]string, 0, len(s.wins))
 	wins := make([]Window, 0, len(s.wins))
-	for _, w := range s.wins {
+	for k, w := range s.wins {
+		keys = append(keys, k)
 		wins = append(wins, w)
+	}
+	s.mu.Unlock()
+	// Window calls without the lock (see onClosing).
+	frames := make([]Frame, len(wins))
+	for i, w := range wins {
+		frames[i] = w.Frame()
+	}
+	s.mu.Lock()
+	for i, k := range keys {
+		if f := frames[i]; f.W > 0 && f.H > 0 {
+			s.frames[k] = f
+		}
+	}
+	if len(keys) > 0 {
+		s.saveFramesLocked()
 	}
 	s.mu.Unlock()
 	for _, w := range wins {
