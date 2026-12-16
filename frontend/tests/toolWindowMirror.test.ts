@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyMirror,
   buildMirror,
+  encodeForwardedCall,
   FORWARDED_ACTIONS,
   freshRequest,
   MIRRORS,
@@ -102,5 +103,28 @@ describe("requests from the main window", () => {
     const win: Record<string, unknown> = {};
     applyMirror("ports", json, win, () => null);
     expect(win.portsFocus).toEqual({ port: 8080, seq: 2 });
+  });
+});
+
+describe("map fields", () => {
+  it("carries test results into the tool window's own map", () => {
+    const results = new Map([["pkg/TestA", { status: "pass" }]]);
+    const json = buildMirror("run", { testResults: results }, null);
+    const mine = new Map([["old/TestGone", { status: "fail" }]]);
+    const win: Record<string, unknown> = { testResults: mine };
+    applyMirror("run", json, win, () => null);
+    expect(win.testResults).toBe(mine); // the same (reactive) map, refilled
+    expect([...mine.entries()]).toEqual([["pkg/TestA", { status: "pass" }]]);
+  });
+});
+
+describe("forwarded arguments", () => {
+  it("sends a set of checked tests as a list", () => {
+    // JSON turns a Set into {}: the main window got an empty selection and no test ran.
+    const payload = encodeForwardedCall("setTestSelection", [new Set(["pkg/TestA", "pkg/TestB"])]);
+    expect(parseForwardedCall(payload)).toEqual({
+      call: "setTestSelection",
+      args: [["pkg/TestA", "pkg/TestB"]],
+    });
   });
 });

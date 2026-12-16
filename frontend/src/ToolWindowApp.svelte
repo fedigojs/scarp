@@ -98,7 +98,13 @@
       Events.On("toolwindow:command", (ev: { data?: { tool?: string; payload?: string } }) => {
         if (ev?.data?.tool !== tool || !ev.data.payload) return;
         try {
-          ide.pendingTerminalCmd = JSON.parse(ev.data.payload) as PendingTerminalCmd;
+          const cmd = JSON.parse(ev.data.payload) as PendingTerminalCmd & { stopRun?: string };
+          if (tool === "run") {
+            // The main window stops a run configuration (Ports, closing its tab...).
+            if (typeof cmd.stopRun === "string") void ide.stopRunSession(cmd.stopRun);
+          } else if (tool === "terminal") {
+            ide.pendingTerminalCmd = cmd;
+          }
         } catch {
           // ignore a malformed command
         }

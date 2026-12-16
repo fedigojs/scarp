@@ -38,6 +38,51 @@ export const MIRRORS: Record<string, MirrorSpec> = {
   activity: { project: [], global: ["activity"], forward: [...COMMON_FORWARD] },
   // Docker reads containers, logs and inspect data through Go itself; the main window only
   // asks it to show a host (Remote SSH "Docker") or a container (Ports "Show Container").
+  // Run configurations keep running in the panes of whichever window shows Run; the main window
+  // owns the list (launching needs its trust prompt and unsaved editors) and hears from the
+  // panes when a process starts or ends. Tests and Profiler only show the main window's runs.
+  run: {
+    project: [],
+    global: [
+      "runSessions",
+      "activeRunKey",
+      "testRunning",
+      "testCommand",
+      "testOutputLines",
+      "testSummary",
+      "testTree",
+      "testTreeLoading",
+      "testTreeError",
+      "testSelected",
+      "testResults",
+      "testRunnerName",
+      "profileRunning",
+      "profileReport",
+    ],
+    forward: [
+      ...COMMON_FORWARD,
+      "runStarted",
+      "runExited",
+      "selectRunSession",
+      "closeRunSession",
+      "rerunSession",
+      "dismissRunHint",
+      "openRunConfigs",
+      "editRunConfig",
+      "convertRunConfigToPython",
+      "showPortsPanel",
+      "runTestTargets",
+      "setTestSelection",
+      "loadTestTree",
+      "stopTestRun",
+      "rerunLastTests",
+      "removeTestCommand",
+      "saveTestCommand",
+      "debugTestItem",
+      "runProfile",
+      "stopProfile",
+    ],
+  },
   docker: {
     project: [],
     global: ["dockerHostRequest", "dockerFocus"],
@@ -54,7 +99,24 @@ export const QUIET_ACTIONS: ReadonlySet<string> = new Set([
   "runProjectCheck",
   "stopRunSession",
   "rerunSession",
+  "runStarted",
+  "runExited",
+  "selectRunSession",
+  "closeRunSession",
+  "dismissRunHint",
+  "setTestSelection",
+  "loadTestTree",
+  "stopTestRun",
+  "rerunLastTests",
+  "runTestTargets",
+  "saveTestCommand",
+  "removeTestCommand",
+  "runProfile",
+  "stopProfile",
 ]);
+
+/** Forwarded actions that report a failure by returning its text instead of throwing. */
+export const RETURNS_ERROR_TEXT: ReadonlySet<string> = new Set(["saveTestCommand"]);
 
 /** Every action a tool window may ask the main window to run. */
 export const FORWARDED_ACTIONS: ReadonlySet<string> = new Set(
@@ -68,13 +130,36 @@ export interface MirrorData {
   global: Record<string, unknown>;
 }
 
+/** How a Map field (e.g. test results) travels: JSON has no maps. */
+interface MapValue {
+  $map: Array<[unknown, unknown]>;
+}
+
+function isMapValue(v: unknown): v is MapValue {
+  return !!v && typeof v === "object" && Array.isArray((v as MapValue).$map);
+}
+
 function pick(from: object | null | undefined, keys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!from) return out;
   for (const k of keys) {
-    if (k in from) out[k] = (from as Record<string, unknown>)[k];
+    if (!(k in from)) continue;
+    const v = (from as Record<string, unknown>)[k];
+    out[k] = v instanceof Map ? ({ $map: [...v.entries()] } satisfies MapValue) : v;
   }
   return out;
+}
+
+/** Writes a received field; a map is refilled in place, so a reactive map stays reactive. */
+function put(target: Record<string, unknown>, k: string, v: unknown) {
+  const cur = target[k];
+  if (cur instanceof Map) {
+    if (!isMapValue(v)) return;
+    cur.clear();
+    for (const [key, val] of v.$map) cur.set(key, val);
+    return;
+  }
+  target[k] = v;
 }
 
 /** The main window's state of a tool, as JSON. */
@@ -114,13 +199,13 @@ export function applyMirror(
   if (!data || typeof data !== "object") return false;
   const target = store as Record<string, unknown>;
   for (const k of spec.global) {
-    if (data.global && k in data.global) target[k] = data.global[k];
+    if (data.global && k in data.global) put(target, k, data.global[k]);
   }
   const project = projectFor(typeof data.root === "string" ? data.root : "") as
     Record<string, unknown> | null | undefined;
   if (project) {
     for (const k of spec.project) {
-      if (data.project && k in data.project) project[k] = data.project[k];
+      if (data.project && k in data.project) put(project, k, data.project[k]);
     }
   }
   return true;
@@ -142,6 +227,11 @@ export function freshRequest<T extends { seq: number }>(
 export interface ForwardedCall {
   call: string;
   args: unknown[];
+}
+
+/** What a tool window sends to run `call` in the main window. Sets travel as lists. */
+export function encodeForwardedCall(call: string, args: unknown[]): string {
+  return JSON.stringify({ call, args }, (_k, v: unknown) => (v instanceof Set ? [...v] : v));
 }
 
 export function parseForwardedCall(payload: string): ForwardedCall | null {

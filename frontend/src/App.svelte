@@ -207,10 +207,28 @@
   });
 
   // Tools in their own window show this window's state of them (toolWindowMirror.ts).
+  // Streaming output (tests, runs) changes the mirror many times a second: send the latest
+  // state at most every MIRROR_INTERVAL ms per tool, and nothing when it did not change.
+  const MIRROR_INTERVAL = 100;
+  const mirrorSent: Record<string, string> = {};
+  const mirrorTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+  const mirrorLatest: Record<string, string> = {};
+  function sendMirror(tool: string) {
+    delete mirrorTimers[tool];
+    const state = mirrorLatest[tool];
+    if (state === undefined || state === mirrorSent[tool]) return;
+    mirrorSent[tool] = state;
+    void ToolWindowService.SetMirror(tool, state).catch(() => undefined);
+  }
   $effect(() => {
     for (const tool of ide.toolWindowOpen) {
-      const state = ide.toolWindowMirror(tool);
-      void ToolWindowService.SetMirror(tool, state).catch(() => undefined);
+      mirrorLatest[tool] = ide.toolWindowMirror(tool);
+      if (!(tool in mirrorSent)) sendMirror(tool);
+      else if (!mirrorTimers[tool])
+        mirrorTimers[tool] = setTimeout(() => sendMirror(tool), MIRROR_INTERVAL);
+    }
+    for (const tool of Object.keys(mirrorSent)) {
+      if (!ide.toolWindowOpen.includes(tool as BottomTool)) delete mirrorSent[tool];
     }
   });
 

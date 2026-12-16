@@ -124,6 +124,15 @@ export function SnapshotRunningSessions(): $CancellablePromise<$models.SessionPr
 }
 
 /**
+ * StopSession stops a session's processes like CloseSession, but keeps its output (see Attach)
+ * until CloseSession: a stopped run configuration still shows what it printed when the Run tool
+ * moves to another window.
+ */
+export function StopSession(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(3972962390, sessionID);
+}
+
+/**
  * Tag records the project of a running session. Tags go away with the session.
  */
 export function Tag(sessionID: string, projectKey: string, label: string): $CancellablePromise<void> {

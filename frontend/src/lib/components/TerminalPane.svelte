@@ -211,7 +211,14 @@
     if (!sessionId) return;
     const old = sessionId;
     trackSession(null);
-    await TerminalService.CloseSession(old);
+    if (run) {
+      // Keep the output in Go: the Run tool may move to another window and show it there.
+      // Closing the pane (or the next start) frees it.
+      lastSessionId = old;
+      await TerminalService.StopSession(old);
+    } else {
+      await TerminalService.CloseSession(old);
+    }
     if (!exited) {
       exited = { code: 130 };
       term?.writeln("\r\n\x1b[33m■ Stopped\x1b[0m");
@@ -607,8 +614,16 @@
     const queued = attachQueue ?? [];
     attachQueue = null;
     if (!res?.found) {
-      // The session is gone (e.g. stopped with its project): start a new one like a new pane.
       sessionId = null;
+      if (run) {
+        // Never start a run configuration again just because its output is gone: that is the
+        // user's call (Rerun).
+        exited = { code: -1 };
+        term?.writeln("\x1b[90m■ The output of this run is no longer available\x1b[0m");
+        onExit?.(-1);
+        return;
+      }
+      // The session is gone (e.g. stopped with its project): start a new one like a new pane.
       await restart(cwd);
       return;
     }
@@ -618,6 +633,18 @@
       sessionId = null;
       lastSessionId = id;
       exited = { code: res.exitCode };
+      if (run) {
+        if (res.exitCode === 130) {
+          term?.writeln("\r\n\x1b[33m■ Stopped\x1b[0m");
+        } else {
+          const color = res.exitCode === 0 ? "32" : "31";
+          term?.writeln(
+            `\r\n\x1b[${color}m■ Process finished with exit code ${res.exitCode}\x1b[0m`,
+          );
+        }
+        // It may have ended while no window showed it.
+        onExit?.(res.exitCode);
+      }
     } else {
       trackSession(id);
     }

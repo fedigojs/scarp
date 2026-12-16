@@ -57,7 +57,11 @@
           ■ Stop
         </button>
       {:else}
-        <button type="button" class="tb-btn primary" onclick={() => void ide.runProfile()}>
+        <button
+          type="button"
+          class="tb-btn primary"
+          onclick={() => void ide.runProfile(ide.profileMode)}
+        >
           ▶ Profile Active File ({ide.profileMode.toUpperCase()})
         </button>
       {/if}

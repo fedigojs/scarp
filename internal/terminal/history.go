@@ -119,3 +119,26 @@ func (s *Service) keepFinishedLocked(sess *ptySession, exitCode int) {
 		delete(s.finished, oldest)
 	}
 }
+
+// stoppedExitCode is the exit code shown for a session stopped by the user (as for Ctrl+C).
+const stoppedExitCode = 130
+
+// StopSession stops a session's processes like CloseSession, but keeps its output (see Attach)
+// until CloseSession: a stopped run configuration still shows what it printed when the Run tool
+// moves to another window.
+func (s *Service) StopSession(sessionID string) {
+	s.mu.Lock()
+	sess, ok := s.sessions[sessionID]
+	if ok {
+		delete(s.sessions, sessionID)
+		delete(s.tags, sessionID)
+		s.keepFinishedLocked(sess, stoppedExitCode)
+	}
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	tree := sess.proc.snapshot()
+	_ = sess.proc.Close()
+	go terminateTrees([]processTree{tree}, stopGrace)
+}

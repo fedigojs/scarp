@@ -19,9 +19,11 @@
     sessions.find((r) => r.key === ide.activeRunKey) ?? sessions[sessions.length - 1] ?? null,
   );
 
-  // A closed project takes its runs with it (its processes are already stopped).
+  // A closed project takes its runs with it (its processes are already stopped). The main window
+  // owns the runs: a Run tool window only shows them.
   $effect(() => {
     const open = new Set(ide.projects.map((p) => p.info.root));
+    if (ide.isToolWindow) return;
     untrack(() => {
       for (const r of [...ide.runSessions]) {
         if (!open.has(r.projectRoot)) ide.closeRunSession(r.key);
@@ -54,7 +56,7 @@
         Start a run configuration with the ▶ button in the title bar (⌃R). Its output shows up here,
         one tab per configuration.
       </p>
-      <button type="button" class="link" onclick={() => (ide.runConfigModalOpen = true)}>
+      <button type="button" class="link" onclick={() => ide.openRunConfigs()}>
         Edit Run Configurations...
       </button>
     </div>
@@ -69,9 +71,9 @@
             aria-selected={r.key === active?.key}
             tabindex="0"
             title={`${r.command}\n${r.cwd}`}
-            onclick={() => (ide.activeRunKey = r.key)}
+            onclick={() => ide.selectRunSession(r.key)}
             onkeydown={(e) => {
-              if (e.key === "Enter") ide.activeRunKey = r.key;
+              if (e.key === "Enter") ide.selectRunSession(r.key);
             }}
           >
             <span
@@ -244,7 +246,7 @@
             class="hint-close"
             title="Dismiss"
             onclick={() => {
-              if (active) active.hint = null;
+              if (active) ide.dismissRunHint(active.key);
             }}
           >
             ×
@@ -253,29 +255,22 @@
       {/if}
       <div class="run-out">
         {#each ide.runSessions as r (r.key)}
-          {#key r.seq}
+          <!-- Each start of the run (seq) gets its own pane; its reports name that start. -->
+          {#each [r.seq] as runSeq (runSeq)}
             <div class="pane-slot" class:hidden={r.key !== active?.key}>
               <TerminalPane
                 bind:this={() => paneRefs[r.key], (ref) => setRef(r.key, ref)}
                 cwd={r.cwd}
                 run={{ command: r.command, env: r.env }}
+                attach={untrack(() => r.outputSessionId) || undefined}
                 projectKey={r.projectRoot || "__default__"}
                 active={panelActive && r.key === active?.key}
-                onStart={(sessionId) => {
-                  r.running = true;
-                  r.exitCode = null;
-                  r.sessionId = sessionId;
-                }}
-                onExit={(code, output) => {
-                  r.running = false;
-                  r.exitCode = code;
-                  r.sessionId = null;
-                  if (code !== 0 && output) void ide.explainRunFailure(r.key, output);
-                }}
+                onStart={(sessionId) => ide.runStarted(r.key, runSeq, sessionId)}
+                onExit={(code, output) => ide.runExited(r.key, runSeq, code, output ?? "")}
                 onRerun={() => ide.rerunSession(r.key)}
               />
             </div>
-          {/key}
+          {/each}
         {/each}
       </div>
     </div>

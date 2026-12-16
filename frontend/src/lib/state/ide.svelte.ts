@@ -14,13 +14,16 @@ import {
   withHandoff,
 } from "../terminal/handoff";
 import { dockAfterToolWindow, opensInWindow } from "./toolWindows";
+import { applyRunExit, applyRunStart } from "./runEvents";
 import {
   applyMirror,
   buildMirror,
+  encodeForwardedCall,
   freshRequest,
   MIRRORS,
   parseForwardedCall,
   QUIET_ACTIONS,
+  RETURNS_ERROR_TEXT,
 } from "./toolWindowMirror";
 import * as LifecycleService from "../../../bindings/scarp/internal/lifecycle/service";
 import * as HistoryService from "../../../bindings/scarp/internal/history/service";
@@ -478,6 +481,11 @@ export interface RunSession {
   hint: Hint | null;
   /** The terminal session running it (null before it starts and after it ends). */
   sessionId: string | null;
+  /**
+   * The terminal session that holds this run's output, kept after the process ends, so the
+   * Run tool can show it again in another window instead of starting the process again.
+   */
+  outputSessionId?: string | null;
   /** Who holds the port of a "port-in-use" hint, when Scarp could find it. */
   portBlocker: PortListener | null;
 }
@@ -994,9 +1002,13 @@ class IDEStore {
     if (fwd) {
       const fn = (this as unknown as Record<string, unknown>)[fwd.call];
       if (typeof fn === "function") {
-        void Promise.resolve(fn.apply(this, fwd.args)).catch((err: unknown) =>
-          this.notify(`${fwd.call}: ${this.cleanErr(err)}`),
-        );
+        void Promise.resolve(fn.apply(this, fwd.args))
+          .then((res: unknown) => {
+            if (RETURNS_ERROR_TEXT.has(fwd.call) && typeof res === "string" && res) {
+              this.notify(res);
+            }
+          })
+          .catch((err: unknown) => this.notify(`${fwd.call}: ${this.cleanErr(err)}`));
         // Show this window when the result is here, or when the action opened a dialog here.
         setTimeout(() => {
           if (
@@ -1096,7 +1108,7 @@ class IDEStore {
     const self = this as unknown as Record<string, unknown>;
     for (const call of tool ? (MIRRORS[tool]?.forward ?? []) : []) {
       self[call] = (...args: unknown[]) => {
-        void ToolWindowService.CallInMain(JSON.stringify({ call, args })).catch(() => undefined);
+        void ToolWindowService.CallInMain(encodeForwardedCall(call, args)).catch(() => undefined);
         return Promise.resolve(undefined);
       };
     }
@@ -3615,6 +3627,7 @@ class IDEStore {
           exitCode: null,
           hint: null,
           portBlocker: null,
+          outputSessionId: null, // a new process, not the old output
         });
       } else {
         this.runSessions.push({
@@ -3630,6 +3643,7 @@ class IDEStore {
           exitCode: null,
           hint: null,
           sessionId: null,
+          outputSessionId: null,
           portBlocker: null,
         });
       }
@@ -3670,7 +3684,40 @@ class IDEStore {
 
   /** Stops a run configuration the way its Stop button does (the tab keeps its output). */
   async stopRunSession(key: string) {
-    await this.runStoppers.get(key)?.();
+    const stop = this.runStoppers.get(key);
+    if (stop) {
+      await stop();
+      return;
+    }
+    // Run is in its own window: its pane stops the process there.
+    if (!this.isToolWindow && this.toolDocks.run.mode === "window") {
+      await ToolWindowService.Send("run", JSON.stringify({ stopRun: key })).catch(() => undefined);
+    }
+  }
+
+  /** A Run pane started the process of run `seq` (the pane may be in another window). */
+  runStarted(key: string, seq: number, sessionId: string) {
+    const r = this.runSessions.find((x) => x.key === key);
+    if (r) applyRunStart(r, seq, sessionId);
+  }
+
+  /** A Run pane saw the process of run `seq` end. Repeats (a pane shown again) change nothing. */
+  runExited(key: string, seq: number, code: number, output: string) {
+    const r = this.runSessions.find((x) => x.key === key);
+    if (r && applyRunExit(r, seq, code, output)) void this.explainRunFailure(r.key, output);
+  }
+
+  selectRunSession(key: string) {
+    this.activeRunKey = key;
+  }
+
+  dismissRunHint(key: string) {
+    const r = this.runSessions.find((x) => x.key === key);
+    if (r) r.hint = null;
+  }
+
+  openRunConfigs() {
+    this.runConfigModalOpen = true;
   }
 
   /** The run session whose terminal session is sessionId. */
