@@ -214,12 +214,7 @@
 
   function showRelated(scope: string) {
     if (scope === "file") {
-      const tab = ide.activeTab;
-      if (!tab || tab.remoteHost || !projectRoot || !tab.id.startsWith(projectRoot + "/")) {
-        ide.notify("Open a file of this project in the editor first");
-        return;
-      }
-      void ide.loadRelatedTests("file", tab.id);
+      void ide.loadRelatedTestsForActiveFile();
     } else if (scope === "uncommitted" || scope === "branch") {
       void ide.loadRelatedTests(scope);
     }

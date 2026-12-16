@@ -100,7 +100,8 @@ export const MIRRORS: Record<string, MirrorSpec> = {
   // owns the list (launching needs its trust prompt and unsaved editors) and hears from the
   // panes when a process starts or ends. Tests and Profiler only show the main window's runs.
   run: {
-    project: [],
+    // gitStatus: the Tests view follows uncommitted changes to refresh its related tests.
+    project: ["gitStatus"],
     global: [
       "tabRequests",
       "runSessions",
@@ -117,6 +118,8 @@ export const MIRRORS: Record<string, MirrorSpec> = {
       "testRunnerName",
       "profileRunning",
       "profileReport",
+      "testHistory",
+      "testRelated",
     ],
     forward: [
       ...COMMON_FORWARD,
@@ -140,6 +143,11 @@ export const MIRRORS: Record<string, MirrorSpec> = {
       "debugTestItem",
       "runProfile",
       "stopProfile",
+      "clearTestHistory",
+      "loadRelatedTests",
+      "loadRelatedTestsForActiveFile",
+      "refreshRelatedTests",
+      "closeRelatedTests",
     ],
   },
   // Git shows the main window's repository state; every git action runs in the main window, where
@@ -147,6 +155,8 @@ export const MIRRORS: Record<string, MirrorSpec> = {
   // something here (CI badges, rerere state) and the GitHub pull requests run in the window.
   gitLog: {
     project: [
+      // gitRepos: in a monorepo the Git tools work on the repository picked in the main window.
+      "gitRepos",
       "gitStatus",
       "ciStatus",
       "ciCommits",

@@ -12077,6 +12077,21 @@ class IDEStore {
   }
 
   /**
+   * Related tests of the file open in the editor. Lives in the store, not the Tests view, so a
+   * Tests tool in its own window asks the main window, whose editor has the file.
+   */
+  async loadRelatedTestsForActiveFile() {
+    const project = this.activeProject;
+    const root = project && !project.remoteHost ? project.info.root : "";
+    const tab = this.activeTab;
+    if (!tab || tab.remoteHost || !root || !tab.id.startsWith(root + "/")) {
+      this.notify("Open a file of this project in the editor first");
+      return;
+    }
+    await this.loadRelatedTests("file", tab.id);
+  }
+
+  /**
    * Finds the test files related to a change. scope "uncommitted" takes the git status,
    * "branch" what the branch changed since it left its base (origin/HEAD, main or master), and
    * "file" the given file alone.
