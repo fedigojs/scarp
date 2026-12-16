@@ -91,6 +91,22 @@ export const MIRRORS: Record<string, MirrorSpec> = {
 };
 
 /**
+ * Actions a tool runs in its own window although other tools forward them: Run's panes run
+ * their processes in the window that shows Run, so stopping one must happen there.
+ */
+const LOCAL_ACTIONS: Record<string, readonly string[]> = { run: ["stopRunSession"] };
+
+/**
+ * The actions a window showing `tools` forwards to the main window. In the shared Tools Window
+ * an action one tool forwards stays local when another tool there runs it itself: otherwise
+ * Ports' Stop would go to the main window, which sends it back to Run here, forever.
+ */
+export function forwardedActions(tools: readonly string[]): Set<string> {
+  const local = new Set(tools.flatMap((t) => LOCAL_ACTIONS[t] ?? []));
+  return new Set(tools.flatMap((t) => MIRRORS[t]?.forward ?? []).filter((a) => !local.has(a)));
+}
+
+/**
  * Forwarded actions whose result shows in the tool window itself: the main window stays where
  * it is (unless the action opens a dialog there). Every other action shows something in the
  * main window (a file, a commit, Settings), so that window comes forward.

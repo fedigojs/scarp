@@ -3,14 +3,15 @@ import "./app.css";
 import "./lib/ui/dialog.css";
 import App from "./App.svelte";
 import ToolWindowApp from "./ToolWindowApp.svelte";
-import { WINDOW_TOOLS } from "./lib/state/toolWindows";
+import { SHARED_WINDOW, WINDOW_TOOLS } from "./lib/state/toolWindows";
 
-// A tool window (a bottom tool in its own native window) loads the same page with ?toolwindow=.
+// A tool window (bottom tools in their own native window) loads the same page with
+// ?toolwindow=<tool>, or ?toolwindow=tools for the shared Tools Window.
 const param = new URLSearchParams(window.location.search).get("toolwindow");
-const tool = WINDOW_TOOLS.find((t) => t === param);
+const windowKey = param === SHARED_WINDOW ? param : WINDOW_TOOLS.find((t) => t === param);
 const target = document.getElementById("app")!;
-if (tool) {
-  mount(ToolWindowApp, { target, props: { tool } });
+if (windowKey) {
+  mount(ToolWindowApp, { target, props: { windowKey } });
 } else {
   mount(App, { target });
 }

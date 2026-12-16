@@ -151,6 +151,8 @@ type ToolWindowDock struct {
 	Y    float64 `json:"y"`
 	W    float64 `json:"w"`
 	H    float64 `json:"h"`
+	// Shared: in "window" mode, the tool is a tab of the shared Tools Window.
+	Shared bool `json:"shared,omitempty"`
 }
 
 var dockModes = map[string]bool{"bottom": true, "left": true, "right": true, "float": true, "window": true}

@@ -1,7 +1,8 @@
-// Package toolwindow opens bottom tool windows (Terminal for now) in their own native window,
-// which can be moved to another monitor. Each window has its own webview, so whatever the tool
-// shows must survive the move through Go: the panel's layout is handed over here as JSON
-// (SetState / TakeState) and terminal sessions keep running in the terminal service.
+// Package toolwindow opens bottom tools in native windows of their own, or several as tabs of
+// the shared Tools Window, which can be moved to another monitor. Each window has its own
+// webview, so whatever the tool shows must survive the move through Go: the panel's layout is
+// handed over here as JSON (SetState / TakeState) and terminal sessions keep running in the
+// terminal service.
 package toolwindow
 
 import (
@@ -89,7 +90,8 @@ type Service struct {
 	mu         sync.Mutex
 	platform   Platform
 	wins       map[string]Window
-	opening    map[string]bool   // window being created (Open runs NewWindow without the lock)
+	groups     map[string][]string // window key -> tools it shows (one, or several when shared)
+	opening    map[string]bool     // window being created (Open runs NewWindow without the lock)
 	openingAt  map[string]Frame  // where those windows go (new ones cascade away from them)
 	closing    map[string]string // tool -> mode to dock into, for windows being closed on purpose
 	state      map[string]string
@@ -105,6 +107,7 @@ type Service struct {
 func NewService(framesPath string) *Service {
 	s := &Service{
 		wins:       map[string]Window{},
+		groups:     map[string][]string{},
 		opening:    map[string]bool{},
 		openingAt:  map[string]Frame{},
 		closing:    map[string]string{},
@@ -134,21 +137,68 @@ func SetPlatform(s *Service, p Platform) {
 	s.mu.Unlock()
 }
 
+// SharedWindow is the key of the one window that holds several tools as tabs ("Tools Window").
+// Every other window holds one tool and is keyed by it.
+const SharedWindow = "tools"
+
+// EventAdd tells the shared window to show a tool (a new tab, or bring its tab forward).
+const EventAdd = "toolwindow:add"
+
 // Open shows tool in its own window, or brings its window to the front.
-func (s *Service) Open(tool string) error {
+func (s *Service) Open(tool string) error { return s.openIn(tool, tool) }
+
+// OpenShared shows tool as a tab of the shared Tools Window (creating the window when needed).
+func (s *Service) OpenShared(tool string) error { return s.openIn(tool, SharedWindow) }
+
+// Hosted lists the tools that window key shows, in the order they were added.
+func (s *Service) Hosted(key string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.groups[key]...)
+}
+
+// hostOfLocked returns the key of the window that shows tool ("" = none).
+func (s *Service) hostOfLocked(tool string) string {
+	for key, tools := range s.groups {
+		for _, t := range tools {
+			if t == tool {
+				return key
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Service) openIn(tool, key string) error {
 	if !Supported[tool] {
 		return errors.New("this tool cannot open in a separate window")
 	}
 	s.mu.Lock()
 	p := s.platform
-	if w := s.wins[tool]; w != nil {
+	if host := s.hostOfLocked(tool); host != "" && host != key {
 		s.mu.Unlock()
+		return errors.New("this tool is already in another window")
+	}
+	if w := s.wins[key]; w != nil {
+		added := !contains(s.groups[key], tool)
+		if added {
+			s.groups[key] = append(s.groups[key], tool)
+		}
+		s.mu.Unlock()
+		if key == SharedWindow && p != nil {
+			// A new tab, or the tool's tab brought forward.
+			p.Emit(EventAdd, ToolEvent{Tool: tool})
+		}
 		w.Show()
 		w.Focus()
 		return nil
 	}
-	if s.opening[tool] {
-		// Another call is creating it right now: one window per tool.
+	if s.opening[key] {
+		// Another call is creating it right now: one window per key. The shared window lists
+		// its tools when it loads, so a tool added now is shown too.
+		if !contains(s.groups[key], tool) {
+			s.groups[key] = append(s.groups[key], tool)
+		}
 		s.mu.Unlock()
 		return nil
 	}
@@ -156,8 +206,9 @@ func (s *Service) Open(tool string) error {
 		s.mu.Unlock()
 		return errors.New("windows are not available")
 	}
-	s.opening[tool] = true
-	saved := s.frames[tool]
+	s.opening[key] = true
+	s.groups[key] = append(s.groups[key], tool)
+	saved := s.frames[key]
 	open := make([]Window, 0, len(s.wins))
 	for _, w := range s.wins {
 		open = append(open, w)
@@ -178,35 +229,56 @@ func (s *Service) Open(tool string) error {
 		others = append(others, f)
 	}
 	frame = Cascade(frame, others, areas)
-	s.openingAt[tool] = frame
+	s.openingAt[key] = frame
 	s.mu.Unlock()
 
 	// Created without the lock: a platform may run window events synchronously.
-	w := p.NewWindow(tool, frame, func() bool { return s.onClosing(tool) })
+	w := p.NewWindow(key, frame, func() bool { return s.onClosing(key) })
 	s.mu.Lock()
-	s.wins[tool] = w
-	delete(s.opening, tool)
-	delete(s.openingAt, tool)
+	s.wins[key] = w
+	delete(s.opening, key)
+	delete(s.openingAt, key)
 	s.mu.Unlock()
 	w.Show()
 	w.Focus()
 	return nil
 }
 
-// IsOpen reports whether tool has its own window now.
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// IsOpen reports whether tool is shown in a window of its own or in the shared one.
 func (s *Service) IsOpen(tool string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.wins[tool] != nil
+	key := s.hostOfLocked(tool)
+	return key != "" && s.wins[key] != nil
 }
 
-// DockBack closes tool's window after it handed its state over; the main window shows the
-// tool again in mode ("" = where it was docked before).
+// DockBack takes tool out of its window after it handed its state over; the main window shows
+// the tool again in mode ("" = where it was docked before). A window closes with its last tool.
 func (s *Service) DockBack(tool, mode string) {
 	s.mu.Lock()
-	w := s.wins[tool]
+	key := s.hostOfLocked(tool)
+	w := s.wins[key]
+	if w != nil && len(s.groups[key]) > 1 {
+		// The shared window keeps its other tools.
+		s.groups[key] = remove(s.groups[key], tool)
+		p := s.platform
+		s.mu.Unlock()
+		if p != nil {
+			p.Emit(EventClosed, ClosedEvent{Tool: tool, Mode: mode})
+		}
+		return
+	}
 	if w != nil {
-		s.closing[tool] = mode
+		s.closing[key] = mode
 	}
 	s.mu.Unlock()
 	if w != nil {
@@ -214,13 +286,23 @@ func (s *Service) DockBack(tool, mode string) {
 	}
 }
 
-// onClosing decides whether a window may close now. A close by the user (the window's close
-// button, Cmd+W) is held back once: the window is asked to hand its state over and call
-// DockBack, and is closed anyway after closeGrace.
-func (s *Service) onClosing(tool string) bool {
+func remove(list []string, v string) []string {
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		if x != v {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// onClosing decides whether window key may close now. A close by the user (the window's close
+// button, Cmd+W) is held back once: the window is asked to hand its tools over and call
+// DockBack for each, and is closed anyway after closeGrace.
+func (s *Service) onClosing(key string) bool {
 	s.mu.Lock()
-	w := s.wins[tool]
-	mode, onPurpose := s.closing[tool]
+	w := s.wins[key]
+	mode, onPurpose := s.closing[key]
 	if s.quitting || onPurpose || w == nil {
 		s.mu.Unlock()
 		// Read without the lock: the frame comes from the UI thread, which may be waiting for
@@ -230,26 +312,31 @@ func (s *Service) onClosing(tool string) bool {
 			f = w.Frame()
 		}
 		s.mu.Lock()
-		s.forgetLocked(tool, w, f)
+		tools := s.forgetLocked(key, w, f)
 		quitting, p := s.quitting, s.platform
 		s.mu.Unlock()
-		if !quitting && p != nil && w != nil {
-			p.Emit(EventClosed, ClosedEvent{Tool: tool, Mode: mode})
+		if !quitting && p != nil {
+			for _, t := range tools {
+				p.Emit(EventClosed, ClosedEvent{Tool: t, Mode: mode})
+			}
 		}
 		return true
 	}
 	p := s.platform
 	grace := s.grace
+	tools := append([]string{}, s.groups[key]...)
 	s.mu.Unlock()
 	if p != nil {
-		p.Emit(EventCloseRequest, ToolEvent{Tool: tool})
+		for _, t := range tools {
+			p.Emit(EventCloseRequest, ToolEvent{Tool: t})
+		}
 	}
 	time.AfterFunc(grace, func() {
 		s.mu.Lock()
-		still := s.wins[tool] == w
+		still := s.wins[key] == w
 		if still {
-			if _, ok := s.closing[tool]; !ok {
-				s.closing[tool] = ""
+			if _, ok := s.closing[key]; !ok {
+				s.closing[key] = ""
 			}
 		}
 		s.mu.Unlock()
@@ -260,17 +347,21 @@ func (s *Service) onClosing(tool string) bool {
 	return false
 }
 
-// forgetLocked drops a closing window and remembers where it was (f, read before the lock).
-func (s *Service) forgetLocked(tool string, w Window, f Frame) {
-	delete(s.closing, tool)
-	if w == nil || s.wins[tool] != w {
-		return
+// forgetLocked drops a closing window, remembers where it was (f, read before the lock) and
+// returns the tools it still showed.
+func (s *Service) forgetLocked(key string, w Window, f Frame) []string {
+	delete(s.closing, key)
+	if w == nil || s.wins[key] != w {
+		return nil
 	}
-	delete(s.wins, tool)
+	delete(s.wins, key)
+	tools := s.groups[key]
+	delete(s.groups, key)
 	if f.W > 0 && f.H > 0 {
-		s.frames[tool] = f
+		s.frames[key] = f
 		s.saveFramesLocked()
 	}
+	return tools
 }
 
 // MarkQuitting stops tool windows from holding their close back (the app is shutting down).
@@ -343,7 +434,13 @@ func (s *Service) GetMainState() string {
 
 // Send passes a command (JSON) from the main window to tool's window and brings it forward.
 func (s *Service) Send(tool, payload string) error {
-	if err := s.Open(tool); err != nil {
+	s.mu.Lock()
+	key := s.hostOfLocked(tool)
+	s.mu.Unlock()
+	if key == "" {
+		key = tool
+	}
+	if err := s.openIn(tool, key); err != nil {
 		return err
 	}
 	s.mu.Lock()

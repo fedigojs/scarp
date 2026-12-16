@@ -471,6 +471,11 @@ export interface ToolWindowDock {
     "y": number;
     "w": number;
     "h": number;
+
+    /**
+     * Shared: in "window" mode, the tool is a tab of the shared Tools Window.
+     */
+    "shared"?: boolean;
 }
 
 /**

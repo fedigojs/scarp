@@ -311,3 +311,114 @@ func TestWindowFrameIsNotReadUnderTheLock(t *testing.T) {
 		t.Fatal("window not closed")
 	}
 }
+
+func closedTools(p *fakePlatform) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, e := range p.events {
+		if e.name == EventClosed {
+			out = append(out, e.data.(ClosedEvent).Tool)
+		}
+	}
+	return out
+}
+
+// The shared Tools Window holds several tools in one native window. Taking one tool out must
+// give only that tool back to the main window and keep the others; the window closes with its
+// last tool.
+func TestSharedWindowKeepsOtherToolsWhenOneDocksBack(t *testing.T) {
+	s, p := newTestService(t)
+	for _, tool := range []string{"terminal", "docker"} {
+		if err := s.OpenShared(tool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(p.wins) != 1 {
+		t.Fatalf("%d native windows, want one shared", len(p.wins))
+	}
+	if got := s.Hosted(SharedWindow); len(got) != 2 || got[0] != "terminal" || got[1] != "docker" {
+		t.Fatalf("hosted = %v", got)
+	}
+	if p.count(EventAdd) != 1 {
+		t.Fatalf("shared window not told about the second tool: %+v", p.events)
+	}
+	w := p.wins[0]
+
+	s.DockBack("terminal", "bottom")
+	if w.isClosed() || !s.IsOpen("docker") || s.IsOpen("terminal") {
+		t.Fatal("docking one tool back closed the shared window")
+	}
+	if got := closedTools(p); len(got) != 1 || got[0] != "terminal" {
+		t.Fatalf("closed events = %v", got)
+	}
+
+	s.DockBack("docker", "")
+	if !w.isClosed() || s.IsOpen("docker") {
+		t.Fatal("shared window not closed with its last tool")
+	}
+	if got := closedTools(p); len(got) != 2 || got[1] != "docker" {
+		t.Fatalf("closed events = %v", got)
+	}
+}
+
+// Closing the shared window with its close button asks every tool in it to hand its state back;
+// a window that hangs is closed after the grace period and every tool it still showed goes
+// back to the main window (none is lost).
+func TestSharedWindowCloseGivesEveryToolBack(t *testing.T) {
+	s, p := newTestService(t)
+	s.grace = 20 * time.Millisecond
+	_ = s.OpenShared("terminal")
+	_ = s.OpenShared("run")
+	_ = s.OpenShared("ports")
+	w := p.wins[0]
+	w.Close() // the red button
+	if w.isClosed() {
+		t.Fatal("closed before the tools handed their state over")
+	}
+	if p.count(EventCloseRequest) != 3 {
+		t.Fatalf("close requests: %+v", p.events)
+	}
+	s.DockBack("terminal", "") // only one tool answers, then the window hangs
+	time.Sleep(100 * time.Millisecond)
+	if !w.isClosed() {
+		t.Fatal("hung shared window not closed after grace")
+	}
+	got := map[string]bool{}
+	for _, tool := range closedTools(p) {
+		got[tool] = true
+	}
+	if len(got) != 3 || !got["terminal"] || !got["run"] || !got["ports"] {
+		t.Fatalf("tools given back = %v, want all three", closedTools(p))
+	}
+}
+
+// A tool is shown in one window at a time: it cannot also join the shared window, and a
+// command for it goes to the window that has it.
+func TestToolLivesInOneWindow(t *testing.T) {
+	s, p := newTestService(t)
+	if err := s.Open("terminal"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.OpenShared("terminal"); err == nil {
+		t.Fatal("terminal opened in the shared window while it has its own")
+	}
+	_ = s.OpenShared("ports")
+	if err := s.Send("ports", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.wins) != 2 {
+		t.Fatalf("%d windows, want terminal's own + shared", len(p.wins))
+	}
+}
+
+// Quitting closes the shared window without giving tools back: they reopen there next time.
+func TestQuitKeepsSharedToolsInTheirWindow(t *testing.T) {
+	s, p := newTestService(t)
+	_ = s.OpenShared("terminal")
+	_ = s.OpenShared("ci")
+	CloseAllForQuit(s)
+	if !p.wins[0].isClosed() || len(closedTools(p)) != 0 {
+		t.Fatalf("quit: closed=%v events=%v", p.wins[0].isClosed(), closedTools(p))
+	}
+}

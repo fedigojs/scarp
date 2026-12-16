@@ -25,6 +25,8 @@
     TOOL_TITLES,
     type BottomTab,
     type BottomTool,
+    MOVE_TO_OWN,
+    MOVE_TO_SHARED,
     opensInWindow,
   } from "../state/toolWindows";
   import { pendingKeys } from "../terminal/handoff";
@@ -55,20 +57,37 @@
     window: "Open in New Window",
   };
 
-  let dockMenuItems = $derived<ContextMenuItem[]>(
-    onDockBack
-      ? (["bottom", "left", "right"] as const).map((m) => ({
+  let dockMenuItems = $derived.by<ContextMenuItem[]>(() => {
+    if (onDockBack) {
+      // In a tool window: back into the main window, or into the other kind of window.
+      const shared = !!ide.toolDocks[tool].shared;
+      return [
+        ...(["bottom", "left", "right"] as const).map((m) => ({
           label: DOCK_LABELS[m],
           action: () => onDockBack(m),
-        }))
-      : (["bottom", "left", "right", "float", "window"] as DockMode[])
-          .filter((m) => m !== "window" || opensInWindow(tool))
-          .map((m) => ({
-            label: DOCK_LABELS[m],
-            disabled: m === mode,
-            action: () => (m === "window" ? void ide.detachTool(tool) : ide.moveToolTo(tool, m)),
-          })),
-  );
+        })),
+        {
+          label: shared ? "Move to Own Window" : "Move to Tools Window",
+          action: () => onDockBack(shared ? MOVE_TO_OWN : MOVE_TO_SHARED),
+        },
+      ];
+    }
+    const items: ContextMenuItem[] = (["bottom", "left", "right", "float", "window"] as DockMode[])
+      .filter((m) => m !== "window" || opensInWindow(tool))
+      .map((m) => ({
+        label: DOCK_LABELS[m],
+        disabled: m === mode,
+        action: () => (m === "window" ? void ide.detachTool(tool) : ide.moveToolTo(tool, m)),
+      }));
+    if (opensInWindow(tool)) {
+      items.push({
+        label: "Move to Tools Window",
+        disabled: mode === "window",
+        action: () => void ide.detachTool(tool, true),
+      });
+    }
+    return items;
+  });
 
   function onHeaderDown(e: PointerEvent) {
     if ((e.target as HTMLElement).closest("button, input, select")) return;

@@ -281,3 +281,33 @@ export function dockAfterToolWindow(
     ? requested
     : lastDock;
 }
+
+/** Dock modes a tool window sends to move its tool into the other kind of window. */
+export const MOVE_TO_SHARED = "move:shared";
+export const MOVE_TO_OWN = "move:own";
+
+/** The window a tool moves to when its window closed with mode (null = it docks back here). */
+export function windowMoveTarget(mode: string): "shared" | "own" | null {
+  if (mode === MOVE_TO_SHARED) return "shared";
+  if (mode === MOVE_TO_OWN) return "own";
+  return null;
+}
+
+/** The key of the shared Tools Window (internal/toolwindow SharedWindow). */
+export const SHARED_WINDOW = "tools";
+
+/**
+ * The tabs of the shared Tools Window after `tool` leaves it: the active tab stays, or moves to
+ * the neighbour of the tool that left.
+ */
+export function withoutTool(
+  tools: readonly BottomTool[],
+  active: BottomTool | null,
+  tool: BottomTool,
+): { tools: BottomTool[]; active: BottomTool | null } {
+  const at = tools.indexOf(tool);
+  const rest = tools.filter((t) => t !== tool);
+  if (active !== tool)
+    return { tools: rest, active: active && rest.includes(active) ? active : (rest[0] ?? null) };
+  return { tools: rest, active: rest[Math.min(Math.max(at, 0), rest.length - 1)] ?? null };
+}

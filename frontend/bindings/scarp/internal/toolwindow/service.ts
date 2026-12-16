@@ -19,8 +19,8 @@ export function CallInMain(payload: string): $CancellablePromise<void> {
 }
 
 /**
- * DockBack closes tool's window after it handed its state over; the main window shows the
- * tool again in mode ("" = where it was docked before).
+ * DockBack takes tool out of its window after it handed its state over; the main window shows
+ * the tool again in mode ("" = where it was docked before). A window closes with its last tool.
  */
 export function DockBack(tool: string, mode: string): $CancellablePromise<void> {
     return $Call.ByID(112844940, tool, mode);
@@ -55,7 +55,14 @@ export function GetState(tool: string): $CancellablePromise<string> {
 }
 
 /**
- * IsOpen reports whether tool has its own window now.
+ * Hosted lists the tools that window key shows, in the order they were added.
+ */
+export function Hosted(key: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2249421399, key);
+}
+
+/**
+ * IsOpen reports whether tool is shown in a window of its own or in the shared one.
  */
 export function IsOpen(tool: string): $CancellablePromise<boolean> {
     return $Call.ByID(800791436, tool);
@@ -66,6 +73,13 @@ export function IsOpen(tool: string): $CancellablePromise<boolean> {
  */
 export function Open(tool: string): $CancellablePromise<void> {
     return $Call.ByID(400987140, tool);
+}
+
+/**
+ * OpenShared shows tool as a tab of the shared Tools Window (creating the window when needed).
+ */
+export function OpenShared(tool: string): $CancellablePromise<void> {
+    return $Call.ByID(2474590913, tool);
 }
 
 /**

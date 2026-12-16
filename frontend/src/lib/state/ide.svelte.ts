@@ -13,14 +13,14 @@ import {
   snapshotAll,
   withHandoff,
 } from "../terminal/handoff";
-import { dockAfterToolWindow, opensInWindow } from "./toolWindows";
+import { dockAfterToolWindow, opensInWindow, windowMoveTarget } from "./toolWindows";
 import { applyRunExit, applyRunStart } from "./runEvents";
 import {
   applyMirror,
   buildMirror,
   encodeForwardedCall,
+  forwardedActions,
   freshRequest,
-  MIRRORS,
   parseForwardedCall,
   QUIET_ACTIONS,
   RETURNS_ERROR_TEXT,
@@ -446,6 +446,8 @@ export interface FloatRect {
 export interface ToolDock extends FloatRect {
   mode: DockMode;
   size: number;
+  /** In "window" mode: a tab of the shared Tools Window rather than a window of its own. */
+  shared?: boolean;
 }
 
 function defaultFloatRect(): FloatRect {
@@ -909,10 +911,11 @@ class IDEStore {
   // ---- Tool windows: a tool in its own native window (another monitor) ----
 
   /**
-   * Moves a tool into its own window. Its panels are handed over through Go and unmounted here
-   * without stopping their terminal sessions; the new window attaches to them.
+   * Moves a tool into its own window, or into the shared Tools Window. Its panels are handed
+   * over through Go and unmounted here without stopping their terminal sessions; the new window
+   * attaches to them.
    */
-  async detachTool(tool: BottomTool) {
+  async detachTool(tool: BottomTool, shared = false) {
     if (!opensInWindow(tool) || this.isToolWindow || this.toolDocks[tool].mode === "window") return;
     try {
       // Only the Terminal hands panels over; other tools read their state from this window.
@@ -925,6 +928,7 @@ class IDEStore {
       return;
     }
     if (tool === "docker") this.requestDockerHost(this.dockerTargetHost);
+    this.toolDocks[tool].shared = shared;
     withHandoff(() => {
       this.moveToolTo(tool, "window"); // opens the window (the tool is visible)
       flushSync(); // unmount the panels now, while the hand-over is on
@@ -934,7 +938,8 @@ class IDEStore {
   private async openToolWindow(tool: BottomTool) {
     if (this.isToolWindow) return; // already shown: this is its window
     try {
-      await ToolWindowService.Open(tool);
+      if (this.toolDocks[tool].shared) await ToolWindowService.OpenShared(tool);
+      else await ToolWindowService.Open(tool);
       if (!this.toolWindowOpen.includes(tool)) this.toolWindowOpen = [...this.toolWindowOpen, tool];
     } catch (err) {
       this.notify(`Open in new window failed: ${this.cleanErr(err)}`);
@@ -947,11 +952,23 @@ class IDEStore {
     if (this.isToolWindow || !(tool in this.toolDocks)) return;
     const t = tool as BottomTool;
     const state = await ToolWindowService.TakeState(t).catch(() => "");
+    const target = windowMoveTarget(mode);
+    if (target) {
+      // Moved between its own window and the shared one: straight there, not mounted here.
+      this.toolWindowOpen = this.toolWindowOpen.filter((x) => x !== t);
+      await ToolWindowService.SetState(t, state).catch(() => undefined);
+      if (t === "docker") this.requestDockerHost(this.dockerTargetHost);
+      this.toolDocks[t].shared = target === "shared";
+      this.saveToolDocks();
+      await this.openToolWindow(t);
+      return;
+    }
     this.dockToolBack(t, state, mode);
   }
 
   private dockToolBack(tool: BottomTool, stateJSON: string, mode: string) {
     this.toolWindowOpen = this.toolWindowOpen.filter((x) => x !== tool);
+    this.toolDocks[tool].shared = false;
     if (tool === "docker") this.dockerHostRequest = null; // a later window must not replay it
     const open = new Set(this.projects.map((p) => p.info.root));
     setPendingState(
@@ -1101,17 +1118,34 @@ class IDEStore {
     if (m.defaultFolder) this.defaultFolder = m.defaultFolder;
   }
 
-  /** A tool window starts: only settings and appearance, none of the main window's work. */
-  async initToolWindow(tool?: BottomTool) {
-    this.isToolWindow = true;
-    // The tool's actions that belong to the main window run there.
+  /** Actions this tool window sends to the main window (see setForwardedTools). */
+  private forwarded = new Set<string>();
+
+  /**
+   * In a tool window: the actions of the tools shown here that belong to the main window run
+   * there. Called again when the shared window gains or loses a tool.
+   */
+  setForwardedTools(tools: readonly BottomTool[]) {
     const self = this as unknown as Record<string, unknown>;
-    for (const call of tool ? (MIRRORS[tool]?.forward ?? []) : []) {
+    const next = forwardedActions(tools);
+    for (const call of this.forwarded) {
+      // The own-property forwarder hides the class method: removing it restores the method.
+      if (!next.has(call)) delete self[call];
+    }
+    for (const call of next) {
+      if (this.forwarded.has(call)) continue;
       self[call] = (...args: unknown[]) => {
         void ToolWindowService.CallInMain(encodeForwardedCall(call, args)).catch(() => undefined);
         return Promise.resolve(undefined);
       };
     }
+    this.forwarded = next;
+  }
+
+  /** A tool window starts: only settings and appearance, none of the main window's work. */
+  async initToolWindow(tools: readonly BottomTool[] = []) {
+    this.isToolWindow = true;
+    this.setForwardedTools(tools);
     try {
       const [defDir, cfg] = await Promise.all([
         WorkspaceService.GetDefaultFolder(),
@@ -2307,6 +2341,7 @@ class IDEStore {
         if (!d || !(id in this.toolDocks)) continue;
         const dock = this.toolDocks[id as BottomTool];
         dock.mode = d.mode as DockMode;
+        dock.shared = !!d.shared;
         if (d.size > 0) dock.size = d.size;
         if (d.w > 0 && d.h > 0) Object.assign(dock, { x: d.x, y: d.y, w: d.w, h: d.h });
       }
