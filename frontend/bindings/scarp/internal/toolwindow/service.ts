@@ -69,7 +69,9 @@ export function IsOpen(tool: string): $CancellablePromise<boolean> {
 }
 
 /**
- * Open shows tool in its own window, or brings its window to the front.
+ * Open shows tool in its own window, or brings its window to the front. A new window opens over
+ * the main window, where the user looks, whatever screen it was on last time: the user moves it
+ * to another monitor from there.
  */
 export function Open(tool: string): $CancellablePromise<void> {
     return $Call.ByID(400987140, tool);
@@ -80,6 +82,13 @@ export function Open(tool: string): $CancellablePromise<void> {
  */
 export function OpenShared(tool: string): $CancellablePromise<void> {
     return $Call.ByID(2474590913, tool);
+}
+
+/**
+ * Restore reopens, at startup, a window that was open when Scarp quit, where it was then.
+ */
+export function Restore(tool: string, shared: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3175146382, tool, shared);
 }
 
 /**

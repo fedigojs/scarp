@@ -50,6 +50,7 @@ type emitted struct {
 type fakePlatform struct {
 	mu      sync.Mutex
 	screens []Frame
+	main    Frame // the main window; zero: unknown
 	wins    []*fakeWindow
 	events  []emitted
 }
@@ -62,8 +63,9 @@ func (p *fakePlatform) NewWindow(_ string, f Frame, onClosing func() bool) Windo
 	p.mu.Unlock()
 	return w
 }
-func (p *fakePlatform) WorkAreas() []Frame { return p.screens }
-func (p *fakePlatform) FocusMain()         {}
+func (p *fakePlatform) WorkAreas() []Frame       { return p.screens }
+func (p *fakePlatform) FocusMain()               {}
+func (p *fakePlatform) MainFrame() (Frame, bool) { return p.main, p.main.W > 0 }
 func (p *fakePlatform) Emit(name string, data any) {
 	p.mu.Lock()
 	p.events = append(p.events, emitted{name, data})
@@ -173,9 +175,10 @@ func TestFrameRememberedAcrossRestart(t *testing.T) {
 	s.DockBack("terminal", "bottom")
 
 	s2 := NewService(path)
-	p2 := &fakePlatform{screens: screens}
+	// The main window is on the laptop: a window restored at startup still goes where it was.
+	p2 := &fakePlatform{screens: screens, main: Frame{X: 0, Y: 25, W: 1440, H: 875}}
 	SetPlatform(s2, p2)
-	_ = s2.Open("terminal")
+	_ = s2.Restore("terminal", false)
 	if got := p2.wins[0].frame; got != (Frame{X: 1600, Y: 100, W: 1000, H: 600}) {
 		t.Fatalf("frame after restart: %+v", got)
 	}
@@ -444,5 +447,47 @@ func TestQuitRemembersWhereWindowsWere(t *testing.T) {
 	}
 	if got := again.frames[SharedWindow]; got != (Frame{X: 900, Y: 100, W: 800, H: 500}) {
 		t.Fatalf("tools window frame after restart = %+v", got)
+	}
+}
+
+// Igor's Mac: the external monitor is the primary screen, the editor is on the other one, maybe
+// in full screen. A new tool window opened on the primary screen, or where it was last time,
+// so it showed up on another monitor (or Space) instead of over the editor.
+func TestNewWindowOpensOverTheMainWindow(t *testing.T) {
+	external := Frame{X: 0, Y: 25, W: 2560, H: 1415}
+	laptop := Frame{X: 2560, Y: 400, W: 1512, H: 949}
+	for _, tc := range []struct {
+		name string
+		main Frame
+	}{
+		{"window", Frame{X: 2700, Y: 450, W: 1200, H: 800}},
+		{"full screen", laptop},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := newTestService(t)
+			p.screens = []Frame{external, laptop}
+			_ = s.Open("terminal")
+			p.wins[0].frame = Frame{X: 100, Y: 100, W: 1000, H: 500} // left on the external one
+			s.DockBack("terminal", "bottom")
+
+			p.main = tc.main
+			if err := s.Open("terminal"); err != nil {
+				t.Fatal(err)
+			}
+			_ = s.OpenShared("ports")
+			for _, w := range p.wins[1:] {
+				f := w.frame
+				if f.X < tc.main.X || f.Y < tc.main.Y || f.X+f.W > tc.main.X+tc.main.W ||
+					f.Y+f.H > tc.main.Y+tc.main.H {
+					t.Fatalf("window %+v is not over the main window %+v", f, tc.main)
+				}
+			}
+			if f := p.wins[1].frame; f.W != 1000 || f.H != 500 {
+				t.Fatalf("remembered size not kept: %+v", f)
+			}
+			if p.wins[1].frame == p.wins[2].frame {
+				t.Fatal("second window hides the first")
+			}
+		})
 	}
 }

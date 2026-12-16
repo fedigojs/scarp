@@ -71,6 +71,14 @@ func (p *wailsToolWindows) WorkAreas() []toolwindow.Frame {
 	return out
 }
 
+func (p *wailsToolWindows) MainFrame() (toolwindow.Frame, bool) {
+	if p.main == nil || p.main.IsMinimised() {
+		return toolwindow.Frame{}, false
+	}
+	b := p.main.Bounds()
+	return toolwindow.Frame{X: b.X, Y: b.Y, W: b.Width, H: b.Height}, b.Width > 0 && b.Height > 0
+}
+
 func (p *wailsToolWindows) Emit(name string, data any) { p.app.Event.Emit(name, data) }
 
 func (p *wailsToolWindows) FocusMain() {

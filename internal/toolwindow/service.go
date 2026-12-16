@@ -69,6 +69,8 @@ type Platform interface {
 	NewWindow(tool string, frame Frame, onClosing func() bool) Window
 	// WorkAreas lists the usable area of every screen, the primary screen first.
 	WorkAreas() []Frame
+	// MainFrame is where the main window is; false when it can't be told (minimised).
+	MainFrame() (Frame, bool)
 	Emit(name string, data any)
 	FocusMain()
 }
@@ -144,11 +146,22 @@ const SharedWindow = "tools"
 // EventAdd tells the shared window to show a tool (a new tab, or bring its tab forward).
 const EventAdd = "toolwindow:add"
 
-// Open shows tool in its own window, or brings its window to the front.
-func (s *Service) Open(tool string) error { return s.openIn(tool, tool) }
+// Open shows tool in its own window, or brings its window to the front. A new window opens over
+// the main window, where the user looks, whatever screen it was on last time: the user moves it
+// to another monitor from there.
+func (s *Service) Open(tool string) error { return s.openIn(tool, tool, false) }
 
 // OpenShared shows tool as a tab of the shared Tools Window (creating the window when needed).
-func (s *Service) OpenShared(tool string) error { return s.openIn(tool, SharedWindow) }
+func (s *Service) OpenShared(tool string) error { return s.openIn(tool, SharedWindow, false) }
+
+// Restore reopens, at startup, a window that was open when Scarp quit, where it was then.
+func (s *Service) Restore(tool string, shared bool) error {
+	key := tool
+	if shared {
+		key = SharedWindow
+	}
+	return s.openIn(tool, key, true)
+}
 
 // Hosted lists the tools that window key shows, in the order they were added.
 func (s *Service) Hosted(key string) []string {
@@ -169,7 +182,7 @@ func (s *Service) hostOfLocked(tool string) string {
 	return ""
 }
 
-func (s *Service) openIn(tool, key string) error {
+func (s *Service) openIn(tool, key string, restore bool) error {
 	if !Supported[tool] {
 		return errors.New("this tool cannot open in a separate window")
 	}
@@ -222,7 +235,12 @@ func (s *Service) openIn(tool, key string) error {
 		others = append(others, w.Frame())
 	}
 	areas := p.WorkAreas()
-	frame := ClampFrame(saved, areas)
+	var frame Frame
+	if main, ok := p.MainFrame(); ok && !restore {
+		frame = OverMain(saved, main, areas)
+	} else {
+		frame = ClampFrame(saved, areas)
+	}
 	s.mu.Lock()
 	// Windows that other calls are opening right now are not in others yet.
 	for _, f := range s.openingAt {
@@ -459,7 +477,7 @@ func (s *Service) Send(tool, payload string) error {
 	if key == "" {
 		key = tool
 	}
-	if err := s.openIn(tool, key); err != nil {
+	if err := s.openIn(tool, key, false); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -593,6 +611,36 @@ func ClampFrame(f Frame, screens []Frame) Frame {
 		f.Y = sc.Y + (sc.H-f.H)/2
 		return f
 	}
+	f.X = min(max(f.X, sc.X), sc.X+sc.W-f.W)
+	f.Y = min(max(f.Y, sc.Y), sc.Y+sc.H-f.H)
+	return f
+}
+
+// OverMain places a new window of the remembered size (or the default one) in the middle of the
+// main window, on the main window's screen. Opening it on the primary screen, or where it was
+// last time, put it on another monitor or Space, out of sight.
+func OverMain(f Frame, main Frame, screens []Frame) Frame {
+	if f.W <= 0 || f.H <= 0 {
+		f.W, f.H = defaultW, defaultH
+	}
+	f.W, f.H = max(f.W, minW), max(f.H, minH)
+	cx, cy := main.X+main.W/2, main.Y+main.H/2
+	target := -1
+	for i, sc := range screens {
+		if cx >= sc.X && cx < sc.X+sc.W && cy >= sc.Y && cy < sc.Y+sc.H {
+			target = i
+			break
+		}
+	}
+	if target < 0 {
+		// The main window is on no known screen: where a remembered frame would go.
+		f.X, f.Y = -1<<20, -1<<20
+		return ClampFrame(f, screens)
+	}
+	sc := screens[target]
+	f.W, f.H = min(f.W, sc.W), min(f.H, sc.H)
+	f.X = main.X + (main.W-f.W)/2
+	f.Y = main.Y + (main.H-f.H)/2
 	f.X = min(max(f.X, sc.X), sc.X+sc.W-f.W)
 	f.Y = min(max(f.Y, sc.Y), sc.Y+sc.H-f.H)
 	return f

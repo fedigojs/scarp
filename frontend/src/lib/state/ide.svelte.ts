@@ -962,10 +962,15 @@ class IDEStore {
     });
   }
 
-  private async openToolWindow(tool: BottomTool) {
+  /**
+   * Shows the tool's window. A new one opens over this window; restore (at startup) puts it back
+   * where it was when Scarp quit.
+   */
+  private async openToolWindow(tool: BottomTool, restore = false) {
     if (this.isToolWindow) return; // already shown: this is its window
     try {
-      if (this.toolDocks[tool].shared) await ToolWindowService.OpenShared(tool);
+      if (restore) await ToolWindowService.Restore(tool, !!this.toolDocks[tool].shared);
+      else if (this.toolDocks[tool].shared) await ToolWindowService.OpenShared(tool);
       else await ToolWindowService.Open(tool);
       if (!this.toolWindowOpen.includes(tool)) this.toolWindowOpen = [...this.toolWindowOpen, tool];
     } catch (err) {
@@ -1010,7 +1015,7 @@ class IDEStore {
   restoreToolWindows() {
     for (const tool of Object.keys(this.toolDocks) as BottomTool[]) {
       if (this.toolDocks[tool].mode !== "window") continue;
-      if (opensInWindow(tool)) void this.openToolWindow(tool);
+      if (opensInWindow(tool)) void this.openToolWindow(tool, true);
       else this.toolDocks[tool].mode = "bottom";
     }
   }
