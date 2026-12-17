@@ -5,6 +5,7 @@
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import GitAccountsSettings from "./GitAccountsSettings.svelte";
   import CIServersSettings from "./CIServersSettings.svelte";
+  import DefaultAppSettings from "./DefaultAppSettings.svelte";
   import LanguageServersSettings from "./LanguageServersSettings.svelte";
   import type { SettingsSection } from "../state/ide.svelte";
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
@@ -1522,6 +1523,8 @@
               <div class="kv"><span>Zoom In / Out / Reset</span><kbd>⌘+ / ⌘- / ⌘0</kbd></div>
               <div class="kv"><span>Settings</span><kbd>⌘,</kbd></div>
             </div>
+
+            <DefaultAppSettings />
           {:else if ide.settingsSection === "terminal"}
             <div class="sec-title">Terminal</div>
 

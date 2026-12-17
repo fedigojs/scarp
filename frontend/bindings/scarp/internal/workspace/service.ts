@@ -133,6 +133,16 @@ export function ListDir(workspaceRoot: string, dirPath: string, showHidden: bool
 }
 
 /**
+ * OpenExternalFile decides where a file opened from outside Scarp goes: the deepest open
+ * project that holds it (monorepo sub-projects open as their own tab win over the repo), else a
+ * recently used Git repository that holds it (opened as a project), else the "Files" tab. A
+ * folder opens as a project.
+ */
+export function OpenExternalFile(path: string): $CancellablePromise<$models.ExternalFileTarget | null> {
+    return $Call.ByID(188661914, path);
+}
+
+/**
  * OpenFolder opens a project folder in a tab (or focuses it if already open) and starts watching it.
  */
 export function OpenFolder(path: string): $CancellablePromise<$models.WorkspaceInfo | null> {

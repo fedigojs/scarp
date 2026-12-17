@@ -184,6 +184,7 @@ import {
   type GitNetOp,
 } from "./gitProgress";
 import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
+import { LOOSE_FILES_ROOT, isLooseFilesRoot } from "./looseFiles";
 import { canAutoSave, settleUnsavedTabs } from "./unsaved";
 import {
   appendLogLines,
@@ -2996,8 +2997,11 @@ class IDEStore {
       snap.workspaces?.map((w) => w.root).filter((r) => !r.startsWith("ssh://")) ?? [],
     );
     const existingByRoot = new Map(this.projects.map((p) => [p.info.root, p]));
-    const remoteProjects = this.projects.filter((p) => !!p.remoteHost);
-    const activeIsRemote = !!this.activeProject?.remoteHost;
+    const remoteProjects = this.projects.filter(
+      (p) => !!p.remoteHost || isLooseFilesRoot(p.info.root),
+    );
+    const activeIsRemote =
+      !!this.activeProject?.remoteHost || isLooseFilesRoot(this.activeProjectRoot);
     const prevActiveRoot = this.activeProjectRoot;
     const nextProjects: ProjectSession[] = [];
 
@@ -3039,6 +3043,7 @@ class IDEStore {
 
   private persistTabsFor(project: ProjectSession) {
     if (project.remoteHost || project.info.root === "__remote__") return;
+    if (isLooseFilesRoot(project.info.root)) return;
     const paths = project.tabs.filter((t) => !t.remoteHost).map((t) => t.id);
     const activeTab = project.tabs.find((t) => t.id === project.activeTabId);
     const active = activeTab && !activeTab.remoteHost ? activeTab.id : "";
@@ -3239,6 +3244,7 @@ class IDEStore {
     this.activeProjectRoot = root;
     if (root in this.projectMarks) delete this.projectMarks[root];
     this.quickOpenVisible = false;
+    if (isLooseFilesRoot(root)) return;
     if (!target.remoteHost) {
       try {
         await WorkspaceService.SwitchWorkspace(root);
@@ -3531,7 +3537,7 @@ class IDEStore {
     this.cancelAutoFetch(root);
     this.lastAutoFetch.delete(root);
     this.behindTracker.forget(`${root}\0`);
-    if (proj?.remoteHost || root === "__remote__") {
+    if (proj?.remoteHost || root === "__remote__" || isLooseFilesRoot(root)) {
       const ordered = this.orderedProjects;
       const idx = ordered.findIndex((p) => p.info.root === root);
       this.projects = this.projects.filter((p) => p.info.root !== root);
@@ -4535,6 +4541,8 @@ class IDEStore {
         this.log("save", `[${project.info.name}] Saved ${tab.relPath}`);
         this.notify(`Saved ${tab.name}`);
       }
+      // The Files tab has no project: no Git, language server or index to tell.
+      if (isLooseFilesRoot(project.info.root)) return true;
       this.scheduleGitRefresh(project);
       void this.loadGutterFor(project, tab.relPath);
       if (this.wantsBlame(project)) void this.loadBlameFor(project, tab.relPath);
@@ -5121,6 +5129,7 @@ class IDEStore {
   // ===================== LSP Integration =====================
 
   private async syncLSPForTab(project: ProjectSession, tab: OpenTab) {
+    if (isLooseFilesRoot(project.info.root)) return;
     void this.discoverTestsForTab(tab);
     const lang = tab.language;
     if (!lang || tab.isBinary) return;
@@ -5498,6 +5507,64 @@ class IDEStore {
   private fsFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Watcher events arrive one by one; they are handled in batches (see groupFsEvents). */
+  /** Files tab: only its open tabs care about outside changes (no tree, Git or index). */
+  private async applyLooseFileChanges(project: ProjectSession, ops: Map<string, Set<string>>) {
+    for (const [path, kinds] of ops) {
+      const tab = project.tabs.find((t) => t.id === path);
+      if (!tab) continue;
+      // Other editors save by writing a new file over the old one: create counts as a write.
+      const written = kinds.has("write") || kinds.has("create");
+      if (written && !tab.dirty) {
+        await this.reloadTabFor(project, tab.id);
+      } else if (written || kinds.has("remove") || kinds.has("rename")) {
+        tab.externalChange = true;
+      }
+    }
+  }
+
+  /**
+   * Files the system asked Scarp to open (Finder double click, Open With, the Dock icon,
+   * `scarp file`): each goes to the project that holds it, else to the Files tab.
+   */
+  async openExternalFiles(paths: string[]) {
+    for (const path of paths) {
+      try {
+        const target = await WorkspaceService.OpenExternalFile(path);
+        if (!target) continue;
+        if (isLooseFilesRoot(target.root)) {
+          this.ensureLooseFilesProject();
+        } else {
+          const snap = await WorkspaceService.GetWorkspaces();
+          if (snap) await this.syncSnapshot(snap);
+          await this.switchProject(target.root);
+        }
+        if (target.path) await this.openFile(target.path);
+      } catch (err) {
+        const msg = this.cleanErr(err);
+        this.notify(`Cannot open ${path.split(/[\\/]/).pop() || path}: ${msg}`);
+        this.log("error", `OpenExternalFile(${path}): ${msg}`);
+      }
+    }
+  }
+
+  /** The Files tab, created on first use; becomes the active project. */
+  private ensureLooseFilesProject(): ProjectSession {
+    let project = this.projects.find((p) => isLooseFilesRoot(p.info.root));
+    if (!project) {
+      const created = createProjectSession({
+        root: LOOSE_FILES_ROOT,
+        name: "Files",
+        isGitRepo: false,
+      });
+      created.loaded = true;
+      this.projects = [...this.projects, created];
+      project = this.projects.find((p) => isLooseFilesRoot(p.info.root)) ?? created;
+    }
+    this.activeProjectRoot = LOOSE_FILES_ROOT;
+    this.quickOpenVisible = false;
+    return project;
+  }
+
   handleFSChange(ev: FileChangeEvent) {
     if (ev.relPath === ".scarp/run.json" && ev.workspaceRoot in this.runConfigsByRoot) {
       void this.loadRunConfigs(ev.workspaceRoot);
@@ -5520,6 +5587,10 @@ class IDEStore {
     for (const [root, batch] of groupFsEvents(events)) {
       const project = this.projects.find((p) => p.info.root === root);
       if (!project) continue;
+      if (isLooseFilesRoot(root)) {
+        await this.applyLooseFileChanges(project, batch.ops);
+        continue;
+      }
 
       const prefix = root.endsWith("/") ? root : `${root}/`;
       if (batch.ops.size === 1) {

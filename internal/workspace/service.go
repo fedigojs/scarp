@@ -127,6 +127,9 @@ type Service struct {
 	recentWrites map[string]time.Time
 	emitFn       func(ev FileChangeEvent)
 	recorder     SnapshotRecorder
+	// looseFiles are the files in the "Files" tab (see loose.go): the only paths outside open
+	// projects that ReadFile and WriteFile accept.
+	looseFiles map[string]bool
 }
 
 // NewService creates a multi-workspace Service with persistent recent/open projects.
@@ -453,11 +456,7 @@ func (s *Service) HasOpenWorkspace(root string) bool {
 
 // ReadFile reads a file within workspaceRoot (or active workspace if empty).
 func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent, error) {
-	root, err := s.resolveWorkspaceRoot(workspaceRoot)
-	if err != nil {
-		return nil, err
-	}
-	resolved, err := resolveInsideRoot(root, filePath)
+	root, resolved, err := s.resolveFileTarget(workspaceRoot, filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +478,7 @@ func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent,
 		s.watchFileDir(filepath.Dir(resolved), root)
 		return &FileContent{
 			Path:     resolved,
-			RelPath:  relPathFrom(root, resolved),
+			RelPath:  fileRelPath(root, resolved),
 			Name:     filepath.Base(resolved),
 			Content:  "",
 			Size:     fi.Size(),
@@ -508,7 +507,7 @@ func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent,
 
 	return &FileContent{
 		Path:     resolved,
-		RelPath:  relPathFrom(root, resolved),
+		RelPath:  fileRelPath(root, resolved),
 		Name:     filepath.Base(resolved),
 		Content:  content,
 		Size:     fi.Size(),
@@ -532,11 +531,7 @@ func isBinaryMediaExt(filePath string) bool {
 
 // WriteFile saves content to a file inside workspaceRoot (or active workspace if empty).
 func (s *Service) WriteFile(workspaceRoot string, filePath string, content string) (*FileContent, error) {
-	root, err := s.resolveWorkspaceRoot(workspaceRoot)
-	if err != nil {
-		return nil, err
-	}
-	resolved, err := resolveInsideRoot(root, filePath)
+	root, resolved, err := s.resolveFileTarget(workspaceRoot, filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -560,8 +555,9 @@ func (s *Service) WriteFile(workspaceRoot string, filePath string, content strin
 		return nil, fmt.Errorf("stat saved file: %w", err)
 	}
 
-	rel := relPathFrom(root, resolved)
-	if s.recorder != nil {
+	rel := fileRelPath(root, resolved)
+	// Local History lives per project; files in the "Files" tab have none.
+	if s.recorder != nil && root != LooseFilesRoot {
 		_ = s.recorder.RecordSnapshot(root, rel, content, "Saved")
 	}
 
@@ -921,6 +917,17 @@ func (s *Service) handleFSEvent(event fsnotify.Event) {
 		}
 	}
 
+	// A file in the "Files" tab gets its own notice: its folder may be watched for a project
+	// too, and the project's notice would not reach the tab.
+	if s.isLooseFile(cleanPath) {
+		s.emitFSEvent(FileChangeEvent{
+			WorkspaceRoot: LooseFilesRoot,
+			Path:          cleanPath,
+			RelPath:       fileRelPath(LooseFilesRoot, cleanPath),
+			Op:            op,
+		})
+	}
+
 	ownerRoot := s.ownerRootFor(cleanPath)
 	if ownerRoot == "" {
 		return
@@ -931,14 +938,16 @@ func (s *Service) handleFSEvent(event fsnotify.Event) {
 		isDir = fi.IsDir()
 	}
 
-	ev := FileChangeEvent{
+	s.emitFSEvent(FileChangeEvent{
 		WorkspaceRoot: ownerRoot,
 		Path:          cleanPath,
 		RelPath:       relPathFrom(ownerRoot, cleanPath),
 		Op:            op,
 		IsDir:         isDir,
-	}
+	})
+}
 
+func (s *Service) emitFSEvent(ev FileChangeEvent) {
 	s.mu.RLock()
 	emitFn := s.emitFn
 	s.mu.RUnlock()

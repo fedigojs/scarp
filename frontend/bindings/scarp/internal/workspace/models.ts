@@ -402,6 +402,21 @@ export interface EditorConfig {
 }
 
 /**
+ * ExternalFileTarget says where a file the system asked Scarp to open goes.
+ */
+export interface ExternalFileTarget {
+    /**
+     * Root is the project that holds the file, or LooseFilesRoot.
+     */
+    "root": string;
+
+    /**
+     * Path is the file to open in a tab; empty when a folder was opened as a project.
+     */
+    "path": string;
+}
+
+/**
  * FileChangeEvent is emitted to the frontend when watched paths change externally.
  */
 export interface FileChangeEvent {

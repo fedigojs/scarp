@@ -16,6 +16,7 @@ import (
 	"scarp/internal/ci"
 	"scarp/internal/database"
 	"scarp/internal/debug"
+	"scarp/internal/defaultapp"
 	"scarp/internal/diag"
 	"scarp/internal/git"
 	"scarp/internal/gitaccounts"
@@ -23,6 +24,7 @@ import (
 	"scarp/internal/httpclient"
 	"scarp/internal/lifecycle"
 	"scarp/internal/lsp"
+	"scarp/internal/openwith"
 	"scarp/internal/pathpick"
 	"scarp/internal/ports"
 	"scarp/internal/preview"
@@ -173,14 +175,17 @@ func main() {
 	if initialDir == "" {
 		initialDir = os.Getenv("SCARP_OPEN_DIR")
 	}
+	// A file (`scarp config.json`) goes where a file opened from Finder goes (openwith), a
+	// folder opens as a project.
+	openWithService := openwith.NewService()
 	if initialDir != "" {
 		if abs, err := filepath.Abs(initialDir); err == nil {
 			if info, statErr := os.Stat(abs); statErr == nil {
-				targetDir := abs
-				if !info.IsDir() {
-					targetDir = filepath.Dir(abs)
+				if info.IsDir() {
+					_, _ = wsService.OpenFolder(abs)
+				} else {
+					openwith.Push(openWithService, abs)
 				}
-				_, _ = wsService.OpenFolder(targetDir)
 			}
 		}
 	}
@@ -215,6 +220,8 @@ func main() {
 			application.NewService(ciService),
 			application.NewService(logService),
 			application.NewService(toolWindowService),
+			application.NewService(openWithService),
+			application.NewService(defaultapp.NewService()),
 		},
 		Logger:       appSlogLogger(),
 		PanicHandler: logPanic,
@@ -282,6 +289,13 @@ func main() {
 	})
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidResignActive, func(_ *application.ApplicationEvent) {
 		appActive.Store(false)
+	})
+
+	// Files opened from Finder ("Open With", double click once Scarp is the default, the Dock
+	// icon). On a cold start they arrive before the UI and wait in openwith's queue.
+	openwith.SetHooks(openWithService, openwith.Emitter(), func() { go toolWindowService.FocusMain() })
+	app.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(e *application.ApplicationEvent) {
+		openwith.Push(openWithService, e.Context().Filename())
 	})
 
 	watchdogCtx, stopWatchdog := context.WithCancel(context.Background())

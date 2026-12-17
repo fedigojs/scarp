@@ -68,6 +68,7 @@
   } from "../bindings/scarp/internal/remote/models";
   import { ci } from "./lib/ci/ci.svelte";
   import * as ToolWindowService from "../bindings/scarp/internal/toolwindow/service";
+  import * as OpenWithService from "../bindings/scarp/internal/openwith/service";
   import type { ToolProgressEvent } from "../bindings/scarp/internal/tools/models";
   import type { ProgressEvent as GitProgressEvent } from "../bindings/scarp/internal/git/models";
   import type { UpdateProgressEvent } from "../bindings/scarp/internal/updater/models";
@@ -874,7 +875,21 @@
     ci.startWatching();
     ci.startBranchStatus();
     unsubs.push(installDiagnostics());
-    void ide.init().then(() => ide.restoreToolWindows());
+    // Files opened from Finder: subscribe first, then take the ones that came before the UI
+    // (a cold start by double click), so none falls between the two.
+    unsubs.push(
+      Events.On("app:open-files", (ev: { data?: string[] }) => {
+        if (Array.isArray(ev?.data)) void ide.openExternalFiles(ev.data);
+      }),
+    );
+    void ide
+      .init()
+      .then(() => ide.restoreToolWindows())
+      .catch(() => {})
+      .then(async () => {
+        const pending = await OpenWithService.TakePending().catch(() => []);
+        if (pending?.length) await ide.openExternalFiles(pending);
+      });
 
     const onWindowBlur = () => {
       void ide.handleFocusLossAutoSave();

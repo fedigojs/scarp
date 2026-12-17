@@ -30,5 +30,99 @@
             <key>NSAllowsLocalNetworking</key>
             <true/>
         </dict>
+        <!-- Text and source files Scarp can open: listed in "Open With" (rank Alternate, so
+             Scarp takes no file over until the user makes it the default, see
+             internal/defaultapp). Extensions in internal/defaultapp must be listed here. -->
+        <key>CFBundleDocumentTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleTypeName</key>
+                <string>Text Document</string>
+                <key>CFBundleTypeRole</key>
+                <string>Editor</string>
+                <key>LSHandlerRank</key>
+                <string>Alternate</string>
+                <key>LSItemContentTypes</key>
+                <array>
+                    <string>public.json</string>
+                    <string>public.plain-text</string>
+                    <string>public.yaml</string>
+                    <string>public.xml</string>
+                    <string>net.daringfireball.markdown</string>
+                    <string>public.comma-separated-values-text</string>
+                    <string>public.tab-separated-values-text</string>
+                    <string>com.apple.log</string>
+                    <string>public.shell-script</string>
+                    <string>public.python-script</string>
+                    <string>com.netscape.javascript-source</string>
+                    <string>public.source-code</string>
+                    <string>public.script</string>
+                    <string>public.css</string>
+                </array>
+            </dict>
+            <dict>
+                <key>CFBundleTypeName</key>
+                <string>Source or Config File</string>
+                <key>CFBundleTypeRole</key>
+                <string>Editor</string>
+                <key>LSHandlerRank</key>
+                <string>Alternate</string>
+                <key>CFBundleTypeExtensions</key>
+                <array>
+                    <string>json</string>
+                    <string>jsonc</string>
+                    <string>json5</string>
+                    <string>txt</string>
+                    <string>text</string>
+                    <string>md</string>
+                    <string>markdown</string>
+                    <string>yaml</string>
+                    <string>yml</string>
+                    <string>toml</string>
+                    <string>xml</string>
+                    <string>csv</string>
+                    <string>tsv</string>
+                    <string>log</string>
+                    <string>ini</string>
+                    <string>conf</string>
+                    <string>cfg</string>
+                    <string>properties</string>
+                    <string>env</string>
+                    <string>sh</string>
+                    <string>bash</string>
+                    <string>zsh</string>
+                    <string>fish</string>
+                    <string>py</string>
+                    <string>js</string>
+                    <string>mjs</string>
+                    <string>cjs</string>
+                    <string>jsx</string>
+                    <string>ts</string>
+                    <string>tsx</string>
+                    <string>go</string>
+                    <string>mod</string>
+                    <string>sum</string>
+                    <string>rs</string>
+                    <string>svelte</string>
+                    <string>vue</string>
+                    <string>css</string>
+                    <string>scss</string>
+                    <string>sql</string>
+                    <string>graphql</string>
+                    <string>proto</string>
+                    <string>lock</string>
+                    <string>java</string>
+                    <string>kt</string>
+                    <string>rb</string>
+                    <string>php</string>
+                    <string>lua</string>
+                    <string>c</string>
+                    <string>h</string>
+                    <string>cpp</string>
+                    <string>hpp</string>
+                    <string>swift</string>
+                </array>
+            </dict>
+        </array>
     </dict>
 </plist>

@@ -7,6 +7,7 @@
   import SearchPanel from "./SearchPanel.svelte";
   import RemoteSSHPanel from "./RemoteSSHPanel.svelte";
   import RemoteHelperChip from "./RemoteHelperChip.svelte";
+  import { isLooseFilesRoot, looseFileDir } from "../state/looseFiles";
 
   interface Props {
     /** The tool window this side pane shows. */
@@ -14,6 +15,8 @@
   }
 
   let { tool }: Props = $props();
+
+  let loose = $derived(isLooseFilesRoot(ide.activeProject?.info.root));
 
   let rootEntries = $derived(ide.workspace ? (ide.treeMap[ide.workspace.root] ?? []) : []);
 
@@ -43,7 +46,7 @@
           {ide.workspace ? ide.workspace.name : "Project"}
         </span>
       </span>
-      {#if ide.workspace}
+      {#if ide.workspace && !loose}
         <div class="tools">
           {#if ide.activeProject?.remoteHost}
             <RemoteHelperChip
@@ -125,6 +128,26 @@
         <button type="button" class="open-btn" onclick={() => ide.openFolderDialog()}>
           Open Project...
         </button>
+      </div>
+    {:else if loose && ide.activeProject}
+      {@const lp = ide.activeProject}
+      <div class="tree-scroll" role="list">
+        {#each lp.tabs.filter((t) => !t.diffTab) as t (t.id)}
+          <button
+            type="button"
+            class="loose-file"
+            class:active={t.id === lp.activeTabId}
+            title={t.id}
+            onclick={() => void ide.openFile(t.id)}
+          >
+            <span class="loose-name">{t.name}</span>
+            <span class="loose-dir">{looseFileDir(t.relPath)}</span>
+          </button>
+        {/each}
+        <p class="loose-hint">
+          Files opened from Finder that belong to no project. Closing a file here removes it from
+          this list only.
+        </p>
       </div>
     {:else if ide.activeProject?.remoteHost && !ide.activeProject.remoteRoot}
       {@const rp = ide.activeProject}
@@ -292,6 +315,41 @@
     outline: none;
   }
 
+  .loose-file {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    width: 100%;
+    padding: 3px 12px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: var(--cursor-action);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .loose-file:hover {
+    background: var(--bg-hover);
+  }
+  .loose-file.active {
+    background: var(--bg-active);
+  }
+  .loose-dir {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .loose-hint {
+    margin: 10px 12px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
   .empty-state {
     padding: 20px 14px;
     display: flex;
