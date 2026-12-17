@@ -128,8 +128,9 @@
 
   onMount(() => {
     void ide.refreshResourceUsage(true);
+    // Measuring lists every process of the system (ps): not while the window is behind others.
     const timer = setInterval(() => {
-      void ide.refreshResourceUsage(true);
+      if (!document.hidden && document.hasFocus()) void ide.refreshResourceUsage(true);
     }, 10000);
     return () => clearInterval(timer);
   });
