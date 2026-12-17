@@ -183,3 +183,68 @@ func TestExternalFileWatchEventIncludesWorkspaceRoot(t *testing.T) {
 		t.Fatalf("timed out waiting for fsnotify event")
 	}
 }
+
+// A folder collapsed in the tree stops being watched (its events stop), except the folder of
+// an open file, whose external changes the editor still needs.
+func TestUnwatchDirStopsEventsOfCollapsedFolder(t *testing.T) {
+	tmp := evalTempDir(t)
+	big := filepath.Join(tmp, "node_modules")
+	src := filepath.Join(tmp, "src")
+	for _, d := range []string{big, src} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := newServiceWithStatePath("")
+	defer svc.Close()
+	evCh := make(chan FileChangeEvent, 64)
+	svc.setEmitter(func(ev FileChangeEvent) { evCh <- ev })
+	if _, err := svc.OpenFolder(tmp); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"node_modules", "src"} {
+		if _, err := svc.ListDir(tmp, d, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.ReadFile(tmp, filepath.Join(src, "a.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	svc.UnwatchDir(tmp, big)
+	svc.UnwatchDir(tmp, src) // holds an open file: stays watched
+	svc.UnwatchDir(tmp, tmp) // the project root: stays watched
+
+	if err := os.WriteFile(filepath.Join(big, "pkg.js"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "a.go"), []byte("package b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "root.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[string]bool{}
+	deadline := time.After(1500 * time.Millisecond)
+	for done := false; !done; {
+		select {
+		case ev := <-evCh:
+			seen[ev.RelPath] = true
+		case <-deadline:
+			done = true
+		}
+	}
+	if seen[filepath.Join("node_modules", "pkg.js")] {
+		t.Errorf("collapsed folder still sends events: %v", seen)
+	}
+	if !seen[filepath.Join("src", "a.go")] {
+		t.Errorf("open file's folder stopped sending events: %v", seen)
+	}
+	if !seen["root.txt"] {
+		t.Errorf("project root stopped sending events: %v", seen)
+	}
+}

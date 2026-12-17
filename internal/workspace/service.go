@@ -112,14 +112,17 @@ type SnapshotRecorder interface {
 
 // Service exposes multi-workspace filesystem operations and file watching to Wails.
 type Service struct {
-	mu           sync.RWMutex
-	openOrder    []string
-	openSet      map[string]bool
-	activeRoot   string
-	recentRoots  []string
-	statePath    string
-	watcher      *fsnotify.Watcher
-	watchedDirs  map[string]string // dirPath -> workspaceRoot
+	mu          sync.RWMutex
+	openOrder   []string
+	openSet     map[string]bool
+	activeRoot  string
+	recentRoots []string
+	statePath   string
+	watcher     *fsnotify.Watcher
+	watchedDirs map[string]string // dirPath -> workspaceRoot
+	// fileDirs are folders watched for an open file's sake: collapsing them in the tree must
+	// not stop the file's external change notices.
+	fileDirs     map[string]bool
 	stopCh       chan struct{}
 	recentWrites map[string]time.Time
 	emitFn       func(ev FileChangeEvent)
@@ -131,6 +134,7 @@ func NewService(recorder SnapshotRecorder) *Service {
 	s := &Service{
 		openSet:      make(map[string]bool),
 		watchedDirs:  make(map[string]string),
+		fileDirs:     make(map[string]bool),
 		recentWrites: make(map[string]time.Time),
 		statePath:    defaultStatePath(),
 		recorder:     recorder,
@@ -144,6 +148,7 @@ func newServiceWithStatePath(statePath string) *Service {
 	s := &Service{
 		openSet:      make(map[string]bool),
 		watchedDirs:  make(map[string]string),
+		fileDirs:     make(map[string]bool),
 		recentWrites: make(map[string]time.Time),
 		statePath:    statePath,
 	}
@@ -270,6 +275,7 @@ func (s *Service) CloseWorkspace(root string) (*WorkspacesSnapshot, error) {
 			if owner == absPath {
 				_ = s.watcher.Remove(dir)
 				delete(s.watchedDirs, dir)
+				delete(s.fileDirs, dir)
 			}
 		}
 	}
@@ -470,7 +476,7 @@ func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent,
 		if fi.Size() > maxMediaFileSize {
 			return nil, fmt.Errorf("media file exceeds %.0f MiB limit", float64(maxMediaFileSize)/(1024*1024))
 		}
-		s.watchDir(filepath.Dir(resolved), root)
+		s.watchFileDir(filepath.Dir(resolved), root)
 		return &FileContent{
 			Path:     resolved,
 			RelPath:  relPathFrom(root, resolved),
@@ -492,7 +498,7 @@ func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent,
 		return nil, fmt.Errorf("read file: %w", err)
 	}
 
-	s.watchDir(filepath.Dir(resolved), root)
+	s.watchFileDir(filepath.Dir(resolved), root)
 
 	isBin := isBinaryData(raw)
 	content := ""
@@ -799,10 +805,61 @@ func (s *Service) ensureWatcherLocked() {
 	go s.watchLoop(w, stopCh)
 }
 
+// watchDir starts watching dir. Adding a watch reads the whole folder (on macOS it opens every
+// file in it), so it runs without the lock: events and other calls don't wait behind a large
+// folder.
 func (s *Service) watchDir(dir string, ownerRoot string) {
+	s.mu.RLock()
+	w := s.watcher
+	_, done := s.watchedDirs[dir]
+	s.mu.RUnlock()
+	if w == nil || done {
+		return
+	}
+	if err := w.Add(dir); err != nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.watchDirLocked(dir, ownerRoot)
+	if s.watcher != w {
+		return // closed meanwhile
+	}
+	if _, ok := s.watchedDirs[dir]; !ok {
+		s.watchedDirs[dir] = ownerRoot
+	}
+}
+
+// watchFileDir watches the folder of a file opened in an editor tab.
+func (s *Service) watchFileDir(dir string, ownerRoot string) {
+	s.mu.Lock()
+	s.fileDirs[dir] = true
+	s.mu.Unlock()
+	s.watchDir(dir, ownerRoot)
+}
+
+// UnwatchDir stops watching a folder collapsed in the project tree. A folder stayed watched
+// once listed, so opening node_modules once kept thousands of files watched, and their events
+// coming, until the project closed. The project root and the folders of opened files stay
+// watched.
+func (s *Service) UnwatchDir(workspaceRoot string, dirPath string) {
+	root, err := s.resolveWorkspaceRoot(workspaceRoot)
+	if err != nil || strings.TrimSpace(dirPath) == "" {
+		return
+	}
+	target, err := resolveInsideRoot(root, dirPath)
+	if err != nil || target == root {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.watcher == nil || s.fileDirs[target] || s.openSet[target] {
+		return
+	}
+	if _, ok := s.watchedDirs[target]; !ok {
+		return
+	}
+	_ = s.watcher.Remove(target)
+	delete(s.watchedDirs, target)
 }
 
 func (s *Service) watchDirLocked(dir string, ownerRoot string) {

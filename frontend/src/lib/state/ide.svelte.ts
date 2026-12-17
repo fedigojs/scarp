@@ -3609,6 +3609,7 @@ class IDEStore {
       const next = { ...project.expandedDirs };
       delete next[dirPath];
       project.expandedDirs = next;
+      this.unwatchDirs(project, [dirPath]);
     } else {
       project.expandedDirs = { ...project.expandedDirs, [dirPath]: true };
       await this.loadDirFor(project, dirPath);
@@ -3618,7 +3619,18 @@ class IDEStore {
   collapseAll() {
     const project = this.activeProject;
     if (!project) return;
+    const closed = Object.keys(project.expandedDirs).filter((d) => d !== project.info.root);
     project.expandedDirs = { [project.info.root]: true };
+    this.unwatchDirs(project, closed);
+  }
+
+  /** Collapsed folders stop being watched; expanding one lists, and so watches, it again. */
+  private unwatchDirs(project: ProjectSession, dirs: string[]) {
+    if (project.remoteHost) return;
+    for (const d of dirs) {
+      if (d === project.info.root) continue;
+      void WorkspaceService.UnwatchDir(project.info.root, d).catch(() => undefined);
+    }
   }
 
   async refreshTree() {

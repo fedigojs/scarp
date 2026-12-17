@@ -241,6 +241,16 @@ export function SwitchWorkspace(root: string): $CancellablePromise<$models.Works
 }
 
 /**
+ * UnwatchDir stops watching a folder collapsed in the project tree. A folder stayed watched
+ * once listed, so opening node_modules once kept thousands of files watched, and their events
+ * coming, until the project closed. The project root and the folders of opened files stay
+ * watched.
+ */
+export function UnwatchDir(workspaceRoot: string, dirPath: string): $CancellablePromise<void> {
+    return $Call.ByID(4277280750, workspaceRoot, dirPath);
+}
+
+/**
  * WriteFile saves content to a file inside workspaceRoot (or active workspace if empty).
  */
 export function WriteFile(workspaceRoot: string, filePath: string, content: string): $CancellablePromise<$models.FileContent | null> {
