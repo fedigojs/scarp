@@ -20,6 +20,7 @@ export type {
     CICheckInfo,
     CleanupBranch,
     CleanupOptions,
+    CommitChunk,
     CommitDetail,
     CommitEntry,
     CommitFileChange,

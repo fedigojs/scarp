@@ -70,3 +70,32 @@ export function buildChunkPatch(
     body("+", b.lines)
   );
 }
+
+/** A chunk as 1-based line ranges, the shape the backend takes for a commit's block. */
+export interface ChunkLines {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+}
+
+/**
+ * The Git lines a chunk covers on each side. For a side with no lines, start is the line
+ * the block sits before (one past the last line at the end of the file).
+ */
+export function chunkLines(
+  chunk: ChunkRange,
+  docA: Text,
+  contentA: string,
+  docB: Text,
+  contentB: string,
+): ChunkLines {
+  const a = sideLines(docA, contentA, chunk.fromA, chunk.toA);
+  const b = sideLines(docB, contentB, chunk.fromB, chunk.toB);
+  return {
+    oldStart: a.start,
+    oldLines: a.lines.length,
+    newStart: b.start,
+    newLines: b.lines.length,
+  };
+}

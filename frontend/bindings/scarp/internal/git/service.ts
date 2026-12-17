@@ -430,6 +430,14 @@ export function FetchPrune(repoRoot: string): $CancellablePromise<string> {
 }
 
 /**
+ * FileExistedBeforeCommit tells whether relPath existed in the first parent of commit hash
+ * (false for a file the commit added, and for any file of a root commit).
+ */
+export function FileExistedBeforeCommit(repoRoot: string, hash: string, relPath: string): $CancellablePromise<boolean> {
+    return $Call.ByID(2769602554, repoRoot, hash, relPath);
+}
+
+/**
  * FindRepositories lists the repositories of a project: the one containing the project folder
  * (if any) and those of its sub-projects, so a monorepo whose parts each have their own
  * repository can work with all of them.
@@ -995,6 +1003,24 @@ export function ResolveConflict(repoRoot: string, relPath: string, resolvedConte
  */
 export function ResolvePullRequestConflictsLocally(repoRoot: string, $number: number, strategy: string): $CancellablePromise<$models.UpdatePullRequestBranchResult | null> {
     return $Call.ByID(934715973, repoRoot, $number, strategy);
+}
+
+/**
+ * RestoreCommitChunk puts one block of commit hash back the way it was before the commit,
+ * in the working copy of relPath (repository-relative). Other edits in the file stay. When
+ * the block can't be placed safely, nothing is written and ErrChunkMoved is returned.
+ */
+export function RestoreCommitChunk(repoRoot: string, hash: string, relPath: string, chunk: $models.CommitChunk): $CancellablePromise<void> {
+    return $Call.ByID(270024124, repoRoot, hash, relPath, chunk);
+}
+
+/**
+ * RestoreFileBeforeCommit writes relPath in the working tree as it was before commit hash
+ * (in its first parent). When the file did not exist then, the working file is deleted.
+ * Returns "restored", "deleted" or "unchanged" (nothing to delete).
+ */
+export function RestoreFileBeforeCommit(repoRoot: string, hash: string, relPath: string): $CancellablePromise<string> {
+    return $Call.ByID(975776830, repoRoot, hash, relPath);
 }
 
 /**

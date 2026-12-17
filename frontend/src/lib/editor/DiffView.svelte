@@ -6,7 +6,7 @@
   import { scarpTheme } from "./theme";
   import { getLanguageExtension } from "./languages";
   import { ide, type ActiveDiffTab } from "../state/ide.svelte";
-  import { buildChunkPatch } from "./chunkPatch";
+  import { buildChunkPatch, chunkLines } from "./chunkPatch";
 
   interface Props {
     activeDiff: ActiveDiffTab;
@@ -28,6 +28,15 @@
       !ide.activeProject?.remoteHost,
   );
 
+  // In a commit's diff, one arrow per block puts the lines from before the commit back
+  // into the working file (local projects; the backend refuses binary files).
+  let commitChunkOps = $derived(
+    activeDiff.kind === "commit" &&
+      !!activeDiff.commitHash &&
+      !activeDiff.diff.isBinary &&
+      !ide.activeProject?.remoteHost,
+  );
+
   function chunkButton(act: string, label: string, title: string): HTMLButtonElement {
     const b = document.createElement("button");
     b.type = "button";
@@ -42,7 +51,9 @@
   function renderChunkControls(): HTMLElement {
     const box = document.createElement("div");
     box.className = "scarp-chunk-ctl";
-    if (activeDiff.staged) {
+    if (activeDiff.kind === "commit") {
+      box.append(chunkButton("restore", "»", "Restore these lines from before this commit"));
+    } else if (activeDiff.staged) {
       box.append(chunkButton("unstage", "»", "Unstage these lines"));
     } else {
       box.append(
@@ -65,6 +76,17 @@
     const act = target?.closest<HTMLElement>("[data-act]")?.dataset.act;
     const chunk = mergeView.chunks[Number(box.dataset.chunk)];
     if (!act || !chunk) return;
+    if (act === "restore") {
+      const range = chunkLines(
+        chunk,
+        mergeView.a.state.doc,
+        activeDiff.diff.oldContent,
+        mergeView.b.state.doc,
+        activeDiff.diff.newContent,
+      );
+      void ide.restoreCommitChunk(activeDiff, range);
+      return;
+    }
     const patch = buildChunkPatch(
       activeDiff.diff.path,
       chunk,
@@ -113,7 +135,7 @@
       highlightChanges: true,
       gutter: true,
       collapseUnchanged: { margin: 4, minSize: 8 },
-      ...(chunkOps
+      ...(chunkOps || commitChunkOps
         ? { revertControls: "a-to-b" as const, renderRevertControl: renderChunkControls }
         : {}),
     });
@@ -193,6 +215,17 @@
             Stage File
           </button>
         {/if}
+      {/if}
+
+      {#if activeDiff.kind === "commit" && activeDiff.commitHash && !ide.activeProject?.remoteHost}
+        <button
+          type="button"
+          class="act"
+          onclick={() => void ide.restoreFileBeforeCommit(activeDiff)}
+          title="Write the file as it was before this commit (left side)"
+        >
+          Restore Previous Version
+        </button>
       {/if}
 
       {#if activeDiff.kind === "local" && activeDiff.snapshotId}
@@ -527,7 +560,8 @@
     color: var(--accent-text);
   }
 
-  .merge-host :global(.cm-merge-revert .scarp-chunk-btn.revert:hover) {
+  .merge-host :global(.cm-merge-revert .scarp-chunk-btn.revert:hover),
+  .merge-host :global(.cm-merge-revert .scarp-chunk-btn.restore:hover) {
     background: rgba(224, 108, 117, 0.2);
     color: rgb(224, 108, 117);
   }

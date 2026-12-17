@@ -195,6 +195,7 @@ import {
   shouldPollGitStatus,
 } from "./backgroundRefresh";
 import { absFromGitPath, projectPathOfGit, toGitPath } from "../git/repoPaths";
+import type { ChunkLines } from "../editor/chunkPatch";
 import { chooseGitDir } from "../git/activeRepo";
 import {
   DIVERGED_FALLBACKS,
@@ -7198,6 +7199,127 @@ class IDEStore {
     } catch (err) {
       this.notify(`Revert hunk failed: ${String(err)}`);
     }
+  }
+
+  /**
+   * Puts one block of a commit's diff back the way it was before the commit, in the working
+   * file. The backend places the block by its surrounding lines and writes nothing when the
+   * file changed there since the commit.
+   */
+  async restoreCommitChunk(diff: ActiveDiffTab, range: ChunkLines) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost || diff.kind !== "commit" || !diff.commitHash) return;
+    const short = diff.commitHash.slice(0, 7);
+    const ok = await confirmDelete({
+      title: "Restore Lines",
+      message: `Put these lines back the way they were before commit ${short}?`,
+      items: [diff.relPath],
+      detail:
+        "Only your working copy changes; other edits in the file stay. " +
+        "The current content is saved to Local History first.",
+      confirmLabel: "Restore",
+    });
+    if (!ok) return;
+    if (
+      !(await this.saveBeforeCommitRestore(project, diff, `Before restoring lines from ${short}^`))
+    )
+      return;
+    try {
+      await GitService.RestoreCommitChunk(diff.repoRoot, diff.commitHash, diff.relPath, range);
+      await this.afterCommitRestore(project, diff);
+      this.notify(`Restored lines from before ${short}`);
+    } catch (err) {
+      this.notify(`Restore failed: ${this.cleanErr(err)}`);
+    }
+  }
+
+  /** Writes a commit diff's file as it was before the commit (deletes it if the commit added it). */
+  async restoreFileBeforeCommit(diff: ActiveDiffTab) {
+    const project = this.activeProject;
+    if (!project || project.remoteHost || diff.kind !== "commit" || !diff.commitHash) return;
+    const short = diff.commitHash.slice(0, 7);
+    let existed: boolean;
+    try {
+      existed = await GitService.FileExistedBeforeCommit(
+        diff.repoRoot,
+        diff.commitHash,
+        diff.relPath,
+      );
+    } catch (err) {
+      this.notify(`Restore failed: ${this.cleanErr(err)}`);
+      return;
+    }
+    const uncommitted = (project.gitStatus?.changes ?? []).some((c) => c.path === diff.relPath);
+    const notes: string[] = [];
+    if (uncommitted) notes.push("This file has uncommitted changes; they will be overwritten.");
+    notes.push("The current content is saved to Local History first.");
+    const ok = await confirmDelete({
+      title: existed ? "Restore Previous Version" : "Delete File",
+      message: existed
+        ? `Replace the file with its version from before commit ${short}?`
+        : `This file did not exist before commit ${short}. Delete it from your working copy?`,
+      items: [diff.relPath],
+      detail: notes.join(" "),
+      confirmLabel: existed ? "Restore" : "Delete",
+    });
+    if (!ok) return;
+    if (!(await this.saveBeforeCommitRestore(project, diff, `Before restoring from ${short}^`)))
+      return;
+    try {
+      const result = await GitService.RestoreFileBeforeCommit(
+        diff.repoRoot,
+        diff.commitHash,
+        diff.relPath,
+      );
+      await this.afterCommitRestore(project, diff);
+      this.notify(
+        result === "deleted"
+          ? `Deleted ${diff.relPath}`
+          : result === "unchanged"
+            ? `${diff.relPath} is already gone`
+            : `Restored ${diff.relPath} from before ${short}`,
+      );
+    } catch (err) {
+      this.notify(`Restore failed: ${this.cleanErr(err)}`);
+    }
+  }
+
+  /**
+   * Before a commit restore writes the file: saves its unsaved edits (so the editor and the
+   * disk agree) and keeps the current content in Local History to undo from. False stops
+   * the restore.
+   */
+  private async saveBeforeCommitRestore(
+    project: ProjectSession,
+    diff: ActiveDiffTab,
+    label: string,
+  ): Promise<boolean> {
+    const abs = this.absOfGitPath(project, diff.relPath);
+    const tab = project.tabs.find((t) => t.id === abs);
+    if (tab?.dirty && !(await this.saveTab(project, tab.id, true))) {
+      this.notify("Restore stopped: save the file first");
+      return false;
+    }
+    const rel = projectPathOfGit(this.gitBaseOf(project), project.gitStatus?.root, diff.relPath);
+    if (!rel) return true; // outside the project: Local History does not track it
+    try {
+      await HistoryService.PutLabel(project.info.root, rel, label);
+    } catch (err) {
+      const msg = this.cleanErr(err);
+      // Nothing to keep when the file is not there (a file the commit deleted).
+      if (!/no such file|cannot find/i.test(msg)) {
+        this.notify(`Restore stopped: could not save a Local History copy (${msg})`);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private async afterCommitRestore(project: ProjectSession, diff: ActiveDiffTab) {
+    const abs = this.absOfGitPath(project, diff.relPath);
+    if (project.tabs.some((t) => t.id === abs)) await this.reloadTabFor(project, abs);
+    await this.refreshGitStatusFor(project);
+    this.log("info", `[${project.info.name}] Restored ${diff.relPath} from ${diff.commitHash}^`);
   }
 
   /** What Settings → Git → Commit Message rules find wrong with a message (empty when fine). */

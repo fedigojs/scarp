@@ -269,6 +269,18 @@ export interface CleanupOptions {
 }
 
 /**
+ * CommitChunk is one changed block of a commit's side-by-side diff. Start is the 1-based
+ * first line of the block on that side; for a side with no lines, the line the block sits
+ * before (one past the last line at the end of the file).
+ */
+export interface CommitChunk {
+    "oldStart": number;
+    "oldLines": number;
+    "newStart": number;
+    "newLines": number;
+}
+
+/**
  * CommitDetail holds full commit metadata and its changed files list.
  */
 export interface CommitDetail {
