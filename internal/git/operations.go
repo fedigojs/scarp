@@ -3,6 +3,8 @@ package git
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -138,6 +140,27 @@ func sequencerCommand(state string) string {
 	return ""
 }
 
+// amInProgress reports whether the "rebasing" state is really `git am` applying patches: both
+// keep their state in .git/rebase-apply, and only am writes the "applying" marker there. Its
+// steps must be driven with `git am`, since `git rebase --abort` refuses ("It looks like
+// 'git am' is in progress").
+func amInProgress(root string) bool {
+	out, _, err := runGit(root, "", "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(strings.TrimSpace(out), "rebase-apply", "applying"))
+	return err == nil
+}
+
+// stepCommand is sequencerCommand for this repository: `git am` when patches are being applied.
+func stepCommand(root, state string) string {
+	if state == "rebasing" && amInProgress(root) {
+		return "am"
+	}
+	return sequencerCommand(state)
+}
+
 // stoppedResult classifies a failed --continue / --skip. While conflicts remain it reports
 // ResultConflicts; if the commit became empty, ResultEmpty; anything else (a failing hook,
 // untracked files in the way, ...) is returned as git's own message instead of being passed
@@ -178,7 +201,7 @@ func (s *Service) ContinueOperation(repoRoot string) (res string, err error) {
 		return ResultConflicts, nil
 	}
 	args := []string{"commit", "--no-edit"}
-	if cmd := sequencerCommand(state); cmd != "" {
+	if cmd := stepCommand(root, state); cmd != "" {
 		args = []string{cmd, "--continue"}
 	}
 	autostashFailed := autostashGuard(root)
@@ -218,7 +241,7 @@ func (s *Service) SkipOperation(repoRoot string) (res string, err error) {
 		}
 	}()
 	state := detectRepoState(root)
-	cmd := sequencerCommand(state)
+	cmd := stepCommand(root, state)
 	if cmd == "" {
 		return "", fmt.Errorf("nothing to skip (state: %s)", state)
 	}

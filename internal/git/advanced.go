@@ -413,6 +413,12 @@ func (s *Service) AbortOperation(repoRoot string) (res string, err error) {
 	state := detectRepoState(root)
 	switch state {
 	case "rebasing":
+		if amInProgress(root) {
+			if _, err := runGitOK(root, "am", "--abort"); err != nil {
+				return "", err
+			}
+			return "Applying patches (git am) aborted — restored original branch and files", nil
+		}
 		if _, err := runGitOK(root, "rebase", "--abort"); err != nil {
 			return "", err
 		}
@@ -1125,7 +1131,11 @@ func (s *Service) AbortRebase(repoRoot string) error {
 	if !ok {
 		return errors.New("not a git repository")
 	}
-	_, err := runGitOK(root, "rebase", "--abort")
+	cmd := "rebase"
+	if amInProgress(root) {
+		cmd = "am"
+	}
+	_, err := runGitOK(root, cmd, "--abort")
 	if err == nil {
 		opAborted(root)
 		cleanupRebaseMessages(root)
