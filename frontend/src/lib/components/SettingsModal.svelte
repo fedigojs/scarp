@@ -1345,7 +1345,7 @@
                   >
                     {ide.updateChecking ? "Checking..." : "Check for Updates"}
                   </button>
-                  {#if ide.updateInfo?.available && ide.updateInfo.canSelfUpdate}
+                  {#if ide.updateInfo?.available && (ide.updateInfo.canSelfUpdate || ide.updateInfo.frontendOnly)}
                     <button
                       type="button"
                       class="install-btn"
@@ -1354,7 +1354,9 @@
                     >
                       {ide.updateInstalling
                         ? "Updating..."
-                        : `Update & Restart (v${ide.updateInfo.latestVersion})`}
+                        : ide.updateInfo.frontendOnly
+                          ? `Update Now (v${ide.updateInfo.latestVersion})`
+                          : `Update & Restart (v${ide.updateInfo.latestVersion})`}
                     </button>
                   {/if}
                 </div>
@@ -1373,6 +1375,30 @@
               {#if ide.updateInfo?.available && ide.updateInfo.releaseNotes}
                 <pre class="upd-notes">{ide.updateInfo.releaseNotes}</pre>
               {/if}
+            </div>
+
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Update Without Restarting</div>
+                <div class="r-desc">
+                  When a release changes only the interface, apply it by reloading the windows
+                  instead of restarting Scarp. Unsaved files are settled first, and terminal
+                  sessions end with the reload. Releases that change more still use Update &amp;
+                  Restart. Turning this off goes back to the built-in interface on the next start.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.liveFrontendUpdates}
+                onchange={async (e) => {
+                  await ide.saveSettings({
+                    liveFrontendUpdates: (e.currentTarget as HTMLInputElement).checked,
+                  });
+                  // Whether the available update can skip the restart depends on this switch.
+                  if (ide.updateInfo?.available) void ide.checkForUpdates(true);
+                }}
+              />
             </div>
 
             <div class="row">

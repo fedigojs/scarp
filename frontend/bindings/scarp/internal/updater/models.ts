@@ -17,6 +17,14 @@ export interface UpdateInfo {
     "assetSize": number;
     "checksumsUrl": string;
     "canSelfUpdate": boolean;
+
+    /**
+     * FrontendOnly: the release changed only the interface, and updating without a restart is
+     * on; ApplyFrontendUpdate takes the two URLs below.
+     */
+    "frontendOnly": boolean;
+    "frontendAssetUrl": string;
+    "frontendManifestUrl": string;
 }
 
 /**
@@ -24,7 +32,7 @@ export interface UpdateInfo {
  */
 export interface UpdateProgressEvent {
     /**
-     * "downloading" | "verifying" | "extracting" | "installing" | "restarting" | "done" | "error"
+     * "downloading" | "verifying" | "extracting" | "installing" | "restarting" | "reloading" | "done" | "error"
      */
     "stage": string;
     "percent": number;

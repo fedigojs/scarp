@@ -154,6 +154,8 @@ func main() {
 	appearanceService := appearance.NewService()
 	portsService := ports.NewService(portSessions(termService), localContainers)
 	ciService := ci.NewService()
+	// The UI: built in, or a newer one a frontend-only update installed (see wireLiveFrontend).
+	frontendAssets := updater.NewFrontendAssets(assets)
 	logService := applog.NewService(appLog, updaterService.GetCurrentVersion)
 
 	// Optionally open a directory passed via CLI arg or SCARP_OPEN_DIR (used by `task dev` & `scarp .`).
@@ -216,7 +218,7 @@ func main() {
 		PanicHandler: logPanic,
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {
-				staticHandler := application.AssetFileServerFS(assets)
+				staticHandler := frontendAssets
 				mediaHandler := preview.MediaHandler(previewService)
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path == "/__scarp_media__" {
@@ -249,6 +251,24 @@ func main() {
 		app.Quit()
 	}, lifecycle.Emitter())
 	lifecycle.SetOnCancel(lifecycleService, func() { updater.CancelRelaunch(updaterService) })
+	updater.SetLiveFrontend(updaterService, updater.LiveFrontendConfig{
+		Assets: frontendAssets,
+		Dir:    updater.DefaultFrontendDir(),
+		Enabled: func() bool {
+			cfg, err := wsService.GetSettings()
+			return err == nil && cfg.LiveFrontendUpdates
+		},
+		// The new UI starts from scratch: what only the old one knew about goes first.
+		Reload: func() {
+			testRunnerService.StopTestRun()
+			debugService.StopDebug()
+			profilerService.StopProfile()
+			termService.CloseAll()
+			for _, w := range app.Window.GetAll() {
+				w.ForceReload()
+			}
+		},
+	})
 	// Asynchronously: AllowQuit can run on the UI thread, which FocusMain's window calls need.
 	lifecycle.SetFocusMain(lifecycleService, func() { go toolWindowService.FocusMain() })
 

@@ -257,6 +257,12 @@ export interface AppSettings {
     "diagnosticLogging": boolean;
 
     /**
+     * Updates: when a release changed only the interface, apply it by reloading the windows
+     * instead of restarting Scarp. Off by default.
+     */
+    "liveFrontendUpdates": boolean;
+
+    /**
      * Appearance
      * "system" | "light" | "dark"
      */

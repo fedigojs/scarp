@@ -393,7 +393,7 @@ Installed copies of Scarp automatically check GitHub Releases for newer versions
 task release V=1.3.0    # or: task release:patch / task release:minor
 ```
 
-This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.3.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), Windows (`amd64` installer `.exe` & portable `.zip`), and `checksums.txt`.
+This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.3.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), Windows (`amd64` installer `.exe` & portable `.zip`), and `checksums.txt`, plus the frontend on its own (`Scarp-frontend.tar.gz` and `frontend.json` with the backend fingerprint). With **Update Without Restarting** on (Settings, off by default), a release that changed only the interface is applied by reloading the windows instead of restarting.
 
 ---
 

@@ -1855,6 +1855,7 @@ class IDEStore {
     editorKeymap: "default",
     allowOnlineDiagramRendering: false,
     diagnosticLogging: true,
+    liveFrontendUpdates: false,
     themeMode: "dark",
     lightTheme: "default-light",
     darkTheme: "default-dark",
@@ -4623,7 +4624,7 @@ class IDEStore {
    */
   private async settleUnsavedFor(
     items: Array<{ project: ProjectSession; tab: OpenTab }>,
-    action: "Close" | "Quit",
+    action: "Close" | "Quit" | "Update",
   ): Promise<boolean> {
     const projectOf = new Map(items.map((i) => [i.tab, i.project]));
     return settleUnsavedTabs(
@@ -11898,7 +11899,12 @@ class IDEStore {
         if (shouldNotify) {
           this.lastNotifiedUpdateVer = info.latestVersion;
           const actions: NotificationAction[] = [];
-          if (info.canSelfUpdate) {
+          if (info.frontendOnly) {
+            actions.push({
+              label: "Update Now",
+              run: () => void this.installAvailableUpdate(),
+            });
+          } else if (info.canSelfUpdate) {
             actions.push({
               label: "Update & Restart",
               run: () => void this.installAvailableUpdate(),
@@ -11914,7 +11920,9 @@ class IDEStore {
           this.pushNotification({
             type: "info",
             title: `Scarp v${info.latestVersion} Available`,
-            body: `You are running v${info.currentVersion}. Click Update & Restart to install automatically.`,
+            body: info.frontendOnly
+              ? `You are running v${info.currentVersion}. This update changes only the interface: Scarp reloads its windows without restarting.`
+              : `You are running v${info.currentVersion}. Click Update & Restart to install automatically.`,
             group: "Updates",
             sticky: true,
             actions,
@@ -11950,6 +11958,10 @@ class IDEStore {
 
   async installAvailableUpdate() {
     const info = this.updateInfo;
+    if (info?.available && info.frontendOnly) {
+      await this.applyFrontendUpdate(info);
+      return;
+    }
     if (!info || !info.available || !info.assetUrl || this.updateInstalling) return;
     this.updateInstalling = true;
     this.updateProgress = {
@@ -11982,6 +11994,62 @@ class IDEStore {
     } finally {
       this.updateInstalling = false;
     }
+  }
+
+  /**
+   * Installs a release that changed only the interface and reloads the windows, without a
+   * restart. The reload ends every terminal session and loses unsaved edits, so both are
+   * settled with the user first, as before quitting.
+   */
+  async applyFrontendUpdate(info: UpdateInfo) {
+    if (this.updateInstalling) return;
+    if (!(await this.settleUnsavedFor(this.unsavedTabs, "Update"))) return;
+    const items = await this.runningTerminalItems(null);
+    if (items.length > 0) {
+      const byProject: Record<string, Array<{ label: string; detail: string }>> = {};
+      for (const it of items) {
+        const name = it.projectKey ? this.projectLabel(it.projectKey) : "Other";
+        (byProject[name] ??= []).push({ label: it.label, detail: it.detail });
+      }
+      const ok = await this.askStop({
+        title: `Update to Scarp v${info.latestVersion}?`,
+        message: "These processes are still running. Reloading the interface stops all of them:",
+        confirmLabel: "Stop All and Update",
+        groups: Object.entries(byProject).map(([project, list]) => ({ project, items: list })),
+      });
+      if (!ok) return;
+    }
+    this.updateInstalling = true;
+    this.updateProgress = {
+      stage: "downloading",
+      percent: 1,
+      message: `Preparing Scarp v${info.latestVersion}...`,
+      done: false,
+      error: "",
+    };
+    try {
+      await this.runBackgroundTask(
+        `Updating to Scarp v${info.latestVersion}`,
+        async () => {
+          await UpdaterService.ApplyFrontendUpdate(
+            info.frontendManifestUrl,
+            info.frontendAssetUrl,
+            info.checksumsUrl || "",
+          );
+        },
+        "Downloading the new interface...",
+        { key: "updater:install", initialProgress: 1 },
+      );
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Update Failed",
+        body: this.cleanErr(err),
+        group: "Updates",
+      });
+      this.updateInstalling = false;
+    }
+    // On success the windows reload with the new interface; nothing more to do here.
   }
 
   // ===================== Quick Fix (Alt+Enter) & Smart Refactorings =====================

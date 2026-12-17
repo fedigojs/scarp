@@ -46,11 +46,16 @@ type UpdateInfo struct {
 	AssetSize      int64  `json:"assetSize"`
 	ChecksumsURL   string `json:"checksumsUrl"`
 	CanSelfUpdate  bool   `json:"canSelfUpdate"`
+	// FrontendOnly: the release changed only the interface, and updating without a restart is
+	// on; ApplyFrontendUpdate takes the two URLs below.
+	FrontendOnly        bool   `json:"frontendOnly"`
+	FrontendAssetURL    string `json:"frontendAssetUrl"`
+	FrontendManifestURL string `json:"frontendManifestUrl"`
 }
 
 // UpdateProgressEvent streams live download & install status to the frontend.
 type UpdateProgressEvent struct {
-	Stage   string `json:"stage"` // "downloading" | "verifying" | "extracting" | "installing" | "restarting" | "done" | "error"
+	Stage   string `json:"stage"` // "downloading" | "verifying" | "extracting" | "installing" | "restarting" | "reloading" | "done" | "error"
 	Percent int    `json:"percent"`
 	Message string `json:"message"`
 	Done    bool   `json:"done"`
@@ -91,6 +96,11 @@ type Service struct {
 
 	// pendingRelaunch is the installed app to start once this one has quit ("" = none).
 	pendingRelaunch string
+
+	// live wires frontend-only updates (SetLiveFrontend); frontendVersion is the version of the
+	// frontend such an update installed ("" = the one built into the binary).
+	live            LiveFrontendConfig
+	frontendVersion string
 }
 
 var (
@@ -140,8 +150,19 @@ func (s *Service) platform() string {
 	return runtime.GOOS
 }
 
-// GetCurrentVersion returns the running Scarp version string (without leading "v").
+// GetCurrentVersion returns the running Scarp version string (without leading "v"): the
+// version of a frontend-only update when one is in use, else the binary's.
 func (s *Service) GetCurrentVersion() string {
+	s.mu.Lock()
+	fv := s.frontendVersion
+	s.mu.Unlock()
+	if fv != "" {
+		return fv
+	}
+	return s.binaryVersion()
+}
+
+func (s *Service) binaryVersion() string {
 	return strings.TrimPrefix(strings.TrimSpace(Version), "v")
 }
 
@@ -220,6 +241,22 @@ func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
 		info.AssetName = asset.Name
 		info.AssetURL = asset.BrowserDownloadURL
 		info.AssetSize = asset.Size
+	}
+	if avail && checksumsURL != "" {
+		var manifestURL, frontendURL string
+		for _, a := range rel.Assets {
+			switch a.Name {
+			case FrontendManifestName:
+				manifestURL = a.BrowserDownloadURL
+			case FrontendAssetName:
+				frontendURL = a.BrowserDownloadURL
+			}
+		}
+		if s.frontendOnlyFor(ctx, latest, manifestURL, frontendURL) {
+			info.FrontendOnly = true
+			info.FrontendManifestURL = manifestURL
+			info.FrontendAssetURL = frontendURL
+		}
 	}
 	return info, nil
 }
@@ -342,6 +379,15 @@ func (s *Service) checkViaWebRedirect(ctx context.Context, cur string) (*UpdateI
 			info.AssetName = assetName
 			info.AssetURL = assetURL
 			info.CanSelfUpdate = canSelfUpdateCurrentApp()
+		}
+	}
+	if avail {
+		manifestURL := fmt.Sprintf("%s/releases/download/%s/%s", base, tag, FrontendManifestName)
+		frontendURL := fmt.Sprintf("%s/releases/download/%s/%s", base, tag, FrontendAssetName)
+		if s.frontendOnlyFor(ctx, latest, manifestURL, frontendURL) {
+			info.FrontendOnly = true
+			info.FrontendManifestURL = manifestURL
+			info.FrontendAssetURL = frontendURL
 		}
 	}
 

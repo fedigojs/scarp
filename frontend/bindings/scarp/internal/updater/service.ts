@@ -15,6 +15,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ApplyFrontendUpdate installs the frontend of a release whose backend is the one running, then
+ * reloads the windows instead of restarting. The UI settles unsaved files and running processes
+ * with the user before calling it: the reload ends terminal sessions.
+ */
+export function ApplyFrontendUpdate(manifestURL: string, assetURL: string, checksumsURL: string): $CancellablePromise<void> {
+    return $Call.ByID(3198112864, manifestURL, assetURL, checksumsURL);
+}
+
+/**
  * CheckForUpdates queries GitHub Releases for the latest stable release and compares semver.
  * If the GitHub REST API is rate-limited (HTTP 403/429), it transparently falls back to the
  * rate-limit-free github.com/releases/latest redirect endpoint.
@@ -33,7 +42,8 @@ export function DownloadAndInstallUpdate(assetURL: string, assetName: string, ch
 }
 
 /**
- * GetCurrentVersion returns the running Scarp version string (without leading "v").
+ * GetCurrentVersion returns the running Scarp version string (without leading "v"): the
+ * version of a frontend-only update when one is in use, else the binary's.
  */
 export function GetCurrentVersion(): $CancellablePromise<string> {
     return $Call.ByID(349502106);

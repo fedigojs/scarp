@@ -119,6 +119,10 @@ type AppSettings struct {
 	// Diagnostics: write scarp.log, git.log and crash.log (~/Library/Logs/Scarp). On by default.
 	DiagnosticLogging bool `json:"diagnosticLogging"`
 
+	// Updates: when a release changed only the interface, apply it by reloading the windows
+	// instead of restarting Scarp. Off by default.
+	LiveFrontendUpdates bool `json:"liveFrontendUpdates"`
+
 	// Appearance
 	ThemeMode        string      `json:"themeMode"`        // "system" | "light" | "dark"
 	LightTheme       string      `json:"lightTheme"`       // preset id used in light mode
