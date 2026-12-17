@@ -102,6 +102,18 @@ type authRig struct {
 	reply func(p AuthPrompt) (answer string, remember, cancelled bool)
 }
 
+// shortTempDir is a temp dir for askpass sockets. t.TempDir() puts the test's name in the path,
+// which on macOS goes past the 104-byte limit for unix socket paths.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "sc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func newAuthRig(t *testing.T, serverPrompts ...string) *authRig {
 	t.Helper()
 	bin := t.TempDir()
@@ -129,7 +141,7 @@ func newAuthRig(t *testing.T, serverPrompts ...string) *authRig {
 
 	r := &authRig{kr: &memKeyring{m: map[string]string{}}, state: state}
 	s := NewService()
-	s.ctlDir = t.TempDir()
+	s.ctlDir = shortTempDir(t)
 	s.sshConfig = cfg
 	s.secrets = r.kr
 	s.authEmit = func(name string, payload any) {
@@ -338,7 +350,7 @@ func TestIsTargetPasswordPrompt(t *testing.T) {
 
 func TestAskpassOnlyAnswersItsOwnToken(t *testing.T) {
 	calls := 0
-	a, err := startAskpass(t.TempDir(), func(context.Context, string) (string, bool) {
+	a, err := startAskpass(shortTempDir(t), func(context.Context, string) (string, bool) {
 		calls++
 		return "pw", true
 	})
