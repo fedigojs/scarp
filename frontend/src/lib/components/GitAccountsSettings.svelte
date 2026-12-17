@@ -578,7 +578,7 @@
     background: none;
     color: var(--accent);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .link:hover {

@@ -121,7 +121,7 @@
     padding: 6px 8px;
     border: 1px solid var(--border-strong);
     border-radius: 5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .opt.active {

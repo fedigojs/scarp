@@ -287,7 +287,7 @@
     color: var(--text-secondary);
     font-size: 12.5px;
     font-weight: 500;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     position: relative;
     flex-shrink: 0;
     transition:

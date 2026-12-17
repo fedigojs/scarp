@@ -563,7 +563,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 2.5%, transparent);
   }
 

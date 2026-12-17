@@ -2581,7 +2581,7 @@
     gap: 5px;
     font-size: 12px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     text-align: left;
   }
 
@@ -2764,7 +2764,7 @@
     color: var(--text-muted);
     font-size: 11px;
     outline: none;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
   }
 
@@ -2817,7 +2817,7 @@
     align-items: center;
     gap: 8px;
     padding-right: 10px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 2%, transparent);
     border-left: 2px solid transparent;
   }
@@ -2899,7 +2899,7 @@
     font-family: inherit;
     font-size: 11px;
     padding: 0 2px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .ref-tag.wt-tag:hover {
     background: var(--bg-hover);
@@ -3043,7 +3043,7 @@
     padding: 0;
     font-size: 11.5px;
     color: var(--text-primary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .d-branch:hover {
     text-decoration: underline;
@@ -3147,7 +3147,7 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     color: var(--text-muted);
     background: rgba(255, 255, 255, 0.06);
   }
@@ -3216,7 +3216,7 @@
     background: var(--bg-elevated);
     color: var(--text-secondary);
     font-size: 10px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
   }
   .branch-mode-btn.on {
@@ -3252,7 +3252,7 @@
     background: var(--bg-surface);
     color: var(--text-primary);
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .mb-btn:hover {
     background: var(--bg-elevated);

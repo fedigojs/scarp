@@ -304,7 +304,7 @@
     margin-top: 4px;
     font-size: 11px;
     color: var(--accent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .gi {
     width: 100%;

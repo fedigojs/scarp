@@ -917,7 +917,7 @@
     border-radius: 4px;
     overflow: hidden;
     border: 1px solid var(--border-strong);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .color-pick input {
     width: 40px;
@@ -926,13 +926,13 @@
     border: none;
     padding: 0;
     background: none;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .link {
     border: none;
     background: none;
     color: var(--accent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font: inherit;
     font-size: 11.5px;
     padding: 0;

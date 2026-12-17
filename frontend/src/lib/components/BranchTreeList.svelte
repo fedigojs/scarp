@@ -254,7 +254,7 @@
     background: transparent;
     color: var(--text-secondary);
     font-size: 12px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     text-align: left;
   }
   .bt-dir:hover {
@@ -307,7 +307,7 @@
     align-items: center;
     gap: 6px;
     padding-right: 8px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     color: color-mix(in srgb, var(--text-primary) 82%, var(--text-muted));
     font-size: 12px;
     outline: none;

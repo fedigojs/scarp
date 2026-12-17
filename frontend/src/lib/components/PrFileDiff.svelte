@@ -376,7 +376,7 @@
     font-size: 12px;
     font-weight: 700;
     line-height: 16px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     transition: opacity 0.1s;
   }
   .plus-btn:focus-visible {
@@ -474,7 +474,7 @@
     padding: 3px 9px;
     font: inherit;
     font-size: 11.5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .c-btn:hover:not(:disabled) {
     background: var(--bg-hover);
@@ -494,7 +494,7 @@
     color: var(--accent-text);
     font: inherit;
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 0;
   }
   .link:hover {

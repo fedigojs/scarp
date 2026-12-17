@@ -122,7 +122,7 @@
     color: inherit;
     font: inherit;
     font-weight: 600;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     text-align: left;
   }
   .sort-btn:hover {

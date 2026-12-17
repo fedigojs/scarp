@@ -26,7 +26,7 @@
     color: var(--orange);
     font-size: 11px;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .hooks-off:hover {
     background: color-mix(in srgb, var(--orange) 24%, transparent);

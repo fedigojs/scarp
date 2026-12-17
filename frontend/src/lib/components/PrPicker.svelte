@@ -181,7 +181,7 @@
     font: inherit;
     font-weight: 600;
     padding: 0 0 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .head:hover:not(:disabled) {
     color: var(--accent);
@@ -221,7 +221,7 @@
     color: var(--accent);
     padding: 0;
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .pop {
     position: absolute;
@@ -260,7 +260,7 @@
     font: inherit;
     padding: 4px 8px;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .opt:hover {
     background: var(--bg-hover);
@@ -302,7 +302,7 @@
     font: inherit;
     padding: 3px 10px;
     border-radius: 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .btn.primary {
     background: var(--accent);

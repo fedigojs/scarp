@@ -1622,7 +1622,7 @@
     border-radius: 3px;
     background: var(--bg-surface);
     color: var(--text-muted);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     opacity: 0;
   }
   .grid th:hover .funnel,
@@ -1660,7 +1660,7 @@
     background: transparent;
     color: var(--text-primary);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 1px 4px 1px 8px;
   }
   .chip-text {
@@ -1687,7 +1687,7 @@
     color: inherit;
     font: inherit;
     font-weight: 600;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     text-align: left;
   }
   .sort-btn:hover {
@@ -1715,7 +1715,7 @@
     background: var(--bg-surface);
     position: sticky;
     left: 0;
-    cursor: pointer !important;
+    cursor: var(--cursor-action) !important;
   }
   .grid th.rn {
     z-index: 2;

@@ -1041,7 +1041,7 @@
     background: color-mix(in srgb, var(--yellow) 12%, transparent);
     color: var(--yellow);
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .icon-btn {

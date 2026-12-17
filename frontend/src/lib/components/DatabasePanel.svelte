@@ -405,7 +405,7 @@
     color: inherit;
     font: inherit;
     padding: 0 4px 0 10px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .tab-ico {
     display: inline-flex;
@@ -420,7 +420,7 @@
     border: none;
     background: transparent;
     color: var(--text-muted);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font-size: 13px;
     padding: 0 6px;
   }

@@ -166,7 +166,7 @@
     height: 15px;
     accent-color: var(--accent);
     flex-shrink: 0;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .add {
     display: flex;
@@ -193,7 +193,7 @@
     border: 1px solid var(--border-strong);
     background: transparent;
     color: var(--text-primary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     white-space: nowrap;
   }
   .btn.primary {

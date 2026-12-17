@@ -1412,7 +1412,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding-top: 2px;
     padding-bottom: 2px;
     padding-right: 8px;
@@ -1524,7 +1524,7 @@
     border: none;
     background: transparent;
     color: var(--accent-text, var(--accent));
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font: inherit;
     padding: 0;
   }

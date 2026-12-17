@@ -262,14 +262,14 @@
   .file-lbl {
     position: relative;
     overflow: hidden;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .file-lbl input {
     position: absolute;
     inset: 0;
     opacity: 0;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .patch-area {

@@ -726,7 +726,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .share-check code {
     font-size: 11.5px;

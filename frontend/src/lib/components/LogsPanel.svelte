@@ -294,7 +294,7 @@
     user-select: text;
   }
   .row .line.has-details {
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .row .line:hover {
     background: var(--bg-hover, rgba(127, 127, 127, 0.08));

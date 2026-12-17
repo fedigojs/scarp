@@ -552,7 +552,7 @@
     font: inherit;
     font-size: 13px;
     line-height: 18px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .merge-host :global(.cm-merge-revert .scarp-chunk-btn:hover) {

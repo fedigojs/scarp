@@ -2387,7 +2387,7 @@
     border: none;
     color: var(--accent-text);
     font-size: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .own-reset:hover {
@@ -2456,7 +2456,7 @@
     height: 15px;
     accent-color: var(--accent);
     flex-shrink: 0;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .num-wrap {
@@ -2788,7 +2788,7 @@
     background: var(--accent-fill);
     border: 1px solid var(--blue);
     color: var(--on-accent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .install-btn:hover:not(:disabled) {

@@ -272,7 +272,7 @@
     border: 0;
     border-radius: 2px;
     background: transparent;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     z-index: 3;
   }
 
@@ -334,7 +334,7 @@
     background: transparent;
     color: var(--text-muted);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     white-space: nowrap;
   }
 

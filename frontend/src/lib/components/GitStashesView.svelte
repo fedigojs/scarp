@@ -344,7 +344,7 @@
     align-items: flex-start;
     gap: 6px;
     padding: 6px 8px 6px 8px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .stash-row:hover {
@@ -489,7 +489,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font-size: 12px;
   }
 

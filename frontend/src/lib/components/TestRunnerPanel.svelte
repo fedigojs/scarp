@@ -997,7 +997,7 @@
     align-items: center;
     gap: 4px;
     font-size: 11.5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
   }
 

@@ -836,7 +836,7 @@
     align-items: center;
     gap: 5px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     -webkit-user-select: none;
     user-select: none;
   }
@@ -848,7 +848,7 @@
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font: inherit;
   }
   .refresh {
@@ -901,7 +901,7 @@
     background: var(--accent-fill);
     color: var(--on-accent);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .primary:hover:not(:disabled) {
     background: var(--accent-hover);
@@ -960,7 +960,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .more:hover:not(:disabled) {
     color: var(--text-primary);
@@ -1007,7 +1007,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .seg button.on {
     background: var(--bg-selected);
@@ -1045,7 +1045,7 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     -webkit-box-orient: vertical;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .msg.full {
     display: block;
@@ -1091,7 +1091,7 @@
     color: var(--text-primary);
     font: inherit;
     font-size: 11.5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .act:hover:not(:disabled),
   .act.on {
@@ -1185,7 +1185,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .pl {
     padding: 5px 10px;

@@ -1723,7 +1723,7 @@
     font-size: 10.5px;
     font-weight: 500;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .pm-btn:hover {

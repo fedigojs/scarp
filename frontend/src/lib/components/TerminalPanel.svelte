@@ -474,7 +474,7 @@
     gap: 5px;
     font-size: 11px;
     color: var(--text-muted);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
   }
 

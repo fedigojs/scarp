@@ -594,7 +594,7 @@
     gap: 5px;
     font-size: 12px;
     color: var(--text-primary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
     border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 4%, transparent);
     -webkit-user-select: none;
@@ -866,7 +866,7 @@
     gap: 6px;
     font-size: 12px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     -webkit-user-select: none;
     user-select: none;
   }

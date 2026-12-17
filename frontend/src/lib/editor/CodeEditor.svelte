@@ -1636,7 +1636,7 @@
   .editor-host :global(.cm-scarp-line-blame.clickable:hover) {
     opacity: 1;
     text-decoration: underline;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .editor-host :global(.cm-scarp-blame) {
@@ -1694,7 +1694,7 @@
     height: 100%;
     margin-left: 1px;
     border-radius: 1px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     transition: width 0.08s;
   }
 
@@ -1829,13 +1829,13 @@
     color: var(--accent-text) !important;
     text-decoration: underline;
     text-underline-offset: 2px;
-    cursor: pointer !important;
+    cursor: var(--cursor-action) !important;
   }
 
   :global(.cm-scarp-run-gutter) {
     width: 14px;
     min-width: 14px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     -webkit-user-select: none;
     user-select: none;
   }
@@ -1885,7 +1885,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   :global(.cm-scarp-run-btn:hover) {

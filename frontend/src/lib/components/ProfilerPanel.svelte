@@ -321,7 +321,7 @@
     gap: 4px;
     font-size: 11px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     user-select: none;
   }
 
@@ -401,7 +401,7 @@
   }
 
   .hs-row.clickable {
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .hs-row:hover td {

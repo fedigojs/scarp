@@ -844,7 +844,7 @@
     gap: 7px;
     padding: 4px 6px 4px 8px;
     border-radius: 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     position: relative;
   }
 

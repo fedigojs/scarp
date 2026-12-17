@@ -1701,7 +1701,7 @@
 
   .pill-btn {
     border: none;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .pill-btn:hover {
@@ -1714,7 +1714,7 @@
     min-height: 0;
     background: var(--bg-surface);
     border-left: 1px solid var(--border-strong);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .ov-viewport {
@@ -1734,7 +1734,7 @@
     padding: 0;
     border: none;
     border-radius: 1px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .ov-mark.conflict {
@@ -1768,7 +1768,7 @@
     gap: 4px;
     font-size: 11px;
     color: var(--text-muted);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     -webkit-user-select: none;
     user-select: none;
   }
@@ -1948,7 +1948,7 @@
   }
 
   .conn-path {
-    cursor: pointer;
+    cursor: var(--cursor-action);
     transition:
       fill 80ms ease,
       stroke 80ms ease;
@@ -1979,7 +1979,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     box-shadow: 0 1px 4px var(--shadow-color);
     transition:
       transform 80ms ease,

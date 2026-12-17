@@ -256,7 +256,7 @@
     align-items: center;
     gap: 6px;
     padding-right: 6px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     color: var(--text-secondary);
     position: relative;
   }

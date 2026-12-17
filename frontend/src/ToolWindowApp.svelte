@@ -250,7 +250,7 @@
     color: var(--text-secondary);
     font: inherit;
     font-size: 12px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .tw-tab:hover {
     color: var(--text-primary);

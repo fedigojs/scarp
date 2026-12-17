@@ -438,7 +438,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .req-name {
     overflow: hidden;
@@ -477,7 +477,7 @@
     border: none;
     background: transparent;
     color: #61c97c;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font-size: 12px;
     padding: 2px 6px;
     border-radius: 3px;
@@ -536,7 +536,7 @@
     border: none;
     background: transparent;
     color: var(--accent-text, var(--accent));
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font: inherit;
     padding: 0;
   }
@@ -553,7 +553,7 @@
     color: var(--text-secondary);
     font: inherit;
     padding: 5px 10px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     border-bottom: 2px solid transparent;
   }
   .tabs button.active {

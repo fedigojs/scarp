@@ -331,7 +331,7 @@
     border: none;
     background: transparent;
     padding: 0;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     color: var(--accent-text);
   }
   .path-btn:hover {
@@ -457,7 +457,7 @@
     color: var(--text-muted);
     font: inherit;
     font-size: 11.5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .reply-prompt:hover {
     border-color: var(--accent);
@@ -487,7 +487,7 @@
     padding: 2px 8px;
     font: inherit;
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .t-btn:hover:not(:disabled) {
     background: var(--bg-hover);
@@ -507,7 +507,7 @@
     color: var(--accent-text);
     font: inherit;
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 0;
   }
   .link:hover {

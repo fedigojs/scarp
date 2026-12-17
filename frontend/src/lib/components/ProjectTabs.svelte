@@ -296,7 +296,7 @@
     border: 1px solid transparent;
     color: var(--text-secondary);
     font-size: 12.5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     transition:
       background 0.1s,
       color 0.1s,

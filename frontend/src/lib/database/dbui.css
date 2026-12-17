@@ -27,7 +27,7 @@
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  cursor: pointer;
+  cursor: var(--cursor-action);
 }
 
 .dbt-btn:hover:not(:disabled) {
@@ -130,7 +130,7 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: var(--cursor-action);
   white-space: nowrap;
 }
 

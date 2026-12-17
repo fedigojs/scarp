@@ -662,7 +662,7 @@
     font: inherit;
     padding: 0 10px;
     height: 26px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     white-space: nowrap;
   }
   div.rtab {
@@ -677,14 +677,14 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 0;
   }
   .rtab-x {
     border: none;
     background: transparent;
     color: var(--text-muted);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 0 8px;
     font-size: 13px;
   }

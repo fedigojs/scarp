@@ -224,7 +224,7 @@
     padding: 0 6px;
     font: inherit;
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .reaction.mine {
     border-color: var(--accent);
@@ -235,7 +235,7 @@
     background: transparent;
     color: var(--text-muted);
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 0 4px;
   }
   .icon:hover:not(:disabled) {
@@ -261,7 +261,7 @@
     border: none;
     background: transparent;
     font-size: 14px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 2px 3px;
     border-radius: 4px;
   }
@@ -280,7 +280,7 @@
     padding: 0;
     font: inherit;
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .link.danger {
     color: #e06c6c;
@@ -314,7 +314,7 @@
     font: inherit;
     padding: 3px 10px;
     border-radius: 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .btn.primary {
     background: var(--accent);

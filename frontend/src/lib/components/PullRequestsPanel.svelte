@@ -1263,7 +1263,7 @@
     font: inherit;
     padding: 3px 8px;
     border-radius: 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .seg button.active {
     background: var(--bg-active);
@@ -1274,7 +1274,7 @@
     background: transparent;
     color: var(--text-secondary);
     font-size: 14px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 2px 6px;
     border-radius: 4px;
   }
@@ -1296,7 +1296,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     border-bottom: 1px solid var(--border-subtle);
   }
   .pr-row:hover {
@@ -1419,7 +1419,7 @@
     font: inherit;
     padding: 4px 10px;
     border-radius: 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .btn:hover:not(:disabled) {
     background: var(--bg-hover);
@@ -1497,7 +1497,7 @@
     border: none;
     background: transparent;
     color: var(--accent-text, var(--accent));
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font: inherit;
     padding: 0;
   }
@@ -1529,7 +1529,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     border-bottom: 1px solid var(--border-subtle);
   }
   .file-row:hover {
@@ -1596,7 +1596,7 @@
     color: inherit;
     padding: 0;
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .base-btn:hover code {
     text-decoration: underline;
@@ -1707,7 +1707,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .rv-opt.disabled {
     opacity: 0.45;

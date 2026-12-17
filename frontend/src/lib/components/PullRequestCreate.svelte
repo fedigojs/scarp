@@ -419,7 +419,7 @@
     font: inherit;
     padding: 3px 8px;
     border-radius: 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .seg button.active {
     background: var(--bg-active);
@@ -463,7 +463,7 @@
     font: inherit;
     padding: 4px 10px;
     border-radius: 4px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .btn:hover:not(:disabled) {
     background: var(--bg-hover);
@@ -483,7 +483,7 @@
     color: var(--accent);
     padding: 0;
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     text-align: left;
   }
   .commits {

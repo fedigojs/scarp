@@ -80,6 +80,6 @@
     padding: 4px 0;
     font-size: 12.5px;
     color: var(--text-primary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 </style>

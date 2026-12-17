@@ -320,7 +320,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .tb:hover:not(:disabled) {
     color: var(--text-primary);
@@ -339,7 +339,7 @@
     align-items: center;
     gap: 3px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     -webkit-user-select: none;
     user-select: none;
   }
@@ -418,7 +418,7 @@
     color: var(--accent-text);
     text-decoration: underline;
     text-decoration-color: color-mix(in srgb, var(--accent-text) 45%, transparent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     white-space: inherit;
     word-break: inherit;
     text-align: left;

@@ -270,7 +270,7 @@
     border: 1px solid var(--border-subtle);
     background: var(--bg-panel);
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     white-space: nowrap;
   }
   .chip:hover {
@@ -335,7 +335,7 @@
     background: transparent;
     border: 0;
     color: var(--text-muted);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font-size: 14px;
     padding: 0 3px;
   }
@@ -422,7 +422,7 @@
     border: 1px solid var(--border-subtle);
     background: var(--bg-surface);
     color: var(--text-primary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .pop-btn:hover {
     background: var(--bg-hover);
@@ -471,7 +471,7 @@
     border: 1px solid var(--border-subtle);
     background: var(--bg-panel);
     color: var(--text-primary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .hb-btn:hover {
     background: var(--bg-hover);

@@ -235,7 +235,7 @@
     padding: 3px 12px;
     font-size: 12px;
     min-width: 0;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .row:hover {

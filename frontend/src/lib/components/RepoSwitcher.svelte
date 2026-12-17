@@ -103,7 +103,7 @@
     background: var(--bg-elevated);
     color: var(--text-primary);
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .repo-switch.compact {
     border: none;

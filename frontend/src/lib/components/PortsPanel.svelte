@@ -312,7 +312,7 @@
     align-items: center;
     gap: 5px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     user-select: none;
   }
   .summary {
@@ -323,7 +323,7 @@
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font-size: 14px;
   }
   .refresh:disabled {
@@ -415,7 +415,7 @@
     padding: 0;
     font: inherit;
     color: var(--accent-text);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -440,7 +440,7 @@
     color: var(--text-secondary);
     font: inherit;
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .act:hover:not(:disabled) {
     background: var(--bg-hover);

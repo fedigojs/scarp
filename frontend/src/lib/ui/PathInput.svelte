@@ -144,7 +144,7 @@
     border-radius: 3px;
     color: var(--text-muted);
     background: transparent;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .pi-browse:hover:not(:disabled) {

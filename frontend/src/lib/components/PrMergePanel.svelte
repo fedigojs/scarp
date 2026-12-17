@@ -538,7 +538,7 @@
     gap: 6px;
     font-size: 11.5px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .mc-chk code {
     font-family: var(--font-mono);
@@ -557,7 +557,7 @@
     background: var(--bg-panel);
     color: var(--text-primary);
     font-size: 11.5px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .btn:hover:not(:disabled) {
     background: var(--bg-hover);

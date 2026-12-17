@@ -908,7 +908,7 @@
     gap: 10px;
     text-align: left;
     border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 2%, transparent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .hist-row:hover {

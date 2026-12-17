@@ -1130,7 +1130,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font-size: 12px;
   }
 
@@ -1153,7 +1153,7 @@
   .file-row input[type="checkbox"] {
     margin: 0;
     accent-color: var(--accent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
   }
 
@@ -1226,7 +1226,7 @@
     border: 1px solid var(--accent);
     background: var(--accent);
     color: var(--on-accent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .rb-acts {
@@ -1355,7 +1355,7 @@
     text-align: left;
     color: var(--text-primary);
     font-size: 12px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .msg-complete button.active {
@@ -1402,7 +1402,7 @@
     gap: 6px;
     font-size: 11.5px;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     width: fit-content;
   }
 

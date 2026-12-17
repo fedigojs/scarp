@@ -18,6 +18,11 @@
 }
 
 :root {
+  /* Buttons, tabs and rows keep the arrow, as in native IDEs. Every change of the cursor's
+     shape is a synchronous round trip to the macOS window server on the app's main thread
+     (WebKit asks which window is under the mouse), and with several high-resolution
+     displays each one can take long enough that hover and clicks visibly lag. */
+  --cursor-action: default;
   /* Default Dark fallback, replaced at startup by lib/theme (see presets.ts) */
   color-scheme: dark;
   --bg-editor: #0e1013;
@@ -125,7 +130,7 @@ button {
   background: none;
   border: none;
   padding: 0;
-  cursor: pointer;
+  cursor: var(--cursor-action);
 }
 
 /* Selects are drawn by us, not by the OS: native WebKit popups look different
@@ -166,7 +171,7 @@ input[type="checkbox"] {
   background: var(--bg-elevated);
   display: inline-grid;
   place-content: center;
-  cursor: pointer;
+  cursor: var(--cursor-action);
   flex-shrink: 0;
   transition:
     background-color 0.1s ease,

@@ -662,7 +662,7 @@
     color: var(--text-secondary);
     font-size: 12px;
     outline: none;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .preset-select:hover {
@@ -687,7 +687,7 @@
     border-radius: 5px;
     margin-right: 6px;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
   }
 
@@ -695,7 +695,7 @@
     position: absolute;
     inset: 0;
     opacity: 0;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .hash {

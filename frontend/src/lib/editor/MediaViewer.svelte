@@ -320,7 +320,7 @@
     background: var(--bg-active);
     border: 1px solid var(--border-strong);
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     flex-shrink: 0;
   }
 

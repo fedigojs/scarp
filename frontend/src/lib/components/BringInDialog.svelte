@@ -325,7 +325,7 @@
     gap: 8px;
     align-items: flex-start;
     font-size: 12px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .mode span {
     display: flex;

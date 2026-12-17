@@ -848,7 +848,7 @@
     background: transparent;
     color: var(--text-muted);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
 
   .ts-opt:hover,

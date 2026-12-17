@@ -223,7 +223,7 @@
     color: var(--text-muted);
     font: inherit;
     font-size: 11px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     opacity: 0.6;
   }
   .chip.on {
@@ -255,7 +255,7 @@
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font-size: 14px;
   }
   .list {
@@ -274,7 +274,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-action);
     padding: 2px 10px;
   }
   .file:hover,

@@ -300,7 +300,7 @@
     border: none;
     padding: 0;
     color: var(--accent);
-    cursor: pointer;
+    cursor: var(--cursor-action);
     font: inherit;
   }
 

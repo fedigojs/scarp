@@ -251,7 +251,7 @@
     color: var(--text-secondary);
     font: inherit;
     padding: 2px 8px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .tabs button.on {
     background: var(--accent-fill, rgba(88, 148, 246, 0.2));
@@ -269,7 +269,7 @@
     padding: 0;
     color: var(--accent);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .vals {
     max-height: 240px;
@@ -282,7 +282,7 @@
     align-items: center;
     gap: 6px;
     padding: 2px 6px;
-    cursor: pointer;
+    cursor: var(--cursor-action);
   }
   .val:hover {
     background: var(--bg-hover);
