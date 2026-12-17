@@ -25,6 +25,12 @@ const (
 	PushTooLarge = "too-large"
 	// PushHookDeclined: a server-side hook refused the push.
 	PushHookDeclined = "hook-declined"
+	// PushNetwork: the server could not be reached or the connection broke mid-push. Nothing
+	// was refused: try again when the network is back.
+	PushNetwork = "network"
+	// PushLocalHook: a pre-push hook in this repository failed, so git never contacted the
+	// server. The hook's own output says what to fix.
+	PushLocalHook = "local-hook"
 	// PushOther: anything else; the UI shows git's own message.
 	PushOther = "other"
 )
@@ -73,8 +79,48 @@ func classifyPushMessage(msg string) string {
 	case strings.Contains(m, "non-fast-forward"), strings.Contains(m, "fetch first"),
 		strings.Contains(m, "tip of your current branch is behind"):
 		return PushBehind
+	case isNetworkFailure(m):
+		return PushNetwork
+	case strings.Contains(m, "failed to push some refs") && !strings.Contains(m, "[rejected]") &&
+		!strings.Contains(m, "[remote rejected]"):
+		// git refused before any ref was sent: no "[rejected]" line from the server means the
+		// local pre-push hook stopped it.
+		return PushLocalHook
 	}
 	return PushOther
+}
+
+// networkFailureMarkers are git/curl/ssh messages for a server that was not reached or a
+// connection that broke. msg must be lower-case.
+var networkFailureMarkers = []string{
+	"unable to access",
+	"could not resolve host",
+	"couldn't resolve host",
+	"failed to connect",
+	"couldn't connect to server",
+	"connection timed out",
+	"operation timed out",
+	"connection refused",
+	"connection reset",
+	"rpc failed",
+	"the remote end hung up unexpectedly",
+	"unexpected disconnect",
+	"early eof",
+	"network is unreachable",
+}
+
+func isNetworkFailure(lowerMsg string) bool {
+	// The server answered (HTTP status, refused credentials): not a network problem.
+	if strings.Contains(lowerMsg, "returned error:") || strings.Contains(lowerMsg, "authentication failed") ||
+		strings.Contains(lowerMsg, "permission denied") {
+		return false
+	}
+	for _, mk := range networkFailureMarkers {
+		if strings.Contains(lowerMsg, mk) {
+			return true
+		}
+	}
+	return false
 }
 
 // sharedBranchNames are branches a force push would hurt other people on.

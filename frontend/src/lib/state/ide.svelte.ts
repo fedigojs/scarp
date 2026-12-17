@@ -172,7 +172,7 @@ import { classifyConflictFile, type ConflictVerdict } from "../editor/autoResolv
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { diffPullRequestActivity } from "../git/prNotifications";
 import { BusyCounts, LatestCall } from "./busy";
-import { cleanErr } from "./errorText";
+import { cleanErr, fullErr, gitErrorSummary, hookOutputTail } from "./errorText";
 import type { ProgressEvent as GitProgressEvent } from "../../../bindings/scarp/internal/git/models";
 import {
   addToHistory,
@@ -9320,7 +9320,8 @@ class IDEStore {
         });
       }
     } catch (err) {
-      await this.explainPushRejection(project, branch, remote, dest, pushTags, this.cleanErr(err));
+      // The whole output: the reason is often below git's progress lines or a hook's output.
+      await this.explainPushRejection(project, branch, remote, dest, pushTags, fullErr(err));
     } finally {
       this.gitBusyTracker.end(project?.info.root);
     }
@@ -9336,6 +9337,7 @@ class IDEStore {
     message: string,
   ) {
     const target = `${remote}/${dest}`;
+    const shown = cleanErr(message);
     const retry: NotificationAction = {
       label: "Push...",
       run: () => void this.openPushDialog(branch),
@@ -9427,7 +9429,7 @@ class IDEStore {
         this.pushNotification({
           type: "error",
           title: "Branch Is Protected",
-          body: `The server does not allow pushing to '${dest}' directly. Push your work to a new branch and open a pull request.\n\n${r.message}`,
+          body: `The server does not allow pushing to '${dest}' directly. Push your work to a new branch and open a pull request.\n\n${shown}`,
           actions: [retry, this.actOpenGitConsole()],
         });
         return;
@@ -9435,23 +9437,39 @@ class IDEStore {
         this.pushNotification({
           type: "error",
           title: "File Too Large for the Server",
-          body: `The server refused a file over its size limit. Remove the file from your unpushed commits (or track it with Git LFS) and push again.\n\n${r.message}`,
+          body: `The server refused a file over its size limit. Remove the file from your unpushed commits (or track it with Git LFS) and push again.\n\n${shown}`,
           actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+        });
+        return;
+      case "network":
+        this.pushNotification({
+          type: "error",
+          title: "Push Failed: Can't Reach the Server",
+          body: `The connection to ${remote} failed, so the push did not finish. Check the network and try again.\n\n${gitErrorSummary(message)}`,
+          actions: [retry, this.actOpenGitConsole()],
+        });
+        return;
+      case "local-hook":
+        this.pushNotification({
+          type: "error",
+          title: "Pre-push Hook Failed",
+          body: `A check in this repository (pre-push hook) failed, so nothing was sent to ${target}. Fix what it reports and push again.\n\n${hookOutputTail(message)}`,
+          actions: [retry, this.actOpenGitConsole()],
         });
         return;
       case "hook-declined":
         this.pushNotification({
           type: "error",
           title: "Push Declined by the Server",
-          body: `A check on the server refused this push. Its message:\n\n${r.message}`,
+          body: `A check on the server refused this push. Its message:\n\n${shown}`,
           actions: [retry, this.actOpenGitConsole()],
         });
         return;
     }
     this.pushNotification({
       type: "error",
-      title: "Push Rejected",
-      body: message,
+      title: "Push Failed",
+      body: gitErrorSummary(message),
       actions: [retry, this.actOpenGitConsole()],
     });
   }

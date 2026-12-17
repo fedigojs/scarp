@@ -1,8 +1,12 @@
 package git
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"scarp/internal/trust"
 )
 
 // A rejected push must lead to the right next step: update when someone else pushed, force
@@ -169,10 +173,59 @@ func TestClassifyServerRejections(t *testing.T) {
 		"remote: error: File big.bin is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB": PushTooLarge,
 		"! [remote rejected] main -> main (pre-receive hook declined)":                                 PushHookDeclined,
 		"! [rejected]        main -> main (fetch first)\nerror: failed to push some refs":              PushBehind,
-		"fatal: unable to access 'https://example.com/r.git/': Could not resolve host: example.com":    PushOther,
+		"fatal: unable to access 'https://example.com/r.git/': Could not resolve host: example.com":    PushNetwork,
+		"fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403": PushOther,
+		// Igor's log (1.12.4): the upload broke mid-push; lefthook's output follows git's.
+		"Delta compression using up to 12 threads\nTotal 27 (delta 21)\nerror: RPC failed; curl 16 Error in the HTTP2 framing layer\nsend-pack: unexpected disconnect while reading sideband packet\nfatal: the remote end hung up unexpectedly\nEverything up-to-date\n› lefthook v2.3.2 · pre-push": PushNetwork,
 	} {
 		if got := classifyPushMessage(msg); got != want {
 			t.Errorf("%q: got %s, want %s", msg, got, want)
 		}
 	}
+}
+
+// A push that never reached the server must not be reported as "rejected" by it.
+func TestPushFailuresThatAreNotRejections(t *testing.T) {
+	svc := NewService()
+
+	t.Run("server unreachable", func(t *testing.T) {
+		repo, _, _ := pushedPair(t)
+		commitFile(t, repo, "local.txt", "l\n", "local work")
+		gitT(t, repo, "remote", "set-url", "origin", "http://127.0.0.1:1/r.git")
+		msg := pushErr(t, svc, repo, false)
+		r, err := svc.ExplainPushRejection(repo, "main", "origin", "main", msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Kind != PushNetwork {
+			t.Fatalf("want network, got %s for %q", r.Kind, msg)
+		}
+	})
+
+	t.Run("local pre-push hook failed", func(t *testing.T) {
+		repo, _, bare := pushedPair(t)
+		// Hooks only run in trusted projects (Igor's own repository is one).
+		if err := trust.UseInMemoryForTests(t).SetTrusted(repo, true); err != nil {
+			t.Fatal(err)
+		}
+		commitFile(t, repo, "local.txt", "l\n", "local work")
+		hook := filepath.Join(repo, ".git", "hooks", "pre-push")
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'vitest: 1 test failed'\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		msg := pushErr(t, svc, repo, false)
+		if !strings.Contains(msg, "1 test failed") {
+			t.Fatalf("the hook's output must reach the user: %q", msg)
+		}
+		r, err := svc.ExplainPushRejection(repo, "main", "origin", "main", msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Kind != PushLocalHook {
+			t.Fatalf("want local-hook, got %s for %q", r.Kind, msg)
+		}
+		if got := gitT(t, repo, "ls-remote", bare, "refs/heads/main"); strings.HasPrefix(got, gitT(t, repo, "rev-parse", "HEAD")) {
+			t.Fatal("the hook should have stopped the push")
+		}
+	})
 }
