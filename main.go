@@ -143,6 +143,8 @@ func main() {
 	httpClientService := httpclient.NewService()
 	lifecycleService := lifecycle.NewService(termService)
 	toolWindowService := toolwindow.NewService(toolwindow.DefaultFramesPath())
+	// The main window opens where it was last time (on the same monitor), see mainwindow.go.
+	mainPlace := toolwindow.NewMainPlace(toolwindow.DefaultMainPlacePath())
 	databaseService := database.NewService()
 	pathPickService := pathpick.NewService()
 	appearanceService := appearance.NewService()
@@ -254,6 +256,7 @@ func main() {
 	app.OnShutdown(func() {
 		stopWatchdog()
 		toolwindow.MarkQuitting(toolWindowService)
+		mainPlace.Flush()
 		applog.Info("start", "Scarp quitting")
 		testRunnerService.StopTestRun()
 		debugService.StopDebug()
@@ -277,12 +280,14 @@ func main() {
 		app.Event.Emit(eventFocusLost, "app-hide")
 	})
 
+	mainW, mainH, mainHidden := mainWindowSize(mainPlace)
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "scarp",
-		Width:     1400,
-		Height:    880,
-		MinWidth:  920,
-		MinHeight: 580,
+		Width:     mainW,
+		Height:    mainH,
+		MinWidth:  mainMinWidth,
+		MinHeight: mainMinHeight,
+		Hidden:    mainHidden,
 		Mac: application.MacWindow{
 			Backdrop:                     application.MacBackdropNormal,
 			Appearance:                   application.NSAppearanceNameDarkAqua,
@@ -306,6 +311,7 @@ func main() {
 	win.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
 		app.Event.Emit(eventFocusLost, "window-minimize")
 	})
+	placeMainWindow(app, win, mainPlace, mainHidden)
 	toolwindow.SetPlatform(toolWindowService, &wailsToolWindows{app: app, main: win})
 	// Closing the main window quits the app: same confirmation as Cmd+Q. Tool windows (a
 	// terminal on another monitor) close with it.
@@ -314,6 +320,7 @@ func main() {
 			e.Cancel()
 			return
 		}
+		mainPlace.Flush()
 		go toolwindow.CloseAllForQuit(toolWindowService)
 	})
 	win.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {

@@ -588,7 +588,12 @@ func ClampFrame(f Frame, screens []Frame) Frame {
 		f.W, f.H = defaultW, defaultH
 		f.X, f.Y = -1<<20, -1<<20 // no remembered place: centre on the primary screen
 	}
-	f.W, f.H = max(f.W, minW), max(f.H, minH)
+	return clampFrame(f, screens, minW, minH)
+}
+
+// clampFrame is ClampFrame for a window that can't be smaller than minWidth x minHeight.
+func clampFrame(f Frame, screens []Frame, minWidth, minHeight int) Frame {
+	f.W, f.H = max(f.W, minWidth), max(f.H, minHeight)
 	if len(screens) == 0 {
 		return f
 	}
