@@ -1441,6 +1441,26 @@
               />
             </div>
 
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Show Icon in the Menu Bar</div>
+                <div class="r-desc">
+                  The Scarp icon next to the clock, with Settings, Check for Updates and Quit. With
+                  several displays macOS redraws it on each of them whenever displays or Spaces
+                  change, which can briefly hold up the window.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={!s.hideMenuBarIcon}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    hideMenuBarIcon: !(e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
             <div class="sec-title sub">Diagnostics</div>
             <div class="row">
               <div class="r-info">

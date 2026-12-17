@@ -1859,6 +1859,7 @@ class IDEStore {
     allowOnlineDiagramRendering: false,
     diagnosticLogging: true,
     liveFrontendUpdates: false,
+    hideMenuBarIcon: false,
     themeMode: "dark",
     lightTheme: "default-light",
     darkTheme: "default-dark",

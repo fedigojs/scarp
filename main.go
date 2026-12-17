@@ -107,6 +107,7 @@ func main() {
 	}
 	workspace.SetSettingsObserver(func(cfg workspace.AppSettings, origin string) {
 		applyLogging(appLog, cfg.DiagnosticLogging)
+		menuBarIcon.apply(!cfg.HideMenuBarIcon)
 		applyGitPreferences(cfg)
 		// Every window keeps its own copy of the settings (the main one and tool windows).
 		if app := application.Get(); app != nil {
@@ -403,10 +404,18 @@ func main() {
 		}
 		focusMainWindow()
 	})
-	tray := app.SystemTray.New()
-	tray.SetTemplateIcon(trayIcon)
-	tray.SetTooltip("Scarp")
-	tray.SetMenu(trayMenu)
+	menuBarIcon.setFactory(func() menuBarTray {
+		tray := app.SystemTray.New()
+		tray.SetTemplateIcon(trayIcon)
+		tray.SetTooltip("Scarp")
+		tray.SetMenu(trayMenu)
+		return tray
+	})
+	if cfg, err := wsService.GetSettings(); err == nil {
+		menuBarIcon.apply(!cfg.HideMenuBarIcon)
+	} else {
+		menuBarIcon.apply(true)
+	}
 
 	<-shellEnvReady
 	if err := app.Run(); err != nil {

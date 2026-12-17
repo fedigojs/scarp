@@ -123,6 +123,10 @@ type AppSettings struct {
 	// instead of restarting Scarp. Off by default.
 	LiveFrontendUpdates bool `json:"liveFrontendUpdates"`
 
+	// The Scarp icon in the macOS menu bar. Shown unless turned off: macOS redraws a copy of it
+	// on every display, on the app's main thread, whenever displays or Spaces change.
+	HideMenuBarIcon bool `json:"hideMenuBarIcon"`
+
 	// Appearance
 	ThemeMode        string      `json:"themeMode"`        // "system" | "light" | "dark"
 	LightTheme       string      `json:"lightTheme"`       // preset id used in light mode

@@ -263,6 +263,12 @@ export interface AppSettings {
     "liveFrontendUpdates": boolean;
 
     /**
+     * The Scarp icon in the macOS menu bar. Shown unless turned off: macOS redraws a copy of it
+     * on every display, on the app's main thread, whenever displays or Spaces change.
+     */
+    "hideMenuBarIcon": boolean;
+
+    /**
      * Appearance
      * "system" | "light" | "dark"
      */
