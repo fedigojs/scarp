@@ -15,6 +15,32 @@ export function keepIfSame<T>(prev: T, next: T): T {
 }
 
 /**
+ * `next` with every item that equals the one under the same key in `prev` replaced by that
+ * old item, or `prev` itself when nothing changed. A keyed list re-renders only the rows whose
+ * item changed identity, so the Git log (hundreds of rows, each with its graph drawing) no
+ * longer redraws whole after a refresh that found one new commit, or none.
+ */
+export function keepSameItems<T>(prev: T[], next: T[], key: (item: T) => string): T[] {
+  if (prev === next) return prev;
+  const old = new Map<string, T>();
+  for (const item of prev) old.set(key(item), item);
+  let reused = 0;
+  const merged = next.map((item) => {
+    const before = old.get(key(item));
+    if (before !== undefined && keepIfSame(before, item) === before) {
+      reused++;
+      return before;
+    }
+    return item;
+  });
+  if (reused === prev.length && merged.length === prev.length) {
+    for (let i = 0; i < merged.length; i++) if (merged[i] !== prev[i]) return merged;
+    return prev;
+  }
+  return merged;
+}
+
+/**
  * The periodic git status poll runs only while the window is in front: when the user comes
  * back, the focus refresh catches up anyway.
  */

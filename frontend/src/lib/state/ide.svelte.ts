@@ -192,6 +192,7 @@ import {
   groupFsEvents,
   gitPollRefresh,
   keepIfSame,
+  keepSameItems,
   mergeDiagnostics,
   shouldPollGitStatus,
   SingleFlight,
@@ -5842,8 +5843,8 @@ class IDEStore {
               project.gitLogPath,
               this.settings.gitLogLimit || 200,
             );
-      // Same commits: keep the array, so the log's rows are not redrawn.
-      project.gitLog = keepIfSame(project.gitLog, entries ?? []);
+      // Same commits keep their objects, so only rows that changed are redrawn.
+      project.gitLog = keepSameItems(project.gitLog, entries ?? [], (c) => c.hash);
       if (
         project.selectedCommitHash &&
         !project.gitLog.some((c) => c.hash === project.selectedCommitHash)

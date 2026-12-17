@@ -9,6 +9,7 @@ import {
   gitPollRefresh,
   groupFsEvents,
   keepIfSame,
+  keepSameItems,
   mergeDiagnostics,
   shouldPollGitStatus,
 } from "../src/lib/state/backgroundRefresh";
@@ -210,5 +211,37 @@ describe("streamed log lines arrive in batches", () => {
     const short = ["a"];
     expect(appendLogLines(short, [])).toBe(short);
     expect(appendLogLines(short, ["b", "c"])).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("git log refresh keeps unchanged commits", () => {
+  const c = (hash: string, subject = "s") => ({ hash, subject, lanes: [0] });
+  const key = (x: { hash: string }) => x.hash;
+
+  // The Git log replaced its whole array on every refresh, so all its rows (each with a graph
+  // drawing) re-rendered and froze the window for up to most of a second.
+  it("returns the previous list when nothing changed", () => {
+    const prev = [c("a"), c("b"), c("c")];
+    expect(keepSameItems(prev, [c("a"), c("b"), c("c")], key)).toBe(prev);
+  });
+
+  it("reuses the unchanged commits when one arrives on top", () => {
+    const prev = [c("a"), c("b")];
+    const next = keepSameItems(prev, [c("new"), c("a"), c("b")], key);
+    expect(next).not.toBe(prev);
+    expect(next.map((x) => x.hash)).toEqual(["new", "a", "b"]);
+    expect(next[1]).toBe(prev[0]);
+    expect(next[2]).toBe(prev[1]);
+  });
+
+  it("takes changed commits, dropped ones and a new order", () => {
+    const prev = [c("a"), c("b"), c("c")];
+    const edited = keepSameItems(prev, [c("a"), c("b", "amended"), c("c")], key);
+    expect(edited[1].subject).toBe("amended");
+    expect(edited[0]).toBe(prev[0]);
+    expect(keepSameItems(prev, [c("a"), c("c")], key).map((x) => x.hash)).toEqual(["a", "c"]);
+    const reordered = keepSameItems(prev, [c("c"), c("b"), c("a")], key);
+    expect(reordered).not.toBe(prev);
+    expect(reordered[0]).toBe(prev[2]);
   });
 });
