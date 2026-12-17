@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { destructiveReason } from "../database/review";
   // A query console in a tab of the Database tool window: one database session, a database
   // and schema picker, auto-commit or manual transactions, and a result tab for every
@@ -418,7 +419,7 @@
       <button
         type="button"
         class="dbt-btn green"
-        title="Run the statement under the cursor or the selection (⌘↵)"
+        title={keys("Run the statement under the cursor or the selection (⌘↵)")}
         disabled={!conn}
         onclick={() => void runCurrent()}
       >
@@ -427,7 +428,7 @@
       <button
         type="button"
         class="dbt-btn green"
-        title="Run all statements (⇧⌘↵)"
+        title={keys("Run all statements (⇧⌘↵)")}
         disabled={!conn}
         onclick={() => void runAll()}
       >
@@ -590,8 +591,9 @@
             </div>
           {:else}
             <div class="empty">
-              Write SQL above and press ⌘↵ to run the statement under the cursor, or ⇧⌘↵ to run them
-              all. Each SELECT gets its own result tab; everything else is logged here.
+              Write SQL above and press {keys("⌘↵")} to run the statement under the cursor, or {keys(
+                "⇧⌘↵",
+              )} to run them all. Each SELECT gets its own result tab; everything else is logged here.
             </div>
           {/each}
         </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { onMount } from "svelte";
   import { portal } from "../actions/portal";
   import { zoomPan } from "../actions/zoomPan";
@@ -108,7 +109,7 @@
       <button
         type="button"
         class="btn"
-        title="Zoom Out (⌘−)"
+        title={keys("Zoom Out (⌘−)")}
         onclick={() => setView(stepZoom(getView(), -1, ZOOM_LIMITS))}
       >
         −
@@ -117,12 +118,12 @@
       <button
         type="button"
         class="btn"
-        title="Zoom In (⌘+)"
+        title={keys("Zoom In (⌘+)")}
         onclick={() => setView(stepZoom(getView(), 1, ZOOM_LIMITS))}
       >
         +
       </button>
-      <button type="button" class="btn" title="Fit (⌘0)" onclick={fit}>Fit</button>
+      <button type="button" class="btn" title={keys("Fit (⌘0)")} onclick={fit}>Fit</button>
       <button type="button" class="btn" title="Close (Esc)" onclick={onclose}>✕ Close</button>
     </div>
   </div>

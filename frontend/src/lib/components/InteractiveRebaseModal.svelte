@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { draggable } from "../actions/draggable";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
@@ -494,7 +495,7 @@
                 type="button"
                 class="rt-ico"
                 disabled={!canMoveUp}
-                title="Move Up (⌥↑)"
+                title={keys("Move Up (⌥↑)")}
                 onclick={() => moveSelected(-1)}
               >
                 <svg
@@ -516,7 +517,7 @@
                 type="button"
                 class="rt-ico"
                 disabled={!canMoveDown}
-                title="Move Down (⌥↓)"
+                title={keys("Move Down (⌥↓)")}
                 onclick={() => moveSelected(1)}
               >
                 <svg
@@ -626,7 +627,7 @@
                 class="rt-btn"
                 class:active={primaryItem?.action === "drop"}
                 disabled={!primaryItem}
-                title="Drop commit (⌫)"
+                title={keys("Drop commit (⌫)")}
                 onclick={toggleDrop}
               >
                 Drop
@@ -890,7 +891,7 @@
             <span class="err-text">{validationError}</span>
           {:else}
             <span class="hint">
-              {summaryText} · Shift+Click to multi-select, drag or ⌥↑/↓ to reorder
+              {summaryText} · Shift+Click to multi-select, drag or {keys("⌥↑/↓")} to reorder
             </span>
           {/if}
         </div>

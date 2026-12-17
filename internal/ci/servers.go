@@ -20,6 +20,7 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"scarp/internal/fsutil"
+	"scarp/internal/keyringerr"
 )
 
 const keyringService = "Scarp CI Servers"
@@ -100,7 +101,7 @@ func (s *serverStore) upsert(srv Server, token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.secrets.Set(srv.URL, token); err != nil {
-		return err
+		return keyringerr.Wrap(err)
 	}
 	s.tokens[srv.URL] = token
 	srv.HasToken = true

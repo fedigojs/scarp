@@ -25,6 +25,12 @@ export interface UpdateInfo {
     "frontendOnly": boolean;
     "frontendAssetUrl": string;
     "frontendManifestUrl": string;
+
+    /**
+     * UpdateHint says how to update by hand when Scarp can't replace itself (installed by a
+     * package manager into a folder it can't write).
+     */
+    "updateHint": string;
 }
 
 /**

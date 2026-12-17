@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { draggable } from "../actions/draggable";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
@@ -205,7 +206,15 @@
           {/if}
         </span>
         <kbd>
-          {#if ov.kind === "goto-line"}⌘L{:else if ov.kind === "outline"}⌘F12{:else if ov.kind === "references"}⇧F12{:else if ov.kind === "quickfix"}⌥↵{:else if ov.kind === "extract-fn"}⌥⌘M{:else if ov.kind === "extract-var"}⌥⌘V{:else if ov.kind === "move-symbol"}F6{:else}⇧F6{/if}
+          {#if ov.kind === "goto-line"}{keys("⌘L")}{:else if ov.kind === "outline"}{keys(
+              "⌘F12",
+            )}{:else if ov.kind === "references"}{keys(
+              "⇧F12",
+            )}{:else if ov.kind === "quickfix"}{keys("⌥↵")}{:else if ov.kind === "extract-fn"}{keys(
+              "⌥⌘M",
+            )}{:else if ov.kind === "extract-var"}{keys(
+              "⌥⌘V",
+            )}{:else if ov.kind === "move-symbol"}{keys("F6")}{:else}{keys("⇧F6")}{/if}
         </kbd>
       </div>
 

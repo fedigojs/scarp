@@ -16,13 +16,19 @@ homepage: "https://github.com/fedigojs/scarp"
 license: "MIT"
 release: "1"
 
+# Arch Linux (pacman) package metadata
+archlinux:
+  packager: "Igor Fedianin <fedigojs@users.noreply.github.com>"
+
 contents:
   - src: "./bin/scarp"
-    dst: "/usr/local/bin/scarp"
+    dst: "/usr/bin/scarp"
   - src: "./build/appicon.png"
     dst: "/usr/share/icons/hicolor/128x128/apps/scarp.png"
-  - src: "./build/linux/scarp.desktop"
-    dst: "/usr/share/applications/scarp.desktop"
+  # Named after the Wayland app_id (linuxAppID in main.go): launchers and bars find the
+  # window's icon by that name.
+  - src: "./build/linux/io.github.fedigojs.Scarp.desktop"
+    dst: "/usr/share/applications/io.github.fedigojs.Scarp.desktop"
 
 # Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
 depends:

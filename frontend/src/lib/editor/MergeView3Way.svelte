@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { draggable } from "../actions/draggable";
   import { onDestroy, untrack } from "svelte";
   import {
@@ -1133,7 +1134,7 @@
         <button
           type="button"
           class="tb-btn"
-          title="Undo in Result pane (⌘Z)"
+          title={keys("Undo in Result pane (⌘Z)")}
           onclick={() => resultView && undo(resultView)}
         >
           ↶ Undo
@@ -1141,7 +1142,7 @@
         <button
           type="button"
           class="tb-btn"
-          title="Redo in Result pane (⇧⌘Z)"
+          title={keys("Redo in Result pane (⇧⌘Z)")}
           onclick={() => resultView && redo(resultView)}
         >
           ↷ Redo
@@ -1197,7 +1198,7 @@
             disabled={ide.gitBusy}
             onclick={() => void applyResolution()}
           >
-            Apply (⌘↵)
+            Apply ({keys("⌘↵")})
           </button>
         </div>
       </div>
@@ -1440,10 +1441,10 @@
           disabled={ide.gitBusy || hasLeftMarkers || totalUnresolved > 0}
           title={totalUnresolved > 0
             ? `Take or ignore every change first (${totalUnresolved} left)`
-            : "Save merged Result and mark conflict resolved (⌘Enter)"}
+            : keys("Save merged Result and mark conflict resolved (⌘Enter)")}
           onclick={() => void applyResolution()}
         >
-          Apply {totalUnresolved === 0 ? "(⌘↵)" : `(${totalUnresolved} left)`}
+          Apply {totalUnresolved === 0 ? keys("(⌘↵)") : `(${totalUnresolved} left)`}
         </button>
       </div>
     </div>

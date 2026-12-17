@@ -1,4 +1,5 @@
 import * as WorkspaceService from "../../../bindings/scarp/internal/workspace/service";
+import { keys } from "../ui/keys";
 import * as AppearanceService from "../../../bindings/scarp/internal/appearance/service";
 import { themes, type ThemeFile } from "../theme/registry.svelte";
 import { icons } from "../icons/icons.svelte";
@@ -4675,7 +4676,7 @@ class IDEStore {
             ),
             detail: left.some((t) => t.externalChange)
               ? "Some of these files also changed on disk since you started editing."
-              : "Cancel, then save with ⌘S to keep them.",
+              : keys("Cancel, then save with ⌘S to keep them."),
             confirmLabel: `${action} Without Saving`,
           }),
       },
@@ -12256,6 +12257,11 @@ class IDEStore {
               label: "Update & Restart",
               run: () => void this.installAvailableUpdate(),
             });
+          } else if (info.releaseUrl) {
+            actions.push({
+              label: "Open Release Page",
+              run: () => void this.openExternalURL(info.releaseUrl),
+            });
           }
           actions.push({
             label: "View in Settings",
@@ -12269,7 +12275,9 @@ class IDEStore {
             title: `Scarp v${info.latestVersion} Available`,
             body: info.frontendOnly
               ? `You are running v${info.currentVersion}. This update changes only the interface: Scarp reloads its windows without restarting.`
-              : `You are running v${info.currentVersion}. Click Update & Restart to install automatically.`,
+              : info.canSelfUpdate
+                ? `You are running v${info.currentVersion}. Click Update & Restart to install automatically.`
+                : `You are running v${info.currentVersion}. ${info.updateHint}`,
             group: "Updates",
             sticky: true,
             actions,

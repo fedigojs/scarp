@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { UPDATE_STRATEGIES, strategyLabel, updateStrategy } from "../git/updateStrategy";
   import Icon from "../icons/Icon.svelte";
   import Dialog from "../ui/Dialog.svelte";
@@ -1337,7 +1338,7 @@
         disabled={ide.gitBusy || (selectedBranch ? selectedBranch.isRemote : false)}
         title={selectedBranch && !selectedBranch.isRemote
           ? `Update '${selectedBranch.name}' from remote`
-          : `Update '${currentBranch}' (⌘T)`}
+          : `Update '${currentBranch}' (${keys("⌘T")})`}
         onclick={() =>
           void ide.updateBranch(
             selectedBranch && !selectedBranch.isRemote ? selectedBranch.name : "",

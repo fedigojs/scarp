@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { tick } from "svelte";
 
   export interface ContextMenuItem {
@@ -82,7 +83,7 @@
       >
         <span class="ctx-label">{item.label}</span>
         {#if item.shortcut}
-          <span class="ctx-key">{item.shortcut}</span>
+          <span class="ctx-key">{keys(item.shortcut)}</span>
         {/if}
       </button>
     {/if}

@@ -203,6 +203,11 @@ func main() {
 		Name:        "Scarp",
 		Description: "Fast Go + Svelte native code editor & IDE with built-in Git",
 		Icon:        appIcon,
+		Linux: application.LinuxOptions{
+			// On Wayland this is the window's app_id. Launchers, docks and bars look up the
+			// .desktop file of that name for the icon, so the two must match.
+			ApplicationID: linuxAppID,
+		},
 		Services: []application.Service{
 			application.NewService(wsService),
 			application.NewService(gitService),

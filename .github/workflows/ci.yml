@@ -72,6 +72,33 @@ jobs:
           go test -race -count=1 ./internal/terminal/ ./internal/updater/ ./internal/shellenv/ ./internal/defaultapp/ ./internal/openwith/
           go test -race -count=1 -run Windows ./internal/lsp/
 
+  linux-build:
+    name: Linux Build & Tests
+    # Release ships Linux packages (deb, rpm, pacman): build the GTK4/WebKitGTK app for real and
+    # run the whole Go suite on Linux, where the terminal, updater and keyring paths differ.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 & WebKitGTK 6.0 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+
+      # main.go embeds frontend/dist, which only exists after a frontend build.
+      - name: Stub frontend bundle
+        run: mkdir -p frontend/dist && touch frontend/dist/.keep
+
+      - name: Go build
+        run: go build . ./cmd/... ./internal/...
+
+      - name: Go test (with race detector)
+        run: go test -race -count=1 . ./internal/...
+
   db-live-tests:
     name: Database Live Tests
     # Service containers only run on Linux runners. internal/database has no cgo deps.

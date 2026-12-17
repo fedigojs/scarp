@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { untrack } from "svelte";
   import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
@@ -413,7 +414,7 @@
               disabled={conflictedFiles.length > 0 || ide.gitBusy}
               title={conflictedFiles.length > 0
                 ? "Resolve all conflicts first"
-                : `Continue ${op} (⌘Enter)`}
+                : `Continue ${op} (${keys("⌘Enter")})`}
               onclick={() => void ide.continueOperation()}
             >
               {ide.gitBusy ? "Continuing..." : `Continue ${op}`}

@@ -22,6 +22,7 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"scarp/internal/fsutil"
+	"scarp/internal/keyringerr"
 )
 
 // Providers Scarp knows how to verify through their API. "other" accounts are only checked
@@ -159,7 +160,7 @@ func (s *store) upsert(acc Account, token string) (Account, error) {
 	}
 	if token != "" {
 		if err := s.secrets.Set(acc.ID, token); err != nil {
-			return Account{}, errors.New("could not save the token in the system keychain: " + err.Error())
+			return Account{}, errors.New("could not save the token in the system keychain: " + keyringerr.Wrap(err).Error())
 		}
 		s.tokens[acc.ID] = token
 		acc.HasToken = true

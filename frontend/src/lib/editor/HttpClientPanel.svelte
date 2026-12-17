@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { onDestroy } from "svelte";
   import { ide } from "../state/ide.svelte";
   import * as HttpClientService from "../../../bindings/scarp/internal/httpclient/service";
@@ -220,7 +221,7 @@
         {/each}
       </select>
     </label>
-    <span class="hint">▶ in the gutter or ⌘↵ sends the request under the cursor</span>
+    <span class="hint">{keys("▶ in the gutter or ⌘↵ sends the request under the cursor")}</span>
   </div>
 
   <div class="requests">

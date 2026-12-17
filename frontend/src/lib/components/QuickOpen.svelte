@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { strategyLabel } from "../git/updateStrategy";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
@@ -727,7 +728,7 @@
             }}
           >
             <span>{t.label}</span>
-            {#if t.hint}<kbd>{t.hint}</kbd>{/if}
+            {#if t.hint}<kbd>{keys(t.hint)}</kbd>{/if}
           </button>
         {/each}
       </div>
@@ -807,7 +808,7 @@
               <span class="name" class:code-hit={item.kind === "text"}>{item.title}</span>
               <span class="path">{item.subtitle}</span>
               {#if item.shortcut}
-                <kbd class="sc">{item.shortcut}</kbd>
+                <kbd class="sc">{keys(item.shortcut)}</kbd>
               {/if}
             </button>
           {/each}

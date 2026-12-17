@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import RepoSwitcher from "./RepoSwitcher.svelte";
   import HooksOffNote from "../ui/HooksOffNote.svelte";
   import { ide } from "../state/ide.svelte";
@@ -831,7 +832,7 @@
             <textarea
               bind:this={msgEl}
               bind:value={ide.activeProject.commitMessage}
-              placeholder="Commit message... (⌘Enter to commit)"
+              placeholder={keys("Commit message... (⌘Enter to commit)")}
               rows="4"
               oninput={updateCompletion}
               onblur={() => (completion = null)}

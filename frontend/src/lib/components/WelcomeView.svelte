@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { ide } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
 
@@ -41,7 +42,7 @@
       <div class="actions">
         <button type="button" class="btn primary" onclick={() => ide.openFolderDialog()}>
           Open Project...
-          <kbd>⌘O</kbd>
+          <kbd>{keys("⌘O")}</kbd>
         </button>
 
         {#if ide.defaultFolder}
@@ -136,14 +137,14 @@
     {/if}
 
     <div class="shortcuts">
-      <div class="row"><span>Search Everywhere</span><kbd>Double ⇧</kbd></div>
-      <div class="row"><span>Go to File</span><kbd>⌘P</kbd></div>
-      <div class="row"><span>Recent Files</span><kbd>⌘E</kbd></div>
-      <div class="row"><span>Find Action</span><kbd>⇧⌘A</kbd></div>
-      <div class="row"><span>Commit Panel</span><kbd>⌘K</kbd></div>
-      <div class="row"><span>Git Log</span><kbd>⌘9</kbd></div>
-      <div class="row"><span>Push Commits</span><kbd>⇧⌘K</kbd></div>
-      <div class="row"><span>Settings</span><kbd>⌘,</kbd></div>
+      <div class="row"><span>Search Everywhere</span><kbd>{keys("Double ⇧")}</kbd></div>
+      <div class="row"><span>Go to File</span><kbd>{keys("⌘P")}</kbd></div>
+      <div class="row"><span>Recent Files</span><kbd>{keys("⌘E")}</kbd></div>
+      <div class="row"><span>Find Action</span><kbd>{keys("⇧⌘A")}</kbd></div>
+      <div class="row"><span>Commit Panel</span><kbd>{keys("⌘K")}</kbd></div>
+      <div class="row"><span>Git Log</span><kbd>{keys("⌘9")}</kbd></div>
+      <div class="row"><span>Push Commits</span><kbd>{keys("⇧⌘K")}</kbd></div>
+      <div class="row"><span>Settings</span><kbd>{keys("⌘,")}</kbd></div>
     </div>
   </div>
 </div>

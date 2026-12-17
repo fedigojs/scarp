@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import Dialog from "../ui/Dialog.svelte";
   import PathInput from "../ui/PathInput.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
@@ -688,7 +689,7 @@
       {#if error}
         <span class="dlg-error">{error}</span>
       {:else}
-        <span class="dlg-kbd">⌘↵</span> Save
+        <span class="dlg-kbd">{keys("⌘↵")}</span> Save
       {/if}
     {/snippet}
 

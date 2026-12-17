@@ -2,10 +2,9 @@
 Version=1.0
 Name=Scarp
 Comment=Fast Go + Svelte native code editor & IDE
-Exec=/usr/local/bin/scarp %U
+Exec=/usr/bin/scarp %U
 Terminal=false
 Type=Application
 Icon=scarp
 Categories=Development;IDE;TextEditor;
-StartupWMClass=scarp
-
+StartupWMClass=io.github.fedigojs.Scarp

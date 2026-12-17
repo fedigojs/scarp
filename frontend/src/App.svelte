@@ -2,6 +2,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { ide } from "./lib/state/ide.svelte";
+  import { isMac, isRunShortcut } from "./lib/ui/keys";
   import { installDiagnostics, work } from "./lib/diag/diagnostics";
   import * as LifecycleService from "../bindings/scarp/internal/lifecycle/service";
   import {
@@ -590,10 +591,11 @@
       lastShiftTapAt = 0;
     }
 
-    // ⌃R → Run selected Run Configuration (not inside the terminal, where ⌃R is shell history search)
-    if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r") {
+    // ⌃R (Shift+F10 off macOS) → Run selected Run Configuration. Not inside the terminal on
+    // macOS, where ⌃R is shell history search.
+    if (isRunShortcut(e)) {
       const inTerminal = (e.target as HTMLElement | null)?.closest?.(".xterm");
-      if (!inTerminal) {
+      if (!(isMac && inTerminal)) {
         e.preventDefault();
         void ide.runConfiguration();
         return;

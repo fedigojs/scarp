@@ -51,6 +51,9 @@ type UpdateInfo struct {
 	FrontendOnly        bool   `json:"frontendOnly"`
 	FrontendAssetURL    string `json:"frontendAssetUrl"`
 	FrontendManifestURL string `json:"frontendManifestUrl"`
+	// UpdateHint says how to update by hand when Scarp can't replace itself (installed by a
+	// package manager into a folder it can't write).
+	UpdateHint string `json:"updateHint"`
 }
 
 // UpdateProgressEvent streams live download & install status to the frontend.
@@ -170,6 +173,15 @@ func (s *Service) binaryVersion() string {
 // If the GitHub REST API is rate-limited (HTTP 403/429), it transparently falls back to the
 // rate-limit-free github.com/releases/latest redirect endpoint.
 func (s *Service) CheckForUpdates() (*UpdateInfo, error) {
+	info, err := s.checkForUpdates()
+	if err == nil && info != nil && info.Available && !info.CanSelfUpdate && !info.FrontendOnly {
+		exe, _ := os.Executable()
+		info.UpdateHint = manualUpdateHint(s.platform(), exe, exec.LookPath)
+	}
+	return info, err
+}
+
+func (s *Service) checkForUpdates() (*UpdateInfo, error) {
 	cur := s.GetCurrentVersion()
 	url := strings.TrimRight(s.apiBaseURL, "/") + "/releases/latest"
 

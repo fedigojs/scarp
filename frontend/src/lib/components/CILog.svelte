@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import { ci } from "../ci/ci.svelte";
@@ -176,7 +177,7 @@
       <input
         class="find"
         type="search"
-        placeholder="Find in log (⌘F)"
+        placeholder={keys("Find in log (⌘F)")}
         bind:this={searchEl}
         bind:value={query}
         onkeydown={onSearchKey}
@@ -184,7 +185,7 @@
       />
       {#if query}
         <span class="muted">{matches.length ? `${current + 1}/${matches.length}` : "0"}</span>
-        <button type="button" class="tb" title="Previous (⇧Enter)" onclick={() => step(-1)}>
+        <button type="button" class="tb" title={keys("Previous (⇧Enter)")} onclick={() => step(-1)}>
           ↑
         </button>
         <button type="button" class="tb" title="Next (Enter)" onclick={() => step(1)}>↓</button>

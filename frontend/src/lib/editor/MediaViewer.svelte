@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
   import { zoomPan } from "../actions/zoomPan";
@@ -160,7 +161,12 @@
           <p><code>{relPath}</code> ({formatSize(size)}) is on a remote SSH host.</p>
         </div>
       {:else if isImage}
-        <button type="button" class="btn" title="Zoom Out (⌘−, pinch)" onclick={() => zoomStep(-1)}>
+        <button
+          type="button"
+          class="btn"
+          title={keys("Zoom Out (⌘−, pinch)")}
+          onclick={() => zoomStep(-1)}
+        >
           −
         </button>
         <button
@@ -174,10 +180,17 @@
         >
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" class="btn" title="Zoom In (⌘+, pinch)" onclick={() => zoomStep(1)}>
+        <button
+          type="button"
+          class="btn"
+          title={keys("Zoom In (⌘+, pinch)")}
+          onclick={() => zoomStep(1)}
+        >
           +
         </button>
-        <button type="button" class="btn" title="Fit to window (⌘0)" onclick={fitImage}>Fit</button>
+        <button type="button" class="btn" title={keys("Fit to window (⌘0)")} onclick={fitImage}>
+          Fit
+        </button>
         <button
           type="button"
           class="btn"

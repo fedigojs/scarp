@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, runShortcutLabel } from "../ui/keys";
   import { strategyLabel } from "../git/updateStrategy";
   import Icon from "../icons/Icon.svelte";
   import { ide } from "../state/ide.svelte";
@@ -212,7 +213,7 @@
             }}
           >
             <span>Open Project in New Tab...</span>
-            <kbd>⌘O</kbd>
+            <kbd>{keys("⌘O")}</kbd>
           </button>
 
           {#if ide.projects.length > 0}
@@ -451,7 +452,7 @@
           class="icon-btn"
           disabled={!ide.canNavigateBack}
           onclick={() => void ide.navigateBack()}
-          title="Navigate Back (⌘[)"
+          title={keys("Navigate Back (⌘[)")}
         >
           <Icon name="back" size={15} />
         </button>
@@ -460,7 +461,7 @@
           class="icon-btn"
           disabled={!ide.canNavigateForward}
           onclick={() => void ide.navigateForward()}
-          title="Navigate Forward (⌘])"
+          title={keys("Navigate Forward (⌘])")}
         >
           <Icon name="forward" size={15} />
         </button>
@@ -527,7 +528,7 @@
             type="button"
             class="icon-btn run-btn rerun"
             onclick={() => void ide.runConfiguration()}
-            title={`Rerun '${selectedRunName}' (⌃R)`}
+            title={`Rerun '${selectedRunName}' (${runShortcutLabel()})`}
             aria-label={`Rerun '${selectedRunName}'`}
           >
             <svg
@@ -551,7 +552,9 @@
             type="button"
             class="icon-btn run-btn"
             onclick={() => void ide.runConfiguration()}
-            title={runPick ? `Run '${selectedRunName}' (⌃R)` : "Add Run Configuration..."}
+            title={runPick
+              ? `Run '${selectedRunName}' (${runShortcutLabel()})`
+              : "Add Run Configuration..."}
           >
             <Icon name="run" size={14} />
           </button>
@@ -640,7 +643,7 @@
       class="icon-btn"
       disabled={!ide.canNavigateBack}
       onclick={() => void ide.navigateBack()}
-      title="Navigate Back (⌘[)"
+      title={keys("Navigate Back (⌘[)")}
     >
       <Icon name="back" size={15} />
     </button>
@@ -650,7 +653,7 @@
       class="icon-btn"
       disabled={!ide.canNavigateForward}
       onclick={() => void ide.navigateForward()}
-      title="Navigate Forward (⌘])"
+      title={keys("Navigate Forward (⌘])")}
     >
       <Icon name="forward" size={15} />
     </button>
@@ -664,7 +667,7 @@
         ide.sidebarVisible = true;
         void ide.refreshGit();
       }}
-      title="Commit... (⌘K)"
+      title={keys("Commit... (⌘K)")}
     >
       <Icon name="commit" size={15} />
     </button>
@@ -684,7 +687,7 @@
       class="icon-btn"
       disabled={ide.gitBusy}
       onclick={() => void ide.updateBranch("")}
-      title={`Update Project — Fetch + ${strategyLabel(ide.settings.gitUpdateStrategy)} (⌘T)`}
+      title={`Update Project — Fetch + ${strategyLabel(ide.settings.gitUpdateStrategy)} (${keys("⌘T")})`}
     >
       <Icon name="pull" size={15} />
     </button>
@@ -694,7 +697,7 @@
       class="icon-btn"
       disabled={ide.gitBusy}
       onclick={() => void ide.openPushDialog()}
-      title="Push Commits... (⇧⌘K)"
+      title={keys("Push Commits... (⇧⌘K)")}
     >
       <Icon name="push" size={15} />
     </button>

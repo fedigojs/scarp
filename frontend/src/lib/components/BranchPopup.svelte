@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { strategyLabel } from "../git/updateStrategy";
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
@@ -163,7 +164,7 @@
           <span class="lbl">
             Update Project ({strategyLabel(ide.settings.gitUpdateStrategy)})...
           </span>
-          <span class="key">⌘T</span>
+          <span class="key">{keys("⌘T")}</span>
         </button>
       {/if}
 
@@ -180,7 +181,7 @@
         >
           <span class="ico">○</span>
           <span class="lbl">Commit...</span>
-          <span class="key">⌘K</span>
+          <span class="key">{keys("⌘K")}</span>
         </button>
       {/if}
 
@@ -195,7 +196,7 @@
         >
           <span class="ico">↗</span>
           <span class="lbl">Push...</span>
-          <span class="key">⇧⌘K</span>
+          <span class="key">{keys("⇧⌘K")}</span>
         </button>
       {/if}
 
@@ -209,7 +210,7 @@
         >
           <span class="ico">+</span>
           <span class="lbl">New Branch...</span>
-          <span class="key">⌥⌘N</span>
+          <span class="key">{keys("⌥⌘N")}</span>
         </button>
       {/if}
 

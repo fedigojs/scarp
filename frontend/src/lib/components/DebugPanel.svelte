@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { onMount } from "svelte";
   import { ide } from "../state/ide.svelte";
   import { confirmDelete } from "../state/confirm.svelte";
@@ -154,7 +155,7 @@
         type="button"
         class="tb-btn danger"
         disabled={ide.debugState === "idle"}
-        title="Stop Debugger (⌘F2)"
+        title={keys("Stop Debugger (⌘F2)")}
         onclick={() => void ide.debugStop()}
       >
         ■ Stop
@@ -184,7 +185,7 @@
         type="button"
         class="tb-btn"
         disabled={ide.debugState !== "paused"}
-        title="Step Out (⇧F8)"
+        title={keys("Step Out (⇧F8)")}
         onclick={() => void ide.debugStepOut()}
       >
         ↑ Out
@@ -295,7 +296,7 @@
           {:else}
             <div class="guide-step">
               <span class="g-num">1</span>Click any <strong>line number</strong> (or
-              <code>⌘F8</code>) to place a red breakpoint <span class="g-dot"></span>
+              <code>{keys("⌘F8")}</code>) to place a red breakpoint <span class="g-dot"></span>
             </div>
             <div class="guide-step">
               <span class="g-num">2</span>Choose <strong>Active File</strong> or

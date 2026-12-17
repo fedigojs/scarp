@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { onDestroy, onMount } from "svelte";
   import {
     Compartment,
@@ -1025,7 +1026,7 @@
       btn.type = "button";
       btn.className = "cm-scarp-run-btn";
       btn.textContent = "▶";
-      btn.title = "Send request (⌘↵)";
+      btn.title = keys("Send request (⌘↵)");
       btn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1223,7 +1224,7 @@
             run: (v) => {
               const sel = v.state.selection.main;
               if (sel.empty) {
-                ide.notify("Select an expression first for Extract Variable (⌥⌘V)");
+                ide.notify(keys("Select an expression first for Extract Variable (⌥⌘V)"));
                 return true;
               }
               const sObj = v.state.doc.lineAt(sel.from);

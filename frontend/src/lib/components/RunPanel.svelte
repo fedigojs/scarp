@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runShortcutLabel } from "../ui/keys";
   import { untrack } from "svelte";
   import { ide } from "../state/ide.svelte";
   import TerminalPane from "./TerminalPane.svelte";
@@ -53,8 +54,8 @@
     <div class="empty">
       <p>Nothing is running.</p>
       <p>
-        Start a run configuration with the ▶ button in the title bar (⌃R). Its output shows up here,
-        one tab per configuration.
+        Start a run configuration with the ▶ button in the title bar ({runShortcutLabel()}). Its
+        output shows up here, one tab per configuration.
       </p>
       <button type="button" class="link" onclick={() => ide.openRunConfigs()}>
         Edit Run Configurations...
@@ -107,7 +108,7 @@
           data-label="Rerun"
           type="button"
           class="rr-btn"
-          title={`Rerun '${active.name}' (⌃R)`}
+          title={`Rerun '${active.name}' (${runShortcutLabel()})`}
           onclick={() => ide.rerunSession(active!.key)}
         >
           <svg

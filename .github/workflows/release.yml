@@ -185,32 +185,24 @@ jobs:
             -ldflags="-w -s -X scarp/internal/updater.Version=${VERSION} -X scarp/internal/updater.BackendFingerprint=${BACKEND_FP}" \
             -o bin/scarp
 
-          cp build/linux/desktop build/linux/scarp.desktop
-
-          # 1. Portable tar.gz (works on any Linux distro + powers in-app auto-updater when installed in ~/.local/bin)
+          # 1. Portable tar.gz (any distro; powers the in-app auto-updater once install.sh has
+          #    put it in ~/.local/bin)
           mkdir -p dist/scarp-linux-amd64
           cp bin/scarp dist/scarp-linux-amd64/scarp
           cp build/appicon.png dist/scarp-linux-amd64/scarp.png
-          cp build/linux/desktop dist/scarp-linux-amd64/scarp.desktop
-          cat > dist/scarp-linux-amd64/install.sh <<'EOF'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          DIR="$(cd "$(dirname "$0")" && pwd)"
-          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/128x128/apps"
-          install -m 0755 "$DIR/scarp" "$HOME/.local/bin/scarp"
-          cp "$DIR/scarp.png" "$HOME/.local/share/icons/hicolor/128x128/apps/scarp.png"
-          sed "s|/usr/local/bin/scarp|$HOME/.local/bin/scarp|g" "$DIR/scarp.desktop" > "$HOME/.local/share/applications/scarp.desktop"
-          command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" || true
-          echo "Installed Scarp to $HOME/.local/bin/scarp (with one-click in-app auto-updates enabled)."
-          EOF
+          cp build/linux/io.github.fedigojs.Scarp.desktop dist/scarp-linux-amd64/
+          cp build/linux/install.sh dist/scarp-linux-amd64/install.sh
           chmod +x dist/scarp-linux-amd64/install.sh
           tar -C dist/scarp-linux-amd64 -czf dist/Scarp-linux-amd64.tar.gz .
 
-          # 2. Native .deb and .rpm packages
+          # 2. Native packages: .deb, .rpm and Arch Linux (pacman) .pkg.tar.zst
           wails3 tool package --name scarp --format deb --config ./build/linux/nfpm/nfpm.yaml --out dist
           wails3 tool package --name scarp --format rpm --config ./build/linux/nfpm/nfpm.yaml --out dist
+          # pacman versions can't hold '-' (1.6.0-rc1 -> 1.6.0_rc1).
+          VERSION="${VERSION//-/_}" wails3 tool package --name scarp --format archlinux --config ./build/linux/nfpm/nfpm.yaml --out dist
           mv dist/*.deb dist/Scarp-linux-amd64.deb
           mv dist/*.rpm dist/Scarp-linux-amd64.rpm
+          mv dist/*.pkg.tar.zst dist/Scarp-linux-amd64.pkg.tar.zst
 
           # 3. The frontend on its own, for running apps whose Go part is the same (same backend
           #    fingerprint): they swap the UI and reload instead of restarting.
@@ -224,6 +216,7 @@ jobs:
           path: |
             dist/Scarp-linux-amd64.deb
             dist/Scarp-linux-amd64.rpm
+            dist/Scarp-linux-amd64.pkg.tar.zst
             dist/Scarp-linux-amd64.tar.gz
             dist/Scarp-frontend.tar.gz
             dist/frontend.json
@@ -352,7 +345,7 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: artifacts
         run: |
-          sha256sum Scarp-darwin-*.dmg Scarp-darwin-*.zip Scarp-linux-*.deb Scarp-linux-*.rpm Scarp-linux-*.tar.gz Scarp-windows-*.zip Scarp-windows-*.exe Scarp-frontend.tar.gz frontend.json > checksums.txt
+          sha256sum Scarp-darwin-*.dmg Scarp-darwin-*.zip Scarp-linux-*.deb Scarp-linux-*.rpm Scarp-linux-*.pkg.tar.zst Scarp-linux-*.tar.gz Scarp-windows-*.zip Scarp-windows-*.exe Scarp-frontend.tar.gz frontend.json > checksums.txt
           cat checksums.txt
 
       - name: Create GitHub Release
@@ -367,6 +360,7 @@ jobs:
             artifacts/Scarp-darwin-amd64.zip
             artifacts/Scarp-linux-amd64.deb
             artifacts/Scarp-linux-amd64.rpm
+            artifacts/Scarp-linux-amd64.pkg.tar.zst
             artifacts/Scarp-linux-amd64.tar.gz
             artifacts/Scarp-windows-amd64.zip
             artifacts/Scarp-windows-amd64-setup.exe

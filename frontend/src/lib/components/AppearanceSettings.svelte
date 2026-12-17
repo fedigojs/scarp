@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { ide } from "../state/ide.svelte";
   import { confirmDelete } from "../state/confirm.svelte";
   import type { ThemeKind } from "../theme/presets";
@@ -298,7 +299,7 @@
 <div class="row">
   <div class="r-info">
     <div class="r-lbl">UI Scale</div>
-    <div class="r-desc">Adjust interface sizing (shortcuts: ⌘+, ⌘-, ⌘0).</div>
+    <div class="r-desc">{keys("Adjust interface sizing (shortcuts: ⌘+, ⌘-, ⌘0).")}</div>
   </div>
   <select
     class="family-select"

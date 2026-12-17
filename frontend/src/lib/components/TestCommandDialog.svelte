@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   // Add or edit a user-defined test command: a sub-project in a language Scarp has no test
   // adapter for (make test, mix test, dotnet test…). Stored in .scarp/tests.json.
   import { ide } from "../state/ide.svelte";
@@ -89,7 +90,7 @@
     {#if error}
       <span class="dlg-error">{error}</span>
     {:else}
-      <span class="dlg-kbd">⌘↵</span> Save
+      <span class="dlg-kbd">{keys("⌘↵")}</span> Save
     {/if}
   {/snippet}
 

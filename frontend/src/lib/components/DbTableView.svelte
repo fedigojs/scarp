@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   // A table or view in a tab of the Database tool window: pages of rows with sorting and a
   // WHERE filter, and for tables with a primary key, editing. Edits collect locally
   // (changed cells, new and deleted rows are highlighted) until Submit sends them in one
@@ -1120,7 +1121,7 @@
     <button
       type="button"
       class="dbt-btn"
-      title="Delete selected rows (⌘⌫)"
+      title={keys("Delete selected rows (⌘⌫)")}
       disabled={!canEdit || !sel}
       onclick={deleteRows}
     >
@@ -1157,7 +1158,7 @@
       type="button"
       class="dbt-btn labeled green"
       class:on={pendingCount > 0}
-      title="Submit the changes (⌘↵)"
+      title={keys("Submit the changes (⌘↵)")}
       disabled={pendingCount === 0 || busy}
       onclick={() => void submit()}
     >

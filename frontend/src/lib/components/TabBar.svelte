@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { ide } from "../state/ide.svelte";
   import FileIcon from "./FileIcon.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
@@ -196,7 +197,7 @@
               type="button"
               class="crumb-btn"
               class:active={!!ide.splitTab}
-              title="Split Editor Right (⌘\)"
+              title={keys("Split Editor Right (⌘\\)")}
               onclick={() => ide.splitTabRight(ide.activeTab!.id)}
             >
               Split
@@ -215,7 +216,7 @@
 
           {#if ide.activeTab.dirty}
             <button type="button" class="save-chip" onclick={() => ide.saveActiveTab()}>
-              Save ⌘S
+              Save {keys("⌘S")}
             </button>
           {/if}
         </div>

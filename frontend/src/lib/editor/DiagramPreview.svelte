@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import mermaid from "mermaid";
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
@@ -280,16 +281,31 @@
     </div>
 
     <div class="bar-grp">
-      <button type="button" class="btn" title="Zoom Out (⌘−, pinch)" onclick={() => zoomStep(-1)}>
+      <button
+        type="button"
+        class="btn"
+        title={keys("Zoom Out (⌘−, pinch)")}
+        onclick={() => zoomStep(-1)}
+      >
         −
       </button>
       <button type="button" class="btn pct" title="Reset 100%" onclick={resetZoom}>
         {Math.round(zoom * 100)}%
       </button>
-      <button type="button" class="btn" title="Zoom In (⌘+, pinch)" onclick={() => zoomStep(1)}>
+      <button
+        type="button"
+        class="btn"
+        title={keys("Zoom In (⌘+, pinch)")}
+        onclick={() => zoomStep(1)}
+      >
         +
       </button>
-      <button type="button" class="btn" title="Fit diagram to panel (⌘0)" onclick={fitToViewport}>
+      <button
+        type="button"
+        class="btn"
+        title={keys("Fit diagram to panel (⌘0)")}
+        onclick={fitToViewport}
+      >
         Fit
       </button>
 

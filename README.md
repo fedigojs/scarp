@@ -296,9 +296,9 @@ scarp/
    chmod +x ~/.local/bin/scarp
    ```
 
-### Option 2: Install on Linux (`.deb`, `.rpm`, or Portable `.tar.gz` with Auto-Update)
+### Option 2: Install on Linux (`.deb`, `.rpm`, `.pkg.tar.zst`, or Portable `.tar.gz` with Auto-Update)
 
-Download the Linux package from **[GitHub Releases](https://github.com/fedigojs/scarp/releases/latest)** (requires GTK4 & WebKitGTK 6.0, pre-installed or available on Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch):
+Download the Linux package from **[GitHub Releases](https://github.com/fedigojs/scarp/releases/latest)** (requires GTK4 & WebKitGTK 6.0, pre-installed or available on Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch). On Omarchy, see [Option 3](#option-3-install-on-omarchy-arch-linux--hyprland).
 
 - **Portable user install with one-click in-app `Update & Restart` (recommended for any distro):**
   ```bash
@@ -314,8 +314,42 @@ Download the Linux package from **[GitHub Releases](https://github.com/fedigojs/
   ```bash
   sudo dnf install ./Scarp-linux-amd64.rpm
   ```
+- **Arch Linux (`.pkg.tar.zst`):**
+  ```bash
+  sudo pacman -U ./Scarp-linux-amd64.pkg.tar.zst
+  ```
 
-### Option 3: Install on Windows (Preview)
+The `.deb`, `.rpm` and `.pkg.tar.zst` packages install into `/usr/bin`, which Scarp can't write to: when a new release is out, Scarp says so and tells you which package to install the same way. Only the portable install updates itself.
+
+### Option 3: Install on Omarchy (Arch Linux + Hyprland)
+
+Scarp runs natively on Omarchy (Wayland, Hyprland). Pick **one** of the two ways and stick to it:
+
+- **pacman package (system-wide, updated by hand):**
+  ```bash
+  cd ~/Downloads
+  sudo pacman -U ./Scarp-linux-amd64.pkg.tar.zst
+  ```
+  pacman installs the `gtk4` and `webkitgtk-6.0` dependencies itself. To update, download the new `.pkg.tar.zst` and run the same command; to remove, `sudo pacman -R scarp`.
+- **Portable install (for your user only, one-click `Update & Restart`):**
+  ```bash
+  sudo pacman -S --needed gtk4 webkitgtk-6.0
+  mkdir -p scarp-install && tar -xzf Scarp-linux-amd64.tar.gz -C scarp-install
+  ./scarp-install/install.sh
+  ```
+  If `~/.local/bin` is not on your `PATH`, the installer says so; the launcher entry works either way.
+
+Then start **Scarp** from the Omarchy app launcher, or run `scarp .` in a project folder.
+
+**What is different on Omarchy:**
+
+- **Shortcuts use Ctrl.** Hyprland keeps the Super key for itself, so every `⌘` shortcut from this README is `Ctrl` on Linux (`Ctrl+P` Go to File, `Ctrl+Shift+K` Push, `Ctrl+K` Commit), and Scarp's menus and hints show them that way. **Run** the selected run configuration with `Shift+F10` (`Ctrl+R` is Find & Replace in the editor). In the terminal, copy and paste with `Ctrl+Shift+C` / `Ctrl+Shift+V`; `Ctrl+C` still interrupts the running command.
+- **Windows are tiled.** Hyprland decides where Scarp's windows go (including a terminal opened in its own window), so the window position Scarp remembers on macOS has no effect there. Toggle floating with your Hyprland binding. For window rules, Scarp's class (Wayland `app_id`) is `io.github.fedigojs.Scarp`.
+- **The menu bar** (File, Edit, Git…) sits at the top of the window, since Hyprland has no global menu bar. The Scarp icon appears in the Waybar tray.
+- **Passwords and tokens** go to the system keyring (gnome-keyring, which Omarchy ships). If saving a Git account or CI token fails with *the system keyring is locked or not running*, unlock the **Login** keyring (for example in `seahorse`), or give it the same password as your user account so it unlocks when you sign in. Database passwords fall back to a private file (readable only by you) when no keyring is available.
+- **NVIDIA:** Scarp turns off WebKit's DMA-BUF renderer by itself on NVIDIA GPUs, which prevents the blank white window those drivers cause. If the window still stays blank, start it with `WEBKIT_DISABLE_COMPOSITING_MODE=1 scarp`.
+
+### Option 4: Install on Windows (Preview)
 
 Download from **[GitHub Releases](https://github.com/fedigojs/scarp/releases/latest)** (Windows 10/11 x64; needs **Git for Windows** on `PATH` for Git features):
 

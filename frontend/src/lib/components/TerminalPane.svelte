@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { keys, terminalClipboardKey } from "../ui/keys";
   import { getContext, onDestroy, onMount } from "svelte";
-  import { Events } from "@wailsio/runtime";
+  import { Clipboard, Events } from "@wailsio/runtime";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
   import { SearchAddon } from "@xterm/addon-search";
@@ -518,6 +519,23 @@
           return false;
         }
       }
+      const clip = terminalClipboardKey(e);
+      if (clip === "copy") {
+        e.preventDefault();
+        if (term?.hasSelection()) {
+          void navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+        }
+        return false;
+      }
+      if (clip === "paste") {
+        e.preventDefault();
+        void Clipboard.Text()
+          .then((text) => {
+            if (text) term?.paste(text);
+          })
+          .catch(() => {});
+        return false;
+      }
       if (e.metaKey && e.key.toLowerCase() === "c" && term?.hasSelection()) {
         void navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
         return false;
@@ -732,7 +750,12 @@
             : `${searchResult.index + 1} of ${searchResult.count}`}
         {/if}
       </span>
-      <button type="button" class="ts-btn" title="Previous (⇧Enter)" onclick={() => findNext(true)}>
+      <button
+        type="button"
+        class="ts-btn"
+        title={keys("Previous (⇧Enter)")}
+        onclick={() => findNext(true)}
+      >
         ↑
       </button>
       <button type="button" class="ts-btn" title="Next (Enter)" onclick={() => findNext()}>

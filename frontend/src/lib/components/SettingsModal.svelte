@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { draggable } from "../actions/draggable";
   import { ide } from "../state/ide.svelte";
   import { UPDATE_STRATEGIES, updateStrategy } from "../git/updateStrategy";
@@ -148,7 +149,7 @@
         title: "Language Servers",
         purpose: "Completion, errors, Go to Definition",
       },
-      { category: "formatter", title: "Formatters", purpose: "Code formatting (⌥⌘L)" },
+      { category: "formatter", title: "Formatters", purpose: keys("Code formatting (⌥⌘L)") },
       { category: "debugger", title: "Debugging", purpose: "Breakpoints, stepping, variables" },
     ]
       .map((g) => ({ ...g, tools: projectTools.filter((r) => r.tool.category === g.category) }))
@@ -508,7 +509,7 @@
                 <div class="r-info">
                   <div class="r-lbl">Update Project Strategy</div>
                   <div class="r-desc">
-                    Used by <code>⌘T</code>, the Update button and branch Update.
+                    Used by <code>{keys("⌘T")}</code>, the Update button and branch Update.
                     {UPDATE_STRATEGIES.find((x) => x.id === updateStrategy(s.gitUpdateStrategy))
                       ?.hint}
                   </div>
@@ -959,7 +960,7 @@
                   <div class="r-lbl">Resolve Simple Conflicts When the Merge Window Opens</div>
                   <div class="r-desc">
                     Also merge conflicts where both sides changed the same lines but different
-                    words. Undo with ⌘Z.
+                    words. Undo with {keys("⌘Z")}.
                   </div>
                 </div>
                 <input
@@ -1209,7 +1210,7 @@
               <div class="r-info">
                 <div class="r-lbl">Trim Trailing Whitespace on Save</div>
                 <div class="r-desc">
-                  Strip trailing spaces and tabs from every line on explicit Save (⌘S).
+                  Strip trailing spaces and tabs from every line on explicit Save ({keys("⌘S")}).
                 </div>
               </div>
               <input
@@ -1373,6 +1374,9 @@
                   <span class="upd-msg">{ide.updateProgress.message}</span>
                 </div>
               {/if}
+              {#if ide.updateInfo?.available && ide.updateInfo.updateHint}
+                <div class="r-desc upd-hint">{ide.updateInfo.updateHint}</div>
+              {/if}
               {#if ide.updateInfo?.available && ide.updateInfo.releaseNotes}
                 <pre class="upd-notes">{ide.updateInfo.releaseNotes}</pre>
               {/if}
@@ -1508,20 +1512,24 @@
 
             <div class="info-box">
               <div class="ib-hdr">Key Shortcuts</div>
-              <div class="kv"><span>Go to Declaration / Usages</span><kbd>⌘Click / ⌘B</kbd></div>
-              <div class="kv"><span>Navigate Back / Forward</span><kbd>⌘[ / ⌘]</kbd></div>
-              <div class="kv"><span>File Structure (Outline)</span><kbd>⌘F12</kbd></div>
-              <div class="kv"><span>Search Everywhere</span><kbd>Double ⇧</kbd></div>
-              <div class="kv"><span>Quick Open File</span><kbd>⌘P</kbd></div>
-              <div class="kv"><span>Search in Project</span><kbd>⇧⌘F</kbd></div>
-              <div class="kv"><span>Project View</span><kbd>⌘1</kbd></div>
-              <div class="kv"><span>Commit Panel</span><kbd>⌘K</kbd></div>
-              <div class="kv"><span>Push Commits</span><kbd>⇧⌘K</kbd></div>
-              <div class="kv"><span>Update Project</span><kbd>⌘T</kbd></div>
-              <div class="kv"><span>Git Log</span><kbd>⌘9</kbd></div>
-              <div class="kv"><span>Terminal</span><kbd>⌘`</kbd></div>
-              <div class="kv"><span>Zoom In / Out / Reset</span><kbd>⌘+ / ⌘- / ⌘0</kbd></div>
-              <div class="kv"><span>Settings</span><kbd>⌘,</kbd></div>
+              <div class="kv">
+                <span>Go to Declaration / Usages</span><kbd>{keys("⌘Click / ⌘B")}</kbd>
+              </div>
+              <div class="kv"><span>Navigate Back / Forward</span><kbd>{keys("⌘[ / ⌘]")}</kbd></div>
+              <div class="kv"><span>File Structure (Outline)</span><kbd>{keys("⌘F12")}</kbd></div>
+              <div class="kv"><span>Search Everywhere</span><kbd>{keys("Double ⇧")}</kbd></div>
+              <div class="kv"><span>Quick Open File</span><kbd>{keys("⌘P")}</kbd></div>
+              <div class="kv"><span>Search in Project</span><kbd>{keys("⇧⌘F")}</kbd></div>
+              <div class="kv"><span>Project View</span><kbd>{keys("⌘1")}</kbd></div>
+              <div class="kv"><span>Commit Panel</span><kbd>{keys("⌘K")}</kbd></div>
+              <div class="kv"><span>Push Commits</span><kbd>{keys("⇧⌘K")}</kbd></div>
+              <div class="kv"><span>Update Project</span><kbd>{keys("⌘T")}</kbd></div>
+              <div class="kv"><span>Git Log</span><kbd>{keys("⌘9")}</kbd></div>
+              <div class="kv"><span>Terminal</span><kbd>{keys("⌘`")}</kbd></div>
+              <div class="kv">
+                <span>Zoom In / Out / Reset</span><kbd>{keys("⌘+ / ⌘- / ⌘0")}</kbd>
+              </div>
+              <div class="kv"><span>Settings</span><kbd>{keys("⌘,")}</kbd></div>
             </div>
 
             <DefaultAppSettings />
@@ -1720,9 +1728,9 @@
 
             <div class="info-box">
               <div class="ib-hdr">Terminal Shortcuts</div>
-              <div class="kv"><span>Find in terminal</span><kbd>⌘F</kbd></div>
-              <div class="kv"><span>Clear</span><kbd>⌘K</kbd></div>
-              <div class="kv"><span>Previous / next command</span><kbd>⌘↑ ⌘↓</kbd></div>
+              <div class="kv"><span>Find in terminal</span><kbd>{keys("⌘F")}</kbd></div>
+              <div class="kv"><span>Clear</span><kbd>{keys("⌘K")}</kbd></div>
+              <div class="kv"><span>Previous / next command</span><kbd>{keys("⌘↑ ⌘↓")}</kbd></div>
               <div class="kv"><span>Open link / file:line</span><kbd>Click</kbd></div>
             </div>
 
@@ -2053,7 +2061,7 @@
                 {/each}
               </div>
 
-              <div class="sub-hdr">Code Formatters (⌥⌘L)</div>
+              <div class="sub-hdr">Code Formatters ({keys("⌥⌘L")})</div>
               <div class="tool-list">
                 {#each formatterTools as t (t.id)}
                   {@const prog = ide.toolProgressById[t.id]}
@@ -2861,6 +2869,11 @@
     font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--accent-text);
+  }
+
+  .upd-hint {
+    margin-top: 8px;
+    user-select: text;
   }
 
   .upd-notes {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "../ui/keys";
   import { ide } from "../state/ide.svelte";
   import * as GitService from "../../../bindings/scarp/internal/git/service";
   import type { PullRequestReviewThread } from "../../../bindings/scarp/internal/git/models";
@@ -260,7 +261,7 @@
         {#if replying}
           <textarea
             rows="3"
-            placeholder="Write a reply (Markdown)… ⌘↵ to send"
+            placeholder={keys("Write a reply (Markdown)… ⌘↵ to send")}
             bind:value={replyText}
             onkeydown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
