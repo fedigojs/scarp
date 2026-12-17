@@ -10070,6 +10070,22 @@ class IDEStore {
       }
       return res;
     } catch (err) {
+      const text = fullErr(err);
+      if (!project.remoteHost && text.includes("no longer exists on the server")) {
+        // The remote branch was deleted (often after its pull request was merged).
+        const branch = branchName || project.gitStatus?.branch || "";
+        this.pushNotification({
+          type: "warning",
+          title: "Remote Branch Was Deleted",
+          body: `${cleanErr(text)}.\n\nPush '${label}' to create it again, or unset its upstream to keep the branch local only. Your commits stay as they are.`,
+          sticky: true,
+          actions: [
+            { label: "Push...", run: () => void this.openPushDialog(branch) },
+            { label: "Unset Upstream", run: () => void this.unsetUpstream(project, branch) },
+          ],
+        });
+        return;
+      }
       this.pushNotification({
         type: "error",
         title: "Update Failed",
@@ -10078,6 +10094,26 @@ class IDEStore {
       });
     } finally {
       this.gitBusyTracker.end(project?.info.root);
+    }
+  }
+
+  /** Makes a local branch stop tracking its (deleted) remote branch. Commits are not touched. */
+  private async unsetUpstream(project: ProjectSession, branch: string) {
+    try {
+      await GitService.UnsetUpstream(this.gitDirOf(project), branch);
+      await this.refreshGitFor(project);
+      this.pushNotification({
+        type: "info",
+        title: "Upstream Unset",
+        body: `'${branch}' is now a local branch only.`,
+      });
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Unset Upstream Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
     }
   }
 

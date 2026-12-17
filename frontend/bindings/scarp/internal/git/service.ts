@@ -1268,6 +1268,14 @@ export function UnreachableAfterLeavingHead(repoRoot: string): $CancellablePromi
 }
 
 /**
+ * UnsetUpstream makes a local branch stop tracking a remote branch (git branch --unset-upstream).
+ * Only the branch's configuration changes; no commits are touched.
+ */
+export function UnsetUpstream(repoRoot: string, branch: string): $CancellablePromise<void> {
+    return $Call.ByID(4039221460, repoRoot, branch);
+}
+
+/**
  * UnstageAll unstages all staged changes.
  */
 export function UnstageAll(repoRoot: string): $CancellablePromise<void> {

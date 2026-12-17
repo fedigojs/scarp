@@ -455,6 +455,9 @@ func (s *Service) pullCurrent(root, target, strategy string, autoStash bool) (st
 		if strategy == StrategyFFOnly && divergedFromUpstream(root) {
 			return ResultDiverged, nil
 		}
+		if gone := upstreamGoneError(root, target, combined); gone != nil {
+			return "", gone
+		}
 		return "", errors.New(combined)
 	}
 	if autostashFailed(combined) {
@@ -464,6 +467,40 @@ func (s *Service) pullCurrent(root, target, strategy string, autoStash bool) (st
 		combined = fmt.Sprintf("Branch '%s' is up to date", target)
 	}
 	return combined, nil
+}
+
+// UpstreamGoneMarker ends the error of an update whose remote branch was deleted on the server;
+// the UI recognizes it and offers to push the branch again or unset its upstream.
+const UpstreamGoneMarker = "no longer exists on the server"
+
+// upstreamGoneError turns git's "couldn't find remote ref" (fetch) or "no such ref was fetched"
+// (pull) into a plain explanation when the branch's configured remote branch was deleted.
+func upstreamGoneError(root, branch, gitOutput string) error {
+	lower := strings.ToLower(gitOutput)
+	if !strings.Contains(lower, "couldn't find remote ref") && !strings.Contains(lower, "no such ref was fetched") {
+		return nil
+	}
+	remote, _, _ := runGit(root, "", "config", "branch."+branch+".remote")
+	merge, _, _ := runGit(root, "", "config", "branch."+branch+".merge")
+	remote, merge = strings.TrimSpace(remote), strings.TrimPrefix(strings.TrimSpace(merge), "refs/heads/")
+	if remote == "" || merge == "" {
+		remote, merge = "origin", branch
+	}
+	return fmt.Errorf("the remote branch %s/%s of '%s' %s (it was deleted, e.g. after its pull request was merged)", remote, merge, branch, UpstreamGoneMarker)
+}
+
+// UnsetUpstream makes a local branch stop tracking a remote branch (git branch --unset-upstream).
+// Only the branch's configuration changes; no commits are touched.
+func (s *Service) UnsetUpstream(repoRoot, branch string) error {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return errors.New("not a git repository")
+	}
+	if err := rejectOptionLikeArgs(branch); err != nil {
+		return err
+	}
+	_, err := runGitOK(root, "branch", "--unset-upstream", branch)
+	return err
 }
 
 // divergedFromUpstream reports whether HEAD and its upstream each have commits the other lacks.
@@ -501,6 +538,9 @@ func (s *Service) updateOtherBranch(root, target string) (string, error) {
 		combined := strings.TrimSpace(errOut + "\n" + out)
 		if strings.Contains(combined, "non-fast-forward") || strings.Contains(combined, "rejected") {
 			return "", fmt.Errorf("cannot fast-forward '%s' from %s/%s (diverged) — checkout '%s' and rebase/pull", target, remote, remoteBranch, target)
+		}
+		if gone := upstreamGoneError(root, target, combined); gone != nil {
+			return "", gone
 		}
 		return "", errors.New(combined)
 	}
