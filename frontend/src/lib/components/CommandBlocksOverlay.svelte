@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { Terminal } from "@xterm/xterm";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import type { CommandBlock, CommandBlocks } from "../terminal/commandBlocks";
@@ -25,9 +26,12 @@
     block: CommandBlock;
     top: number;
     height: number;
+    /** The block's exit code and whether it ended, when the row was made: they change later. */
+    exit: number | null;
+    ended: boolean;
   }
 
-  let rows = $state<Row[]>([]);
+  let rows = $state.raw<Row[]>([]);
   let hoverLine = $state<number | null>(null);
   let menu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   let copied = $state<string | null>(null);
@@ -41,12 +45,59 @@
     return { top: s.top - w.top, cell: s.height / term.rows, screenTop: s.top };
   }
 
+  // Where the stripes go is measured once and again only when the terminal's size changes:
+  // measuring on every frame the terminal draws (a dev server printing) forced a layout of the
+  // whole window each frame.
+  let placed: { top: number; cell: number; rows: number } | null = null;
+  let layoutGen = $state(0);
+
+  function placement() {
+    if (!placed || placed.rows !== term.rows) {
+      const g = geometry();
+      placed = g ? { top: g.top, cell: g.cell, rows: term.rows } : null;
+    }
+    return placed;
+  }
+
+  $effect(() => {
+    const ro = new ResizeObserver(() => {
+      placed = null;
+      layoutGen++;
+    });
+    ro.observe(wrap);
+    const screen = wrap.querySelector<HTMLElement>(".xterm-screen");
+    if (screen) {
+      ro.observe(screen);
+      if (screen.parentElement) ro.observe(screen.parentElement);
+    }
+    return () => ro.disconnect();
+  });
+
+  function sameRows(a: Row[], b: Row[]): boolean {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i];
+      const y = b[i];
+      if (
+        x.block !== y.block ||
+        x.top !== y.top ||
+        x.height !== y.height ||
+        x.exit !== y.exit ||
+        x.ended !== y.ended
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   $effect(() => {
     void tick;
-    const g = geometry();
+    void layoutGen;
+    const g = placement();
     const buf = term.buffer.active;
     if (!g || buf.type !== "normal") {
-      rows = [];
+      if (untrack(() => rows.length)) rows = [];
       return;
     }
     const first = buf.viewportY;
@@ -65,9 +116,17 @@
         block: b,
         top: g.top + (from - first) * g.cell,
         height: (to - from + 1) * g.cell,
+        exit: b.exitCode,
+        ended: !!b.end,
       });
     }
-    rows = out;
+    if (
+      !sameRows(
+        untrack(() => rows),
+        out,
+      )
+    )
+      rows = out;
   });
 
   const hovered = $derived.by(() => {
