@@ -101,9 +101,10 @@
 
   <div class="run-main" class:hidden={sessions.length === 0}>
     {#if active}
-      <div class="run-rail" use:reorderable={{ bar: "runRail" }}>
+      <div class="run-rail" use:reorderable={{ bar: "runRail", title: "Run Toolbar" }}>
         <button
           data-rid="rerun"
+          data-label="Rerun"
           type="button"
           class="rr-btn"
           title={`Rerun '${active.name}' (⌃R)`}
@@ -126,6 +127,7 @@
         </button>
         <button
           data-rid="stop"
+          data-label="Stop"
           type="button"
           class="rr-btn stop"
           title={`Stop '${active.name}'`}
@@ -136,7 +138,7 @@
             <rect x="3" y="3" width="10" height="10" rx="1.5" />
           </svg>
         </button>
-        <div data-rid="sep" class="rr-sep"></div>
+        <div data-rid="sep" class="rr-sep" aria-hidden="true"></div>
         <button
           data-rid="scroll"
           type="button"

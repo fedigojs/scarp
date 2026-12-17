@@ -134,6 +134,16 @@ type AppSettings struct {
 	// toolbar id (e.g. "gitLogRail"). Ids not listed keep their default place.
 	ToolbarOrders map[string][]string `json:"toolbarOrders"`
 
+	// ToolbarCustomize lets the user hide toolbar and tool window buttons (right
+	// click) and move the title bar Git buttons to its center. Off by default;
+	// while off, ToolbarHidden and TitleGitPlacement are kept but not applied.
+	ToolbarCustomize bool `json:"toolbarCustomize"`
+	// Buttons the user hid, keyed by toolbar id like ToolbarOrders. The tool
+	// window stripes use the toolbar id "toolStripe" and tool window ids.
+	ToolbarHidden map[string][]string `json:"toolbarHidden"`
+	// Where the title bar Git buttons sit: "left" (after the branch) or "center".
+	TitleGitPlacement string `json:"titleGitPlacement"`
+
 	// Project tab bar: the order the user dragged the tabs into and the pinned
 	// projects, by project root (ssh://host/path for remote projects). Projects
 	// not listed go after the listed ones.
@@ -309,15 +319,17 @@ func DefaultSettings() AppSettings {
 		LightTheme: "default-light",
 		DarkTheme:  "default-dark",
 
-		ToolWindowLayout: defaultToolWindowLayout(),
-		ToolbarOrders:    map[string][]string{},
-		ToolWindowDocks:  map[string]ToolWindowDock{},
-		ProjectTabOrder:  []string{},
-		PinnedProjects:   []string{},
-		PinnedBranches:   map[string][]string{},
-		ProjectGit:       map[string]ProjectGitSettings{},
-		GitInitDismissed: []string{},
-		GitActiveRepo:    map[string]string{},
+		ToolWindowLayout:  defaultToolWindowLayout(),
+		ToolbarOrders:     map[string][]string{},
+		ToolbarHidden:     map[string][]string{},
+		TitleGitPlacement: "left",
+		ToolWindowDocks:   map[string]ToolWindowDock{},
+		ProjectTabOrder:   []string{},
+		PinnedProjects:    []string{},
+		PinnedBranches:    map[string][]string{},
+		ProjectGit:        map[string]ProjectGitSettings{},
+		GitInitDismissed:  []string{},
+		GitActiveRepo:     map[string]string{},
 	}
 }
 
@@ -401,6 +413,10 @@ func (cfg *AppSettings) normalize() {
 	cfg.DarkThemeColors.normalize()
 	cfg.ToolWindowLayout.normalize()
 	cfg.ToolbarOrders = normalizeToolbarOrders(cfg.ToolbarOrders)
+	cfg.ToolbarHidden = normalizeToolbarOrders(cfg.ToolbarHidden)
+	if cfg.TitleGitPlacement != "center" {
+		cfg.TitleGitPlacement = "left"
+	}
 	cfg.ToolWindowDocks = normalizeToolWindowDocks(cfg.ToolWindowDocks)
 	cfg.ProjectTabOrder = normalizeProjectRoots(cfg.ProjectTabOrder)
 	cfg.PinnedProjects = normalizeProjectRoots(cfg.PinnedProjects)
@@ -515,6 +531,7 @@ const (
 var toolbarIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
 
 // normalizeToolbarOrders drops malformed toolbar and button ids and repeats.
+// It also cleans ToolbarHidden, which has the same shape.
 func normalizeToolbarOrders(in map[string][]string) map[string][]string {
 	out := map[string][]string{}
 	validID := func(id string) bool { return len(id) <= maxToolbarIDLen && toolbarIDRe.MatchString(id) }

@@ -56,6 +56,7 @@ declare module "@wailsio/runtime" {
             "testrunner:event": testrunner$0.TestEvent;
             "tools:progress": tools$0.ToolProgressEvent;
             "updater:progress": updater$0.UpdateProgressEvent;
+            "window:fullscreen": boolean;
             "workspace:fs-change": workspace$0.FileChangeEvent;
         }
     }

@@ -9,6 +9,8 @@
     type StripeId,
     type ToolWindowId,
   } from "../state/toolWindows";
+  import { openToolbarSettings, setButtonHidden } from "../state/toolbarMenu.svelte";
+  import { isHidden, shortLabel, TOOL_STRIPE_BAR } from "../state/toolbarPrefs";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import ToolWindowIcon from "./ToolWindowIcon.svelte";
 
@@ -25,13 +27,36 @@
     side === "left" ? ["leftTop", "leftBottom"] : ["rightTop", "rightBottom"],
   );
 
-  let menu = $state<{ x: number; y: number; id: ToolWindowId } | null>(null);
+  /** The button right-clicked, or null for the empty stripe. */
+  let menu = $state<{ x: number; y: number; id: ToolWindowId | null } | null>(null);
+
+  function openStripeSettings() {
+    const items = STRIPES.flatMap((s) => ide.toolLayout[s]).map((id) => ({
+      id,
+      label: shortLabel(TOOL_TITLES[id]),
+    }));
+    openToolbarSettings("Tool Window Bars", [
+      { bar: TOOL_STRIPE_BAR, title: "Tool Windows", items },
+    ]);
+  }
 
   let menuItems = $derived.by<ContextMenuItem[]>(() => {
     if (!menu) return [];
     const id = menu.id;
+    const custom = ide.settings.toolbarCustomize;
+    const settingsItem = { label: "Toolbar Settings…", action: openStripeSettings };
+    if (!id) return [settingsItem];
     const current = STRIPES.find((s) => ide.toolLayout[s].includes(id));
     return [
+      ...(custom
+        ? [
+            {
+              label: `Hide "${shortLabel(TOOL_TITLES[id])}"`,
+              action: () => setButtonHidden(TOOL_STRIPE_BAR, id, true),
+            },
+            { divider: true },
+          ]
+        : []),
       ...STRIPES.map((s) => ({
         label: `Move to ${STRIPE_LABELS[s]}`,
         disabled: s === current,
@@ -42,8 +67,15 @@
         label: "Reset Tool Window Layout & Button Order",
         action: () => void ide.resetToolWindowLayout(),
       },
+      ...(custom ? [settingsItem] : []),
     ];
   });
+
+  function onRailContextMenu(e: MouseEvent) {
+    if (!ide.settings.toolbarCustomize || e.defaultPrevented) return;
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY, id: null };
+  }
 
   function showMarker(stripe: StripeId, index: number): boolean {
     return toolDrag.target?.stripe === stripe && toolDrag.target.index === index;
@@ -51,6 +83,7 @@
 </script>
 
 <nav
+  oncontextmenu={onRailContextMenu}
   class="rail"
   class:right={side === "right"}
   data-tool-rail={side}
@@ -78,6 +111,7 @@
           class="rail-btn"
           class:active={isActive(id)}
           class:being-dragged={toolDrag.id === id}
+          class:tb-hidden={isHidden(ide.settings, TOOL_STRIPE_BAR, id)}
           title={TOOL_TITLES[id]}
           data-tool-id={id}
           onpointerdown={(e) =>

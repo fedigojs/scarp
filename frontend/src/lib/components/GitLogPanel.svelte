@@ -1236,9 +1236,10 @@
       : `28px minmax(0, 1fr) ${detailWidth}px`}
   >
     <!-- Vertical Git Branches Left Toolbar -->
-    <div class="git-left-rail" use:reorderable={{ bar: "gitLogRail" }}>
+    <div class="git-left-rail" use:reorderable={{ bar: "gitLogRail", title: "Git Log Toolbar" }}>
       <button
         data-rid="toggleTree"
+        data-label="Branches Tree"
         type="button"
         class="glr-btn"
         title={branchesVisible ? "Hide Branches Tree" : "Show Branches Tree"}
@@ -1260,7 +1261,7 @@
         </svg>
       </button>
 
-      <div data-rid="sep1" class="glr-sep"></div>
+      <div data-rid="sep1" class="glr-sep" aria-hidden="true"></div>
 
       <button
         data-rid="fetch"
@@ -1300,6 +1301,7 @@
 
       <button
         data-rid="checkout"
+        data-label="Checkout Branch"
         type="button"
         class="glr-btn"
         disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent}
@@ -1329,6 +1331,7 @@
 
       <button
         data-rid="update"
+        data-label="Update Branch"
         type="button"
         class="glr-btn"
         disabled={ide.gitBusy || (selectedBranch ? selectedBranch.isRemote : false)}
@@ -1354,6 +1357,7 @@
 
       <button
         data-rid="delete"
+        data-label="Delete Branch"
         type="button"
         class="glr-btn"
         disabled={ide.gitBusy || !selectedBranch || selectedBranch.isCurrent}
@@ -1390,6 +1394,7 @@
 
       <button
         data-rid="compare"
+        data-label="Compare with Current"
         type="button"
         class="glr-btn"
         disabled={!selectedBranch}
@@ -1430,7 +1435,7 @@
         </svg>
       </button>
 
-      <div data-rid="sep2" class="glr-sep"></div>
+      <div data-rid="sep2" class="glr-sep" aria-hidden="true"></div>
 
       <button
         data-rid="goHead"

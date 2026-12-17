@@ -15,6 +15,7 @@
   import BottomPanel from "./lib/components/BottomPanel.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import GitAccountPromptModal from "./lib/components/GitAccountPromptModal.svelte";
+  import ToolbarCustomizeHost from "./lib/components/ToolbarCustomizeHost.svelte";
   import ToolWindowIcon from "./lib/components/ToolWindowIcon.svelte";
   import {
     DEFAULT_TERMINAL_KEY,
@@ -217,6 +218,7 @@
   <ConfirmDialog />
   <!-- Pull Requests asks which Git account to use here, in the Git window. -->
   <GitAccountPromptModal />
+  <ToolbarCustomizeHost />
 </div>
 
 <style>

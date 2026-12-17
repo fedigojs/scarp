@@ -42,6 +42,7 @@
   import GitAccountPromptModal from "./lib/components/GitAccountPromptModal.svelte";
   import StopProcessesModal from "./lib/components/StopProcessesModal.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
+  import ToolbarCustomizeHost from "./lib/components/ToolbarCustomizeHost.svelte";
   import RunConfigsModal from "./lib/components/RunConfigsModal.svelte";
   import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
   import NavOverlay from "./lib/components/NavOverlay.svelte";
@@ -1432,6 +1433,7 @@
   <NotificationCenter />
   <HoverTip />
   <ConfirmDialog />
+  <ToolbarCustomizeHost />
 </div>
 
 <style>

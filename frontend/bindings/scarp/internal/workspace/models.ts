@@ -299,6 +299,24 @@ export interface AppSettings {
     "toolbarOrders": { [_ in string]?: string[] | null } | null;
 
     /**
+     * ToolbarCustomize lets the user hide toolbar and tool window buttons (right
+     * click) and move the title bar Git buttons to its center. Off by default;
+     * while off, ToolbarHidden and TitleGitPlacement are kept but not applied.
+     */
+    "toolbarCustomize": boolean;
+
+    /**
+     * Buttons the user hid, keyed by toolbar id like ToolbarOrders. The tool
+     * window stripes use the toolbar id "toolStripe" and tool window ids.
+     */
+    "toolbarHidden": { [_ in string]?: string[] | null } | null;
+
+    /**
+     * Where the title bar Git buttons sit: "left" (after the branch) or "center".
+     */
+    "titleGitPlacement": string;
+
+    /**
      * Project tab bar: the order the user dragged the tabs into and the pinned
      * projects, by project root (ssh://host/path for remote projects). Projects
      * not listed go after the listed ones.

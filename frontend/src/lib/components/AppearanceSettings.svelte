@@ -332,6 +332,23 @@
   />
 </div>
 
+<div class="row">
+  <div class="r-info">
+    <div class="r-lbl">Customizable Toolbars</div>
+    <div class="r-desc">
+      Right-click a toolbar or tool window button to hide it, or empty space on a toolbar for
+      Toolbar Settings, where hidden buttons come back. Drag a Git button of the title bar into its
+      middle to move the Git buttons to the center. Turned off, every button shows again.
+    </div>
+  </div>
+  <input
+    type="checkbox"
+    checked={s.toolbarCustomize}
+    onchange={(e) =>
+      void ide.saveSettings({ toolbarCustomize: (e.currentTarget as HTMLInputElement).checked })}
+  />
+</div>
+
 <div class="sub-title">Customize</div>
 
 {#each ["light", "dark"] as const as kind (kind)}

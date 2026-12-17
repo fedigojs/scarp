@@ -6,6 +6,14 @@
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
+  import { trackFullscreen } from "../state/fullscreen";
+  import { barSection, openToolbarSettings, toolbarUi } from "../state/toolbarMenu.svelte";
+  import {
+    titleGitDropZone,
+    titleGitPlacement,
+    titlebarLeftInset,
+    type TitleGitPlacement,
+  } from "../state/toolbarPrefs";
   import { projectAvatar } from "../ui/projectAvatar";
   import { runningPickValues, runToolbarState } from "../state/runToolbar";
   import { parsePickValue, pickValue } from "../state/runConfigList";
@@ -75,12 +83,83 @@
     };
   }
 
+  /** Full screen hides the traffic lights, so the title bar stops leaving room for them. */
+  let fullscreen = $state(false);
+  $effect(() => {
+    if (!isMac) return;
+    return trackFullscreen((v) => (fullscreen = v));
+  });
+
+  let gitPlacement = $derived(titleGitPlacement(ide.settings));
+  let gitBarEl: HTMLElement | undefined = $state();
+  let rightBarEl: HTMLElement | undefined = $state();
+  let headerEl: HTMLElement | undefined = $state();
+  /** A Git button is being dragged, and the place it would move the group to. */
+  let zoneDrag = $state(false);
+  let zoneHover = $state<string | null>(null);
+
+  function setPlacement(place: TitleGitPlacement) {
+    void ide.saveSettings({ titleGitPlacement: place });
+  }
+
+  function placementMenu(): ContextMenuItem[] {
+    return gitPlacement === "center"
+      ? [{ label: "Move Git Buttons to the Left", action: () => setPlacement("left") }]
+      : [{ label: "Move Git Buttons to the Center", action: () => setPlacement("center") }];
+  }
+
+  const gitDropZone = {
+    at(x: number, y: number) {
+      const r = headerEl?.getBoundingClientRect();
+      if (!r || y > r.bottom + 40) return null;
+      return titleGitDropZone(x - r.left, r.width, gitPlacement);
+    },
+    hover(zone: string | null, dragging: boolean) {
+      zoneHover = zone;
+      zoneDrag = dragging;
+    },
+    drop(zone: string) {
+      if (zone === "left" || zone === "center") setPlacement(zone);
+    },
+  };
+
+  /** Right click on the empty title bar: Toolbar Settings for both of its button groups. */
+  function onTitlebarContextMenu(e: MouseEvent) {
+    if (!ide.settings.toolbarCustomize || e.defaultPrevented) return;
+    if ((e.target as HTMLElement).closest("button, select, input, a, [role='menu']")) return;
+    e.preventDefault();
+    const sections = [
+      gitBarEl && barSection(gitBarEl, "titleGitBar", "Git Buttons"),
+      rightBarEl && barSection(rightBarEl, "titleRightBar", "Right Buttons"),
+    ].filter((x) => !!x);
+    toolbarUi.menu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        ...(gitBarEl ? placementMenu() : []),
+        ...(gitBarEl ? [{ divider: true }] : []),
+        {
+          label: "Toolbar Settings…",
+          action: () => openToolbarSettings("Title Bar", sections),
+        },
+      ],
+    };
+  }
+
   let openRoots = $derived(ide.projects.map((p) => p.info.root));
   let activeAvatar = $derived(ide.workspace ? projectAvatar(ide.workspace.name) : null);
 </script>
 
-<header class="titlebar" class:is-mac={isMac}>
-  <div class="left">
+<!-- svelte-ignore a11y_no_static_element_interactions (right click only, for Toolbar Settings) -->
+<header
+  class="titlebar"
+  class:centered={gitPlacement === "center"}
+  class:zone-dragging={zoneDrag}
+  bind:this={headerEl}
+  style:padding-left={`${titlebarLeftInset(isMac, fullscreen)}px`}
+  oncontextmenu={onTitlebarContextMenu}
+>
+  <div class="left" class:drop-hover={zoneHover === "left"}>
     <!-- Project Switcher widget right after macOS traffic lights -->
     <div class="proj-menu-wrap">
       <button
@@ -362,72 +441,9 @@
         <BranchPopup left={branchPopupLeft} onClose={() => (branchPopupOpen = false)} />
       {/if}
 
-      <div class="git-icons" use:reorderable={{ bar: "titleGitBar", axis: "x" }}>
-        <button
-          data-rid="back"
-          type="button"
-          class="icon-btn"
-          disabled={!ide.canNavigateBack}
-          onclick={() => void ide.navigateBack()}
-          title="Navigate Back (⌘[)"
-        >
-          <Icon name="back" size={15} />
-        </button>
-        <button
-          data-rid="forward"
-          type="button"
-          class="icon-btn"
-          disabled={!ide.canNavigateForward}
-          onclick={() => void ide.navigateForward()}
-          title="Navigate Forward (⌘])"
-        >
-          <Icon name="forward" size={15} />
-        </button>
-        <span data-rid="sep" class="tb-sep" aria-hidden="true"></span>
-        <button
-          data-rid="commit"
-          type="button"
-          class="icon-btn"
-          onclick={() => {
-            ide.sidebarTool = "git";
-            ide.sidebarVisible = true;
-            void ide.refreshGit();
-          }}
-          title="Commit... (⌘K)"
-        >
-          <Icon name="commit" size={15} />
-        </button>
-        <button
-          data-rid="fetch"
-          type="button"
-          class="icon-btn"
-          disabled={ide.gitBusy}
-          onclick={() => void ide.fetchRepo()}
-          title="Fetch All Remotes (download remote changes without modifying local branch)"
-        >
-          <Icon name="fetch" size={15} />
-        </button>
-        <button
-          data-rid="update"
-          type="button"
-          class="icon-btn"
-          disabled={ide.gitBusy}
-          onclick={() => void ide.updateBranch("")}
-          title={`Update Project — Fetch + ${strategyLabel(ide.settings.gitUpdateStrategy)} (⌘T)`}
-        >
-          <Icon name="pull" size={15} />
-        </button>
-        <button
-          data-rid="push"
-          type="button"
-          class="icon-btn"
-          disabled={ide.gitBusy}
-          onclick={() => void ide.openPushDialog()}
-          title="Push Commits... (⇧⌘K)"
-        >
-          <Icon name="push" size={15} />
-        </button>
-      </div>
+      {#if gitPlacement === "left"}
+        {@render gitIcons()}
+      {/if}
     {:else if ide.workspace}
       <div class="git-icons">
         <button
@@ -452,9 +468,23 @@
     {/if}
   </div>
 
-  <div class="right" use:reorderable={{ bar: "titleRightBar", axis: "x" }}>
+  {#if gitPlacement === "center"}
+    <div class="center" class:drop-hover={zoneHover === "center"}>
+      {#if ide.gitStatus?.isRepo}
+        {@render gitIcons()}
+      {/if}
+    </div>
+  {:else if zoneDrag}
+    <div class="center-drop" class:drop-hover={zoneHover === "center"} aria-hidden="true"></div>
+  {/if}
+
+  <div
+    class="right"
+    bind:this={rightBarEl}
+    use:reorderable={{ bar: "titleRightBar", axis: "x", title: "Title Bar: Right Buttons" }}
+  >
     {#if ide.workspace && !ide.activeProject?.remoteHost}
-      <div data-rid="run" class="run-widget">
+      <div data-rid="run" data-label="Run Configurations" class="run-widget">
         {#if !ide.isProjectTrusted(ide.activeProject?.info.root ?? "")}
           <button
             type="button"
@@ -592,6 +622,85 @@
   />
 {/if}
 
+{#snippet gitIcons()}
+  <div
+    class="git-icons"
+    bind:this={gitBarEl}
+    use:reorderable={{
+      bar: "titleGitBar",
+      axis: "x",
+      title: "Title Bar: Git Buttons",
+      menuExtra: placementMenu,
+      dropZone: ide.settings.toolbarCustomize ? gitDropZone : undefined,
+    }}
+  >
+    <button
+      data-rid="back"
+      type="button"
+      class="icon-btn"
+      disabled={!ide.canNavigateBack}
+      onclick={() => void ide.navigateBack()}
+      title="Navigate Back (⌘[)"
+    >
+      <Icon name="back" size={15} />
+    </button>
+    <button
+      data-rid="forward"
+      type="button"
+      class="icon-btn"
+      disabled={!ide.canNavigateForward}
+      onclick={() => void ide.navigateForward()}
+      title="Navigate Forward (⌘])"
+    >
+      <Icon name="forward" size={15} />
+    </button>
+    <span data-rid="sep" class="tb-sep" aria-hidden="true"></span>
+    <button
+      data-rid="commit"
+      type="button"
+      class="icon-btn"
+      onclick={() => {
+        ide.sidebarTool = "git";
+        ide.sidebarVisible = true;
+        void ide.refreshGit();
+      }}
+      title="Commit... (⌘K)"
+    >
+      <Icon name="commit" size={15} />
+    </button>
+    <button
+      data-rid="fetch"
+      type="button"
+      class="icon-btn"
+      disabled={ide.gitBusy}
+      onclick={() => void ide.fetchRepo()}
+      title="Fetch All Remotes (download remote changes without modifying local branch)"
+    >
+      <Icon name="fetch" size={15} />
+    </button>
+    <button
+      data-rid="update"
+      type="button"
+      class="icon-btn"
+      disabled={ide.gitBusy}
+      onclick={() => void ide.updateBranch("")}
+      title={`Update Project — Fetch + ${strategyLabel(ide.settings.gitUpdateStrategy)} (⌘T)`}
+    >
+      <Icon name="pull" size={15} />
+    </button>
+    <button
+      data-rid="push"
+      type="button"
+      class="icon-btn"
+      disabled={ide.gitBusy}
+      onclick={() => void ide.openPushDialog()}
+      title="Push Commits... (⇧⌘K)"
+    >
+      <Icon name="push" size={15} />
+    </button>
+  </div>
+{/snippet}
+
 {#snippet runOptions(root: string, configs: { id: string; name: string }[])}
   {#each configs as c (c.id)}
     {@const value = pickValue({ root, id: c.id })}
@@ -613,8 +722,47 @@
     flex-shrink: 0;
   }
 
-  .titlebar.is-mac {
-    padding-left: 76px;
+  /* Git buttons in the middle: the two sides share what is left, so the middle is the
+     middle of the window. */
+  .titlebar.centered {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  /* While a Git button is dragged the release must reach the page, not start a window drag. */
+  .titlebar.zone-dragging {
+    --wails-draggable: no-drag;
+    position: relative;
+  }
+
+  .center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    border-radius: var(--radius-sm);
+  }
+
+  /* Where the Git buttons would go, shown while one of them is dragged. */
+  .center-drop {
+    position: absolute;
+    left: calc(50% - 110px);
+    width: 220px;
+    top: 5px;
+    bottom: 5px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    pointer-events: none;
+  }
+
+  .drop-hover {
+    outline: 1px dashed var(--accent-fill);
+    outline-offset: 2px;
+  }
+
+  .center-drop.drop-hover {
+    outline: none;
+    border-color: var(--accent-fill);
+    background: var(--bg-hover);
   }
 
   .left,

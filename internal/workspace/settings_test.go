@@ -147,6 +147,24 @@ func TestToolbarOrdersNormalize(t *testing.T) {
 	}
 }
 
+// Hidden buttons come from the UI like toolbar orders and are cleaned the same way; an
+// unknown title bar placement falls back to the left, so the Git buttons never vanish.
+func TestToolbarHiddenAndPlacementNormalize(t *testing.T) {
+	cfg := DefaultSettings()
+	cfg.ToolbarHidden = map[string][]string{"toolStripe": {"docker", "docker", "bad id"}, "x y": {"a"}}
+	cfg.TitleGitPlacement = "middle"
+	cfg.normalize()
+	if ids := cfg.ToolbarHidden["toolStripe"]; len(cfg.ToolbarHidden) != 1 || len(ids) != 1 || ids[0] != "docker" {
+		t.Fatalf("unexpected hidden buttons: %v", cfg.ToolbarHidden)
+	}
+	if cfg.TitleGitPlacement != "left" {
+		t.Fatalf("placement should fall back to left, got %q", cfg.TitleGitPlacement)
+	}
+	if def := DefaultSettings(); def.ToolbarCustomize {
+		t.Fatal("toolbar customization must be off by default")
+	}
+}
+
 func TestToolWindowDocksNormalize(t *testing.T) {
 	got := normalizeToolWindowDocks(map[string]ToolWindowDock{
 		"terminal": {Mode: "float", X: 10, Y: 20, W: 99999, H: 300},

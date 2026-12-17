@@ -258,6 +258,11 @@ input[type="checkbox"]:disabled {
   background: transparent;
 }
 
+/* Toolbar buttons the user hid (Customizable Toolbars, actions/reorderable). */
+.tb-hidden {
+  display: none !important;
+}
+
 /* Toolbar buttons being rearranged by drag (actions/reorderable). */
 .reorder-active {
   cursor: grabbing;

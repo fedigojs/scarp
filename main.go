@@ -55,12 +55,16 @@ const (
 	eventFocusLost   = "app:focus-lost"
 	// eventSettingsChanged tells every window that settings were saved (settingsChangedEvent).
 	eventSettingsChanged = "settings:changed"
+	// eventFullscreen tells the main window it is entering (true) or leaving (false)
+	// full screen, where macOS hides the traffic lights the title bar leaves room for.
+	eventFullscreen = "window:fullscreen"
 )
 
 func init() {
 	application.RegisterEvent[workspace.FileChangeEvent](workspace.EventFSChange)
 	application.RegisterEvent[string](eventMenuCommand)
 	application.RegisterEvent[string](eventFocusLost)
+	application.RegisterEvent[bool](eventFullscreen)
 	application.RegisterEvent[terminal.DataEvent](terminal.EventData)
 	application.RegisterEvent[terminal.ExitEvent](terminal.EventExit)
 	application.RegisterEvent[ci.LogEvent](ci.EventLog)
@@ -310,6 +314,14 @@ func main() {
 	})
 	win.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
 		app.Event.Emit(eventFocusLost, "window-minimize")
+	})
+	// "Will", not "Did": the traffic lights go away as the animation starts, and come back
+	// as it ends, so the title bar must make room before they reappear.
+	win.OnWindowEvent(events.Mac.WindowWillEnterFullScreen, func(_ *application.WindowEvent) {
+		app.Event.Emit(eventFullscreen, true)
+	})
+	win.OnWindowEvent(events.Mac.WindowWillExitFullScreen, func(_ *application.WindowEvent) {
+		app.Event.Emit(eventFullscreen, false)
 	})
 	placeMainWindow(app, win, mainPlace, mainHidden)
 	toolwindow.SetPlatform(toolWindowService, &wailsToolWindows{app: app, main: win})

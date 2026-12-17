@@ -94,6 +94,11 @@ export const ToolsProgress = "tools:progress";
 export const UpdaterProgress = "updater:progress";
 
 /**
+ * Name of the custom event "window:fullscreen".
+ */
+export const WindowFullscreen = "window:fullscreen";
+
+/**
  * Name of the custom event "workspace:fs-change".
  */
 export const WorkspaceFsChange = "workspace:fs-change";
