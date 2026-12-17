@@ -172,6 +172,7 @@ import { classifyConflictFile, type ConflictVerdict } from "../editor/autoResolv
 import { theme, type ThemeMode } from "../theme/theme.svelte";
 import { diffPullRequestActivity } from "../git/prNotifications";
 import { BusyCounts, LatestCall } from "./busy";
+import { branchFilterGone } from "../git/logFilter";
 import { cleanErr, fullErr, gitErrorSummary, hookOutputTail } from "./errorText";
 import type { ProgressEvent as GitProgressEvent } from "../../../bindings/scarp/internal/git/models";
 import {
@@ -5773,7 +5774,20 @@ class IDEStore {
         void this.selectCommitFor(project, project.gitLog[0].hash);
       }
     } catch (err) {
-      this.log("error", `Git log: ${String(err)}`);
+      const gone = project.gitLogBranchFilter;
+      if (branchFilterGone(fullErr(err), gone)) {
+        // The branch was deleted (here, in another worktree or outside Scarp): show all
+        // branches instead of failing on every refresh.
+        project.gitLogBranchFilter = "ALL";
+        this.pushNotification({
+          type: "info",
+          title: "Branch Filter Cleared",
+          body: `Branch '${gone}' no longer exists, so Git Log shows all branches.`,
+        });
+        await this.runRefreshGitLogFor(project);
+        return;
+      }
+      this.log("error", `Git log: ${cleanErr(err)}`);
     }
   }
 
@@ -9660,6 +9674,9 @@ class IDEStore {
         () => GitService.DeleteBranch(this.gitDirOf(project), name, force),
         project.info.name,
       );
+      if (project.gitLogBranchFilter === name) {
+        project.gitLogBranchFilter = "ALL";
+      }
       if (this.pinnedBranchRefs.includes(`refs/heads/${name}`)) {
         this.savePinnedBranchRefs(
           this.branchPinKey(),
