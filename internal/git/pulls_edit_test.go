@@ -355,3 +355,32 @@ func TestBranchPullRequestWithoutAccountIsQuiet(t *testing.T) {
 		t.Fatalf("nothing may reach GitHub without the project's account, got %+v", *calls)
 	}
 }
+
+// Igor's log: in a repository without 'origin' (or not on GitHub, or without an account) the
+// status bar's 3-minute PR polling logged two "Binding call failed" ERROR lines each time, up to
+// 48 per session, burying real errors in exported logs. Both lookups must quietly find nothing.
+func TestBackgroundPullRequestLookupsOutsideGitHubAreQuiet(t *testing.T) {
+	isolateGitConfig(t)
+	noOrigin := initTestRepo(t)
+	commitFile(t, noOrigin, "a.txt", "a\n", "base")
+	otherHost := initTestRepo(t)
+	gitT(t, otherHost, "remote", "add", "origin", "https://gitlab.com/acme/app.git")
+	noAccount := githubRepoFixture(t)
+	calls := fakeAPI(t, map[string]func(http.ResponseWriter, *http.Request, map[string]any){})
+	useProjectToken(t, func(string, string) (string, string, bool, error) {
+		return "", "", true, gitaccounts.ErrNoAccount
+	})
+
+	s := NewService()
+	for name, repo := range map[string]string{"no origin": noOrigin, "not GitHub": otherHost, "no account": noAccount} {
+		if pr, err := s.GetBranchPullRequest(repo, "main"); pr != nil || err != nil {
+			t.Errorf("%s: branch PR got %+v %v, want nothing", name, pr, err)
+		}
+		if snap, err := s.GetPullRequestActivity(repo); snap != nil || err != nil {
+			t.Errorf("%s: activity got %+v %v, want nothing", name, snap, err)
+		}
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("nothing may reach GitHub, got %+v", *calls)
+	}
+}

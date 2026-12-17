@@ -259,15 +259,29 @@ func githubDo(ctx context.Context, method, path string, body any, out any) error
 	return json.Unmarshal(data, out)
 }
 
+// Errors for a repository that is not on GitHub. Background lookups (PR badge, PR activity)
+// treat them as "nothing to show" instead of failing every few minutes.
+var (
+	ErrNoOrigin  = errors.New("this repository has no 'origin' remote")
+	ErrNotGitHub = errors.New("'origin' is not a github.com repository")
+)
+
+// nothingToLookUp reports errors that mean a background GitHub lookup has nothing to do here:
+// not a GitHub repository, or no account (with a token) chosen for it.
+func nothingToLookUp(err error) bool {
+	return errors.Is(err, ErrNoOrigin) || errors.Is(err, ErrNotGitHub) ||
+		errors.Is(err, gitaccounts.ErrNoAccount) || errors.Is(err, gitaccounts.ErrAccountHasNoToken)
+}
+
 func (s *Service) githubRepo(repoRoot string) (string, string, error) {
 	// The configured URL (not insteadOf-expanded) identifies the GitHub repository.
 	remoteURL, _, err := runGit(repoRoot, "", "config", "--get", "remote.origin.url")
 	if err != nil || strings.TrimSpace(remoteURL) == "" {
-		return "", "", errors.New("this repository has no 'origin' remote")
+		return "", "", ErrNoOrigin
 	}
 	owner, repo := parseGitHubRemote(strings.TrimSpace(remoteURL))
 	if owner == "" || repo == "" {
-		return "", "", errors.New("'origin' is not a github.com repository")
+		return "", "", ErrNotGitHub
 	}
 	return owner, repo, nil
 }

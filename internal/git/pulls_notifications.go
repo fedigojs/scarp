@@ -92,6 +92,10 @@ const prActivityQuery = `query($reviewQuery: String!, $authoredQuery: String!) {
 // user's own open PRs (comments, latest reviews, failing checks) in a single GraphQL request.
 func (s *Service) GetPullRequestActivity(repoRoot string) (*PullRequestActivitySnapshot, error) {
 	gh, err := s.github(repoRoot)
+	if nothingToLookUp(err) {
+		// Polled every few minutes: not on GitHub or no account is not an error worth logging.
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

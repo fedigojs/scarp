@@ -13,8 +13,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"scarp/internal/gitaccounts"
 )
 
 // Creating and editing pull requests: templates, people, labels, milestones, draft state.
@@ -372,7 +370,7 @@ func (s *Service) GetBranchPullRequest(repoRoot, branch string) (*PullRequestSum
 		return nil, nil
 	}
 	gh, err := s.github(repoRoot)
-	if errors.Is(err, gitaccounts.ErrNoAccount) || errors.Is(err, gitaccounts.ErrAccountHasNoToken) {
+	if nothingToLookUp(err) {
 		return nil, nil
 	}
 	if err != nil {
