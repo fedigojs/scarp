@@ -194,6 +194,7 @@ import {
   keepIfSame,
   mergeDiagnostics,
   shouldPollGitStatus,
+  SingleFlight,
 } from "./backgroundRefresh";
 import { absFromGitPath, projectPathOfGit, toGitPath } from "../git/repoPaths";
 import type { ChunkLines } from "../editor/chunkPatch";
@@ -1921,6 +1922,10 @@ class IDEStore {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private balloonTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private gitRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Files the watcher saw change since the last fs-triggered git refresh, per project. */
+  private gitRefreshTouched = new Map<string, string[]>();
+  /** One git status refresh at a time per project (see SingleFlight). */
+  private gitFlights = new SingleFlight();
   private lspChangeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   visibleBalloons = $derived<NotificationItem[]>(
@@ -2576,7 +2581,7 @@ class IDEStore {
           })
         )
           return;
-        void this.pollGitStatusFor(p);
+        void this.pollGitStatusFor(p, { log: this.isTabVisible("git") });
       }, 8_000);
       this.defaultFolder = defDir || "";
       if (loadedSettings) {
@@ -5516,7 +5521,7 @@ class IDEStore {
         }
       }
 
-      this.scheduleGitRefresh(project);
+      this.scheduleGitRefresh(project, batch.ops.keys());
 
       for (const [path, ops] of batch.ops) {
         void LSPService.UpdateFileIndex(project.info.root, path);
@@ -5539,13 +5544,32 @@ class IDEStore {
 
   // ===================== Git Operations =====================
 
-  private scheduleGitRefresh(project: ProjectSession) {
+  /**
+   * Files changed on disk. Only the project in front is refreshed: switching to another one
+   * refreshes it anyway (switchProject). A dev server writing a log or a build writing its
+   * output keeps sending these events, so the refresh is the cheap poll (one `git status`),
+   * not the full one with a dozen git processes.
+   */
+  private scheduleGitRefresh(project: ProjectSession, paths: Iterable<string> = []) {
+    if (project !== this.activeProject) return;
     const key = project.info.root;
+    let touched = this.gitRefreshTouched.get(key);
+    if (!touched) this.gitRefreshTouched.set(key, (touched = []));
+    // Only open files matter (their gutter and diff); a build can touch thousands of others.
+    for (const p of paths) {
+      if (!touched.includes(p) && project.tabs.some((t) => t.id === p)) touched.push(p);
+    }
     const prev = this.gitRefreshTimers.get(key);
     if (prev) clearTimeout(prev);
     const timer = setTimeout(() => {
       this.gitRefreshTimers.delete(key);
-      void this.refreshGitStatusFor(project);
+      const files = this.gitRefreshTouched.get(key) ?? [];
+      this.gitRefreshTouched.delete(key);
+      if (project.remoteHost) {
+        void this.refreshGitStatusFor(project);
+        return;
+      }
+      void this.pollGitStatusFor(project, { log: this.isTabVisible("git"), touched: files });
     }, 250);
     this.gitRefreshTimers.set(key, timer);
   }
@@ -5565,11 +5589,24 @@ class IDEStore {
    * the full refresh (about ten git processes and new arrays for every git view) every few
    * seconds kept slower machines busy enough that clicks waited seconds for their turn.
    */
-  private pollGitStatusFor(project: ProjectSession) {
-    return work.run("git-poll", () => this.runPollGitStatusFor(project));
+  private pollGitStatusFor(
+    project: ProjectSession,
+    opts: { log?: boolean; touched?: readonly string[] } = {},
+  ) {
+    return this.gitFlights.run(project.info.root, () =>
+      work.run("git-poll", () => this.runPollGitStatusFor(project, opts)),
+    );
   }
 
-  private async runPollGitStatusFor(project: ProjectSession) {
+  /**
+   * `log`: reload the Git Log too when branches, tags or HEAD moved (a commit or checkout
+   * made in a terminal). `touched`: files the watcher saw change; an open tab among them gets
+   * its gutter and working diff reloaded even when `git status` reads the same.
+   */
+  private async runPollGitStatusFor(
+    project: ProjectSession,
+    opts: { log?: boolean; touched?: readonly string[] },
+  ) {
     let status: RepoStatus | null;
     try {
       status = await GitService.GetStatus(this.gitDirOf(project));
@@ -5582,12 +5619,33 @@ class IDEStore {
       this.lastFullGitRefresh.get(project.info.root),
       Date.now(),
     );
-    if (kind === "none") return;
+    if (kind === "none") {
+      const touched = opts.touched;
+      if (touched?.length && project.tabs.some((t) => touched.includes(t.id))) {
+        await work.run("git-refresh", () => this.refreshWorkingViews(project, status));
+      }
+      return;
+    }
     if (kind === "status") {
       await work.run("git-refresh", () => this.applyWorkingStatus(project, status));
       return;
     }
-    await this.refreshGitStatusFor(project, status);
+    const before = {
+      head: project.gitStatus?.headHash,
+      branch: project.gitStatus?.branch,
+      branches: project.gitBranches,
+      tags: project.gitTags,
+    };
+    // Already inside this project's flight: run the refresh itself, not through the flight.
+    await work.run("git-refresh", () => this.runRefreshGitStatusFor(project, status));
+    const moved =
+      before.head !== project.gitStatus?.headHash ||
+      before.branch !== project.gitStatus?.branch ||
+      before.branches !== project.gitBranches ||
+      before.tags !== project.gitTags;
+    if (opts.log && moved && project === this.activeProject) {
+      await this.refreshGitLogFor(project);
+    }
   }
 
   /**
@@ -5624,7 +5682,11 @@ class IDEStore {
   }
 
   private refreshGitStatusFor(project: ProjectSession, knownStatus?: RepoStatus | null) {
-    return work.run("git-refresh", () => this.runRefreshGitStatusFor(project, knownStatus));
+    return this.gitFlights.run(
+      project.info.root,
+      () => work.run("git-refresh", () => this.runRefreshGitStatusFor(project, knownStatus)),
+      1,
+    );
   }
 
   private async runRefreshGitStatusFor(project: ProjectSession, knownStatus?: RepoStatus | null) {
@@ -5720,10 +5782,15 @@ class IDEStore {
     this.lastFocusGitRefreshAt = now;
     const p = this.activeProject;
     if (!p || this.gitBusy || (!p.info.isGitRepo && !p.gitStatus?.isRepo)) return;
-    await this.refreshGitStatusFor(p);
-    if (this.isTabVisible("git")) {
-      await this.refreshGitLogFor(p);
+    if (p.remoteHost) {
+      await this.refreshGitStatusFor(p);
+      if (this.isTabVisible("git")) await this.refreshGitLogFor(p);
+      return;
     }
+    // Coming back to the window is frequent: read `git status` and reload only what moved
+    // (the Git Log only when HEAD, branches or tags did). Each return used to run every git
+    // view's processes and redraw the whole log.
+    await this.pollGitStatusFor(p, { log: this.isTabVisible("git") });
   }
 
   async refreshGitLog() {
@@ -5762,7 +5829,8 @@ class IDEStore {
               project.gitLogPath,
               this.settings.gitLogLimit || 200,
             );
-      project.gitLog = entries ?? [];
+      // Same commits: keep the array, so the log's rows are not redrawn.
+      project.gitLog = keepIfSame(project.gitLog, entries ?? []);
       if (
         project.selectedCommitHash &&
         !project.gitLog.some((c) => c.hash === project.selectedCommitHash)

@@ -75,6 +75,57 @@ export function gitPollRefresh(
   return sameRefs ? "status" : "full";
 }
 
+/**
+ * Runs background work one at a time per key (a project's git refresh). A call made while one
+ * runs does not start a second, overlapping run: it waits for one more run after the current
+ * one, with the most important of the calls made meanwhile (a full refresh beats a poll).
+ * Overlapping runs used to double the git processes on every file save, and the slower,
+ * older one could finish last and put back a status that was already out of date.
+ */
+export class SingleFlight {
+  private flights = new Map<
+    string,
+    { next: (() => Promise<unknown>) | null; nextRank: number; done: Promise<void> }
+  >();
+
+  run(key: string, fn: () => Promise<unknown>, rank = 0): Promise<void> {
+    const cur = this.flights.get(key);
+    if (cur) {
+      if (!cur.next || rank >= cur.nextRank) {
+        cur.next = fn;
+        cur.nextRank = rank;
+      }
+      return cur.done;
+    }
+    const flight = {
+      next: fn as (() => Promise<unknown>) | null,
+      nextRank: rank,
+      done: Promise.resolve(),
+    };
+    this.flights.set(key, flight);
+    flight.done = (async () => {
+      try {
+        while (flight.next) {
+          const step = flight.next;
+          flight.next = null;
+          try {
+            await step();
+          } catch {
+            // Each run reports its own errors; the next one still runs.
+          }
+        }
+      } finally {
+        this.flights.delete(key);
+      }
+    })();
+    return flight.done;
+  }
+
+  busy(key: string): boolean {
+    return this.flights.has(key);
+  }
+}
+
 /** A live log keeps this many lines; past that it drops the oldest down to LOG_KEEP_LINES. */
 export const LOG_MAX_LINES = 4000;
 export const LOG_KEEP_LINES = 3000;
