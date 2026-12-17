@@ -9,6 +9,9 @@ export {
 export type {
     DeployOptions,
     Deployment,
+    DispatchInput,
+    DispatchRefs,
+    DispatchWorkflow,
     LogEvent,
     LogLine,
     Pipeline,

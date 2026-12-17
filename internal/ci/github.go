@@ -40,6 +40,8 @@ type ghClient struct {
 type ghError struct {
 	Status    int
 	RateLimit bool
+	// Message is GitHub's own explanation of a 400 or 422 (a bad input of a workflow run).
+	Message string
 }
 
 func (e *ghError) Error() string {
@@ -56,6 +58,8 @@ func (e *ghError) Error() string {
 		return "GitHub refused (403): the account's token may not change this repository's Actions"
 	case e.Status == http.StatusConflict:
 		return "GitHub refused (409): the run is not in a state that allows this"
+	case e.Message != "":
+		return fmt.Sprintf("GitHub refused (%d): %s", e.Status, e.Message)
 	}
 	return fmt.Sprintf("GitHub API error %d", e.Status)
 }
@@ -92,11 +96,20 @@ func (c *ghClient) send(ctx context.Context, method, path string, body any) (*ht
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		var msg struct {
+			Message string `json:"message"`
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
 		limited := (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) &&
 			resp.Header.Get("X-RateLimit-Remaining") == "0"
-		return nil, &ghError{Status: resp.StatusCode, RateLimit: limited}
+		ge := &ghError{Status: resp.StatusCode, RateLimit: limited}
+		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity {
+			if json.Unmarshal(b, &msg) == nil {
+				ge.Message = strings.TrimSpace(msg.Message)
+			}
+		}
+		return nil, ge
 	}
 	return resp, nil
 }

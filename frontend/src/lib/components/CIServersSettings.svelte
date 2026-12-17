@@ -49,6 +49,26 @@
 
 <div class="row">
   <div class="r-info">
+    <div class="r-lbl">Run Workflows</div>
+    <div class="r-desc">
+      Show Run Workflow in the tool window for GitHub Actions workflows that have a
+      <code>workflow_dispatch</code> trigger: pick the branch and fill in the inputs the workflow file
+      declares. Needs Allow Actions, and a GitHub account in Settings → Git whose token may write Actions
+      (fine-grained: Actions → Read and write; classic: repo and workflow).
+    </div>
+  </div>
+  <input
+    type="checkbox"
+    class="ctrl-check"
+    disabled={!ide.settings.ciAllowActions}
+    checked={ide.settings.ciRunWorkflows}
+    onchange={(e) =>
+      void ide.saveSettings({ ciRunWorkflows: (e.currentTarget as HTMLInputElement).checked })}
+  />
+</div>
+
+<div class="row">
+  <div class="r-info">
     <div class="r-lbl">Notify About Failures</div>
     <div class="r-desc">
       Check your own pipelines every minute, also with the tool window closed, and tell when one

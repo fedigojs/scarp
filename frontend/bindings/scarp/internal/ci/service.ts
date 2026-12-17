@@ -60,6 +60,21 @@ export function Deployments(root: string): $CancellablePromise<$models.Deploymen
 }
 
 /**
+ * DispatchRefs lists the repository's branches on GitHub, the default one first.
+ */
+export function DispatchRefs(root: string): $CancellablePromise<$models.DispatchRefs> {
+    return $Call.ByID(892726006, root);
+}
+
+/**
+ * DispatchWorkflows lists the active workflows that have a workflow_dispatch trigger in their
+ * file on ref, with that file's inputs. A workflow whose file is not on ref is left out.
+ */
+export function DispatchWorkflows(root: string, ref: string): $CancellablePromise<$models.DispatchWorkflow[] | null> {
+    return $Call.ByID(3762286574, root, ref);
+}
+
+/**
  * FollowStepLog streams the log of a running step: EventLog events with the stream id carry
  * new lines (the server sends the lines so far first) until the step ends or StopFollow.
  */
@@ -110,6 +125,14 @@ export function RemoveServer(serverURL: string): $CancellablePromise<void> {
  */
 export function RestartPipeline(root: string, $number: number, onlyFailed: boolean): $CancellablePromise<number> {
     return $Call.ByID(3737883923, root, $number, onlyFailed);
+}
+
+/**
+ * RunWorkflow starts a workflow on ref with inputs (values as text, as GitHub's form sends
+ * them). It returns the new run's id when GitHub tells it, else 0.
+ */
+export function RunWorkflow(root: string, workflowID: number, ref: string, inputs: { [_ in string]?: string } | null): $CancellablePromise<number> {
+    return $Call.ByID(1200435994, root, workflowID, ref, inputs);
 }
 
 /**

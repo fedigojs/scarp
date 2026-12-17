@@ -10,6 +10,8 @@ import * as CIService from "../../../bindings/scarp/internal/ci/service";
 import type {
   DeployOptions,
   Deployment,
+  DispatchRefs,
+  DispatchWorkflow,
   LogEvent,
   LogLine,
   Pipeline,
@@ -711,6 +713,52 @@ class CIState {
       CIService.DeployPipeline(root, p.number, target, Object.fromEntries(vars)),
     );
     return true;
+  }
+
+  /** Branches a GitHub workflow can be run on, the repository's default first. */
+  async dispatchRefs(): Promise<DispatchRefs> {
+    const root = this.root;
+    if (!root) return { default: "", branches: [] };
+    return (await CIService.DispatchRefs(root)) ?? { default: "", branches: [] };
+  }
+
+  /** Workflows with a workflow_dispatch trigger in their file on ref, with its inputs. */
+  async dispatchWorkflows(ref: string): Promise<DispatchWorkflow[]> {
+    const root = this.root;
+    if (!root) return [];
+    return (await CIService.DispatchWorkflows(root, ref)) ?? [];
+  }
+
+  /**
+   * Runs a GitHub workflow on ref with inputs, after asking; a workflow or input that names
+   * production needs that word typed. The new run opens when GitHub says which it is.
+   */
+  async runWorkflow(
+    wf: DispatchWorkflow,
+    ref: string,
+    inputs: Record<string, string>,
+  ): Promise<boolean> {
+    const root = this.root;
+    if (!root) return false;
+    const items = Object.entries(inputs).map(([k, v]) => `${k} = ${v}`);
+    const prod = [wf.name, ...Object.values(inputs)].find((v) => /prod/i.test(v));
+    const ok = await confirmDelete({
+      title: `Run ${wf.name}`,
+      message: `Run the workflow ${wf.name} (${wf.path}) on ${ref}?`,
+      items,
+      confirmLabel: "Run Workflow",
+      typeToConfirm: prod,
+    });
+    if (!ok) return false;
+    let started = false;
+    await this.act("run", async () => {
+      const id = await CIService.RunWorkflow(root, wf.id, ref, inputs);
+      started = true;
+      // GitHub lists a dispatched run a moment after it accepts it.
+      if (!id) setTimeout(() => void this.refresh(), 3000);
+      return id;
+    });
+    return started;
   }
 
   async deployOptions(): Promise<DeployOptions> {

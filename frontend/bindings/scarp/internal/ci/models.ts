@@ -35,6 +35,40 @@ export interface Deployment {
 }
 
 /**
+ * DispatchInput is one input of a workflow_dispatch trigger.
+ */
+export interface DispatchInput {
+    "name": string;
+    "description": string;
+
+    /**
+     * Type is string, boolean, choice, number or environment.
+     */
+    "type": string;
+    "default": string;
+    "required": boolean;
+    "options": string[] | null;
+}
+
+/**
+ * DispatchRefs are the branches a workflow can be run on; Default is the repository's own.
+ */
+export interface DispatchRefs {
+    "default": string;
+    "branches": string[] | null;
+}
+
+/**
+ * DispatchWorkflow is a workflow that can be run by hand.
+ */
+export interface DispatchWorkflow {
+    "id": number;
+    "name": string;
+    "path": string;
+    "inputs": DispatchInput[] | null;
+}
+
+/**
  * LogEvent is a batch of new lines of a followed step. Done ends the stream; Error says why when
  * it ended badly.
  */

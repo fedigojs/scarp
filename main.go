@@ -563,6 +563,7 @@ func applyGitPreferences(cfg workspace.AppSettings) {
 		CIOutsideStatuses: cfg.GitCIOutsideStatuses,
 	})
 	ci.SetActionsAllowed(cfg.CIAllowActions)
+	ci.SetRunWorkflowsAllowed(cfg.CIRunWorkflows)
 }
 
 // settingsChangedEvent is the payload of eventSettingsChanged. Origin is the id of the window

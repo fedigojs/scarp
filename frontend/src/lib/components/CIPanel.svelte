@@ -18,6 +18,7 @@
     woodpeckerLink,
   } from "../ci/ciView";
   import CILog from "./CILog.svelte";
+  import CIRunWorkflow from "./CIRunWorkflow.svelte";
   import type { DeployOptions, Pipeline, Step } from "../../../bindings/scarp/internal/ci/models";
 
   interface Props {
@@ -145,6 +146,15 @@
 
   // The Deploy form of the open pipeline: a target and variables (SITE=staff…), with what earlier
   // deploys and the project's Woodpecker config suggest.
+  // Run Workflow (GitHub Actions workflow_dispatch): needs Allow Actions and Run Workflows.
+  let runWorkflowOpen = $state(false);
+  const canRunWorkflows = $derived(
+    !!ci.project?.found &&
+      ci.project.provider === "github" &&
+      ide.settings.ciAllowActions &&
+      ide.settings.ciRunWorkflows,
+  );
+
   let deployForm = $state<{ target: string; vars: { key: string; value: string }[] } | null>(null);
   let deployOpts = $state<DeployOptions>({ targets: [], variables: {} });
 
@@ -268,6 +278,17 @@
         </button>
       </div>
       <span class="spacer"></span>
+      {#if canRunWorkflows}
+        <button
+          type="button"
+          class="act"
+          class:on={runWorkflowOpen}
+          title="Run a workflow that has a workflow_dispatch trigger, like Run workflow on GitHub"
+          onclick={() => (runWorkflowOpen = !runWorkflowOpen)}
+        >
+          Run Workflow…
+        </button>
+      {/if}
       <button
         type="button"
         class="link"
@@ -290,6 +311,10 @@
       ⟳
     </button>
   </div>
+
+  {#if canRunWorkflows && runWorkflowOpen}
+    {#key ci.project?.fullName}<CIRunWorkflow onclose={() => (runWorkflowOpen = false)} />{/key}
+  {/if}
 
   {#if !ide.activeProject || ide.activeProject.remoteHost}
     <div class="empty">Open a local project to see its CI pipelines.</div>

@@ -107,6 +107,12 @@ export interface AppSettings {
     "ciNotifyFailures": boolean;
 
     /**
+     * CI tool window: Run Workflow for GitHub Actions workflows with a workflow_dispatch
+     * trigger. Needs CIAllowActions too; off by default.
+     */
+    "ciRunWorkflows": boolean;
+
+    /**
      * Status bar: the state of the current branch's latest pipeline (off by default).
      */
     "ciStatusBar": boolean;

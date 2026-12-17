@@ -54,6 +54,9 @@ type AppSettings struct {
 	// notify when one of the user's own pipelines fails (off: no background checks).
 	CIAllowActions   bool `json:"ciAllowActions"`
 	CINotifyFailures bool `json:"ciNotifyFailures"`
+	// CI tool window: Run Workflow for GitHub Actions workflows with a workflow_dispatch
+	// trigger. Needs CIAllowActions too; off by default.
+	CIRunWorkflows bool `json:"ciRunWorkflows"`
 	// Status bar: the state of the current branch's latest pipeline (off by default).
 	CIStatusBar         bool `json:"ciStatusBar"`
 	GitAutoStash        bool `json:"gitAutoStash"`        // pass --autostash on rebase/pull

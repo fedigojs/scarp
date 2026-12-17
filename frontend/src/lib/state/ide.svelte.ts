@@ -1823,6 +1823,7 @@ class IDEStore {
     gitLogFirstParent: false,
     gitCIOutsideStatuses: false,
     ciAllowActions: false,
+    ciRunWorkflows: false,
     ciNotifyFailures: false,
     ciStatusBar: false,
     testTreeTools: false,
