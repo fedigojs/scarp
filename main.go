@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"scarp/internal/appearance"
@@ -272,9 +273,19 @@ func main() {
 	// Asynchronously: AllowQuit can run on the UI thread, which FocusMain's window calls need.
 	lifecycle.SetFocusMain(lifecycleService, func() { go toolWindowService.FocusMain() })
 
+	// Whether Scarp is the frontmost app; macOS reports it (elsewhere it stays true).
+	var appActive atomic.Bool
+	appActive.Store(true)
+	app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(_ *application.ApplicationEvent) {
+		appActive.Store(true)
+	})
+	app.Event.OnApplicationEvent(events.Mac.ApplicationDidResignActive, func(_ *application.ApplicationEvent) {
+		appActive.Store(false)
+	})
+
 	watchdogCtx, stopWatchdog := context.WithCancel(context.Background())
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
-		go watchMainThread(watchdogCtx)
+		go watchMainThread(watchdogCtx, appActive.Load)
 	})
 
 	app.OnShutdown(func() {

@@ -75,8 +75,9 @@ func logStartup() {
 }
 
 // watchMainThread logs when the native UI thread is busy for 300 ms or longer.
-func watchMainThread(ctx context.Context) {
-	applog.WatchMainThread(ctx, application.InvokeAsync, time.Second, 300*time.Millisecond, func(d time.Duration) {
+// active tells whether Scarp is the frontmost app (see appActive in main.go).
+func watchMainThread(ctx context.Context, active func() bool) {
+	applog.WatchMainThread(ctx, application.InvokeAsync, time.Second, 300*time.Millisecond, active, func(d time.Duration) {
 		applog.Warn("ui", "main thread busy", "took", d)
 	})
 }

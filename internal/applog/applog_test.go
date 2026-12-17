@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -321,7 +322,7 @@ func TestWatchMainThreadReportsStall(t *testing.T) {
 		}()
 	}
 	reports := make(chan time.Duration, 10)
-	go WatchMainThread(ctx, invoke, 5*time.Millisecond, 100*time.Millisecond, func(d time.Duration) { reports <- d })
+	go WatchMainThread(ctx, invoke, 5*time.Millisecond, 100*time.Millisecond, nil, func(d time.Duration) { reports <- d })
 
 	select {
 	case d := <-reports:
@@ -342,5 +343,41 @@ func TestWatchMainThreadReportsStall(t *testing.T) {
 	case d := <-reports:
 		t.Errorf("unexpected extra report %s", d)
 	default:
+	}
+}
+
+// Behind other apps macOS slows Scarp down on purpose (App Nap): a late ping then is not a
+// stuck app and must not be reported; the same stall while Scarp is in front is.
+func TestWatchMainThreadIgnoresStallsWhileInBackground(t *testing.T) {
+	var active atomic.Bool
+	var calls atomic.Int32
+	invoke := func(fn func()) {
+		n := calls.Add(1)
+		go func() {
+			if n <= 3 {
+				time.Sleep(120 * time.Millisecond) // napping while in the background
+			}
+			if n == 3 {
+				active.Store(true) // back in front: this ping began in the background
+			}
+			if n == 5 {
+				time.Sleep(120 * time.Millisecond) // a real stall, in front
+			}
+			fn()
+		}()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reports := make(chan int32, 10)
+	go WatchMainThread(ctx, invoke, 5*time.Millisecond, 100*time.Millisecond, active.Load,
+		func(time.Duration) { reports <- calls.Load() })
+
+	select {
+	case n := <-reports:
+		if n < 5 {
+			t.Errorf("a stall while in the background was reported (ping %d)", n)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("stall in front not reported")
 	}
 }
