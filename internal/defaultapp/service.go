@@ -52,8 +52,11 @@ type KindStatus struct {
 
 // State is what Settings shows.
 type State struct {
-	// Supported is false where default apps cannot be set from Scarp (Windows, Linux).
+	// Supported is false where default apps cannot be set from Scarp (Linux).
 	Supported bool `json:"supported"`
+	// ViaSystemSettings: the user picks Scarp in the system's own settings (Windows); Scarp
+	// only registers itself and opens that page.
+	ViaSystemSettings bool `json:"viaSystemSettings"`
 	// Reason says why changing is unavailable ("" when it is).
 	Reason string       `json:"reason"`
 	Kinds  []KindStatus `json:"kinds"`
@@ -67,6 +70,12 @@ type platform interface {
 	typeForExt(ext string) string
 	defaultAppFor(uti string) string
 	setDefault(uti string) error
+	// viaSystemSettings: apps cannot set defaults, the user does it in system settings.
+	viaSystemSettings() bool
+	// register makes Scarp known as an editor for its files (Windows; no-op elsewhere).
+	register() error
+	// openSystemSettings opens the system page where the user picks default apps.
+	openSystemSettings() error
 }
 
 // Service is exposed to the frontend as DefaultAppService.
@@ -81,9 +90,13 @@ func NewService() *Service {
 
 // GetState lists the kinds of files and which app opens each now.
 func (s *Service) GetState() State {
-	st := State{Supported: s.os.supported(), Kinds: make([]KindStatus, 0, len(kinds))}
+	st := State{
+		Supported:         s.os.supported(),
+		ViaSystemSettings: s.os.viaSystemSettings(),
+		Kinds:             make([]KindStatus, 0, len(kinds)),
+	}
 	if !st.Supported {
-		st.Reason = "Default apps can be changed from Scarp on macOS only."
+		st.Reason = "Default apps can be changed from Scarp on macOS and Windows only."
 		for _, k := range kinds {
 			st.Kinds = append(st.Kinds, KindStatus{FileKind: k})
 		}
@@ -120,10 +133,20 @@ func (s *Service) GetState() State {
 // those that failed. macOS may ask the user to confirm.
 func (s *Service) MakeDefault(ids []string) (State, error) {
 	if !s.os.supported() {
-		return s.GetState(), errors.New("default apps can be changed from Scarp on macOS only")
+		return s.GetState(), errors.New("default apps can be changed from Scarp on macOS and Windows only")
 	}
 	if s.os.appBundle() == "" {
 		return s.GetState(), errors.New("scarp is not running from its app bundle")
+	}
+	if s.os.viaSystemSettings() {
+		// Windows: register (again, in case the exe moved), then let the user pick Scarp.
+		if err := s.os.register(); err != nil {
+			return s.GetState(), fmt.Errorf("register Scarp for its files: %w", err)
+		}
+		if err := s.os.openSystemSettings(); err != nil {
+			return s.GetState(), fmt.Errorf("open Default apps settings: %w", err)
+		}
+		return s.GetState(), nil
 	}
 	var failed []string
 	for _, id := range ids {
@@ -162,6 +185,12 @@ func (s *Service) typesOf(k FileKind) []string {
 		out = append(out, uti)
 	}
 	return out
+}
+
+// Register makes Scarp known to the OS as an editor for its files (main.go at start; not
+// exposed to the UI). Only Windows needs it: macOS reads the app's Info.plist.
+func Register(s *Service) error {
+	return s.os.register()
 }
 
 func kindByID(id string) (FileKind, bool) {

@@ -25,9 +25,15 @@ export interface KindStatus {
  */
 export interface State {
     /**
-     * Supported is false where default apps cannot be set from Scarp (Windows, Linux).
+     * Supported is false where default apps cannot be set from Scarp (Linux).
      */
     "supported": boolean;
+
+    /**
+     * ViaSystemSettings: the user picks Scarp in the system's own settings (Windows); Scarp
+     * only registers itself and opens that page.
+     */
+    "viaSystemSettings": boolean;
 
     /**
      * Reason says why changing is unavailable ("" when it is).

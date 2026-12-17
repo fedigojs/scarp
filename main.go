@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -178,6 +179,14 @@ func main() {
 	// A file (`scarp config.json`) goes where a file opened from Finder goes (openwith), a
 	// folder opens as a project.
 	openWithService := openwith.NewService()
+	defaultAppService := defaultapp.NewService()
+	// Windows: keep Scarp registered under "Open with" and in Settings > Default apps (per
+	// user, also for the portable zip or a moved exe). Nothing to do on macOS (Info.plist).
+	go func() {
+		if err := defaultapp.Register(defaultAppService); err != nil {
+			applog.Warn("start", "could not register Scarp for its file types", "error", err)
+		}
+	}()
 	if initialDir != "" {
 		if abs, err := filepath.Abs(initialDir); err == nil {
 			if info, statErr := os.Stat(abs); statErr == nil {
@@ -221,10 +230,13 @@ func main() {
 			application.NewService(logService),
 			application.NewService(toolWindowService),
 			application.NewService(openWithService),
-			application.NewService(defaultapp.NewService()),
+			application.NewService(defaultAppService),
 		},
-		Logger:       appSlogLogger(),
-		PanicHandler: logPanic,
+		// Windows starts a new process for every file opened from Explorer: it hands the file
+		// to the running Scarp and quits. macOS sends files to the running app by itself.
+		SingleInstance: singleInstanceOptions(openWithService, func() { go toolWindowService.FocusMain() }),
+		Logger:         appSlogLogger(),
+		PanicHandler:   logPanic,
 		Assets: application.AssetOptions{
 			Handler: func() http.Handler {
 				staticHandler := frontendAssets
@@ -585,4 +597,23 @@ func applyGitPreferences(cfg workspace.AppSettings) {
 type settingsChangedEvent struct {
 	Origin   string                `json:"origin"`
 	Settings workspace.AppSettings `json:"settings"`
+}
+
+// singleInstanceOptions keeps one Scarp per user on Windows; a second launch passes its files
+// and folders (relative to its own working folder) to the first.
+func singleInstanceOptions(ow *openwith.Service, focus func()) *application.SingleInstanceOptions {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return &application.SingleInstanceOptions{
+		UniqueID: "dev.scarp.ide",
+		OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+			paths := openwith.LaunchPaths(data.Args, data.WorkingDir)
+			if len(paths) == 0 {
+				focus() // Scarp started again from the Start menu: show the running one
+				return
+			}
+			openwith.Push(ow, paths...)
+		},
+	}
 }

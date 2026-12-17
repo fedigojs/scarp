@@ -87,6 +87,9 @@ type fakeOS struct {
 	set      []string
 }
 
+func (f *fakeOS) viaSystemSettings() bool         { return false }
+func (f *fakeOS) register() error                 { return nil }
+func (f *fakeOS) openSystemSettings() error       { return nil }
 func (f *fakeOS) supported() bool                 { return true }
 func (f *fakeOS) appBundle() string               { return f.bundle }
 func (f *fakeOS) typeForExt(ext string) string    { return f.types[ext] }
@@ -162,5 +165,77 @@ func TestMakeDefaultRefusedOutsideAppBundle(t *testing.T) {
 	}
 	if st := s.GetState(); st.Reason == "" || statusOf(t, st, "json").IsScarp {
 		t.Fatalf("state = %+v", st)
+	}
+}
+
+// Windows registers the same files macOS claims, and the kinds in Settings are among them:
+// otherwise a kind would be offered on Windows that Scarp never registered for.
+func TestWindowsRegistersTheFilesMacClaims(t *testing.T) {
+	claimed := plistExtensions(t, filepath.Join("..", "..", "build", "darwin", "Info.plist"))
+	win := map[string]bool{}
+	for _, e := range winExts {
+		win[e] = true
+		if !claimed[e] {
+			t.Errorf(".%s registered on Windows but not claimed in Info.plist", e)
+		}
+	}
+	for e := range claimed {
+		if !win[e] {
+			t.Errorf(".%s claimed in Info.plist but not registered on Windows", e)
+		}
+	}
+	for _, k := range kinds {
+		for _, e := range k.Exts {
+			if !win[e] {
+				t.Errorf("Settings offers .%s (%s) but Windows registration lacks it", e, k.Label)
+			}
+		}
+	}
+}
+
+// Uninstalling must leave no "Open with Scarp" entry pointing at a deleted exe: every value
+// Scarp writes is under a key the uninstaller deletes, or is deleted by name.
+func TestUninstallerRemovesEveryRegistryValue(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "build", "windows", "nsis", "scarp_openwith.nsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	values := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		f := quotedFields(strings.TrimSpace(line))
+		switch {
+		case strings.HasPrefix(strings.TrimSpace(line), "DeleteRegKey") && len(f) == 1:
+			keys = append(keys, strings.ReplaceAll(f[0], "${PRODUCT_EXECUTABLE}", "scarp.exe"))
+		case strings.HasPrefix(strings.TrimSpace(line), "DeleteRegValue") && len(f) == 2:
+			values[f[0]+"\x00"+f[1]] = true
+		}
+	}
+	for _, v := range windowsRegistration(`C:\Users\First Last\AppData\Local\Programs\Scarp\scarp.exe`) {
+		covered := values[v.Key+"\x00"+v.Name]
+		for _, k := range keys {
+			if v.Key == k || strings.HasPrefix(v.Key, k+`\`) {
+				covered = true
+			}
+		}
+		if !covered {
+			t.Errorf("uninstaller leaves %s [%s]", v.Key, v.Name)
+		}
+	}
+}
+
+func quotedFields(line string) []string {
+	var out []string
+	for {
+		i := strings.IndexByte(line, '"')
+		if i < 0 {
+			return out
+		}
+		j := strings.IndexByte(line[i+1:], '"')
+		if j < 0 {
+			return out
+		}
+		out = append(out, line[i+1:i+1+j])
+		line = line[i+2+j:]
 	}
 }

@@ -81,6 +81,10 @@ func goString(c *C.char) string {
 
 func (macPlatform) supported() bool { return true }
 
+func (macPlatform) viaSystemSettings() bool   { return false }
+func (macPlatform) register() error           { return nil }
+func (macPlatform) openSystemSettings() error { return nil }
+
 func (macPlatform) appBundle() string {
 	p := goString(C.scarpBundlePath())
 	if !strings.HasSuffix(p, ".app") {

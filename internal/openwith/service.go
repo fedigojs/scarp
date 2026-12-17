@@ -8,6 +8,7 @@ package openwith
 
 import (
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -103,4 +104,21 @@ func Emitter() func(paths []string) {
 			app.Event.Emit(EventOpenFiles, paths)
 		}
 	}
+}
+
+// LaunchPaths picks the files and folders out of another launch's command line (argv with the
+// program first), as Windows hands them over when Scarp already runs. Relative paths belong to
+// that launch's working folder, not to the running Scarp's.
+func LaunchPaths(args []string, workDir string) []string {
+	var out []string
+	for i, a := range args {
+		if i == 0 || a == "" || strings.HasPrefix(a, "-") {
+			continue
+		}
+		if !filepath.IsAbs(a) && workDir != "" {
+			a = filepath.Join(workDir, a)
+		}
+		out = append(out, a)
+	}
+	return out
 }

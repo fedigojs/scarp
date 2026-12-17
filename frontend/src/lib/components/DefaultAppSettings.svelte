@@ -24,6 +24,21 @@
     (st?.kinds ?? []).filter((k) => picked[k.id] && !k.isScarp).map((k) => k.id),
   );
 
+  /** Windows: Scarp can't set defaults; it opens the Default apps page and re-reads after. */
+  async function openWindowsSettings() {
+    busy = true;
+    error = "";
+    done = "";
+    try {
+      st = await DefaultAppService.MakeDefault([]);
+      done = "Choose Scarp for the file types you want in Settings, then press Refresh.";
+    } catch (err) {
+      error = ide.cleanErr(err);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function makeDefault() {
     if (chosen.length === 0) return;
     busy = true;
@@ -44,9 +59,15 @@
 
 <div class="sec-title sub">Default Editor</div>
 <p class="desc">
-  Open these files in Scarp when you double-click them in Finder. A file inside an open or recent
-  project opens in that project; any other file opens in the Files tab. Scarp is also listed under
-  Open With for all text and source files.
+  {#if st?.viaSystemSettings}
+    Open these files in Scarp when you double-click them in Explorer. Windows lets you choose
+    default apps only in its own Settings: Scarp is registered there and under Open with for all
+    text and source files.
+  {:else}
+    Open these files in Scarp when you double-click them in Finder. Scarp is also listed under Open
+    With for all text and source files.
+  {/if}
+  A file inside an open or recent project opens in that project; any other file opens in the Files tab.
 </p>
 
 {#if st && !st.supported}
@@ -58,13 +79,17 @@
   <div class="kinds">
     {#each st.kinds as k (k.id)}
       <label class="kind" class:is-scarp={k.isScarp}>
-        <input
-          type="checkbox"
-          class="ctrl-check"
-          checked={k.isScarp || !!picked[k.id]}
-          disabled={k.isScarp || busy || !!st.reason}
-          onchange={(e) => (picked[k.id] = (e.currentTarget as HTMLInputElement).checked)}
-        />
+        {#if st.viaSystemSettings}
+          <span></span>
+        {:else}
+          <input
+            type="checkbox"
+            class="ctrl-check"
+            checked={k.isScarp || !!picked[k.id]}
+            disabled={k.isScarp || busy || !!st.reason}
+            onchange={(e) => (picked[k.id] = (e.currentTarget as HTMLInputElement).checked)}
+          />
+        {/if}
         <span class="k-lbl">{k.label}</span>
         <span class="k-exts">{(k.exts ?? []).map((x) => "." + x).join(" ")}</span>
         <span class="k-app">{k.isScarp ? "Scarp" : k.app || "No default app"}</span>
@@ -72,15 +97,27 @@
     {/each}
   </div>
   <div class="acts">
-    <button
-      type="button"
-      class="btn primary"
-      disabled={busy || chosen.length === 0 || !!st.reason}
-      onclick={() => void makeDefault()}
-    >
-      {busy ? "Waiting for macOS..." : "Make Scarp the Default"}
-    </button>
-    <span class="hint">macOS may ask you to confirm each change.</span>
+    {#if st.viaSystemSettings}
+      <button
+        type="button"
+        class="btn primary"
+        disabled={busy || !!st.reason}
+        onclick={() => void openWindowsSettings()}
+      >
+        Open Default Apps Settings
+      </button>
+      <button type="button" class="btn" disabled={busy} onclick={() => void load()}>Refresh</button>
+    {:else}
+      <button
+        type="button"
+        class="btn primary"
+        disabled={busy || chosen.length === 0 || !!st.reason}
+        onclick={() => void makeDefault()}
+      >
+        {busy ? "Waiting for macOS..." : "Make Scarp the Default"}
+      </button>
+      <span class="hint">macOS may ask you to confirm each change.</span>
+    {/if}
   </div>
 {/if}
 {#if error}
