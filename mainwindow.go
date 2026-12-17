@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync"
 	"time"
 
 	"scarp/internal/toolwindow"
@@ -14,6 +15,9 @@ const (
 	mainMinWidth  = 920
 	mainMinHeight = 580
 )
+
+// observeDelay: how long the main window must stay still before its place is taken.
+const observeDelay = 250 * time.Millisecond
 
 // mainWindowSize is the size the main window is created with: the remembered one, so placing
 // it later doesn't resize it (a macOS resize keeps the bottom edge and would move the top).
@@ -38,12 +42,24 @@ func placeMainWindow(app *application.App, win *application.WebviewWindow, place
 			Fullscreen: win.IsFullscreen(),
 		}
 	}
+	// Dragging or resizing the window sends these events many times a second, and a snapshot
+	// asks the UI thread four times: take one when the window has been still for a moment.
+	var mu sync.Mutex
+	var pending *time.Timer
+	observeLater := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if pending != nil {
+			pending.Stop()
+		}
+		pending = time.AfterFunc(observeDelay, func() { place.Observe(snapshot()) })
+	}
 	for _, ev := range []events.WindowEventType{
 		events.Common.WindowDidMove, events.Common.WindowDidResize,
 		events.Common.WindowMaximise, events.Common.WindowUnMaximise,
 		events.Common.WindowFullscreen, events.Common.WindowUnFullscreen,
 	} {
-		win.OnWindowEvent(ev, func(_ *application.WindowEvent) { place.Observe(snapshot()) })
+		win.OnWindowEvent(ev, func(_ *application.WindowEvent) { observeLater() })
 	}
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		go func() {
