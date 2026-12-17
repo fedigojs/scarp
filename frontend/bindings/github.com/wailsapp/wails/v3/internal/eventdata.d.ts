@@ -48,6 +48,8 @@ declare module "@wailsio/runtime" {
             "lsp:index-progress": lsp$0.IndexProgressEvent;
             "lsp:status": lsp$0.ServerStatusEvent;
             "menu:command": string;
+            "remote:auth-prompt": remote$0.AuthPrompt;
+            "remote:auth-prompt-done": string;
             "remote:docker-log": remote$0.DockerLogEvent;
             "remote:fs-change": remote$0.RemoteFSChangeEvent;
             "remote:helper-status": remote$0.HelperStatus;

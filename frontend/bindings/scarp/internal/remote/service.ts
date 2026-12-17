@@ -25,6 +25,13 @@ import * as workspace$0 from "../workspace/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AnswerAuthPrompt delivers the person's answer to a sign-in prompt.
+ */
+export function AnswerAuthPrompt(id: string, answer: string, remember: boolean, cancelled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1328939638, id, answer, remember, cancelled);
+}
+
+/**
  * CloseAll cleans up active Docker log streams, remote helpers, and SSH ControlMaster sockets on shutdown.
  */
 export function CloseAll(): $CancellablePromise<void> {
@@ -99,6 +106,13 @@ export function DisconnectHost(alias: string): $CancellablePromise<void> {
  */
 export function GetHelperStatus(alias: string): $CancellablePromise<$models.HelperStatus | null> {
     return $Call.ByID(635414718, alias);
+}
+
+/**
+ * GetHostAuth returns how Scarp signs in to alias and whether a password is saved for it.
+ */
+export function GetHostAuth(alias: string): $CancellablePromise<$models.HostAuth | null> {
+    return $Call.ByID(700492900, alias);
 }
 
 /**
@@ -380,6 +394,15 @@ export function SetHelperPolicy(alias: string, policy: string): $CancellableProm
 }
 
 /**
+ * SetHostAuth saves how Scarp signs in to alias. originalAlias is the host's previous alias
+ * when it was renamed: its saved password moves to the new alias. An empty password keeps the
+ * saved one. Choosing key sign-in or turning saving off removes the saved password.
+ */
+export function SetHostAuth(alias: string, originalAlias: string, mode: string, savePassword: boolean, password: string): $CancellablePromise<void> {
+    return $Call.ByID(300618248, alias, originalAlias, mode, savePassword, password);
+}
+
+/**
  * StartContainerLogs streams `docker logs -f --tail <N> --timestamps <container>` via EventDockerLog.
  */
 export function StartContainerLogs(hostAlias: string, container: string, tailLines: number): $CancellablePromise<string> {
@@ -398,6 +421,15 @@ export function StartHelper(alias: string): $CancellablePromise<$models.HelperSt
  */
 export function StopContainerLogs(streamID: string): $CancellablePromise<void> {
     return $Call.ByID(3805747396, streamID);
+}
+
+/**
+ * TerminalSSHArgs signs in to alias (asking for a password if needed) and returns the ssh
+ * options an interactive terminal needs to reuse that connection, so the password is not asked
+ * a second time. Put them before the alias.
+ */
+export function TerminalSSHArgs(alias: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3699442043, alias);
 }
 
 /**

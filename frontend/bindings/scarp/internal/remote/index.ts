@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    AuthPrompt,
     ContainerInspect,
     DockerContainer,
     DockerImage,
@@ -14,6 +15,8 @@ export type {
     DockerResources,
     DockerVolume,
     HelperStatus,
+    HostAuth,
+    HostAuthConfig,
     HostConnectionInfo,
     RemoteDirListing,
     RemoteFSChangeEvent,

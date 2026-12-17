@@ -54,6 +54,16 @@ export const LspStatus = "lsp:status";
 export const MenuCommand = "menu:command";
 
 /**
+ * Name of the custom event "remote:auth-prompt".
+ */
+export const RemoteAuthPrompt = "remote:auth-prompt";
+
+/**
+ * Name of the custom event "remote:auth-prompt-done".
+ */
+export const RemoteAuthPromptDone = "remote:auth-prompt-done";
+
+/**
  * Name of the custom event "remote:docker-log".
  */
 export const RemoteDockerLog = "remote:docker-log";

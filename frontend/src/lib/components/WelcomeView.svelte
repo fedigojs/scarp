@@ -120,7 +120,7 @@
           <button
             type="button"
             class="btn secondary"
-            onclick={() => ide.openSSHTerminal(rp.remoteHost!)}
+            onclick={() => void ide.openSSHTerminal(rp.remoteHost!)}
           >
             <span>Open SSH Terminal</span>
             <span class="sub">ssh {rp.remoteHost}</span>

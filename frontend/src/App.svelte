@@ -43,6 +43,8 @@
   import GitAccountPromptModal from "./lib/components/GitAccountPromptModal.svelte";
   import StopProcessesModal from "./lib/components/StopProcessesModal.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
+  import SSHAuthPromptDialog from "./lib/components/SSHAuthPromptDialog.svelte";
+  import { sshAuthPrompts } from "./lib/state/sshAuth.svelte";
   import ToolbarCustomizeHost from "./lib/components/ToolbarCustomizeHost.svelte";
   import RunConfigsModal from "./lib/components/RunConfigsModal.svelte";
   import RemoteFolderPickerModal from "./lib/components/RemoteFolderPickerModal.svelte";
@@ -65,6 +67,7 @@
   import type {
     DockerLogEvent,
     HelperStatus,
+    AuthPrompt,
     RemoteFSChangeEvent,
   } from "../bindings/scarp/internal/remote/models";
   import { ci } from "./lib/ci/ci.svelte";
@@ -1016,6 +1019,15 @@
     );
 
     unsubs.push(
+      Events.On("remote:auth-prompt", (ev: { data?: AuthPrompt }) => {
+        if (ev?.data) sshAuthPrompts.add(ev.data);
+      }),
+      Events.On("remote:auth-prompt-done", (ev: { data?: string }) => {
+        if (ev?.data) sshAuthPrompts.remove(ev.data);
+      }),
+    );
+
+    unsubs.push(
       Events.On("remote:helper-status", (ev: { data?: HelperStatus }) => {
         if (ev?.data) {
           ide.handleHelperStatus(ev.data);
@@ -1450,6 +1462,7 @@
   <NotificationCenter />
   <HoverTip />
   <ConfirmDialog />
+  <SSHAuthPromptDialog />
   <ToolbarCustomizeHost />
 </div>
 

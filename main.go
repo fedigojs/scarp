@@ -79,6 +79,8 @@ func init() {
 	application.RegisterEvent[remote.DockerLogEvent](remote.EventDockerLog)
 	application.RegisterEvent[remote.HelperStatus](remote.EventHelperStatus)
 	application.RegisterEvent[remote.RemoteFSChangeEvent](remote.EventRemoteFSChange)
+	application.RegisterEvent[remote.AuthPrompt](remote.EventAuthPrompt)
+	application.RegisterEvent[string](remote.EventAuthPromptDone)
 	application.RegisterEvent[tools.ToolProgressEvent](tools.EventProgress)
 	application.RegisterEvent[updater.UpdateProgressEvent](updater.EventProgress)
 	application.RegisterEvent[testrunner.TestEvent](testrunner.EventTest)
@@ -87,6 +89,11 @@ func init() {
 }
 
 func main() {
+	// ssh started us as its askpass program: forward the prompt to the running Scarp and exit
+	// before any app setup.
+	if remote.AskpassRequested() {
+		os.Exit(remote.AskpassMain(os.Args[1:]))
+	}
 	appLog := startLogging()
 	tuneRuntimeMemory()
 	startPprofServer()

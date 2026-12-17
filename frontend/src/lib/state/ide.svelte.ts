@@ -109,6 +109,7 @@ import type {
   RemoteFileEntry,
   RemoteFSChangeEvent,
   SSHHost,
+  HostAuth,
 } from "../../../bindings/scarp/internal/remote/models";
 import type { ToolsDetectResult } from "../../../bindings/scarp/internal/remotehelper/protocol/models";
 import type {
@@ -10789,6 +10790,35 @@ class IDEStore {
     }
   }
 
+  async getSSHHostAuth(alias: string): Promise<HostAuth | null> {
+    try {
+      return await RemoteService.GetHostAuth(alias);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Saves how Scarp signs in to a host; an empty password keeps the saved one. */
+  async setSSHHostAuth(
+    alias: string,
+    originalAlias: string,
+    mode: "key" | "password",
+    savePassword: boolean,
+    password: string,
+  ) {
+    try {
+      await RemoteService.SetHostAuth(alias, originalAlias, mode, savePassword, password);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Save SSH Sign-in Failed",
+        body: this.cleanErr(err),
+        group: "Remote SSH",
+      });
+      throw err;
+    }
+  }
+
   async deleteSSHHost(alias: string) {
     if (
       !(await confirmDelete({
@@ -11456,7 +11486,23 @@ class IDEStore {
     }
   }
 
-  openSSHTerminal(alias: string, remoteDir?: string) {
+  /**
+   * ssh options that let a terminal reuse Scarp's signed-in connection to alias, so a
+   * password host does not ask again. null when the person cancelled the sign-in; [] when
+   * the connection failed (the terminal's own ssh then shows what is wrong).
+   */
+  private async sshTerminalOptions(alias: string): Promise<string[] | null> {
+    try {
+      return (await RemoteService.TerminalSSHArgs(alias)) ?? [];
+    } catch (err) {
+      const msg = this.cleanErr(err);
+      return msg.includes("sign-in cancelled") ? null : [];
+    }
+  }
+
+  async openSSHTerminal(alias: string, remoteDir?: string) {
+    const opts = await this.sshTerminalOptions(alias);
+    if (!opts) return;
     this.bottomTab = "terminal";
     this.bottomVisible = true;
     if (remoteDir && remoteDir.trim() !== "") {
@@ -11465,22 +11511,24 @@ class IDEStore {
         seq: this.termCmdSeq++,
         title: `ssh: ${alias}`,
         program: "ssh",
-        args: ["-t", alias, `cd -- '${safeDir}' && exec "\${SHELL:-/bin/sh}" -l`],
+        args: [...opts, "-t", alias, `cd -- '${safeDir}' && exec "\${SHELL:-/bin/sh}" -l`],
       });
     } else {
       this.queueTerminalCmd({
         seq: this.termCmdSeq++,
         title: `ssh: ${alias}`,
         program: "ssh",
-        args: [alias],
+        args: [...opts, alias],
       });
     }
   }
 
-  openDockerExecTerminal(hostAlias: string, container: string) {
+  async openDockerExecTerminal(hostAlias: string, container: string) {
+    const isRemote = hostAlias.trim() !== "" && hostAlias !== "local";
+    const opts = isRemote ? await this.sshTerminalOptions(hostAlias) : [];
+    if (!opts) return;
     this.bottomTab = "terminal";
     this.bottomVisible = true;
-    const isRemote = hostAlias.trim() !== "" && hostAlias !== "local";
     if (!isRemote) {
       this.queueTerminalCmd({
         seq: this.termCmdSeq++,
@@ -11502,6 +11550,7 @@ class IDEStore {
         title: `exec: ${hostAlias}/${container}`,
         program: "ssh",
         args: [
+          ...opts,
           "-t",
           hostAlias,
           `docker exec -it -- '${safeName}' sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'`,

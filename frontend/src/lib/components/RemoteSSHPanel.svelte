@@ -17,6 +17,10 @@
   let fProxyJump = $state("");
   let fForwardAgent = $state(false);
   let fHelperPolicy = $state<"ask" | "auto" | "never">("ask");
+  let fAuth = $state<"key" | "password">("key");
+  let fPassword = $state("");
+  let fSavePassword = $state(true);
+  let fHasSavedPassword = $state(false);
   let savingHost = $state(false);
 
   let ctxMenu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
@@ -56,6 +60,10 @@
     fProxyJump = "";
     fForwardAgent = false;
     fHelperPolicy = "ask";
+    fAuth = "key";
+    fPassword = "";
+    fSavePassword = true;
+    fHasSavedPassword = false;
     formOpen = true;
   }
 
@@ -70,7 +78,17 @@
     fForwardAgent = !!h.forwardAgent;
     const pol = ide.helperPolicyByHost[h.alias];
     fHelperPolicy = pol === "auto" || pol === "never" ? pol : "ask";
+    fAuth = "key";
+    fPassword = "";
+    fSavePassword = true;
+    fHasSavedPassword = false;
     formOpen = true;
+    void ide.getSSHHostAuth(h.alias).then((a) => {
+      if (!a || editingAlias !== h.alias) return;
+      fAuth = a.mode === "password" ? "password" : "key";
+      fSavePassword = a.mode === "password" ? a.savePassword : true;
+      fHasSavedPassword = a.hasSavedPassword;
+    });
   }
 
   async function submitHost() {
@@ -83,13 +101,16 @@
           hostName: fHostName.trim(),
           user: fUser.trim(),
           port: Number(fPort) || 22,
-          identityFile: fIdentityFile.trim(),
+          // A new password host gets no key line; an edited one keeps it for switching back.
+          identityFile: fAuth === "password" && !editingAlias ? "" : fIdentityFile.trim(),
           proxyJump: fProxyJump.trim(),
           forwardAgent: fForwardAgent,
           connected: false,
         },
         editingAlias,
       );
+      await ide.setSSHHostAuth(fAlias.trim(), editingAlias, fAuth, fSavePassword, fPassword);
+      fPassword = "";
       await ide.setRemoteHelperPolicy(fAlias.trim(), fHelperPolicy);
       formOpen = false;
     } finally {
@@ -110,7 +131,7 @@
       },
       {
         label: "Open SSH Terminal",
-        action: () => ide.openSSHTerminal(h.alias),
+        action: () => void ide.openSSHTerminal(h.alias),
       },
       {
         label: "Open Docker Services",
@@ -291,15 +312,44 @@
         <input bind:value={fUser} placeholder="ubuntu / root" />
       </label>
       <label class="field">
-        <span>IdentityFile (optional)</span>
-        <PathInput
-          bind:value={fIdentityFile}
-          title="Choose SSH Private Key"
-          startDir="~/.ssh"
-          home
-          placeholder="~/.ssh/id_ed25519"
-        />
+        <span>Authentication</span>
+        <select bind:value={fAuth}>
+          <option value="key">SSH key</option>
+          <option value="password">Password</option>
+        </select>
       </label>
+      {#if fAuth === "key"}
+        <label class="field">
+          <span>IdentityFile (optional)</span>
+          <PathInput
+            bind:value={fIdentityFile}
+            title="Choose SSH Private Key"
+            startDir="~/.ssh"
+            home
+            placeholder="~/.ssh/id_ed25519"
+          />
+        </label>
+      {:else}
+        <label class="chk-row">
+          <input type="checkbox" bind:checked={fSavePassword} />
+          <span>Save password in Keychain</span>
+        </label>
+        {#if fSavePassword}
+          <label class="field">
+            <span>Password</span>
+            <input
+              type="password"
+              bind:value={fPassword}
+              autocomplete="off"
+              placeholder={fHasSavedPassword
+                ? "Saved in Keychain (type to replace)"
+                : "Asked on first connect if empty"}
+            />
+          </label>
+        {:else}
+          <div class="field-hint">Scarp will ask for the password on each connect.</div>
+        {/if}
+      {/if}
       <label class="field">
         <span>ProxyJump (optional)</span>
         <input bind:value={fProxyJump} placeholder="bastion" />
@@ -379,7 +429,7 @@
                 title="Open SSH Terminal"
                 onclick={(e) => {
                   e.stopPropagation();
-                  ide.openSSHTerminal(h.alias);
+                  void ide.openSSHTerminal(h.alias);
                 }}
               >
                 <svg
@@ -784,6 +834,11 @@
     gap: 6px;
     font-size: 11px;
     color: var(--text-secondary);
+  }
+
+  .field-hint {
+    font-size: 10.5px;
+    color: var(--text-muted);
   }
 
   .form-actions {

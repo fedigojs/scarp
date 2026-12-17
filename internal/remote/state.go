@@ -23,6 +23,9 @@ type RemoteState struct {
 	RecentByHost       map[string][]string  `json:"recentByHost"`
 	OpenProjects       []SavedRemoteProject `json:"openProjects"`
 	HelperPolicyByHost map[string]string    `json:"helperPolicyByHost"` // "ask" | "auto" | "never"
+	// AuthByHost holds hosts that sign in with a password (no entry = key). Passwords
+	// themselves live in the OS keychain.
+	AuthByHost map[string]HostAuthConfig `json:"authByHost,omitempty"`
 }
 
 func (s *Service) remoteStatePath() string {
@@ -38,6 +41,7 @@ func (s *Service) loadRemoteStateLocked() *RemoteState {
 		RecentByHost:       make(map[string][]string),
 		OpenProjects:       []SavedRemoteProject{},
 		HelperPolicyByHost: make(map[string]string),
+		AuthByHost:         make(map[string]HostAuthConfig),
 	}
 	data, err := os.ReadFile(s.remoteStatePath())
 	if err != nil {
@@ -48,6 +52,7 @@ func (s *Service) loadRemoteStateLocked() *RemoteState {
 			RecentByHost:       make(map[string][]string),
 			OpenProjects:       []SavedRemoteProject{},
 			HelperPolicyByHost: make(map[string]string),
+			AuthByHost:         make(map[string]HostAuthConfig),
 		}
 	}
 	if st.RecentByHost == nil {
@@ -58,6 +63,9 @@ func (s *Service) loadRemoteStateLocked() *RemoteState {
 	}
 	if st.HelperPolicyByHost == nil {
 		st.HelperPolicyByHost = make(map[string]string)
+	}
+	if st.AuthByHost == nil {
+		st.AuthByHost = make(map[string]HostAuthConfig)
 	}
 	return st
 }

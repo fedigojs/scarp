@@ -399,7 +399,7 @@
               type="button"
               class="mini-btn accent"
               title="Open interactive bash/sh inside container"
-              onclick={() => ide.openDockerExecTerminal(ide.dockerTargetHost, c.name)}
+              onclick={() => void ide.openDockerExecTerminal(ide.dockerTargetHost, c.name)}
             >
               &gt;_ Exec
             </button>

@@ -46,6 +46,7 @@ type Service struct {
 	sshConfig    string // optional override for tests; defaults to ~/.ssh/config
 	ctlDir       string
 	ctlMu        sync.Mutex
+	ctlLocks     map[string]*sync.Mutex // per-alias: a sign-in waiting for a password must not block other hosts
 	connected    map[string]*HostConnectionInfo
 	logStreams   map[string]context.CancelFunc
 	logEmit      func(DockerLogEvent)
@@ -53,6 +54,11 @@ type Service struct {
 	helpers      map[string]*hostHelper
 	helperEmit   func(HelperStatus)
 	fsChangeEmit func(RemoteFSChangeEvent)
+
+	secrets          secretKeyring             // nil = OS keychain
+	rejectedPassword map[string]bool           // alias -> saved password was refused by the server
+	prompts          map[string]chan authReply // open sign-in prompts by id
+	authEmit         func(name string, payload any)
 }
 
 // NewService constructs a Remote Service.
@@ -64,6 +70,10 @@ func NewService() *Service {
 		connected:  make(map[string]*HostConnectionInfo),
 		logStreams: make(map[string]context.CancelFunc),
 		helpers:    make(map[string]*hostHelper),
+		ctlLocks:   make(map[string]*sync.Mutex),
+
+		rejectedPassword: make(map[string]bool),
+		prompts:          make(map[string]chan authReply),
 	}
 }
 
@@ -312,7 +322,11 @@ func (s *Service) DeleteSSHHost(alias string) error {
 	if !replaced {
 		return fmt.Errorf("host %q not found in %s", alias, p)
 	}
-	return os.WriteFile(p, []byte(updated), 0o600)
+	if err := os.WriteFile(p, []byte(updated), 0o600); err != nil {
+		return err
+	}
+	s.forgetHostAuth(alias)
+	return nil
 }
 
 func replaceOrDeleteHostBlock(content, targetAlias, replacement string) (string, bool) {
@@ -394,11 +408,32 @@ func (s *Service) sshBaseArgs(alias string) []string {
 	return args
 }
 
-// ensureControlMaster starts a detached background ControlMaster (`ssh -MNf`) with NO Go stdout/stderr pipes
-// so exec.Cmd.Run() never hangs waiting on a background ControlPersist daemon to close inherited FDs.
-func (s *Service) ensureControlMaster(ctx context.Context, alias string) error {
+// masterStartTimeout bounds one ControlMaster start, including the time the person takes to
+// answer a password or host key prompt. It is independent of the caller's command timeout.
+const masterStartTimeout = askpassAnswerTimeout + 30*time.Second
+
+func (s *Service) masterLock(alias string) *sync.Mutex {
 	s.ctlMu.Lock()
 	defer s.ctlMu.Unlock()
+	if s.ctlLocks == nil {
+		s.ctlLocks = make(map[string]*sync.Mutex)
+	}
+	lk := s.ctlLocks[alias]
+	if lk == nil {
+		lk = &sync.Mutex{}
+		s.ctlLocks[alias] = lk
+	}
+	return lk
+}
+
+// ensureControlMaster starts a detached background ControlMaster (`ssh -MNf`) with NO Go stdout/stderr pipes
+// so exec.Cmd.Run() never hangs waiting on a background ControlPersist daemon to close inherited FDs.
+// Only the master signs in: every other ssh call rides its socket. Prompts (password, key
+// passphrase, one-time code, new host key) go through Scarp's askpass to the UI.
+func (s *Service) ensureControlMaster(ctx context.Context, alias string) error {
+	lk := s.masterLock(alias)
+	lk.Lock()
+	defer lk.Unlock()
 
 	ctl := s.controlPath(alias)
 	checkArgs := []string{"-o", "BatchMode=yes", "-o", "ControlPath=" + ctl, "-O", "check"}
@@ -421,14 +456,27 @@ func (s *Service) ensureControlMaster(ctx context.Context, alias string) error {
 		defer os.Remove(errPath)
 	}
 
+	auth := s.newConnectAuth(alias)
+	ap, apErr := startAskpass(s.ctlDir, auth.answer)
+	batch := "BatchMode=no"
+	if apErr != nil {
+		batch = "BatchMode=yes" // no way to ask: fail fast as before
+	}
 	args := []string{
 		"-M", "-N", "-f",
-		"-o", "BatchMode=yes",
+		"-o", batch,
 		"-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=30",
 		"-o", "ControlMaster=yes",
 		"-o", "ControlPersist=10m",
 		"-o", "ControlPath=" + ctl,
+		// One try per password: a wrong saved password sent three times in a row is what
+		// gets an IP banned by fail2ban.
+		"-o", "NumberOfPasswordPrompts=1",
+	}
+	if auth.cfg.Mode == AuthPassword {
+		// Skip keys from the agent: each one counts against the server's MaxAuthTries.
+		args = append(args, "-o", "PreferredAuthentications=keyboard-interactive,password")
 	}
 	if errPath != "" {
 		args = append(args, "-E", errPath)
@@ -438,39 +486,51 @@ func (s *Service) ensureControlMaster(ctx context.Context, alias string) error {
 	}
 	args = append(args, alias)
 
-	cmd := exec.CommandContext(ctx, "ssh", args...)
+	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), masterStartTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(mctx, "ssh", args...)
 	cmd.Env = augmentedRemoteEnv()
+	if ap != nil {
+		cmd.Env = append(cmd.Env, ap.env()...)
+	}
 	// Critically keep Stdin/Stdout/Stderr disconnected from Go pipes (os.DevNull).
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return errors.New("SSH connection timed out")
+	runErr := cmd.Run()
+	if ap != nil {
+		ap.close()
+	}
+	sshLog := ""
+	if errPath != "" {
+		if raw, rErr := os.ReadFile(errPath); rErr == nil {
+			sshLog = strings.TrimSpace(string(raw))
 		}
-		if errPath != "" {
-			if raw, rErr := os.ReadFile(errPath); rErr == nil {
-				if msg := strings.TrimSpace(string(raw)); msg != "" {
-					return errors.New(msg)
-				}
-			}
-		}
+	}
+	if err := auth.finish(runErr, sshLog); err != nil || runErr == nil {
 		return err
 	}
-	return nil
+	if mctx.Err() == context.DeadlineExceeded {
+		return errors.New("SSH connection timed out")
+	}
+	if sshLog != "" {
+		return errors.New(sshLog)
+	}
+	return runErr
 }
 
 func (s *Service) runSSH(ctx context.Context, alias string, stdin []byte, remoteCmd string, timeout time.Duration) (string, string, error) {
 	if !isValidHostAlias(alias) {
 		return "", "", fmt.Errorf("invalid SSH host alias %q", alias)
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
+	// Sign in first: the command's own timeout starts once the connection is up, so time
+	// spent typing a password does not count against it.
 	if err := s.ensureControlMaster(ctx, alias); err != nil {
 		return "", "", err
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
 	args := append(s.sshBaseArgs(alias), alias, remoteCmd)
 	cmd := exec.CommandContext(ctx, "ssh", args...)
