@@ -19,7 +19,15 @@ func TestMain(m *testing.M) {
 		runMockServer(mode)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	// Tests must never read or write the user's symbol index cache.
+	cacheDir, err := os.MkdirTemp("", "scarp-lsp-index-cache-")
+	if err != nil {
+		panic(err)
+	}
+	indexCacheDir = func() string { return cacheDir }
+	code := m.Run()
+	_ = os.RemoveAll(cacheDir)
+	os.Exit(code)
 }
 
 func runMockServer(mode string) {

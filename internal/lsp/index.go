@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -66,6 +67,11 @@ type workspaceIndex struct {
 	// while the background index runs) waits for that build instead of starting another one.
 	buildMu  sync.Mutex
 	building *indexBuild
+
+	// saveMu guards savePending: the cache files waiting to be written (see saveCache).
+	saveMu      sync.Mutex
+	savePending []indexCacheEntry
+	saveWG      sync.WaitGroup
 }
 
 type indexBuild struct {
@@ -137,63 +143,148 @@ func shouldSkipIndexDir(name string) bool {
 	return false
 }
 
+// maxIndexedFileSize skips generated bundles and data files that happen to have a code extension.
+const maxIndexedFileSize = 512 * 1024
+
 func indexSingleFile(workspaceRoot, filePath string) []IndexedSymbol {
 	fam := fileFamilyFromExt(filePath)
 	if fam == "" {
 		return nil
 	}
-	info, err := os.Stat(filePath)
-	if err != nil || info.IsDir() || info.Size() > 512*1024 {
-		return nil
-	}
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil
-	}
-	content := string(data)
 	lang := langFromFamilyAndExt(fam, filepath.Ext(filePath))
-	outline := fallbackOutline(lang, content)
-	if len(outline) == 0 {
+	if !outlineLanguage(lang) {
 		return nil
 	}
-
+	data, ok := readIndexedFile(filePath)
+	if !ok {
+		return nil
+	}
 	rel := filePath
 	if r, rErr := filepath.Rel(workspaceRoot, filePath); rErr == nil {
 		rel = filepath.ToSlash(r)
 	}
-	isTest := strings.HasSuffix(rel, "_test.go") ||
-		strings.Contains(rel, "/tests/") ||
-		strings.HasPrefix(filepath.Base(rel), "test_") ||
-		strings.Contains(rel, ".test.") ||
-		strings.Contains(rel, ".spec.")
+	return indexContent(workspaceRoot, filePath, rel, fam, data)
+}
 
-	lines := strings.Split(content, "\n")
-	out := make([]IndexedSymbol, 0, len(outline))
-	for _, sym := range outline {
-		preview := ""
-		if sym.Line >= 1 && sym.Line <= len(lines) {
-			preview = ownedText(strings.TrimSpace(lines[sym.Line-1]))
-		}
+// indexContent finds the symbols of a file read into data.
+func indexContent(workspaceRoot, filePath, rel, fam string, data []byte) []IndexedSymbol {
+	lang := langFromFamilyAndExt(fam, filepath.Ext(filePath))
+	// No copy of the file: every string kept below is cloned out of it (ownedText,
+	// strings.Clone), so nothing points into data once this function returns.
+	content := unsafe.String(unsafe.SliceData(data), len(data))
+
+	isTest := isTestPath(rel)
+	var out []IndexedSymbol
+	scanOutline(lang, content, func(sym DocumentSymbolEntry, line string) {
 		name := strings.Clone(sym.Name)
 		lower := strings.ToLower(name)
 		if lower == name {
 			lower = name
 		}
 		out = append(out, IndexedSymbol{
-			Name:     name,
+			Name: name,
+			// Kind is one of a few literals, never a piece of the file.
+			Kind:     sym.Kind,
 			Lower:    lower,
-			Kind:     strings.Clone(sym.Kind),
 			Detail:   ownedText(sym.Detail),
 			FilePath: filePath,
 			RelPath:  rel,
 			Family:   fam,
 			Line:     sym.Line,
 			Col:      sym.Col,
-			Preview:  preview,
+			Preview:  ownedText(strings.TrimSpace(line)),
 			IsTest:   isTest,
 		})
+	})
+	if cap(out) > len(out) {
+		// The index keeps this slice for as long as the project is open: drop append's slack.
+		out = append(make([]IndexedSymbol, 0, len(out)), out...)
 	}
 	return out
+}
+
+func isTestPath(rel string) bool {
+	return strings.HasSuffix(rel, "_test.go") ||
+		strings.Contains(rel, "/tests/") ||
+		strings.HasPrefix(filepath.Base(rel), "test_") ||
+		strings.Contains(rel, ".test.") ||
+		strings.Contains(rel, ".spec.")
+}
+
+// readIndexedFile reads a regular file of at most maxIndexedFileSize bytes. It stats the open
+// file rather than the path, so a file costs one path lookup instead of two.
+func readIndexedFile(filePath string) ([]byte, bool) {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxIndexedFileSize {
+		return nil, false
+	}
+	data := make([]byte, info.Size())
+	n, err := io.ReadFull(f, data)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return nil, false
+	}
+	return data[:n], true
+}
+
+// indexJob is one file to index: its path, and its directory entry from the walk.
+type indexJob struct {
+	path string
+	d    fs.DirEntry
+}
+
+// indexFileResult is what a worker found for one file. cache is the entry to save for it,
+// nil when the file is not to be cached (unreadable, a symlink, or a language with no outline).
+type indexFileResult struct {
+	path   string
+	syms   []IndexedSymbol
+	cache  *indexCacheEntry
+	reused bool
+}
+
+// indexOneFile indexes a file, taking its symbols from the cache when the file's size and
+// modification time match the cached ones.
+func (idx *workspaceIndex) indexOneFile(j indexJob, cached map[string]*indexCacheEntry) indexFileResult {
+	res := indexFileResult{path: j.path}
+	fam := fileFamilyFromExt(j.path)
+	if !outlineLanguage(langFromFamilyAndExt(fam, filepath.Ext(j.path))) {
+		return res
+	}
+	if j.d.Type()&fs.ModeSymlink != 0 {
+		res.syms = indexSingleFile(idx.root, j.path)
+		return res
+	}
+	info, err := j.d.Info()
+	if err != nil || !info.Mode().IsRegular() {
+		return res
+	}
+	rel := j.path
+	if r, rErr := filepath.Rel(idx.root, j.path); rErr == nil {
+		rel = filepath.ToSlash(r)
+	}
+	size, mtime := info.Size(), info.ModTime().UnixNano()
+	if e := cached[rel]; e != nil && e.Size == size && e.Mtime == mtime {
+		res.syms = symbolsFromCache(idx.root, j.path, rel, fam, e)
+		res.cache = e
+		res.reused = true
+		return res
+	}
+	// The stamp is taken before reading: a file changed in between is read again next time.
+	if size > maxIndexedFileSize {
+		res.cache = &indexCacheEntry{Rel: rel, Size: size, Mtime: mtime}
+		return res
+	}
+	data, ok := readIndexedFile(j.path)
+	if !ok {
+		return res
+	}
+	res.syms = indexContent(idx.root, j.path, rel, fam, data)
+	res.cache = &indexCacheEntry{Rel: rel, Size: size, Mtime: mtime, Syms: cacheSymsOf(res.syms)}
+	return res
 }
 
 func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
@@ -207,7 +298,8 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 			Finished:      false,
 		})
 	}
-	var files []string
+	cached := loadIndexCache(idx.root)
+	var files []indexJob
 	_ = filepath.WalkDir(idx.root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -221,7 +313,7 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 		if fileFamilyFromExt(p) == "" {
 			return nil
 		}
-		files = append(files, p)
+		files = append(files, indexJob{path: p, d: d})
 		return nil
 	})
 
@@ -238,13 +330,8 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 
 	workers := cpupool.Size
 
-	type fileResult struct {
-		path string
-		syms []IndexedSymbol
-	}
-
-	jobs := make(chan string, 128)
-	results := make(chan fileResult, 128)
+	jobs := make(chan indexJob, 128)
+	results := make(chan indexFileResult, 128)
 	var doneCount atomic.Int64
 	var symCount atomic.Int64
 
@@ -253,16 +340,14 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for fp := range jobs {
+			for j := range jobs {
 				// The slot is shared app-wide, so several projects indexing at once don't
 				// each take every core.
-				var syms []IndexedSymbol
-				_ = cpupool.Do(context.Background(), func() { syms = indexSingleFile(idx.root, fp) })
+				var r indexFileResult
+				_ = cpupool.Do(context.Background(), func() { r = idx.indexOneFile(j, cached) })
 				doneCount.Add(1)
-				if len(syms) > 0 {
-					symCount.Add(int64(len(syms)))
-					results <- fileResult{path: fp, syms: syms}
-				}
+				symCount.Add(int64(len(r.syms)))
+				results <- r
 			}
 		}()
 	}
@@ -291,8 +376,8 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 	}
 
 	go func() {
-		for _, fp := range files {
-			jobs <- fp
+		for _, j := range files {
+			jobs <- j
 		}
 		close(jobs)
 		wg.Wait()
@@ -303,8 +388,19 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 	byName := make(map[string][]*IndexedSymbol)
 	byFile := make(map[string][]IndexedSymbol)
 	var allSyms []*IndexedSymbol
+	var toSave []indexCacheEntry
+	reused := 0
 
 	for r := range results {
+		if r.cache != nil {
+			toSave = append(toSave, *r.cache)
+			if r.reused {
+				reused++
+			}
+		}
+		if len(r.syms) == 0 {
+			continue
+		}
 		clean := filepath.Clean(r.path)
 		byFile[clean] = r.syms
 		for i := range r.syms {
@@ -322,6 +418,11 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 	idx.ready = true
 	idx.mu.Unlock()
 
+	// Save only when something changed: the files read now, or files gone since.
+	if reused != len(toSave) || len(cached) != reused {
+		idx.saveCache(toSave)
+	}
+
 	if emit != nil {
 		emit(IndexProgressEvent{
 			WorkspaceRoot: idx.root,
@@ -337,6 +438,40 @@ func (idx *workspaceIndex) buildFull(emit func(IndexProgressEvent)) IndexStats {
 		Symbols:    len(allSyms),
 		DurationMs: time.Since(start).Milliseconds(),
 	}
+}
+
+// saveCache writes the cache in the background; saves of one project never overlap, and a
+// newer one waiting replaces an older one that has not started.
+func (idx *workspaceIndex) saveCache(files []indexCacheEntry) {
+	idx.saveMu.Lock()
+	pending := idx.savePending != nil
+	idx.savePending = files
+	idx.saveMu.Unlock()
+	if pending {
+		return
+	}
+	idx.saveWG.Add(1)
+	go func() {
+		defer idx.saveWG.Done()
+		for {
+			idx.saveMu.Lock()
+			next := idx.savePending
+			idx.saveMu.Unlock()
+			saveIndexCache(idx.root, next)
+			idx.saveMu.Lock()
+			if sameEntries(idx.savePending, next) {
+				idx.savePending = nil
+				idx.saveMu.Unlock()
+				return
+			}
+			idx.saveMu.Unlock()
+		}
+	}()
+}
+
+// sameEntries tells whether two save requests are the same slice.
+func sameEntries(a, b []indexCacheEntry) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
 // updateFile incrementally updates the index for a single modified/created/deleted file.

@@ -369,57 +369,134 @@ var (
 )
 
 func fallbackOutline(language string, content string) []DocumentSymbolEntry {
-	lines := strings.Split(content, "\n")
 	var out []DocumentSymbolEntry
-
-	for idx, line := range lines {
-		ln := idx + 1
-		switch language {
-		case "go":
-			if m := reGoFunc.FindStringSubmatch(line); len(m) == 3 {
-				kind := "function"
-				if strings.TrimSpace(m[1]) != "" {
-					kind = "method"
-				}
-				out = append(out, DocumentSymbolEntry{Name: m[2], Kind: kind, Detail: strings.TrimSpace(m[1]), Line: ln, Col: 1})
-			} else if m := reGoType.FindStringSubmatch(line); len(m) == 3 {
-				out = append(out, DocumentSymbolEntry{Name: m[1], Kind: "type", Detail: m[2], Line: ln, Col: 1})
-			}
-		case "python":
-			if m := rePyClass.FindStringSubmatch(line); len(m) == 3 {
-				out = append(out, DocumentSymbolEntry{Name: m[2], Kind: "class", Line: ln, Col: len(m[1]) + 1})
-			} else if m := rePyDef.FindStringSubmatch(line); len(m) == 3 {
-				kind := "function"
-				if len(m[1]) > 0 {
-					kind = "method"
-				}
-				out = append(out, DocumentSymbolEntry{Name: m[2], Kind: kind, Line: ln, Col: len(m[1]) + 1})
-			}
-		case "typescript", "tsx", "javascript", "jsx", "svelte":
-			if m := reTSClass.FindStringSubmatch(line); len(m) == 2 {
-				out = append(out, DocumentSymbolEntry{Name: m[1], Kind: "class", Line: ln, Col: 1})
-			} else if m := reTSType.FindStringSubmatch(line); len(m) == 2 {
-				out = append(out, DocumentSymbolEntry{Name: m[1], Kind: "type", Line: ln, Col: 1})
-			} else if m := reTSFunc.FindStringSubmatch(line); len(m) == 2 {
-				out = append(out, DocumentSymbolEntry{Name: m[1], Kind: "function", Line: ln, Col: 1})
-			} else if m := reTSArrow.FindStringSubmatch(line); len(m) == 2 {
-				out = append(out, DocumentSymbolEntry{Name: m[1], Kind: "function", Line: ln, Col: 1})
-			}
-		case "rust":
-			if m := reRustType.FindStringSubmatch(line); len(m) == 2 {
-				out = append(out, DocumentSymbolEntry{Name: m[1], Kind: "type", Line: ln, Col: 1})
-			} else if m := reRustFn.FindStringSubmatch(line); len(m) == 2 {
-				out = append(out, DocumentSymbolEntry{Name: m[1], Kind: "function", Line: ln, Col: 1})
-			}
-		case "markdown":
-			if m := reMDHeading.FindStringSubmatch(line); len(m) == 3 {
-				out = append(out, DocumentSymbolEntry{Name: strings.TrimSpace(m[2]), Kind: "section", Detail: m[1], Line: ln, Col: 1})
-			}
-		}
-	}
-
+	scanOutline(language, content, func(sym DocumentSymbolEntry, _ string) {
+		out = append(out, sym)
+	})
 	if out == nil {
 		return []DocumentSymbolEntry{}
 	}
 	return out
+}
+
+// outlineLanguage reports whether fallbackOutline finds anything in this language at all.
+// The symbol index skips reading files of the other languages (C++, Java…).
+func outlineLanguage(language string) bool {
+	switch language {
+	case "go", "python", "typescript", "tsx", "javascript", "jsx", "svelte", "rust", "markdown":
+		return true
+	}
+	return false
+}
+
+// reSpace is what `\s` means in the outline patterns (RE2: tab, newline, form feed, CR, space).
+const reSpace = "\t\n\f\r "
+
+// outlineCandidate is a cheap test that a line can match one of the language's outline
+// patterns: every pattern starts with one of these words, after optional leading space for
+// the languages whose patterns allow it. Most lines fail it, so the regexps run only on the
+// few that might declare something. It may say yes to a line no pattern matches, never no
+// to one a pattern would.
+func outlineCandidate(language, line string) bool {
+	switch language {
+	case "go":
+		return strings.HasPrefix(line, "func") || strings.HasPrefix(line, "type")
+	case "markdown":
+		return strings.HasPrefix(line, "#")
+	}
+	t := strings.TrimLeft(line, reSpace)
+	if t == "" {
+		return false
+	}
+	switch language {
+	case "python":
+		return hasAnyPrefix(t, "def", "class", "async")
+	case "typescript", "tsx", "javascript", "jsx", "svelte":
+		return hasAnyPrefix(t, "export", "default", "async", "function", "abstract", "class",
+			"interface", "type", "const")
+	case "rust":
+		return hasAnyPrefix(t, "pub", "async", "fn", "struct", "enum", "trait", "impl")
+	}
+	return false
+}
+
+func hasAnyPrefix(s string, prefixes ...string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// scanOutline finds the outline symbols of content line by line, without splitting the whole
+// file into a slice first, and calls fn with each symbol and the line it is on. Lines are
+// cut at "\n" exactly as strings.Split does, so a CRLF line keeps its "\r".
+func scanOutline(language string, content string, fn func(sym DocumentSymbolEntry, line string)) {
+	if !outlineLanguage(language) {
+		return
+	}
+	ln := 0
+	for rest := content; ; {
+		ln++
+		line := rest
+		nl := strings.IndexByte(rest, '\n')
+		if nl >= 0 {
+			line, rest = rest[:nl], rest[nl+1:]
+		}
+		if outlineCandidate(language, line) {
+			if sym, ok := outlineLine(language, line, ln); ok {
+				fn(sym, line)
+			}
+		}
+		if nl < 0 {
+			return
+		}
+	}
+}
+
+func outlineLine(language, line string, ln int) (DocumentSymbolEntry, bool) {
+	switch language {
+	case "go":
+		if m := reGoFunc.FindStringSubmatch(line); len(m) == 3 {
+			kind := "function"
+			if strings.TrimSpace(m[1]) != "" {
+				kind = "method"
+			}
+			return DocumentSymbolEntry{Name: m[2], Kind: kind, Detail: strings.TrimSpace(m[1]), Line: ln, Col: 1}, true
+		} else if m := reGoType.FindStringSubmatch(line); len(m) == 3 {
+			return DocumentSymbolEntry{Name: m[1], Kind: "type", Detail: m[2], Line: ln, Col: 1}, true
+		}
+	case "python":
+		if m := rePyClass.FindStringSubmatch(line); len(m) == 3 {
+			return DocumentSymbolEntry{Name: m[2], Kind: "class", Line: ln, Col: len(m[1]) + 1}, true
+		} else if m := rePyDef.FindStringSubmatch(line); len(m) == 3 {
+			kind := "function"
+			if len(m[1]) > 0 {
+				kind = "method"
+			}
+			return DocumentSymbolEntry{Name: m[2], Kind: kind, Line: ln, Col: len(m[1]) + 1}, true
+		}
+	case "typescript", "tsx", "javascript", "jsx", "svelte":
+		if m := reTSClass.FindStringSubmatch(line); len(m) == 2 {
+			return DocumentSymbolEntry{Name: m[1], Kind: "class", Line: ln, Col: 1}, true
+		} else if m := reTSType.FindStringSubmatch(line); len(m) == 2 {
+			return DocumentSymbolEntry{Name: m[1], Kind: "type", Line: ln, Col: 1}, true
+		} else if m := reTSFunc.FindStringSubmatch(line); len(m) == 2 {
+			return DocumentSymbolEntry{Name: m[1], Kind: "function", Line: ln, Col: 1}, true
+		} else if m := reTSArrow.FindStringSubmatch(line); len(m) == 2 {
+			return DocumentSymbolEntry{Name: m[1], Kind: "function", Line: ln, Col: 1}, true
+		}
+	case "rust":
+		if m := reRustType.FindStringSubmatch(line); len(m) == 2 {
+			return DocumentSymbolEntry{Name: m[1], Kind: "type", Line: ln, Col: 1}, true
+		} else if m := reRustFn.FindStringSubmatch(line); len(m) == 2 {
+			return DocumentSymbolEntry{Name: m[1], Kind: "function", Line: ln, Col: 1}, true
+		}
+	case "markdown":
+		if m := reMDHeading.FindStringSubmatch(line); len(m) == 3 {
+			return DocumentSymbolEntry{Name: strings.TrimSpace(m[2]), Kind: "section", Detail: m[1], Line: ln, Col: 1}, true
+		}
+	}
+	return DocumentSymbolEntry{}, false
 }
