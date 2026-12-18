@@ -356,8 +356,10 @@ type Service struct {
 	mu           sync.Mutex
 	inFlight     map[string]bool
 	versionCache map[string]string // key: path -> cached version string
-	onChanged    func(toolID string, languages []string, installed bool)
-	emitProgress func(ToolProgressEvent)
+	// versionFailed: when a binary's version probe last failed (see detectVersion).
+	versionFailed map[string]time.Time
+	onChanged     func(toolID string, languages []string, installed bool)
+	emitProgress  func(ToolProgressEvent)
 }
 
 // NewService creates a new Tools manager service.
@@ -368,9 +370,10 @@ func NewService(onChanged ...func(toolID string, languages []string, installed b
 		hook = onChanged[0]
 	}
 	return &Service{
-		inFlight:     make(map[string]bool),
-		versionCache: make(map[string]string),
-		onChanged:    hook,
+		inFlight:      make(map[string]bool),
+		versionCache:  make(map[string]string),
+		versionFailed: make(map[string]time.Time),
+		onChanged:     hook,
 	}
 }
 
@@ -400,12 +403,15 @@ func specByID(id string) (toolSpec, bool) {
 func (s *Service) ListTools() []ToolInfo {
 	out := make([]ToolInfo, 0, len(catalog))
 	for _, sp := range catalog {
-		out = append(out, s.inspectTool(sp))
+		out = append(out, s.inspectTool(sp, true))
 	}
 	return out
 }
 
-func (s *Service) inspectTool(sp toolSpec) ToolInfo {
+// inspectTool reports a tool's install state. details adds its version, which starts the
+// tool, and the disk size of a managed pack, which walks the pack: thousands of files for a
+// Node-based language server.
+func (s *Service) inspectTool(sp toolSpec, details bool) ToolInfo {
 	s.mu.Lock()
 	installing := s.inFlight[sp.id]
 	s.mu.Unlock()
@@ -432,8 +438,10 @@ func (s *Service) inspectTool(sp toolSpec) ToolInfo {
 		info.Path = managedBin
 		info.CanUninstall = true
 		info.CanUpdate = true
-		info.SizeBytes, _ = dirSize(packDir)
-		info.Version = s.detectVersion(sp, managedBin)
+		if details {
+			info.SizeBytes, _ = dirSize(packDir)
+			info.Version = s.detectVersion(sp, managedBin)
+		}
 		return info
 	}
 
@@ -446,7 +454,9 @@ func (s *Service) inspectTool(sp toolSpec) ToolInfo {
 			info.Path = p
 			info.CanUninstall = false
 			info.CanUpdate = sp.kind != kindRustup
-			info.Version = s.detectVersion(sp, p)
+			if details {
+				info.Version = s.detectVersion(sp, p)
+			}
 			return info
 		}
 	}
@@ -474,6 +484,9 @@ func (s *Service) checkPrereq(kind installKind) bool {
 // first run) a fake tool can take longer than this to start.
 var versionTimeout = 2 * time.Second
 
+// versionRetryAfter is how long a failed version probe is not run again.
+const versionRetryAfter = 10 * time.Minute
+
 func (s *Service) detectVersion(sp toolSpec, binPath string) string {
 	if len(sp.versionArgs) == 0 {
 		return ""
@@ -483,6 +496,10 @@ func (s *Service) detectVersion(sp toolSpec, binPath string) string {
 		s.mu.Unlock()
 		return cached
 	}
+	if at, failed := s.versionFailed[binPath]; failed && time.Since(at) < versionRetryAfter {
+		s.mu.Unlock()
+		return ""
+	}
 	s.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
@@ -491,6 +508,11 @@ func (s *Service) detectVersion(sp toolSpec, binPath string) string {
 	cmd.Env = AugmentedEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		// pyright-langserver has no --version: it starts Node, fails after a second and did
+		// so again each time a project opened. A failed probe waits before the next try.
+		s.mu.Lock()
+		s.versionFailed[binPath] = time.Now()
+		s.mu.Unlock()
 		return ""
 	}
 	line := firstNonEmptyLine(string(out))
@@ -581,6 +603,7 @@ func (s *Service) InstallTool(id string) (*ToolInfo, error) {
 	// Clear cached version so inspectTool picks up the freshly installed version.
 	s.mu.Lock()
 	delete(s.versionCache, filepath.Join(BinDir(), sp.binary))
+	delete(s.versionFailed, filepath.Join(BinDir(), sp.binary))
 	hook := s.onChanged
 	s.mu.Unlock()
 
@@ -588,7 +611,7 @@ func (s *Service) InstallTool(id string) (*ToolInfo, error) {
 		hook(sp.id, sp.languages, true)
 	}
 
-	info := s.inspectTool(sp)
+	info := s.inspectTool(sp, true)
 	s.emit(ToolProgressEvent{
 		ID:      sp.id,
 		Name:    sp.name,
@@ -635,9 +658,10 @@ func (s *Service) UninstallTool(id string) (*ToolInfo, error) {
 
 	s.mu.Lock()
 	delete(s.versionCache, managedBin)
+	delete(s.versionFailed, managedBin)
 	s.mu.Unlock()
 
-	info := s.inspectTool(sp)
+	info := s.inspectTool(sp, true)
 	s.emit(ToolProgressEvent{
 		ID:      sp.id,
 		Name:    sp.name,
@@ -662,6 +686,7 @@ func (s *Service) ClearAllManagedTools() error {
 
 	s.mu.Lock()
 	s.versionCache = make(map[string]string)
+	s.versionFailed = make(map[string]time.Time)
 	s.mu.Unlock()
 
 	return os.RemoveAll(BaseDir())

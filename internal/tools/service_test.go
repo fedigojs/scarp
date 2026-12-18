@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -110,5 +111,94 @@ func TestManagedToolInspectAndUninstall(t *testing.T) {
 	}
 	if isExecutable(linkPath) {
 		t.Fatalf("symlink %q still exists after uninstall", linkPath)
+	}
+}
+
+// pyright-langserver fails its --version probe after starting Node for a second. The probe
+// used to run again every time a project opened; a failed one must not rerun at once.
+func TestFailedVersionProbeIsNotRepeated(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
+	prevTimeout := versionTimeout
+	versionTimeout = 30 * time.Second
+	t.Cleanup(func() { versionTimeout = prevTimeout })
+
+	packDir := filepath.Join(PacksDir(), "python-lsp")
+	if err := os.MkdirAll(packDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(BinDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(home, "calls")
+	script := "#!/bin/sh\necho run >> '" + calls + "'\necho 'Error: Connection input stream is not set' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(BinDir(), "pyright-langserver"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sp, ok := specByID("python-lsp")
+	if !ok {
+		t.Fatal("python-lsp missing from catalog")
+	}
+
+	svc := NewService()
+	for i := 0; i < 3; i++ {
+		if info := svc.inspectTool(sp, true); !info.Installed || info.Version != "" {
+			t.Fatalf("unexpected ToolInfo: %+v", info)
+		}
+	}
+	b, _ := os.ReadFile(calls)
+	if n := strings.Count(string(b), "run"); n != 1 {
+		t.Fatalf("version probe ran %d times, want 1", n)
+	}
+}
+
+// ProjectTools runs when a project opens: it must not start tools for their version or walk
+// the packs for their size.
+func TestProjectToolsSkipsPackSize(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
+	packDir := filepath.Join(PacksDir(), "python-lsp")
+	if err := os.MkdirAll(packDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packDir, "big.js"), make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(BinDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(home, "calls")
+	script := "#!/bin/sh\necho run >> '" + calls + "'\necho 'pyright 1.1.999'\n"
+	if err := os.WriteFile(filepath.Join(BinDir(), "pyright-langserver"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "pyproject.toml"), []byte("[project]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService()
+	var found bool
+	for _, pt := range svc.ProjectTools(project) {
+		if pt.Tool.ID != "python-lsp" {
+			continue
+		}
+		found = true
+		if !pt.Tool.Installed || pt.Tool.SizeBytes != 0 || pt.Tool.Version != "" {
+			t.Fatalf("project tool: %+v", pt.Tool)
+		}
+	}
+	if !found {
+		t.Fatal("python-lsp not offered for a Python project")
+	}
+	if _, err := os.Stat(calls); err == nil {
+		t.Fatal("ProjectTools started the tool for its version")
+	}
+	for _, ti := range svc.ListTools() {
+		if ti.ID == "python-lsp" && ti.SizeBytes < 4096 {
+			t.Fatalf("Settings list lost the size: %+v", ti)
+		}
 	}
 }

@@ -102,7 +102,12 @@ func (s *Service) ProjectTools(root string) []ProjectTool {
 	if root == "" || strings.HasPrefix(root, "ssh://") {
 		return []ProjectTool{}
 	}
-	return projectTools(DetectProjectLanguages(root), s.inspectTool)
+	// No versions or pack sizes: only Settings shows them (from ListTools). Starting each
+	// tool for its version and walking every pack's node_modules held up each project's open
+	// by one to two seconds.
+	return projectTools(DetectProjectLanguages(root), func(sp toolSpec) ToolInfo {
+		return s.inspectTool(sp, false)
+	})
 }
 
 func projectTools(langs []ProjectLanguage, inspect func(toolSpec) ToolInfo) []ProjectTool {
