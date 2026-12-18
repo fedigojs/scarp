@@ -737,27 +737,22 @@ func addHashes(set map[string]bool, revList string) {
 
 func getIncomingCommitSet(root string) map[string]bool {
 	res := make(map[string]bool)
-	// Commits on tracked upstreams (e.g. origin/main) not yet pulled into their local branch.
-	if out, _, err := runGit(root, "", "rev-list", "HEAD..@{u}"); err == nil {
-		for _, line := range strings.Split(out, "\n") {
-			if h := strings.TrimSpace(line); h != "" {
-				res[h] = true
-			}
-		}
+	// Commits on tracked upstreams (e.g. origin/main) not yet pulled into their local branch,
+	// the current one included. Only a branch behind its upstream has any, and
+	// %(upstream:track) says which are ("[behind 3]", "[ahead 1, behind 2]"): one rev-list
+	// per branch with an upstream ran ten or more git processes per Git Log load.
+	refsOut, _, err := runGit(root, "", "for-each-ref",
+		"--format=%(refname:short)\t%(upstream:short)\t%(upstream:track)", "refs/heads")
+	if err != nil {
+		return res
 	}
-	if refsOut, _, err := runGit(root, "", "for-each-ref", "--format=%(refname:short)\t%(upstream:short)", "refs/heads"); err == nil {
-		for _, line := range strings.Split(refsOut, "\n") {
-			cols := strings.Split(strings.TrimSpace(line), "\t")
-			if len(cols) < 2 || cols[0] == "" || cols[1] == "" {
-				continue
-			}
-			if out, _, err := runGit(root, "", "rev-list", cols[0]+".."+cols[1]); err == nil {
-				for _, hLine := range strings.Split(out, "\n") {
-					if h := strings.TrimSpace(hLine); h != "" {
-						res[h] = true
-					}
-				}
-			}
+	for _, line := range strings.Split(refsOut, "\n") {
+		cols := strings.Split(strings.TrimSpace(line), "\t")
+		if len(cols) < 3 || cols[0] == "" || cols[1] == "" || !strings.Contains(cols[2], "behind") {
+			continue
+		}
+		if out, _, err := runGit(root, "", "rev-list", cols[0]+".."+cols[1]); err == nil {
+			addHashes(res, out)
 		}
 	}
 	return res

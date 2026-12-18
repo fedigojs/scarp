@@ -213,3 +213,79 @@ func TestRemoveWorktreeWithBranch(t *testing.T) {
 		t.Fatal("branch 'drop' should be deleted when asked")
 	}
 }
+
+// The work tree top is cached per folder. The cache must never send a git operation to the
+// wrong repository: not after the repository is deleted, nor after a folder inside it
+// becomes a repository of its own.
+func TestResolveGitRootCacheFollowsTheDisk(t *testing.T) {
+	outer := initTestRepo(t)
+	commitFile(t, outer, "a.txt", "a\n", "base")
+	inner := filepath.Join(outer, "pkg", "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	resolve := func(dir string) string {
+		t.Helper()
+		top, ok := resolveGitRoot(dir)
+		if !ok {
+			return ""
+		}
+		return filepath.Clean(filepath.FromSlash(top))
+	}
+	want := filepath.Clean(outer)
+	if got := resolve(inner); !samePath(got, want) {
+		t.Fatalf("inner resolves to %q, want %q", got, want)
+	}
+	if got := resolve(inner); !samePath(got, want) { // from the cache
+		t.Fatalf("cached: %q", got)
+	}
+
+	// A folder between inner and the outer top becomes its own repository.
+	mid := filepath.Join(outer, "pkg")
+	gitT(t, mid, "init", "-q")
+	if got := resolve(inner); !samePath(got, mid) {
+		t.Fatalf("after git init in %s, inner resolves to %q", mid, got)
+	}
+
+	// The repository goes away: no stale answer.
+	if err := os.RemoveAll(filepath.Join(mid, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolve(inner); !samePath(got, want) {
+		t.Fatalf("after removing %s/.git, inner resolves to %q", mid, got)
+	}
+	if err := os.RemoveAll(filepath.Join(outer, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolve(inner); got != "" && samePath(got, want) {
+		t.Fatalf("deleted repository still resolves: %q", got)
+	}
+}
+
+func TestResolveGitDirCacheFollowsTheDisk(t *testing.T) {
+	repo := initTestRepo(t)
+	commitFile(t, repo, "a.txt", "a\n", "base")
+	if detectRepoState(repo) != "normal" {
+		t.Fatal("fresh repo not normal")
+	}
+	gd, ok := resolveGitDir(repo)
+	if !ok || !samePath(gd, filepath.Join(repo, ".git")) {
+		t.Fatalf("git dir %q", gd)
+	}
+	// A merge in progress is seen through the cached git dir.
+	if err := os.WriteFile(filepath.Join(gd, "MERGE_HEAD"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := detectRepoState(repo); got != "merging" {
+		t.Fatalf("state %q, want merging", got)
+	}
+	if err := os.RemoveAll(gd); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resolveGitDir(repo); ok {
+		if v, _ := gitDirCache.Load(repo); v != nil && !dirExistsAt(v.(string)) {
+			t.Fatal("cache kept a git dir that is gone")
+		}
+	}
+}

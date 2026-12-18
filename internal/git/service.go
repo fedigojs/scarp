@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -149,22 +150,91 @@ func runGitOK(repoRoot string, args ...string) (string, error) {
 	return out, nil
 }
 
+// gitRootCache maps a folder to the top of the work tree it is in, and gitDirCache a work
+// tree's top to its git directory. Nearly every Service method resolves the top first, so a
+// full refresh ran a dozen `git rev-parse` processes (about 25 ms each here) whose answer
+// never changes while the repository stays where it is. A cached answer is checked against
+// the disk before use (see gitRootStillValid).
+var (
+	gitRootCache sync.Map // string -> string
+	gitDirCache  sync.Map // string -> string
+)
+
 func resolveGitRoot(dir string) (string, bool) {
+	key := ""
+	if dir != "" && filepath.IsAbs(dir) {
+		key = filepath.Clean(dir)
+		if v, ok := gitRootCache.Load(key); ok {
+			if top := v.(string); gitRootStillValid(key, top) {
+				return top, true
+			}
+			gitRootCache.Delete(key)
+		}
+	}
 	out, _, err := runGit(dir, "", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", false
 	}
-	return strings.TrimSpace(out), true
+	top := strings.TrimSpace(out)
+	if key != "" && top != "" {
+		gitRootCache.Store(key, top)
+	}
+	return top, true
 }
 
-func detectRepoState(gitRoot string) string {
+// gitRootStillValid tells whether top is still the work tree dir is in: top still has its
+// .git, and no folder from dir up to (not including) top has become a repository of its
+// own since (`git init`, a new worktree or submodule). Paths git printed with symlinks
+// resolved never match dir textually and are looked up again each time, as before.
+func gitRootStillValid(dir, top string) bool {
+	top = filepath.Clean(filepath.FromSlash(top))
+	if _, err := os.Lstat(filepath.Join(top, ".git")); err != nil {
+		return false
+	}
+	for d := dir; d != top; {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return false
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return false // top is not above dir
+		}
+		d = parent
+	}
+	return true
+}
+
+// resolveGitDir returns the git directory of the work tree at gitRoot.
+func resolveGitDir(gitRoot string) (string, bool) {
+	if v, ok := gitDirCache.Load(gitRoot); ok {
+		if gd := v.(string); dirExistsAt(gd) && dirExistsAt(gitRoot) {
+			return gd, true
+		}
+		gitDirCache.Delete(gitRoot)
+	}
 	gitDirOut, _, err := runGit(gitRoot, "", "rev-parse", "--git-dir")
 	if err != nil {
-		return "normal"
+		return "", false
 	}
 	gitDir := strings.TrimSpace(gitDirOut)
 	if !filepath.IsAbs(gitDir) {
 		gitDir = filepath.Join(gitRoot, gitDir)
+	}
+	if filepath.IsAbs(gitRoot) {
+		gitDirCache.Store(gitRoot, gitDir)
+	}
+	return gitDir, true
+}
+
+func dirExistsAt(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
+
+func detectRepoState(gitRoot string) string {
+	gitDir, ok := resolveGitDir(gitRoot)
+	if !ok {
+		return "normal"
 	}
 	if _, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); err == nil {
 		return "merging"
@@ -867,20 +937,28 @@ func (s *Service) GetLog(
 		args = append(args, "--", pf)
 	}
 
+	// The marks for unpushed and incoming commits and HEAD are read alongside the log, not
+	// after it: they don't depend on its output, and waiting doubled the load time.
+	var unpushedSet, incomingSet map[string]bool
+	headHash := ""
+	var marks sync.WaitGroup
+	marks.Add(1)
+	go func() {
+		defer marks.Done()
+		unpushedSet = getUnpushedCommitSet(root)
+		incomingSet = getIncomingCommitSet(root)
+		if hOut, _, err := runGit(root, "", "rev-parse", "HEAD"); err == nil {
+			headHash = strings.TrimSpace(hOut)
+		}
+	}()
 	out, errOut, err := runGit(root, "", args...)
+	marks.Wait()
 	if err != nil {
 		// Empty repo with no commits yet returns exit 128 ("does not have any commits yet").
 		if strings.Contains(errOut, "does not have any commits yet") || strings.Contains(errOut, "bad default revision") {
 			return []CommitEntry{}, nil
 		}
 		return nil, errors.New(strings.TrimSpace(errOut))
-	}
-
-	unpushedSet := getUnpushedCommitSet(root)
-	incomingSet := getIncomingCommitSet(root)
-	headHash := ""
-	if hOut, _, err := runGit(root, "", "rev-parse", "HEAD"); err == nil {
-		headHash = strings.TrimSpace(hOut)
 	}
 
 	var commits []CommitEntry
