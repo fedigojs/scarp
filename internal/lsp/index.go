@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -171,7 +172,7 @@ func indexContent(workspaceRoot, filePath, rel, fam string, data []byte) []Index
 	lang := langFromFamilyAndExt(fam, filepath.Ext(filePath))
 	// No copy of the file: every string kept below is cloned out of it (ownedText,
 	// strings.Clone), so nothing points into data once this function returns.
-	content := unsafe.String(unsafe.SliceData(data), len(data))
+	content := unsafe.String(unsafe.SliceData(data), len(data)) //nolint:gosec // G103: read-only view of data, nothing kept (see above)
 
 	isTest := isTestPath(rel)
 	var out []IndexedSymbol
@@ -225,7 +226,7 @@ func readIndexedFile(filePath string) ([]byte, bool) {
 	}
 	data := make([]byte, info.Size())
 	n, err := io.ReadFull(f, data)
-	if err != nil && err != io.ErrUnexpectedEOF {
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, false
 	}
 	return data[:n], true

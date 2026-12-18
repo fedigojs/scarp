@@ -55,8 +55,8 @@ type indexCacheSym struct {
 	Kind    string
 	Detail  string
 	Preview string
-	Line    int32
-	Col     int32
+	Line    int // gob writes integers as varints, so a narrower type would not save space
+	Col     int
 }
 
 func indexCachePath(root string) string {
@@ -187,8 +187,8 @@ func symbolsFromCache(root, filePath, rel, fam string, e *indexCacheEntry) []Ind
 			FilePath: filePath,
 			RelPath:  rel,
 			Family:   fam,
-			Line:     int(cs.Line),
-			Col:      int(cs.Col),
+			Line:     cs.Line,
+			Col:      cs.Col,
 			Preview:  cs.Preview,
 			IsTest:   isTest,
 		}
@@ -207,8 +207,8 @@ func cacheSymsOf(syms []IndexedSymbol) []indexCacheSym {
 			Kind:    s.Kind,
 			Detail:  s.Detail,
 			Preview: s.Preview,
-			Line:    int32(s.Line),
-			Col:     int32(s.Col),
+			Line:    s.Line,
+			Col:     s.Col,
 		}
 	}
 	return out

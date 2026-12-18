@@ -3,6 +3,7 @@
 package terminal
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -192,13 +193,49 @@ func (p *conPTY) killJob() {
 		if p.job == 0 {
 			return
 		}
+		// The job's process counter drops a moment before a process has fully exited (its
+		// handle signalled, its open files and working folder released), so wait on the
+		// processes themselves, then on the counter for any started after the list was read.
+		procs := openJobProcesses(p.job)
 		_ = windows.TerminateJobObject(p.job, 1)
 		deadline := time.Now().Add(5 * time.Second)
+		for _, h := range procs {
+			if left := time.Until(deadline); left > 0 {
+				_, _ = windows.WaitForSingleObject(h, uint32(left.Milliseconds())) //nolint:gosec // G115: at most 5000
+			}
+			_ = windows.CloseHandle(h)
+		}
 		for jobActiveProcesses(p.job) > 0 && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		_ = windows.CloseHandle(p.job)
 	})
+}
+
+// jobProcessIDs is JOBOBJECT_BASIC_PROCESS_ID_LIST with room for a terminal's worth of processes.
+type jobProcessIDs struct {
+	Assigned uint32
+	Listed   uint32
+	IDs      [256]uintptr
+}
+
+// openJobProcesses opens a handle to wait on for each process in job. With more processes than
+// fit, Windows fills the list and reports ERROR_MORE_DATA; the rest are waited for by count.
+func openJobProcesses(job windows.Handle) []windows.Handle {
+	var list jobProcessIDs
+	err := windows.QueryInformationJobObject(job, windows.JobObjectBasicProcessIdList,
+		uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil) //nolint:gosec // G103: Win32 struct by pointer
+	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+		return nil
+	}
+	n := min(int(list.Listed), len(list.IDs))
+	out := make([]windows.Handle, 0, n)
+	for _, id := range list.IDs[:n] {
+		if h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(id)); err == nil { //nolint:gosec // G115: process ids fit in a DWORD
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // jobAccounting is JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
