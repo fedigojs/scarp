@@ -75,21 +75,85 @@ func MergePATH(shellPATH, current string) string {
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
-// ApplyLoginShellPATH updates the process PATH from the user's login shell so
-// every child process (git and its hooks, terminals, run configs) sees the
-// same tools as in a terminal. It is a no-op on Windows or when DisableEnv is set.
-func ApplyLoginShellPATH(timeout time.Duration) {
-	if runtime.GOOS == "windows" || os.Getenv(DisableEnv) == "1" {
-		return
-	}
-	shell := UserShell()
+func enabled() bool {
+	return runtime.GOOS != "windows" && os.Getenv(DisableEnv) != "1"
+}
+
+func loginPATH(timeout time.Duration) string {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	p := LoginShellPATH(ctx, shell)
-	if p == "" {
+	return LoginShellPATH(ctx, UserShell())
+}
+
+// Start loads the login shell's PATH in the background and returns a channel closed once it
+// is in the process environment. When cacheFile holds the PATH saved by the previous run,
+// that PATH is applied at once and cached is true: the caller need not wait for the shell,
+// which takes most of a second with a typical zsh setup. The fresh PATH then replaces it
+// and is saved for the next start. Both are merged with the PATH the process started with,
+// so a directory taken out of the shell's setup does not linger.
+func Start(cacheFile string, timeout time.Duration) (ready <-chan struct{}, cached bool) {
+	return start(cacheFile, func() string { return loginPATH(timeout) })
+}
+
+func start(cacheFile string, lookup func() string) (<-chan struct{}, bool) {
+	done := make(chan struct{})
+	if !enabled() {
+		close(done)
+		return done, false
+	}
+	base := os.Getenv("PATH")
+	cached := false
+	if p := readCachedPATH(cacheFile); p != "" {
+		_ = os.Setenv("PATH", MergePATH(p, base))
+		cached = true
+	}
+	go func() {
+		defer close(done)
+		p := lookup()
+		if p == "" {
+			return
+		}
+		_ = os.Setenv("PATH", MergePATH(p, base))
+		writeCachedPATH(cacheFile, p)
+	}()
+	return done, cached
+}
+
+// CacheFile is where Start keeps the login shell's PATH between runs ("" when the OS has
+// no cache folder).
+func CacheFile() string {
+	dir, err := os.UserCacheDir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "scarp", "login-shell-path")
+}
+
+func readCachedPATH(file string) string {
+	if file == "" {
+		return ""
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func writeCachedPATH(file, p string) {
+	if file == "" || readCachedPATH(file) == p {
 		return
 	}
-	_ = os.Setenv("PATH", MergePATH(p, os.Getenv("PATH")))
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, []byte(p+"\n"), 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, file); err != nil {
+		_ = os.Remove(tmp)
+	}
 }
 
 // UserShell returns the user's login shell: $SHELL, then the account's shell

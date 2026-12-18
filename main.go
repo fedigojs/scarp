@@ -99,11 +99,8 @@ func main() {
 	startPprofServer()
 	// GUI launches get a minimal PATH; load the login shell's PATH while the
 	// services start so git hooks, terminals and run configs find user tools.
-	shellEnvReady := make(chan struct{})
-	go func() {
-		defer close(shellEnvReady)
-		shellenv.ApplyLoginShellPATH(3 * time.Second)
-	}()
+	// With the PATH saved by the last run, the window does not wait for the shell.
+	shellEnvReady, shellPathCached := shellenv.Start(shellenv.CacheFile(), 3*time.Second)
 
 	historyService := history.NewService()
 	// Apply Local History retention in the background so old autosave snapshots don't pile up.
@@ -455,7 +452,9 @@ func main() {
 		menuBarIcon.apply(true)
 	}
 
-	<-shellEnvReady
+	if !shellPathCached {
+		<-shellEnvReady
+	}
 	if err := app.Run(); err != nil {
 		applog.Error("start", "app stopped with an error", "error", err)
 		appLog.Flush()
