@@ -69,6 +69,7 @@ vi.mock("../bindings/scarp/internal/git/service", async (orig) => {
     GetBranches: list("GetBranches"),
     GetTags: list("GetTags"),
     GetWorktrees: list("GetWorktrees"),
+    ListWorktrees: list("ListWorktrees"),
     GetStashList: list("GetStashList"),
     GetAuthors: list("GetAuthors"),
     GetConsoleLog: list("GetConsoleLog"),
@@ -205,5 +206,67 @@ describe("git refreshes in the background", () => {
     await Promise.all([ide.refreshGitLog(), ide.refreshGitLog()]);
     expect(maxInStatus).toBe(1);
     expect(p.gitStatus?.headHash).toBe("new");
+  });
+
+  it("switching back to a project where nothing moved reads git status once", async () => {
+    const root = await openRepo();
+    await openRepo(); // now in front
+    calls.length = 0;
+    await ide.switchProject(root);
+    await sleep(50);
+    expect(calls).toEqual(["GetStatus"]);
+  });
+
+  it("switching to a project whose HEAD moved meanwhile reloads branches and the Git Log", async () => {
+    const root = await openRepo();
+    await openRepo();
+    calls.length = 0;
+    statusFor = async () => status("h2"); // a commit made in a terminal
+    await ide.switchProject(root);
+    await sleep(50);
+    expect(calls).toContain("GetBranches");
+    expect(calls.filter((c) => c === "GetLog")).toHaveLength(1);
+  });
+
+  it("switching to a project refreshed in the background reloads its Git Log", async () => {
+    const root = await openRepo();
+    await openRepo();
+    const p = ide.projects.find((x) => x.info.root === root)!;
+    // A background fetch reloads the status and branches of a project not in front, not its log.
+    statusFor = async () => status("h2");
+    await (
+      ide as unknown as { refreshGitStatusFor(p: unknown): Promise<void> }
+    ).refreshGitStatusFor(p);
+    calls.length = 0;
+    await ide.switchProject(root);
+    await sleep(50);
+    expect(calls).toEqual(["GetStatus", "GetLog"]);
+  });
+});
+
+describe("git at start", () => {
+  it("only the project in front gets the full refresh; the others read status and worktrees after it", async () => {
+    const roots = ["/start-a", "/start-b", "/start-c"];
+    statusFor = async () => status("h1");
+    const sync = (ide as unknown as { syncSnapshot(s: unknown): Promise<void> }).syncSnapshot.bind(
+      ide,
+    );
+    calls.length = 0;
+    await sync({
+      workspaces: roots.map((root) => ({ root, name: root.slice(1), isGitRepo: true })),
+      activeRoot: "/start-b",
+      recent: [],
+    });
+    const fullDoneAt = calls.lastIndexOf("GetAuthors");
+    await sleep(100);
+    expect(calls.filter((c) => c === "GetBranches")).toHaveLength(1);
+    expect(calls.filter((c) => c === "GetAuthors")).toHaveLength(1);
+    expect(calls.filter((c) => c === "GetStatus")).toHaveLength(3);
+    expect(calls.filter((c) => c === "ListWorktrees")).toHaveLength(2);
+    // The background projects start once the one in front has loaded.
+    expect(calls.indexOf("ListWorktrees")).toBeGreaterThan(fullDoneAt);
+    const a = ide.projects.find((x) => x.info.root === "/start-a")!;
+    expect(a.gitStatus?.headHash).toBe("h1");
+    expect(a.loaded).toBe(false);
   });
 });

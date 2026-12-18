@@ -839,6 +839,16 @@ export function ListResolvedConflicts(repoRoot: string): $CancellablePromise<str
 }
 
 /**
+ * ListWorktrees lists the repository's working trees without looking inside them: no change
+ * counts, states or new-commit counts, so it costs one git process instead of several per
+ * tree. A project tab needs only to know which tree its project is (see GetWorktrees for
+ * the full list the Worktrees views show).
+ */
+export function ListWorktrees(repoRoot: string): $CancellablePromise<$models.WorktreeInfo[] | null> {
+    return $Call.ByID(647262154, repoRoot);
+}
+
+/**
  * MergeBranch merges targetBranch into the currently checked-out branch.
  * Returns a status string ("merged" or "conflicts") so UI can open 3-way merge when needed.
  */

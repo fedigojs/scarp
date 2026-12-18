@@ -123,6 +123,26 @@ func (s *Service) GetWorktrees(repoRoot string) ([]WorktreeInfo, error) {
 	return listWorktrees(root)
 }
 
+// ListWorktrees lists the repository's working trees without looking inside them: no change
+// counts, states or new-commit counts, so it costs one git process instead of several per
+// tree. A project tab needs only to know which tree its project is (see GetWorktrees for
+// the full list the Worktrees views show).
+func (s *Service) ListWorktrees(repoRoot string) ([]WorktreeInfo, error) {
+	root, ok := resolveGitRoot(repoRoot)
+	if !ok {
+		return nil, errors.New("not a git repository")
+	}
+	out, err := runGitOK(root, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	list := parseWorktreePorcelain(out)
+	for i := range list {
+		list[i].IsCurrent = samePath(list[i].Path, root)
+	}
+	return list, nil
+}
+
 func listWorktrees(root string) ([]WorktreeInfo, error) {
 	out, err := runGitOK(root, "worktree", "list", "--porcelain")
 	if err != nil {

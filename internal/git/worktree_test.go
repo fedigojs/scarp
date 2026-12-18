@@ -93,6 +93,28 @@ func TestGetWorktreesFromEitherSide(t *testing.T) {
 	}
 }
 
+// The project tab bar only needs which tree a project is: ListWorktrees answers that with
+// one git process and leaves the per-tree counts at zero.
+func TestListWorktreesMarksCurrentWithoutCounting(t *testing.T) {
+	repo := initTestRepo(t)
+	svc := NewService()
+	commitFile(t, repo, "a.txt", "base\n", "base")
+	other := addWorktree(t, repo, filepath.Base(repo)+"-list", "listed")
+	writeFile(t, other, "new.txt", "new\n")
+
+	list, err := svc.ListWorktrees(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || !list[0].IsMain || list[0].IsCurrent || !list[1].IsCurrent ||
+		list[1].Branch != "listed" || list[1].Changes != 0 {
+		t.Fatalf("from the linked side: %+v", list)
+	}
+	if _, err := svc.ListWorktrees(t.TempDir()); err == nil {
+		t.Fatal("a folder outside git gave no error")
+	}
+}
+
 func TestRemoveWorktreeKeepsChangesUnlessForced(t *testing.T) {
 	repo := initTestRepo(t)
 	svc := NewService()

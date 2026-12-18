@@ -3032,14 +3032,47 @@ class IDEStore {
       this.activeProjectRoot = snap.activeRoot || nextProjects[0]?.info.root || null;
     }
 
-    for (const p of this.projects) {
-      if (!p.gitStatus && p.info.isGitRepo) {
-        void this.refreshGitStatusFor(p);
-      }
+    const active = this.activeProject;
+    const background = this.projects.filter(
+      (p) => p !== active && !p.gitStatus && !p.loaded && p.info.isGitRepo,
+    );
+    if (active && !active.loaded) {
+      // Loading it runs its full git refresh; a second one here only queued another run.
+      await this.ensureProjectLoaded(active);
+    } else if (active && !active.gitStatus && active.info.isGitRepo) {
+      void this.refreshGitStatusFor(active);
     }
+    void this.loadBackgroundGit(background);
+  }
 
-    if (this.activeProject && !this.activeProject.loaded) {
-      await this.ensureProjectLoaded(this.activeProject);
+  /**
+   * Projects in background tabs, at start: only what their tab and notifications use (`git
+   * status`, which working tree they are), one project at a time once the project in front
+   * has loaded. Branches, tags, stashes and the log load when the user switches to one
+   * (ensureProjectLoaded). A full refresh of every open project at start ran about a hundred
+   * git processes at once while the user was waiting to click.
+   */
+  private async loadBackgroundGit(projects: ProjectSession[]) {
+    for (const p of projects) {
+      if (!this.projects.includes(p)) continue;
+      await this.gitFlights.run(p.info.root, () =>
+        work.run("git-background", async () => {
+          // Switched to meanwhile: its own full refresh covers it.
+          if (p.loaded || p.gitStatus) return;
+          if (p.gitRepos === null) await this.loadGitRepos(p);
+          const dir = this.gitDirOf(p);
+          try {
+            const status = await GitService.GetStatus(dir);
+            if (p.loaded || p.gitStatus) return;
+            p.gitStatus = status;
+            if (!status?.isRepo) return;
+            const trees = await GitService.ListWorktrees(dir).catch(() => null);
+            if (!p.loaded && trees) p.gitWorktrees = keepIfSame(p.gitWorktrees, trees);
+          } catch (err) {
+            this.log("error", `Git status: ${String(err)}`);
+          }
+        }),
+      );
     }
   }
 
@@ -3257,12 +3290,41 @@ class IDEStore {
 
     if (!target.loaded) {
       await this.ensureProjectLoaded(target);
-    } else {
+    } else if (target.remoteHost) {
       void this.refreshGitStatusFor(target);
       if (this.isTabVisible("git")) {
         void this.refreshGitLogFor(target);
       }
+    } else {
+      // What the project showed when the user left it stays on screen, checked against one
+      // `git status`: branches, tags, worktrees and the log reload only when HEAD, a branch
+      // or the upstream moved. Every switch used to rerun the whole git refresh, 20 to 40
+      // calls, even when coming back to a project after ten seconds.
+      const showLog = this.isTabVisible("git");
+      void this.pollGitStatusFor(target, { log: showLog }).then(() => {
+        if (showLog && target === this.activeProject && this.gitLogStale(target)) {
+          void this.refreshGitLogFor(target);
+        }
+      });
     }
+  }
+
+  /** What each project's Git Log was loaded from, by root (see gitLogStale). */
+  private gitLogBasis = new Map<string, { head?: string; branches: unknown; tags: unknown }>();
+
+  /**
+   * The project's Git Log was never loaded, or was loaded before its HEAD, branches or tags
+   * last changed (a background fetch reloads the branches of a project in a background tab,
+   * but not its log).
+   */
+  private gitLogStale(project: ProjectSession): boolean {
+    const b = this.gitLogBasis.get(project.info.root);
+    return (
+      !b ||
+      b.head !== project.gitStatus?.headHash ||
+      b.branches !== project.gitBranches ||
+      b.tags !== project.gitTags
+    );
   }
 
   /** Open projects in tab bar order: pinned first, then the order the user dragged them into. */
@@ -5670,6 +5732,15 @@ class IDEStore {
 
   private async refreshGitFor(project: ProjectSession) {
     await Promise.all([this.refreshGitStatusFor(project), this.refreshGitLogFor(project)]);
+    // Both read the repository at the same time, so the log matches the refs loaded with it,
+    // though its own basis was taken before they arrived.
+    if (this.gitLogBasis.has(project.info.root)) {
+      this.gitLogBasis.set(project.info.root, {
+        head: project.gitStatus?.headHash,
+        branches: project.gitBranches,
+        tags: project.gitTags,
+      });
+    }
   }
 
   /**
@@ -5883,10 +5954,7 @@ class IDEStore {
 
   async refreshGitLog() {
     if (!this.activeProject) return;
-    await Promise.all([
-      this.refreshGitStatusFor(this.activeProject),
-      this.refreshGitLogFor(this.activeProject),
-    ]);
+    await this.refreshGitFor(this.activeProject);
   }
 
   private refreshGitLogFor(project: ProjectSession) {
@@ -5896,6 +5964,12 @@ class IDEStore {
   private async runRefreshGitLogFor(project: ProjectSession) {
     if (!project.info.isGitRepo && !project.gitStatus?.isRepo) return;
     void this.refreshCIStatusFor(project, false);
+    // Taken before the call: refs that move while it runs leave the log marked stale.
+    const basis = {
+      head: project.gitStatus?.headHash,
+      branches: project.gitBranches as unknown,
+      tags: project.gitTags as unknown,
+    };
     try {
       const entries =
         project.remoteHost && project.remoteRoot
@@ -5919,6 +5993,7 @@ class IDEStore {
             );
       // Same commits keep their objects, so only rows that changed are redrawn.
       project.gitLog = keepSameItems(project.gitLog, entries ?? [], (c) => c.hash);
+      this.gitLogBasis.set(project.info.root, basis);
       if (
         project.selectedCommitHash &&
         !project.gitLog.some((c) => c.hash === project.selectedCommitHash)
