@@ -4634,7 +4634,9 @@ class IDEStore {
 
   private async reloadTabFor(project: ProjectSession, tabId: string) {
     const tab = project.tabs.find((t) => t.id === tabId);
-    if (!tab) return;
+    // A diff tab is no file ("diff:working:unstaged:<path>"): reading it as one failed with an
+    // error per tab after every checkout or pull. Its diff is refreshed with the git status.
+    if (!tab || tab.diffTab) return;
     try {
       if (tab.remoteHost === "__ssh_config__") {
         const content = await RemoteService.ReadSSHConfig();
