@@ -130,6 +130,10 @@ type AppSettings struct {
 	// on every display, on the app's main thread, whenever displays or Spaces change.
 	HideMenuBarIcon bool `json:"hideMenuBarIcon"`
 
+	// Soft memory limit for Scarp's own process, in MB: 0 keeps the built-in default, -1 sets
+	// none. A higher limit lets the garbage collector run less often. GOMEMLIMIT overrides it.
+	MemoryLimitMB int `json:"memoryLimitMB"`
+
 	// Appearance
 	ThemeMode        string      `json:"themeMode"`        // "system" | "light" | "dark"
 	LightTheme       string      `json:"lightTheme"`       // preset id used in light mode
@@ -369,6 +373,11 @@ func (cfg *AppSettings) normalize() {
 	}
 	if cfg.GitSignCommits != "always" && cfg.GitSignCommits != "never" {
 		cfg.GitSignCommits = ""
+	}
+	switch cfg.MemoryLimitMB {
+	case 0, -1, 256, 512, 1024:
+	default:
+		cfg.MemoryLimitMB = 0
 	}
 	if cfg.GitAutoFetchMinutes < 0 || cfg.GitAutoFetchMinutes > 60 {
 		cfg.GitAutoFetchMinutes = 0

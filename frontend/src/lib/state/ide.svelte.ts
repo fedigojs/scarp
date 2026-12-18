@@ -1865,6 +1865,7 @@ class IDEStore {
     diagnosticLogging: true,
     liveFrontendUpdates: false,
     hideMenuBarIcon: false,
+    memoryLimitMB: 0,
     themeMode: "dark",
     lightTheme: "default-light",
     darkTheme: "default-dark",

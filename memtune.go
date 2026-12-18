@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -16,9 +17,27 @@ import (
 // has passed, instead of keeping the peak mapped.
 const defaultMemoryLimit = 128 << 20
 
-func tuneRuntimeMemory() {
-	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(defaultMemoryLimit)
+// memoryLimitFor turns the Memory Limit setting (MB; 0 = default, -1 = none) into bytes for
+// debug.SetMemoryLimit. ok is false when GOMEMLIMIT is set: the environment wins.
+func memoryLimitFor(settingMB int, env string) (limit int64, ok bool) {
+	if env != "" {
+		return 0, false
+	}
+	switch {
+	case settingMB < 0:
+		return math.MaxInt64, true
+	case settingMB == 0:
+		return defaultMemoryLimit, true
+	default:
+		return int64(settingMB) << 20, true
+	}
+}
+
+// applyMemoryLimit sets the runtime's soft memory limit from the setting. It takes effect at
+// once: the collector reads the new limit on its next cycle.
+func applyMemoryLimit(settingMB int) {
+	if limit, ok := memoryLimitFor(settingMB, os.Getenv("GOMEMLIMIT")); ok {
+		debug.SetMemoryLimit(limit)
 	}
 }
 

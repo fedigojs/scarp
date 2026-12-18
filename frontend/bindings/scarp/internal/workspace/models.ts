@@ -275,6 +275,12 @@ export interface AppSettings {
     "hideMenuBarIcon": boolean;
 
     /**
+     * Soft memory limit for Scarp's own process, in MB: 0 keeps the built-in default, -1 sets
+     * none. A higher limit lets the garbage collector run less often. GOMEMLIMIT overrides it.
+     */
+    "memoryLimitMB": number;
+
+    /**
      * Appearance
      * "system" | "light" | "dark"
      */

@@ -2230,6 +2230,31 @@
               </div>
             {/if}
           {:else if ide.settingsSection === "usage"}
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Memory Limit</div>
+                <div class="r-desc">
+                  How much memory Scarp's own process uses before it frees memory more often. A
+                  higher limit spends less processor time on that, but keeps up to that much memory
+                  after busy moments such as indexing a large project. It does not cover the
+                  interface windows or language servers. GOMEMLIMIT, if set, overrides it.
+                </div>
+              </div>
+              <select
+                class="ctrl-select"
+                value={String(s.memoryLimitMB)}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    memoryLimitMB: Number((e.currentTarget as HTMLSelectElement).value),
+                  })}
+              >
+                <option value="0">Automatic (128 MB)</option>
+                <option value="256">256 MB</option>
+                <option value="512">512 MB</option>
+                <option value="1024">1 GB</option>
+                <option value="-1">No limit</option>
+              </select>
+            </div>
             <MemoryUsagePanel />
           {/if}
         </div>

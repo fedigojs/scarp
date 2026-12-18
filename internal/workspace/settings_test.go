@@ -418,3 +418,17 @@ func TestPatchSettingsKeepsOtherWindowsChanges(t *testing.T) {
 		t.Fatal("bad patch accepted")
 	}
 }
+
+func TestMemoryLimitSettingKeepsOnlyOfferedValues(t *testing.T) {
+	for in, want := range map[int]int{0: 0, -1: -1, 256: 256, 512: 512, 1024: 1024, 64: 0, 300: 0, -5: 0} {
+		cfg := DefaultSettings()
+		cfg.MemoryLimitMB = in
+		cfg.normalize()
+		if cfg.MemoryLimitMB != want {
+			t.Errorf("MemoryLimitMB %d normalized to %d, want %d", in, cfg.MemoryLimitMB, want)
+		}
+	}
+	if DefaultSettings().MemoryLimitMB != 0 {
+		t.Error("the default must keep the built-in limit")
+	}
+}

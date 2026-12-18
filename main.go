@@ -95,7 +95,7 @@ func main() {
 		os.Exit(remote.AskpassMain(os.Args[1:]))
 	}
 	appLog := startLogging()
-	tuneRuntimeMemory()
+	applyMemoryLimit(0)
 	startPprofServer()
 	// GUI launches get a minimal PATH; load the login shell's PATH while the
 	// services start so git hooks, terminals and run configs find user tools.
@@ -108,6 +108,7 @@ func main() {
 	wsService := workspace.NewService(historyService)
 	if cfg, err := wsService.GetSettings(); err == nil {
 		applyLogging(appLog, cfg.DiagnosticLogging)
+		applyMemoryLimit(cfg.MemoryLimitMB)
 		applyGitPreferences(*cfg)
 	} else {
 		applyLogging(appLog, true)
@@ -115,6 +116,7 @@ func main() {
 	workspace.SetSettingsObserver(func(cfg workspace.AppSettings, origin string) {
 		applyLogging(appLog, cfg.DiagnosticLogging)
 		menuBarIcon.apply(!cfg.HideMenuBarIcon)
+		applyMemoryLimit(cfg.MemoryLimitMB)
 		applyGitPreferences(cfg)
 		// Every window keeps its own copy of the settings (the main one and tool windows).
 		if app := application.Get(); app != nil {
