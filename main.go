@@ -25,6 +25,7 @@ import (
 	"scarp/internal/httpclient"
 	"scarp/internal/lifecycle"
 	"scarp/internal/lsp"
+	"scarp/internal/memwatch"
 	"scarp/internal/openwith"
 	"scarp/internal/pathpick"
 	"scarp/internal/ports"
@@ -67,6 +68,7 @@ const (
 func init() {
 	application.RegisterEvent[workspace.FileChangeEvent](workspace.EventFSChange)
 	application.RegisterEvent[string](eventMenuCommand)
+	application.RegisterEvent[memoryPressureEvent](eventMemoryPressure)
 	application.RegisterEvent[string](eventFocusLost)
 	application.RegisterEvent[bool](eventFullscreen)
 	application.RegisterEvent[terminal.DataEvent](terminal.EventData)
@@ -95,7 +97,8 @@ func main() {
 		os.Exit(remote.AskpassMain(os.Args[1:]))
 	}
 	appLog := startLogging()
-	applyMemoryLimit(0)
+	memGuard := newMemoryGuard()
+	memGuard.apply(0, false)
 	startPprofServer()
 	// GUI launches get a minimal PATH; load the login shell's PATH while the
 	// services start so git hooks, terminals and run configs find user tools.
@@ -108,7 +111,7 @@ func main() {
 	wsService := workspace.NewService(historyService)
 	if cfg, err := wsService.GetSettings(); err == nil {
 		applyLogging(appLog, cfg.DiagnosticLogging)
-		applyMemoryLimit(cfg.MemoryLimitMB)
+		memGuard.apply(cfg.MemoryLimitMB, cfg.MemoryPressureNotify)
 		applyGitPreferences(*cfg)
 	} else {
 		applyLogging(appLog, true)
@@ -116,7 +119,7 @@ func main() {
 	workspace.SetSettingsObserver(func(cfg workspace.AppSettings, origin string) {
 		applyLogging(appLog, cfg.DiagnosticLogging)
 		menuBarIcon.apply(!cfg.HideMenuBarIcon)
-		applyMemoryLimit(cfg.MemoryLimitMB)
+		memGuard.apply(cfg.MemoryLimitMB, cfg.MemoryPressureNotify)
 		applyGitPreferences(cfg)
 		// Every window keeps its own copy of the settings (the main one and tool windows).
 		if app := application.Get(); app != nil {
@@ -145,6 +148,8 @@ func main() {
 	remoteService := remote.NewService()
 	lsp.SetRemoteTransport(lspService, remote.NewLSPTransport(remoteService))
 	diagService := diag.NewService(wsService, lspService, historyService, termService, toolsService)
+	memWatch := memwatch.New(memGuard.onPressure)
+	diag.SetGoMemoryStatus(memWatch.Status)
 	updaterService := updater.NewService()
 	testRunnerService := testrunner.NewService()
 	debugService := debug.NewService()
@@ -457,6 +462,10 @@ func main() {
 	if !shellPathCached {
 		<-shellEnvReady
 	}
+	memGuard.mu.Lock()
+	memGuard.emit = func(name string, data any) { app.Event.Emit(name, data) }
+	memGuard.mu.Unlock()
+	memWatch.Start()
 	if err := app.Run(); err != nil {
 		applog.Error("start", "app stopped with an error", "error", err)
 		appLog.Flush()

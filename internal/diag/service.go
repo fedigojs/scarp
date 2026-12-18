@@ -14,10 +14,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"scarp/internal/history"
 	"scarp/internal/lsp"
+	"scarp/internal/memwatch"
 	"scarp/internal/terminal"
 	"scarp/internal/tools"
 	"scarp/internal/workspace"
@@ -117,6 +119,16 @@ type ResourceUsage struct {
 	Peaks       MemoryPeaks     `json:"peaks"`
 	GoBreakdown GoHeapBreakdown `json:"goBreakdown"`
 	Hints       []MemoryHint    `json:"hints"`
+	// GoMemory is how the Go process fared under its memory limit over the last minute.
+	GoMemory memwatch.Status `json:"goMemory"`
+}
+
+var goMemoryStatus atomic.Pointer[func() memwatch.Status]
+
+// SetGoMemoryStatus gives the usage report the memory watcher's view of the last minute. A
+// package function so the frontend bindings don't expose it.
+func SetGoMemoryStatus(fn func() memwatch.Status) {
+	goMemoryStatus.Store(&fn)
 }
 
 // Service exposes real-time memory, per-project footprint, and disk cache inspection & cleanup.
@@ -343,6 +355,9 @@ func (s *Service) GetResourceUsage() (*ResourceUsage, error) {
 	u.History = history
 	u.Peaks = historyPeaks(history, cur, mainPID, helpers)
 	u.GoBreakdown = goHeapBreakdown(&ms, totalIndexRam)
+	if fn := goMemoryStatus.Load(); fn != nil {
+		u.GoMemory = (*fn)()
+	}
 	u.Hints = buildHints(u, u.GoBreakdown)
 	return u, nil
 }

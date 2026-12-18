@@ -956,6 +956,9 @@
           ide.onSettingsChanged(ev?.data);
         },
       ),
+      Events.On("memory:pressure", (ev: { data?: Parameters<typeof ide.onMemoryPressure>[0] }) => {
+        if (ev?.data) ide.onMemoryPressure(ev.data);
+      }),
       Events.On("toolwindow:closed", (ev: { data?: { tool?: string; mode?: string } }) => {
         if (ev?.data?.tool) void ide.onToolWindowClosed(ev.data.tool, ev.data.mode ?? "");
       }),

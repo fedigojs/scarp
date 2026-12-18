@@ -22,6 +22,7 @@
     gc: "Run GC",
     "drop-index": "Drop index",
     "drop-inactive-indexes": "Drop all",
+    "raise-limit": "Raise limit",
   };
 
   const WEBKIT_HINTS: Record<string, string> = {
@@ -44,6 +45,17 @@
       1,
       ...history.map((s) => Math.max(s.totalBytes, s.coreBytes, s.webViewBytes, s.goHeapBytes)),
     ),
+  );
+
+  // The Go soft memory limit; none (MaxInt64) or unknown is 0.
+  const goLimit = $derived.by(() => {
+    const l = u?.goMemory?.limitBytes ?? 0;
+    return l > 0 && l < 1e15 ? l : 0;
+  });
+  const limitY = $derived(
+    goLimit > 0 && goLimit <= chartMax * 1.08
+      ? CHART_H - (goLimit / (chartMax * 1.08)) * CHART_H
+      : null,
   );
 
   function points(pick: (s: MemorySample) => number): [number, number][] {
@@ -114,6 +126,7 @@
       const name = u?.projects?.find((p) => p.root === h.target)?.name ?? h.target;
       void ide.clearProjectIndexCache(h.target, name);
     } else if (h.action === "drop-inactive-indexes") void ide.dropInactiveIndexes();
+    else if (h.action === "raise-limit") void ide.raiseMemoryLimit(Number(h.target));
   }
 
   function formatBytes(bytes: number): string {
@@ -211,6 +224,15 @@
       <div class="kpi-sub">
         Peak {formatBytes(u.peaks?.coreBytes ?? 0)} · heap {formatBytes(mem.goHeapAllocBytes)}
       </div>
+      <div
+        class="kpi-sub"
+        class:kpi-warn={u.goMemory?.pressure}
+        title="Share of Scarp's processor time the Go garbage collector took over the last minute, and the memory limit it works under"
+      >
+        GC {Math.round(u.goMemory?.gcPercent ?? 0)}% of CPU · limit {goLimit
+          ? formatBytes(goLimit)
+          : "none"}
+      </div>
     </div>
     <div class="kpi-card">
       <div class="kpi-lbl">WebView (UI)</div>
@@ -229,6 +251,7 @@
         <span><i class="lg-dot seg-core"></i>Core</span>
         <span><i class="lg-dot seg-web"></i>WebView</span>
         <span><i class="lg-dot seg-heap"></i>Go heap</span>
+        {#if limitY !== null}<span><i class="lg-dash"></i>Go limit</span>{/if}
       </span>
       <span class="chart-max">max {formatBytes(chartMax)}</span>
     </div>
@@ -250,6 +273,9 @@
         <path class="line line-core" d={linePath((s) => s.coreBytes)} />
         <path class="line line-web" d={linePath((s) => s.webViewBytes)} />
         <path class="line line-heap" d={linePath((s) => s.goHeapBytes)} />
+        {#if limitY !== null}
+          <line class="limit" x1="0" x2={CHART_W} y1={limitY} y2={limitY} />
+        {/if}
       </svg>
     {/if}
   </div>
@@ -667,6 +693,27 @@
 
   .line-heap {
     stroke: var(--yellow);
+  }
+
+  .chart .limit {
+    stroke: var(--yellow);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    opacity: 0.8;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .lg-dash {
+    display: inline-block;
+    width: 10px;
+    height: 0;
+    margin-right: 4px;
+    vertical-align: middle;
+    border-top: 1px dashed var(--yellow);
+  }
+
+  .kpi-sub.kpi-warn {
+    color: var(--yellow);
   }
 
   .split {

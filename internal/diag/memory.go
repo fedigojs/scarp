@@ -7,8 +7,11 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
+
+	"scarp/internal/memwatch"
 )
 
 // MemorySample is one point of the memory history shown as a chart.
@@ -158,6 +161,20 @@ const (
 
 func buildHints(u *ResourceUsage, br GoHeapBreakdown) []MemoryHint {
 	var hints []MemoryHint
+	if gm := u.GoMemory; gm.Pressure {
+		h := MemoryHint{
+			ID:       "memory-limit",
+			Severity: "warn",
+			Title:    fmt.Sprintf("Go memory is short of room (%d of %d MB)", gm.LiveBytes>>20, gm.LimitBytes>>20),
+			Detail: fmt.Sprintf("Over the last minute the garbage collector took %.0f%% of Scarp's processor time, "+
+				"because what Scarp keeps is close to the memory limit. A higher limit lets it run less often.", gm.GCPercent),
+			Bytes: gm.LiveBytes,
+		}
+		if next := memwatch.NextStepMB(gm.LimitBytes); next > 0 {
+			h.Action, h.Target = "raise-limit", strconv.Itoa(next)
+		}
+		hints = append(hints, h)
+	}
 	if br.FreeHeldBytes >= hintFreeHeldMin {
 		hints = append(hints, MemoryHint{
 			ID:       "gc",

@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as main$0 from "../../../../../scarp/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as ci$0 from "../../../../../scarp/internal/ci/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -47,6 +50,7 @@ declare module "@wailsio/runtime" {
             "lsp:diagnostics": lsp$0.DiagnosticsEvent;
             "lsp:index-progress": lsp$0.IndexProgressEvent;
             "lsp:status": lsp$0.ServerStatusEvent;
+            "memory:pressure": main$0.memoryPressureEvent;
             "menu:command": string;
             "remote:auth-prompt": remote$0.AuthPrompt;
             "remote:auth-prompt-done": string;

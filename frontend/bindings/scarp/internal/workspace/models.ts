@@ -276,9 +276,17 @@ export interface AppSettings {
 
     /**
      * Soft memory limit for Scarp's own process, in MB: 0 keeps the built-in default, -1 sets
-     * none. A higher limit lets the garbage collector run less often. GOMEMLIMIT overrides it.
+     * none, -2 (Adaptive) starts at the default and goes up a step at a time while the process
+     * is short of room. A higher limit lets the garbage collector run less often. GOMEMLIMIT
+     * overrides it.
      */
     "memoryLimitMB": number;
+
+    /**
+     * Notify when the process has been short of room under its memory limit for a minute,
+     * offering a higher limit. Off by default.
+     */
+    "memoryPressureNotify": boolean;
 
     /**
      * Appearance

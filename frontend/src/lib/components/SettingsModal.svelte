@@ -2237,7 +2237,9 @@
                   How much memory Scarp's own process uses before it frees memory more often. A
                   higher limit spends less processor time on that, but keeps up to that much memory
                   after busy moments such as indexing a large project. It does not cover the
-                  interface windows or language servers. GOMEMLIMIT, if set, overrides it.
+                  interface windows or language servers. Adaptive starts at 128 MB and goes up a
+                  step (256 MB, 512 MB, 1 GB) after a minute short of memory, until the next start.
+                  GOMEMLIMIT, if set, overrides it.
                 </div>
               </div>
               <select
@@ -2249,11 +2251,32 @@
                   })}
               >
                 <option value="0">Automatic (128 MB)</option>
+                <option value="-2">Adaptive (from 128 MB)</option>
                 <option value="256">256 MB</option>
                 <option value="512">512 MB</option>
                 <option value="1024">1 GB</option>
                 <option value="-1">No limit</option>
               </select>
+            </div>
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Warn When Short of Memory</div>
+                <div class="r-desc">
+                  Tells you when, for a whole minute, what Scarp keeps has come close to the limit
+                  and freeing memory takes more than a tenth of its processor time, and offers the
+                  next limit. With Adaptive, the limit goes up a step on its own (up to 1 GB, until
+                  the next start) and this tells you it did.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.memoryPressureNotify}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    memoryPressureNotify: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
             </div>
             <MemoryUsagePanel />
           {/if}

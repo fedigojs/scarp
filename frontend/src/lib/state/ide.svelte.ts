@@ -1866,6 +1866,7 @@ class IDEStore {
     liveFrontendUpdates: false,
     hideMenuBarIcon: false,
     memoryLimitMB: 0,
+    memoryPressureNotify: false,
     themeMode: "dark",
     lightTheme: "default-light",
     darkTheme: "default-dark",
@@ -2143,6 +2144,58 @@ class IDEStore {
     this.toastTimer = setTimeout(() => {
       this.toast = null;
     }, 3200);
+  }
+
+  /** Sets Memory Limit to `mb` (from the short-of-memory notification or hint). */
+  async raiseMemoryLimit(mb: number) {
+    await this.saveSettings({ memoryLimitMB: mb });
+    this.notify(`Memory limit set to ${mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`}`);
+  }
+
+  /**
+   * The Go process has been short of room under its memory limit for a minute (sent only
+   * with Warn When Short of Memory on). Adaptive has already raised the limit; otherwise
+   * offer the next step.
+   */
+  onMemoryPressure(ev: {
+    liveMB: number;
+    limitMB: number;
+    gcPercent: number;
+    nextMB: number;
+    raisedToMB: number;
+  }) {
+    const gc = Math.round(ev.gcPercent);
+    const size = (mb: number) => (mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`);
+    const settings = { label: "Settings", run: () => this.openSettings("usage") };
+    if (ev.raisedToMB > 0) {
+      this.pushNotification({
+        type: "info",
+        group: "Memory",
+        title: `Memory limit raised to ${size(ev.raisedToMB)}`,
+        body: `Scarp kept ${ev.liveMB} of ${ev.limitMB} MB and spent ${gc}% of its processor time freeing memory. Adaptive raised the limit until the next start.`,
+        actions: [settings],
+      });
+      return;
+    }
+    const next = ev.nextMB;
+    this.pushNotification({
+      type: "warning",
+      group: "Memory",
+      title: "Scarp is short of memory",
+      body:
+        `It keeps ${ev.liveMB} of ${ev.limitMB} MB and spent ${gc}% of its processor time ` +
+        (next > 0
+          ? `freeing memory over the last minute. Raise the limit to ${size(next)}?`
+          : "freeing memory over the last minute. The limit is at its highest step; No Limit removes it."),
+      sticky: true,
+      actions:
+        next > 0
+          ? [
+              { label: `Raise to ${size(next)}`, run: () => void this.raiseMemoryLimit(next) },
+              settings,
+            ]
+          : [settings],
+    });
   }
 
   /** Saves every log file and a short system description into one zip the user can send. */

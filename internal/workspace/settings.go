@@ -131,8 +131,13 @@ type AppSettings struct {
 	HideMenuBarIcon bool `json:"hideMenuBarIcon"`
 
 	// Soft memory limit for Scarp's own process, in MB: 0 keeps the built-in default, -1 sets
-	// none. A higher limit lets the garbage collector run less often. GOMEMLIMIT overrides it.
+	// none, -2 (Adaptive) starts at the default and goes up a step at a time while the process
+	// is short of room. A higher limit lets the garbage collector run less often. GOMEMLIMIT
+	// overrides it.
 	MemoryLimitMB int `json:"memoryLimitMB"`
+	// Notify when the process has been short of room under its memory limit for a minute,
+	// offering a higher limit. Off by default.
+	MemoryPressureNotify bool `json:"memoryPressureNotify"`
 
 	// Appearance
 	ThemeMode        string      `json:"themeMode"`        // "system" | "light" | "dark"
@@ -375,7 +380,7 @@ func (cfg *AppSettings) normalize() {
 		cfg.GitSignCommits = ""
 	}
 	switch cfg.MemoryLimitMB {
-	case 0, -1, 256, 512, 1024:
+	case 0, -1, -2, 256, 512, 1024:
 	default:
 		cfg.MemoryLimitMB = 0
 	}
