@@ -7,6 +7,7 @@
   import { tick } from "svelte";
   import { ide } from "../state/ide.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
+  import RepoSwitcher from "./RepoSwitcher.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
   import { theme } from "../theme/theme.svelte";
   import CommitFileTree, { type FileTreeGroup } from "./CommitFileTree.svelte";
@@ -1492,6 +1493,7 @@
           onpointerdown={(e) => startPaneResize(e, "branches")}
           ondblclick={() => resetPaneWidth("branches")}
         ></div>
+        <RepoSwitcher />
         <div class="branch-search-hdr">
           <svg
             viewBox="0 0 16 16"

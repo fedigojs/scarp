@@ -78,6 +78,7 @@ export type {
     RepoCIStatus,
     RepoLocation,
     RepoStatus,
+    RepoSummary,
     StashEntry,
     SubmitReviewOptions,
     TagInfo,

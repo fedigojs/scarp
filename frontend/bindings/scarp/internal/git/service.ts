@@ -748,6 +748,15 @@ export function GetRemotes(repoRoot: string): $CancellablePromise<$models.Remote
 }
 
 /**
+ * GetRepoSummaries reads a summary of each repository. One unreadable repository does not
+ * fail the call: its entry carries the error. Reads are local only (no fetch) and take no
+ * optional locks, so an agent committing in one of them at the same time is not disturbed.
+ */
+export function GetRepoSummaries(roots: string[] | null): $CancellablePromise<$models.RepoSummary[] | null> {
+    return $Call.ByID(1704621900, roots);
+}
+
+/**
  * GetRerereState reports whether conflict resolutions are remembered in this repository.
  */
 export function GetRerereState(repoRoot: string): $CancellablePromise<string> {

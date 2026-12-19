@@ -4,6 +4,7 @@
   import Icon from "../icons/Icon.svelte";
   import { ide } from "../state/ide.svelte";
   import BranchPopup from "./BranchPopup.svelte";
+  import RepoSwitcher from "./RepoSwitcher.svelte";
   import ContextMenu, { type ContextMenuItem } from "./ContextMenu.svelte";
   import ScarpLogo from "./ScarpLogo.svelte";
   import { reorderable } from "../actions/reorderable.svelte";
@@ -386,6 +387,9 @@
         </div>
       {/if}
     {/if}
+
+    <!-- Which repository, when the project's sub-projects have their own -->
+    <RepoSwitcher variant="toolbar" />
 
     <!-- Borderless Branch widget -> opens BranchPopup -->
     {#if ide.gitStatus?.isRepo}

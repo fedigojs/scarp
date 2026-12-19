@@ -142,7 +142,7 @@
 
 <footer class="statusbar">
   <div class="left">
-    <RepoSwitcher compact />
+    <RepoSwitcher variant="compact" />
     <button
       type="button"
       class="status-item git-chip"

@@ -1441,6 +1441,45 @@ export interface RepoStatus {
 }
 
 /**
+ * RepoSummary is what the repository switcher shows for each repository of a project: enough
+ * to see at a glance which one has work to push, without loading its whole status.
+ */
+export interface RepoSummary {
+    "root": string;
+    "branch": string;
+    "detached": boolean;
+    "upstream": string;
+
+    /**
+     * Outgoing: commits a push would send. Against the upstream when the branch has one;
+     * otherwise the commits on no remote branch at all (a branch an agent created locally).
+     */
+    "outgoing": number;
+
+    /**
+     * Behind: upstream commits not in the branch (0 without an upstream).
+     */
+    "behind": number;
+
+    /**
+     * Changes: changed or untracked paths (not committed yet).
+     */
+    "changes": number;
+    "conflicts": number;
+    "hasRemote": boolean;
+
+    /**
+     * State: "normal", "merging", "rebasing"...
+     */
+    "state": string;
+
+    /**
+     * Error: why this repository could not be read (it was removed, say). The others still are.
+     */
+    "error"?: string;
+}
+
+/**
  * StashEntry represents one entry in `git stash list`.
  */
 export interface StashEntry {

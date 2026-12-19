@@ -153,6 +153,7 @@ import type {
   InitPreview,
   RemoteTest,
   RepoLocation,
+  RepoSummary,
 } from "../../../bindings/scarp/internal/git/models";
 import type { SnapshotEntry } from "../../../bindings/scarp/internal/history/models";
 import type {
@@ -203,6 +204,7 @@ import {
 import { absFromGitPath, projectPathOfGit, toGitPath } from "../git/repoPaths";
 import type { ChunkLines } from "../editor/chunkPatch";
 import { chooseGitDir } from "../git/activeRepo";
+import { outgoingRepos, pushDialogKind, pushEach } from "../git/multiRepo";
 import {
   DIVERGED_FALLBACKS,
   strategyLabel,
@@ -273,6 +275,21 @@ export interface ActiveConflictTab {
   repoRoot: string;
   relPath: string;
   conflict: ConflictFile;
+}
+
+/** One repository in the Push dialog for several repositories. */
+export interface MultiPushItem {
+  root: string;
+  name: string;
+  /** What a push sends (null while loading or when it could not be read: see error). */
+  preview: PushPreview | null;
+  error: string;
+  checked: boolean;
+}
+
+export interface MultiPushState {
+  projectRoot: string;
+  items: MultiPushItem[];
 }
 
 export interface RebaseDialogState {
@@ -359,6 +376,8 @@ export interface ProjectSession {
    * (monorepo). null until looked up.
    */
   gitRepos: RepoLocation[] | null;
+  /** Branch, outgoing/incoming and changes of each repository, by root (several repos only). */
+  gitRepoSummaries: Record<string, RepoSummary>;
   gitLog: CommitEntry[];
   gitStashes: StashEntry[];
   gitAuthors: string[];
@@ -658,6 +677,7 @@ function createProjectSession(info: WorkspaceInfo): ProjectSession {
     gitTags: [],
     gitWorktrees: [],
     gitRepos: null,
+    gitRepoSummaries: {},
     gitLog: [],
     gitStashes: [],
     gitAuthors: [],
@@ -1449,6 +1469,8 @@ class IDEStore {
   quickOpenLoading = $state<boolean>(false);
   rebaseDialog = $state<RebaseDialogState | null>(null);
   pushDialog = $state<PushPreview | null>(null);
+  /** Push for several repositories of one project (sub-projects with their own). */
+  multiPush = $state<MultiPushState | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
   /** "Bring into This Tree" dialog: what would come from another worktree. */
   bringIn = $state<{
@@ -1698,6 +1720,9 @@ class IDEStore {
   private updatePollTimer: ReturnType<typeof setInterval> | null = null;
   private gitSyncTimer: ReturnType<typeof setInterval> | null = null;
   private lastFocusGitRefreshAt = 0;
+  /** When each project's repositories were last looked up / summarised, by project root. */
+  private repoScanAt = new Map<string, number>();
+  private repoSummaryAt = new Map<string, number>();
   private ciPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private ciVisiblePoll: ReturnType<typeof setTimeout> | null = null;
   private ciVisibleCall = 0;
@@ -2430,8 +2455,10 @@ class IDEStore {
     fn: () => Promise<T>,
     project: ProjectSession,
     ops: GitNetOp[],
+    /** The repository git runs in, when it isn't the project's active one (progress, hooks). */
+    repoRoot = "",
   ): Promise<T> {
-    const root = project.info.root;
+    const root = repoRoot || this.gitDirOf(project);
     const key = this.gitNetKey(root);
     const track: GitNetTrack = {
       ops,
@@ -2642,6 +2669,8 @@ class IDEStore {
         )
           return;
         void this.pollGitStatusFor(p, { log: this.isTabVisible("git") });
+        // Other repositories of the project: an agent commits there while Scarp is in front.
+        void this.refreshRepoSummaries(p);
       }, 8_000);
       this.defaultFolder = defDir || "";
       if (loadedSettings) {
@@ -5788,6 +5817,7 @@ class IDEStore {
 
   private async refreshGitFor(project: ProjectSession) {
     await Promise.all([this.refreshGitStatusFor(project), this.refreshGitLogFor(project)]);
+    void this.refreshRepoSummaries(project, true);
     // Both read the repository at the same time, so the log matches the refs loaded with it,
     // though its own basis was taken before they arrived.
     if (this.gitLogBasis.has(project.info.root)) {
@@ -6002,6 +6032,8 @@ class IDEStore {
       if (this.isTabVisible("git")) await this.refreshGitLogFor(p);
       return;
     }
+    // A repository may have appeared (git init, clone) while the window was in the back.
+    void this.rescanGitRepos(p).then(() => this.refreshRepoSummaries(p, true));
     // Coming back to the window is frequent: read `git status` and reload only what moved
     // (the Git Log only when HEAD, branches or tags did). Each return used to run every git
     // view's processes and redraw the whole log.
@@ -7208,6 +7240,210 @@ class IDEStore {
     this.branchPullRequest = null;
     await this.refreshGitFor(project);
     void this.refreshGitLog();
+  }
+
+  /** A project with more than one repository (or only sub-project ones) shows the switcher. */
+  hasSeveralRepos(project: ProjectSession | null | undefined): boolean {
+    if (!project || project.remoteHost) return false;
+    const repos = project.gitRepos ?? [];
+    return repos.length > 1 || (repos.length === 1 && repos[0].rel !== "");
+  }
+
+  /**
+   * Reads the branch, outgoing/incoming commits and changes of every repository of a project
+   * with several. Throttled (a few `git status` runs) unless forced: after a push or commit,
+   * or when the switcher opens.
+   */
+  async refreshRepoSummaries(project: ProjectSession | null | undefined, force = false) {
+    if (!project || !this.hasSeveralRepos(project)) return;
+    const key = project.info.root;
+    const now = Date.now();
+    if (!force && now - (this.repoSummaryAt.get(key) ?? 0) < 15_000) return;
+    this.repoSummaryAt.set(key, now);
+    const roots = (project.gitRepos ?? []).map((r) => r.root);
+    try {
+      const list = (await GitService.GetRepoSummaries(roots)) ?? [];
+      const next: Record<string, RepoSummary> = {};
+      for (const s of list) next[s.root] = s;
+      project.gitRepoSummaries = keepIfSame(project.gitRepoSummaries, next);
+    } catch (err) {
+      this.log("error", `Repository summaries: ${String(err)}`);
+    }
+  }
+
+  /**
+   * Looks for repositories again (an agent may have run `git init` or cloned one), at most once
+   * a minute unless forced. Returns whether the list changed.
+   */
+  async rescanGitRepos(project: ProjectSession | null | undefined, force = false) {
+    if (!project || project.remoteHost || project.gitRepos === null) return false;
+    const key = project.info.root;
+    const now = Date.now();
+    if (!force && now - (this.repoScanAt.get(key) ?? 0) < 60_000) return false;
+    this.repoScanAt.set(key, now);
+    const before = project.gitRepos;
+    const dirBefore = this.gitDirOf(project);
+    await this.loadGitRepos(project);
+    if (project.gitRepos === before) return false;
+    // The repository in use is gone: the Git tools move to the one chooseGitDir picks now.
+    if (this.gitDirOf(project) !== dirBefore) await this.refreshGitFor(project);
+    await this.refreshRepoSummaries(project, true);
+    return true;
+  }
+
+  /** Push for several repositories: those of the project with commits to push. */
+  async openMultiPush(project = this.activeProject) {
+    if (!project) return;
+    const repos = project.gitRepos ?? [];
+    const out = outgoingRepos(repos, project.gitRepoSummaries);
+    if (out.length === 0) return;
+    const items: MultiPushItem[] = out.map((r) => ({
+      root: r.root,
+      name: r.name,
+      preview: null,
+      error: "",
+      checked: true,
+    }));
+    this.multiPush = { projectRoot: project.info.root, items };
+    await Promise.all(
+      items.map(async (it) => {
+        try {
+          const preview = await GitService.GetPushPreview(it.root, "");
+          this.updateMultiPushItem(it.root, { preview });
+        } catch (err) {
+          this.updateMultiPushItem(it.root, { error: this.cleanErr(err), checked: false });
+        }
+      }),
+    );
+  }
+
+  private updateMultiPushItem(root: string, patch: Partial<MultiPushItem>) {
+    const mp = this.multiPush;
+    if (!mp) return;
+    this.multiPush = {
+      ...mp,
+      items: mp.items.map((it) => (it.root === root ? { ...it, ...patch } : it)),
+    };
+  }
+
+  setMultiPushChecked(root: string, checked: boolean) {
+    this.updateMultiPushItem(root, { checked });
+  }
+
+  closeMultiPush() {
+    this.multiPush = null;
+  }
+
+  /** Opens the usual Push dialog for one repository of the list (diffs, target branch, tags). */
+  async reviewMultiPushRepo(root: string) {
+    const mp = this.multiPush;
+    const project = this.projects.find((p) => p.info.root === mp?.projectRoot);
+    this.multiPush = null;
+    if (!project || project !== this.activeProject) return;
+    await this.setActiveGitRepo(root, project);
+    await this.openPushDialog("", true);
+  }
+
+  /**
+   * Pushes the checked repositories one after another, each to its branch's upstream (or the
+   * same-named branch, which becomes the upstream). A rejected one does not stop the others.
+   * The first rejection is then explained in full with its actions, with the Git tools
+   * switched to that repository so those actions apply to it.
+   */
+  async executeMultiPush() {
+    const mp = this.multiPush;
+    const project = this.projects.find((p) => p.info.root === mp?.projectRoot);
+    if (!mp || !project) return;
+    const items = mp.items.filter((it) => it.checked && it.preview);
+    if (items.length === 0) return;
+    // Accounts first, while the user is looking: a prompt halfway through a batch is easy to
+    // miss. Cancelling one leaves that repository out.
+    const ready: MultiPushItem[] = [];
+    for (const it of items) {
+      if (await this.ensureGitAccount(project, it.root)) ready.push(it);
+    }
+    this.multiPush = null;
+    if (ready.length === 0) return;
+    this.gitBusyTracker.begin(project.info.root);
+    let outcomes;
+    try {
+      outcomes = await pushEach(ready, (it) => {
+        const p = it.preview!;
+        const dest = p.targetBranch || p.branch;
+        return this.runGitNetworkTask(
+          `Pushing '${p.branch}' of ${it.name} to ${p.remote}/${dest}...`,
+          () =>
+            GitService.PushBranch(it.root, p.branch, p.remote, dest, false, "").catch((e) => {
+              // The whole output: the reason is often below git's progress or a hook's output.
+              throw new Error(fullErr(e));
+            }),
+          project,
+          ["push"],
+          it.root,
+        );
+      });
+    } finally {
+      this.gitBusyTracker.end(project.info.root);
+    }
+    await this.refreshGitFor(project);
+    await this.refreshRepoSummaries(project, true);
+
+    const pushed = outcomes.filter((o) => o.ok);
+    const failed = outcomes.filter((o) => !o.ok);
+    if (pushed.length > 0) {
+      this.pushNotification({
+        type: failed.length ? "warning" : "success",
+        title: failed.length
+          ? `Pushed ${pushed.length} of ${outcomes.length} Repositories`
+          : pushed.length === 1
+            ? "Push Successful"
+            : `Pushed ${pushed.length} Repositories`,
+        body:
+          pushed
+            .map((o) => {
+              const p = o.item.preview!;
+              const n = p.commits?.length ?? 0;
+              return `${o.item.name}: ${plural(n, "commit")} to ${p.remote}/${p.targetBranch || p.branch}`;
+            })
+            // One line each would be clearer, but the balloon folds line breaks.
+            .join(", ") +
+          (failed.length ? `. Not pushed: ${failed.map((o) => o.item.name).join(", ")}.` : ""),
+        actions: [this.actOpenGitLog(), this.actOpenGitConsole()],
+      });
+    }
+    for (const [i, o] of failed.entries()) {
+      const p = o.item.preview!;
+      const dest = p.targetBranch || p.branch;
+      if (i === 0 && project === this.activeProject) {
+        await this.setActiveGitRepo(o.item.root, project);
+        await this.explainPushRejection(
+          project,
+          p.branch,
+          p.remote,
+          dest,
+          "",
+          o.message,
+          o.item.name,
+        );
+      } else {
+        this.pushNotification({
+          type: "error",
+          title: `Push Failed: ${o.item.name}`,
+          body: gitErrorSummary(o.message),
+          actions: [
+            {
+              label: "Push...",
+              run: () => {
+                void this.setActiveGitRepo(o.item.root, project).then(() =>
+                  this.openPushDialog("", true),
+                );
+              },
+            },
+            this.actOpenGitConsole(),
+          ],
+        });
+      }
+    }
   }
 
   /** The project folder as git status names it (the server path for SSH projects). */
@@ -9501,9 +9737,26 @@ class IDEStore {
     }
   }
 
-  async openPushDialog(branch = "") {
+  /**
+   * Push. In a project with several repositories, the list of those with commits to push
+   * opens instead when commits wait outside the active one (unless `onlyActive`, or a branch
+   * was named).
+   */
+  async openPushDialog(branch = "", onlyActive = false) {
     const project = this.activeProject;
-    if (!project || !project.gitStatus?.isRepo) return;
+    if (!project) return;
+    if (!branch && !onlyActive && this.hasSeveralRepos(project)) {
+      await this.rescanGitRepos(project);
+      await this.refreshRepoSummaries(project, true);
+      if (
+        pushDialogKind(this.gitDirOf(project), project.gitRepos ?? [], project.gitRepoSummaries) ===
+        "multi"
+      ) {
+        await this.openMultiPush(project);
+        return;
+      }
+    }
+    if (!project.gitStatus?.isRepo) return;
     if (project.remoteHost && project.remoteRoot) {
       this.gitBusyTracker.begin(project?.info.root);
       try {
@@ -9636,8 +9889,12 @@ class IDEStore {
     dest: string,
     pushTags: string,
     message: string,
+    /** Named in each title when the push was one of several repositories. */
+    repoName = "",
   ) {
     const target = `${remote}/${dest}`;
+    const pushNotification = (n: Parameters<typeof this.pushNotification>[0]) =>
+      this.pushNotification(repoName ? { ...n, title: `${n.title} (${repoName})` } : n);
     const shown = cleanErr(message);
     const retry: NotificationAction = {
       label: "Push...",
@@ -9683,7 +9940,7 @@ class IDEStore {
           });
         }
         actions.push(this.actOpenGitLog());
-        this.pushNotification({
+        pushNotification({
           type: "warning",
           title: "Push Rejected: Remote Has New Commits",
           body:
@@ -9701,7 +9958,7 @@ class IDEStore {
       }
       case "rewritten": {
         const rr = r;
-        this.pushNotification({
+        pushNotification({
           type: "warning",
           title: "Push Rejected: Branch Was Rewritten",
           body:
@@ -9719,7 +9976,7 @@ class IDEStore {
         return;
       }
       case "stale-lease":
-        this.pushNotification({
+        pushNotification({
           type: "warning",
           title: "Force Push Refused",
           body: `Someone pushed to ${target} after your last look, so forcing would delete their work. Fetch, look at their commits, then update your branch.`,
@@ -9727,7 +9984,7 @@ class IDEStore {
         });
         return;
       case "protected":
-        this.pushNotification({
+        pushNotification({
           type: "error",
           title: "Branch Is Protected",
           body: `The server does not allow pushing to '${dest}' directly. Push your work to a new branch and open a pull request.\n\n${shown}`,
@@ -9735,7 +9992,7 @@ class IDEStore {
         });
         return;
       case "too-large":
-        this.pushNotification({
+        pushNotification({
           type: "error",
           title: "File Too Large for the Server",
           body: `The server refused a file over its size limit. Remove the file from your unpushed commits (or track it with Git LFS) and push again.\n\n${shown}`,
@@ -9743,7 +10000,7 @@ class IDEStore {
         });
         return;
       case "network":
-        this.pushNotification({
+        pushNotification({
           type: "error",
           title: "Push Failed: Can't Reach the Server",
           body: `The connection to ${remote} failed, so the push did not finish. Check the network and try again.\n\n${gitErrorSummary(message)}`,
@@ -9751,7 +10008,7 @@ class IDEStore {
         });
         return;
       case "local-hook":
-        this.pushNotification({
+        pushNotification({
           type: "error",
           title: "Pre-push Hook Failed",
           body: `A check in this repository (pre-push hook) failed, so nothing was sent to ${target}. Fix what it reports and push again.\n\n${hookOutputTail(message)}`,
@@ -9759,7 +10016,7 @@ class IDEStore {
         });
         return;
       case "hook-declined":
-        this.pushNotification({
+        pushNotification({
           type: "error",
           title: "Push Declined by the Server",
           body: `A check on the server refused this push. Its message:\n\n${shown}`,
@@ -9767,7 +10024,7 @@ class IDEStore {
         });
         return;
     }
-    this.pushNotification({
+    pushNotification({
       type: "error",
       title: "Push Failed",
       body: gitErrorSummary(message),

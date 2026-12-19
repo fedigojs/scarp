@@ -28,6 +28,7 @@
   import QuickOpen from "./lib/components/QuickOpen.svelte";
   import InteractiveRebaseModal from "./lib/components/InteractiveRebaseModal.svelte";
   import PushModal from "./lib/components/PushModal.svelte";
+  import MultiPushDialog from "./lib/components/MultiPushDialog.svelte";
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
   import GitReflogModal from "./lib/components/GitReflogModal.svelte";
   import BranchCleanupModal from "./lib/components/BranchCleanupModal.svelte";
@@ -1442,6 +1443,7 @@
   <QuickOpen />
   <InteractiveRebaseModal />
   <PushModal />
+  <MultiPushDialog />
   <ConflictsModal />
   <GitReflogModal />
   <BranchCleanupModal />
