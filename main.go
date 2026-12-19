@@ -578,7 +578,7 @@ func buildMenu(app *application.App) *application.Menu {
 	gitMenu.Add("Fetch All").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "git-fetch")
 	})
-	gitMenu.Add("Pull").SetAccelerator("CmdOrCtrl+T").OnClick(func(_ *application.Context) {
+	gitMenu.Add("Update Project").SetAccelerator("CmdOrCtrl+T").OnClick(func(_ *application.Context) {
 		app.Event.Emit(eventMenuCommand, "git-pull")
 	})
 	gitMenu.Add("Push").SetAccelerator("CmdOrCtrl+Shift+K").OnClick(func(_ *application.Context) {
