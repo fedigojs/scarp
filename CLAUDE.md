@@ -15,3 +15,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. These rules are not optional:
 - All UI text, commits, docs and anything posted on GitHub are in English.
 - Every local path field uses `frontend/src/lib/ui/PathInput.svelte`.
 - Keep `README.md` in sync with `docs/FEATURES.md` when you add a feature.
+- Never name other editors, IDEs or tools that inspired a feature in code, comments, commits, docs or UI.
+- Projects are often monorepos: features that look at project files (language servers, virtualenvs, run configurations, tests, Git) must handle sub-projects and their own repositories.
+- Commit messages follow Conventional Commits with a scope, as in the history: `feat(git): …`, `fix(ui): …`, `docs: …`.

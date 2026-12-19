@@ -38,7 +38,7 @@
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/pr-overview.png" alt="Pull requests" /><br /><sub><b>Pull requests</b>: why merging is blocked, checks, reviews, inline threads, create and edit from the editor</sub></td>
-    <td width="50%"><img src="docs/images/overview-light.png" alt="Light theme" /><br /><sub><b>Themes and icon packs</b>: 16 built-in themes, your own JSON themes and SVG icon packs</sub></td>
+    <td width="50%"><img src="docs/images/overview-light.png" alt="Light theme" /><br /><sub><b>Themes and icon packs</b>: 18 built-in themes, your own JSON themes and SVG icon packs</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/ci-pipelines.png" alt="CI tool window" /><br /><sub><b>CI</b>: GitHub Actions and Woodpecker pipelines, jobs, steps and logs, deployments</sub></td>
@@ -73,7 +73,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 ### First-Class Git & Version Control
 - **3-Pane Git Log (`⌘9`)** — Prefix-grouped **Branch Tree** (`Tree / Flat` toggle for `origin/...`, `feat/...`, etc.), segmented high-contrast branch graph colors (`HEAD` bullseye, unpushed teal, pushed indigo, incoming sky blue, distinct side-branch colors, chronological `--date-order`, and current-branch row tint), green outgoing (`↗N`) / blue incoming (`↙N`) counts, **pinned branches** (`★`, shared by every worktree), quiet `origin & branch` labels in the log, **which branches contain a commit** in its details, click a branch to jump to it and double-click to show only it, **Worktrees** (create a tree, see every tree's branch and changes, bring its work in with a conflict preview, then remove it), live **CI status column** (`✓` / `!` / `●`) for GitHub Actions and, optionally, for outside CI that reports commit statuses, such as Woodpecker, changed files tree, and real Editor Diff Tabs (`⇄ file`).
 - **Worktrees for Parallel Work** — Work (or let an agent work) in a second folder of the same repository on its own branch: a **Trees** strip in the Git window, a tree switcher in the title bar, colored tabs and log labels, **New Worktree**, **Bring into This Tree** with a commit/file/conflict preview (merge or squash, only in your tree), and **Remove Worktree** with its branch. [How it works](docs/FEATURES.md#worktrees).
-- **Multi-Commit & Branch Power Tools** — `⌘Click` / `⇧Click` multi-select commits for combined file diffs, batch **Cherry-Pick**, **Squash**, and **Drop**; **Compare Branches** modal (`Only in Target`, `Only in Current`, `Changed Files` + `⇄ Swap`); **Checkout / Revert File** from any commit; **Delete Remote Branch** & **Fetch & Prune**; full **Tags** context menu (checkout, branch from tag, push, delete local/remote/both); **Git Reflog** recovery modal; **Manage Remotes**; and **Copy Commit / Branch / Open on Web / Create PR**.
+- **Multi-Commit & Branch Power Tools** — `⌘Click` / `⇧Click` multi-select commits for combined file diffs, batch **Cherry-Pick**, **Squash**, and **Drop**; **Compare Branches** modal (`Only in Target`, `Only in Current`, `Changed Files` + `⇄ Swap`); a commit menu with **Undo Commit**, **Edit Commit Message**, **Push All up to Here**, Reset (soft/mixed/hard), Revert, New Branch and New Tag; **Checkout / Revert File** from any commit; **Delete Remote Branch** & **Fetch & Prune**; full **Tags** context menu (checkout, branch from tag, push, delete local/remote/both); **Git Reflog** recovery modal; **Manage Remotes**; and **Copy Commit / Branch / Open on Web / Create PR**.
 - **Maximizable 3-Way Merge Window** — Dedicated floating/fullscreen (`⤢`) 3-pane merge tool (**Left / Result / Right**) backed by a Myers 3-way diff engine (no raw `<<<<<<<` conflict markers), smooth **SVG Bezier connector ribbons**, gutter arrows (`»`, `«`, `×`, `+»`, `«+`), non-conflicting changes **applied automatically on open** (or one click on **`«» Apply Non-Conflicting`**), word-level **Resolve Simple** for conflicts that touch different words (optionally for every file at once from the Conflicts dialog, with **Revert Resolution**), a clickable **conflict overview strip** beside the Result, **Apply** enabled only once every change is taken or ignored, live editing + undo/redo, and conflict file switcher.
 - **Side-by-Side Diff Block Actions** — Each changed block in the diff view has controls in the gap between the panes: `»` reverts just that block (with confirmation) and `+` stages it; in a staged diff `»` unstages it. In a commit's diff `»` restores that block (or **Restore Previous Version** the whole file) in your working copy as it was before the commit, with a Local History copy to undo from.
 - **Interactive Rebase & Conflict Safety Gate** — 2-pane *Interactively Rebase from Here* modal (`pick`, `reword`, `squash`, `fixup`, `drop`, multi-squash, drag/reorder) with mid-resolution **Abort & Rollback** guard and **Continue / Skip / Abort** across rebase, merge, cherry-pick, and revert. Rejected pushes explain themselves (**Update & Push** or **Force Push** with lease), **Stash & Switch** for blocked checkouts, **Undo Last Operation**, detached HEAD guard, stale lock removal, and remembered conflict resolutions.
@@ -128,7 +128,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Pro Per-Project Split Terminal (`⌘\``)** — Isolated `xterm.js` PTY shells per project with recursive **Split Right** / **Split Down**, a **Shell** choice in Settings (system default, any shell from `/etc/shells` or Homebrew, or a custom path), login-shell `PATH` loading at startup, batched high-throughput PTY output, clickable **`file:line`** error links, **Command Blocks** (copy or save one command's output, failed commands marked red, `⌘↑`/`⌘↓` between commands; zsh and bash), and **Smart Output Highlighting** (automatically colors plain log levels, timestamps, URLs, `[process]` prefixes, `key=value` pairs, and `PASS/FAIL` markers without touching ANSI-colored tools or full-screen apps like `vim`/`htop`).
 - **CI Tool Window** — Woodpecker or GitHub Actions builds of the project: pipelines with filters, header and jobs/steps (services apart), a step log with find, first error, copy/save and clickable `file:line`, streamed live on Woodpecker; Approve, Decline, Cancel, Restart / Rerun Failed, Deploy (target and variables such as `SITE`) and Run Workflow (GitHub `workflow_dispatch` with its inputs form) with a confirmation, once allowed in Settings (read only by default); a Deployments view of what each target runs; and, when turned on, a notification when one of your own pipelines fails and the current branch's CI state in the status bar. Woodpecker servers are added with a personal access token kept in the system keychain; a CI badge in the Git Log opens its run here.
 - **Ports Tool Window** — Every listening TCP port with its process, PID, bind address and owner (run configuration, terminal or Docker container): open it in the browser, copy the URL or PID, or stop it (run configurations through Stop, containers through `docker stop`, other processes with SIGTERM and an offered Force Kill), with guards against stopping Scarp, system or other users' processes or a reused pid. A run that fails with *address already in use* names who holds the port and offers **Stop It & Rerun**.
-- **Clean Project Process Lifecycle** — Tracks child processes spawned inside each project's terminals and gracefully stops (or prompts via **Stop Processes** dialog) when closing a project tab or quitting Scarp.
+- **Clean Project Process Lifecycle** — Tracks child processes spawned inside each project's terminals and gracefully stops (asking first with **Stop and Close** / **Stop All and Quit**) when closing a project tab or quitting Scarp.
 
 ### Rich Diagrams, Markdown & Media Preview
 - Integrated **`Code | Split | Preview`** live view with Fullscreen (`⤢` / `Esc`), smooth GPU-composited Pan/Zoom built for the trackpad (pinch to zoom at the fingers, two-finger scroll to pan, double-click for 100% / fit, `⌘+` / `⌘-` / `⌘0` over a diagram), hue-preserving Dark/Light mode, and SVG/PNG export for:
@@ -146,8 +146,8 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **Built-in Languages & Tools Manager** — Install and manage LSP servers (`pyright`, `gopls`, `typescript-language-server`, `svelteserver`, `rust-analyzer`), formatters (`ruff`, `prettier`, `goimports`), and debuggers (`dlv`, `debugpy`) inside Scarp's isolated tools directory without touching global system binaries.
 
 ### Themes, Flexible Layout, Security & Diagnostics
-- **Theme Engine & Appearance** — **Dark / Light / System** modes with **16 built-in WCAG AA verified theme presets** (Default Dark/Light, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro / One Light, Tokyo Night / Day, Solarized Dark/Light, Vesper), custom background/foreground/accent overrides, **your own color themes (JSON) and icon packs (SVG)** reloaded live, four built-in icon packs, font settings, and UI scaling (`⌘+` / `⌘-` / `⌘0`).
-- **Tool Windows: 4 Stripes, Dock & Float** — Drag-and-drop tool window buttons across four stripes (left top/bottom, right top/bottom) so left and right panes can be open simultaneously. Bottom tools (**Terminal**, **Run**, **Debug**, **Problems**, **Database**, **Docker**, **Ports**, **CI**, **Git**) each show only their own tabs and can be **docked bottom, left or right, or floated** by dragging the header, and the **Terminal, Run, Git, Problems, Ports, CI, Logs and Docker can move into their own window or together into one Tools Window with tabs** (e.g. on another monitor), terminals and run configurations still running; placement, sizes and the drag-to-reorder order of toolbar buttons are remembered. With **Customizable Toolbars** (off by default) buttons can be hidden by right-click and the title bar's Git buttons dragged to its center. The main window reopens on the monitor, at the place and size, where you left it (on the main screen if that monitor is gone). The **Activity Log** opens from Notifications or **View → Activity Log**.
+- **Theme Engine & Appearance** — **Dark / Light / System** modes with **18 built-in WCAG AA verified theme presets** (Default Dark/Light, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro / One Light, Tokyo Night / Day, Solarized Dark/Light, Vesper), custom background/foreground/accent overrides, **your own color themes (JSON) and icon packs (SVG)** reloaded live, four built-in icon packs, font settings, and UI scaling (`⌘+` / `⌘-` / `⌘0`).
+- **Tool Windows: 4 Stripes, Dock & Float** — Drag-and-drop tool window buttons across four stripes (left top/bottom, right top/bottom) so left and right panes can be open simultaneously. Bottom tools (**Terminal**, **Run**, **Debug**, **Problems**, **Database**, **Docker**, **Ports**, **CI**, **Git**) each show only their own tabs and can be **docked bottom, left or right, or floated** by dragging the header, and the **Terminal, Run, Git, Problems, Ports, CI, Logs and Docker can move into their own window or together into one Tools Window with tabs** (e.g. on another monitor), terminals and run configurations still running; placement, sizes and the drag-to-reorder order of toolbar buttons are remembered, and each project tab keeps its own open tools and panels. With **Customizable Toolbars** (off by default) buttons can be hidden by right-click and the title bar's Git buttons dragged to its center. The main window reopens on the monitor, at the place and size, where you left it (on the main screen if that monitor is gone). The **Activity Log** opens from Notifications or **View → Activity Log**, the diagnostic **Logs** from **View → Logs**.
 - **Project Tabs, Dialogs & Path Fields** — The open project tab is tinted with the project's color; projects can be removed from **Recent Projects** (title bar switcher and Welcome screen); Scarp can be the **default editor** for JSON, text, Markdown, YAML and other files opened from Finder (files outside projects open in a **Files** tab); dialogs share one look and move by their title bar; every file or folder path field has a button for the **native picker**; and **every delete, discard and reset asks for confirmation** in one consistent dialog.
 - **Workspace Trust & Security Hardening** — Newly opened folders start in **Restricted Mode** (blocking automatic execution of project-local binaries like `node_modules/.bin` or `.venv/bin`, and every program a repository names in its own `.git/config` or hooks) until explicitly trusted (with parent-directory trust inheritance); strict HTML/SVG sanitization for previews and PR comments; atomic file writes; and HTTPS host/redirect/identity/SHA-256 verification on self-updates.
 - **Memory & Storage Diagnostics (`Settings → Memory & Storage`)** — Live clickable StatusBar RAM meter with total footprint breakdown (Go backend, WebKit helper processes, LSP servers, terminal shells — accurately excluding user programs running inside terminals), 15-minute memory history chart & peaks, Go heap breakdown (symbol indexes, live heap, stacks, runtime, free held), actionable memory-freeing hints (`Run GC`, `Drop Inactive Indexes`), a **Memory Limit** choice for the Go process (Automatic 128 MB, Adaptive, up to No limit) with an optional warning when it runs short, disk storage cleanup, and opt-in `SCARP_PPROF=127.0.0.1:6060` runtime profiling.
@@ -161,11 +161,15 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | --- | --- | --- |
 | **Search & Files** | Search Everywhere (Files, Symbols, Actions, Text) | `Double ⇧` |
 | | Quick Open File | `⌘P` |
+| | Go to Symbol | `⌥⌘O` |
 | | Recent Files | `⌘E` |
 | | Find Action | `⇧⌘A` |
 | | Search & Replace in Project | `⇧⌘F` |
 | | Open Project in New Tab | `⌘O` |
-| **Navigation** | Go to Declaration / Definition | `⌘Click` / `⌘B` |
+| | New File | `⌘N` |
+| | Save / Save All | `⌘S` / `⌥⌘S` |
+| | Close Tab / Close Project | `⌘W` / `⇧⌘W` |
+| **Navigation** | Go to Declaration / Definition | `⌘Click` / `⌘B` / `F12` |
 | | Find Usages | `⇧F12` / `⌥F7` |
 | | File Structure (Outline) | `⌘F12` |
 | | Go to Line | `⌘L` |
@@ -194,6 +198,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | | Next / Prev Conflict in 3-Way Merge | `F7` / `⇧F7` |
 | **Database & HTTP** | Run SQL Statement / Send HTTP Request | `⌘↵` |
 | | Run All SQL Statements in Console | `⇧⌘↵` |
+| **Run** | Run / Rerun Selected Configuration | `⌃R` (Linux, Windows: `Shift+F10`) |
 | **Debugging** | Step Over / Step Into / Step Out | `F8` / `F7` / `⇧F8` |
 | | Resume / Stop Debugger | `F9` / `⌘F2` |
 | | Toggle Breakpoint | `⌘F8` |
@@ -202,6 +207,8 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | | Run / Debug / Problems | `⌘4` / `⌘5` / `⌘6` |
 | | Database / Docker | `⌘7` / `⌘8` |
 | | Show / Hide Bottom Panel | `⌘J` |
+| | Show / Hide Sidebar (outside the editor) | `⌘B` |
+| | Previous / Next Project Tab | `⇧⌘[` / `⇧⌘]` |
 | | Settings | `⌘,` |
 | | Zoom In / Out / Reset (UI; over a diagram or image: zoom it, `⌘0` fits) | `⌘+` / `⌘-` / `⌘0` |
 
@@ -222,7 +229,7 @@ scarp/
 │   ├── httpclient/            # .http/.rest parser, env & dynamic variable resolver, HTTP executor
 │   ├── lsp/                   # JSON-RPC LSP client, project error checker, code actions, refactor & compact symbol index
 │   ├── debug/                 # Visual DAP (Go dlv, Python debugpy) & Node.js V8 CDP debugger
-│   ├── testrunner/            # pytest, go test & vitest/jest discovery and runner
+│   ├── testrunner/            # Test discovery & runner per sub-project (go test, pytest/Django, vitest/jest/node --test, cargo test, custom)
 │   ├── profiler/              # CPU & memory profiler (Go pprof, Python cProfile/tracemalloc, Node V8)
 │   ├── preview/               # PlantUML, Graphviz dot, Mermaid, Markdown & local media server
 │   ├── runconfig/             # Project Run Configurations (Scarp's folder or shared .scarp/run.json) & .env loader
@@ -236,6 +243,17 @@ scarp/
 │   ├── history/               # Local History snapshot store
 │   ├── tools/                 # Isolated Languages & Tools manager (LSPs, formatters & debuggers)
 │   ├── diag/                  # Real-time footprint (app + WebKit + LSP + terminals), history chart, heap & storage diagnostics
+│   ├── ci/                    # CI tool window backends (Woodpecker, GitHub Actions), pipelines, logs & deployments
+│   ├── defaultapp/            # Default editor registration for file types (macOS, Windows)
+│   ├── openwith/              # Files opened from Finder/Explorer handed to the running window
+│   ├── toolwindow/            # Bottom tools in native windows of their own or the shared Tools Window
+│   ├── applog/                # Diagnostic log (scarp.log) with masking & rotation
+│   ├── memwatch/              # Go memory limit steps & short-of-memory detection
+│   ├── cpupool/               # Shared CPU slots for search & indexing
+│   ├── procgroup/             # Process groups so a stop reaches a command and all its children
+│   ├── pyenv/                 # Python interpreter & virtualenv lookup per sub-project
+│   ├── keyringerr/            # Plain-language system keychain errors
+│   ├── buildfp/               # Backend fingerprint for frontend-only updates
 │   ├── updater/               # GitHub Releases auto-updater with rate-limit fallback, SHA-256 & identity verification
 │   ├── shellenv/              # Login-shell PATH & environment loader at startup
 │   ├── pathpick/              # Native file/folder open & save dialogs for path fields
@@ -248,9 +266,11 @@ scarp/
 │   │       ├── state/         # Svelte 5 runes IDE store (per-project isolated sessions & tool layout)
 │   │       ├── editor/        # CodeMirror 6 wrapper, languages, indent guides, HTTP Client, diff block patches, 3-Way Merge & Previews
 │   │       ├── database/      # Database store, SQL statement splitter, table filters & environment colors
+│   │       ├── ci/            # CI tool window store & view helpers (pipelines, step logs)
+│   │       ├── todo/          # TODO marker rules (comments only)
 │   │       ├── git/           # Branch tree view, PR Markdown & unified diff/suggestion helpers
 │   │       ├── terminal/      # ANSI renderer, clickable file:line links, smart log highlighter & Nerd Font fallback
-│   │       ├── theme/         # 16 WCAG AA verified light/dark presets, custom themes & color mixing engine
+│   │       ├── theme/         # 18 WCAG AA verified light/dark presets, custom themes & color mixing engine
 │   │       ├── icons/         # icon registry and built-in icon packs (packs/<id>/manifest.json + SVGs)
 │   │       ├── security/      # HTML/SVG & URL sanitization
 │   │       ├── ui/            # Unified draggable Dialog primitive & PathInput (native picker)
@@ -427,7 +447,7 @@ Installed copies of Scarp automatically check GitHub Releases for newer versions
 task release V=1.3.0    # or: task release:patch / task release:minor
 ```
 
-This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.3.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, `.tar.gz`), Windows (`amd64` installer `.exe` & portable `.zip`), and `checksums.txt`, plus the frontend on its own (`Scarp-frontend.tar.gz` and `frontend.json` with the backend fingerprint). With **Update Without Restarting** on (Settings, off by default), a release that changed only the interface is applied by reloading the windows instead of restarting.
+This runs quality checks, bumps `VERSION` and `Info.plist`, tags `v1.3.0`, and pushes to GitHub where `.github/workflows/release.yml` builds macOS (`arm64`/`amd64` `.dmg` & `.zip`), Linux (`amd64` `.deb`, `.rpm`, pacman `.pkg.tar.zst`, `.tar.gz`), Windows (`amd64` installer `.exe` & portable `.zip`), and `checksums.txt`, plus the frontend on its own (`Scarp-frontend.tar.gz` and `frontend.json` with the backend fingerprint). With **Update Without Restarting** on (Settings, off by default), a release that changed only the interface is applied by reloading the windows instead of restarting.
 
 ---
 
