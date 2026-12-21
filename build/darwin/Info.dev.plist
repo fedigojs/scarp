@@ -25,6 +25,15 @@
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
             <string>© 2026 Scarp</string>
+        <!-- Programs started from Scarp (terminal, run configurations, tests, debugger) ask
+             macOS for these through Scarp, which shows the prompt with this text. The release
+             build's hardened runtime allows the prompts through build/darwin/entitlements.plist. -->
+        <key>NSMicrophoneUsageDescription</key>
+            <string>A program running in Scarp wants to use the microphone.</string>
+        <key>NSCameraUsageDescription</key>
+            <string>A program running in Scarp wants to use the camera.</string>
+        <key>NSAppleEventsUsageDescription</key>
+            <string>A program running in Scarp wants to control another app.</string>
         <key>NSAppTransportSecurity</key>
         <dict>
             <key>NSAllowsLocalNetworking</key>

@@ -298,13 +298,10 @@ scarp/
    - **Intel Mac:** `Scarp-darwin-amd64.dmg`
 2. Double-click the downloaded `.dmg` file to open the installer window.
 3. **Drag `Scarp` onto the `Applications` folder** inside the window.
-4. **First-time launch (unsigned open-source build):** because Scarp is not yet notarized with a paid Apple Developer certificate, macOS Gatekeeper may warn on the very first launch. Clear the quarantine flag once in Terminal:
-   ```bash
-   xattr -cr /Applications/Scarp.app
-   ```
-5. Open **Scarp** from `/Applications` or Spotlight (`⌘Space → Scarp`).
-   - All **future updates** arrive automatically inside Scarp via one-click **`Update & Restart`** (with HTTPS host validation, SHA-256 checksum verification, bundle identity verification, and automatic quarantine cleanup).
-6. *(Optional)* Add the `scarp` CLI command to open any project from your terminal (`scarp .`):
+4. Open **Scarp** from `/Applications` or Spotlight (`⌘Space → Scarp`). Releases are signed with a Developer ID and notarized by Apple, so macOS opens Scarp without a warning.
+   - All **future updates** arrive automatically inside Scarp via one-click **`Update & Restart`** (with HTTPS host validation, SHA-256 checksum verification, bundle identity and signing team verification, and automatic quarantine cleanup).
+   - Releases from before notarization are signed ad hoc, and Gatekeeper blocks their first launch. If you install one of those, clear the quarantine flag once in Terminal: `xattr -cr /Applications/Scarp.app`.
+5. *(Optional)* Add the `scarp` CLI command to open any project from your terminal (`scarp .`):
    ```bash
    mkdir -p ~/.local/bin
    cat > ~/.local/bin/scarp <<'EOF'

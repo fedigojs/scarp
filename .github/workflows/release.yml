@@ -86,11 +86,116 @@ jobs:
           cp build/darwin/icons.icns bin/Scarp.app/Contents/Resources/
           cp bin/scarp bin/Scarp.app/Contents/MacOS/scarp
           cp build/darwin/Info.plist bin/Scarp.app/Contents/Info.plist
-
           xattr -cr bin/Scarp.app
-          codesign --force --deep --sign - bin/Scarp.app
+
+      # Developer ID signing and notarization need six repository secrets (CONTRIBUTING.md,
+      # "macOS signing and notarization"). With none of them (forks, test runs) Scarp.app is
+      # signed ad hoc and not notarized; with only some of them the job fails. The secrets are
+      # handed to the steps that use them, never to the job, so npm and go never see them.
+      - name: Check signing secrets
+        id: signing
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          present="" missing=""
+          for name in APPLE_DEVELOPER_ID_P12 APPLE_DEVELOPER_ID_PASSWORD APPLE_TEAM_ID \
+                      APPLE_NOTARY_KEY APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER; do
+            if [ -n "${!name:-}" ]; then present="$present $name"; else missing="$missing $name"; fi
+          done
+          if [ -z "$missing" ]; then
+            echo "mode=developer-id" >> "$GITHUB_OUTPUT"
+          elif [ -z "$present" ]; then
+            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Not notarized::No Apple signing secrets: Scarp.app is signed ad hoc and not notarized. Gatekeeper blocks it on first launch, and Scarp installs signed with a Developer ID refuse it as an update."
+          else
+            echo "::error title=Incomplete signing secrets::Set all six Apple signing secrets or none. Missing:$missing"
+            exit 1
+          fi
+
+      - name: Import Developer ID certificate
+        if: steps.signing.outputs.mode == 'developer-id'
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/scarp-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          P12="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$APPLE_DEVELOPER_ID_P12" | base64 --decode > "$P12"
+
+          # A keychain of its own for this job, unlocked for six hours, that codesign may use
+          # without a prompt.
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -f pkcs12 -P "$APPLE_DEVELOPER_ID_PASSWORD" -T /usr/bin/codesign
+          rm -f "$P12"
+          # Apple's Developer ID intermediate, so codesign can build the chain whatever the
+          # runner image holds.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          # shellcheck disable=SC2046 # the existing keychains, one word each
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+          # The identity's SHA-1, picked by team so a .p12 of another team fails here.
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" |
+            awk -v team="($APPLE_TEAM_ID)\"" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
+          if [ -z "$IDENTITY" ]; then
+            security find-identity -v -p codesigning "$KEYCHAIN"
+            echo "::error title=No signing identity::APPLE_DEVELOPER_ID_P12 holds no valid Developer ID Application identity of team $APPLE_TEAM_ID."
+            exit 1
+          fi
+          echo "SIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+          # App Store Connect API key for notarytool.
+          mkdir -p "$RUNNER_TEMP/notary"
+          printf '%s' "$APPLE_NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/notary/AuthKey.p8"
+          echo "NOTARY_KEY_PATH=$RUNNER_TEMP/notary/AuthKey.p8" >> "$GITHUB_ENV"
+
+      # Hardened runtime with build/darwin/entitlements.plist in both modes, so test builds run
+      # the way releases do. A Developer ID signature also needs a secure timestamp.
+      - name: Sign Scarp.app
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = developer-id ]; then
+            codesign --force --options runtime --timestamp \
+              --entitlements build/darwin/entitlements.plist \
+              --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" bin/Scarp.app
+          else
+            codesign --force --options runtime \
+              --entitlements build/darwin/entitlements.plist --sign - bin/Scarp.app
+          fi
           codesign --verify --deep --strict bin/Scarp.app
 
+      # The app is stapled before it is packed, so the updater zip and the app inside the dmg
+      # both carry the ticket and open offline on the first launch.
+      - name: Notarize & staple Scarp.app
+        if: steps.signing.outputs.mode == 'developer-id'
+        env:
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          ditto -c -k --keepParent bin/Scarp.app "$RUNNER_TEMP/Scarp-notarize.zip"
+          build/darwin/notarize.sh "$RUNNER_TEMP/Scarp-notarize.zip" bin/Scarp.app
+
+      - name: Package updater zip & dmg
+        run: |
+          set -euo pipefail
           mkdir -p dist
           # 1. Zip archive used by Scarp's built-in one-click Update & Restart auto-updater
           ditto -c -k --sequesterRsrc --keepParent bin/Scarp.app "dist/Scarp-darwin-${{ matrix.arch }}.zip"
@@ -105,6 +210,33 @@ jobs:
             --window-width 540 \
             --window-height 380
           mv bin/Scarp.dmg "dist/Scarp-darwin-${{ matrix.arch }}.dmg"
+
+      - name: Sign, notarize & staple the dmg
+        if: steps.signing.outputs.mode == 'developer-id'
+        env:
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          DMG="dist/Scarp-darwin-${{ matrix.arch }}.dmg"
+          codesign --force --timestamp --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" "$DMG"
+          build/darwin/notarize.sh "$DMG" "$DMG"
+
+      - name: Verify signatures, notarization & Gatekeeper
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          EXPECTED_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = developer-id ]; then CHECK=--notarized; else CHECK=--adhoc; fi
+          build/darwin/verify.sh "$CHECK" bin/Scarp.app \
+            "dist/Scarp-darwin-${{ matrix.arch }}.zip" "dist/Scarp-darwin-${{ matrix.arch }}.dmg"
+
+      - name: Remove signing keychain & notary key
+        if: always() && steps.signing.outputs.mode == 'developer-id'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/scarp-signing.keychain-db" 2> /dev/null || true
+          rm -rf "$RUNNER_TEMP/notary" "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/Scarp-notarize.zip"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7

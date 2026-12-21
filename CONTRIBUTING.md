@@ -84,6 +84,33 @@ SCARP_TEST_PG=postgres://postgres@127.0.0.1:5432/postgres \
 SCARP_TEST_MYSQL=mysql://root@127.0.0.1:3306/ go test -count=1 ./internal/database/
 ```
 
+## macOS Signing and Notarization
+
+The release job `build-macos` (`.github/workflows/release.yml`) signs `Scarp.app` with a Developer ID Application certificate and the hardened runtime, notarizes it and staples the ticket. It then makes the updater zip and the dmg from the stapled app, and signs, notarizes and staples the dmg too. `build/darwin/verify.sh` checks the app, the app in the zip and the app in the dmg with `codesign`, `stapler` and Gatekeeper (`spctl`).
+
+This takes six repository secrets:
+
+| Secret | Holds |
+|--------|-------|
+| `APPLE_DEVELOPER_ID_P12` | The Developer ID Application certificate with its private key, exported as `.p12`, base64 |
+| `APPLE_DEVELOPER_ID_PASSWORD` | The password of that `.p12` (it can't be empty) |
+| `APPLE_TEAM_ID` | The team's 10-character Team ID |
+| `APPLE_NOTARY_KEY` | An App Store Connect team API key (`AuthKey_….p8`, role Developer), base64 |
+| `APPLE_NOTARY_KEY_ID` | That key's Key ID |
+| `APPLE_NOTARY_ISSUER` | The Issuer ID shown above the team keys |
+
+Without any of them (forks, test runs) the app is signed ad hoc, with the same hardened runtime and entitlements, and is not notarized. With only some of them the release fails.
+
+**Entitlements** (`build/darwin/entitlements.plist`). Scarp's own code needs none: Go and the cgo parts generate no code at run time and load only system frameworks, and WKWebView runs its JavaScript JIT in WebKit's own processes. The entries are for the programs Scarp starts (terminal, run configurations, tests, debugger, profiler). macOS asks for privacy access on their behalf through Scarp, and under the hardened runtime it refuses without asking unless Scarp holds the entitlement. The prompt texts are the `NS…UsageDescription` keys in `build/darwin/Info.plist`.
+
+- `com.apple.security.device.audio-input`: the microphone.
+- `com.apple.security.device.camera`: the camera.
+- `com.apple.security.automation.apple-events`: Apple events to other apps (`osascript`).
+
+**Updates.** The updater installs a bundle only with the installed app's bundle identifier and, once the installed app carries a Team ID, only with the same Team ID. An ad hoc install accepts the first Developer ID build; after that, an ad hoc build can no longer update it.
+
+**Locally**, `task package` (and `task install`, `task dmg`) sign ad hoc with the same hardened runtime and entitlements. `task darwin:sign -- --identity "Developer ID Application: … (TEAMID)"` signs with the Developer ID in your keychain.
+
 ## Commit Style
 
 We use [Conventional Commits](https://www.conventionalcommits.org/) in English (`feat:`, `fix:`, `perf:`, `style:`, `refactor:`, `docs:`, `chore:`).
