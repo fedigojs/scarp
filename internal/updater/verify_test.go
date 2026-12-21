@@ -76,3 +76,48 @@ func TestParseCodesignIdentity(t *testing.T) {
 		t.Fatalf("team %q", team)
 	}
 }
+
+// The move from ad-hoc releases to Developer ID ones: an ad-hoc install must take the first
+// Developer ID build, and a Developer ID install must refuse anything not signed by its team.
+func TestCompareAppIdentity(t *testing.T) {
+	const id, team, other = "dev.scarp.ide", "ABCDE12345", "ZYXWV98765"
+	cases := []struct {
+		name                           string
+		curID, curTeam, newID, newTeam string
+		ok                             bool
+	}{
+		{"ad hoc to ad hoc", id, "", id, "", true},
+		{"ad hoc to Developer ID", id, "", id, team, true},
+		{"Developer ID to the same team", id, team, id, team, true},
+		{"Developer ID to ad hoc", id, team, id, "", false},
+		{"Developer ID to another team", id, team, id, other, false},
+		{"another app, same team", id, team, "com.example.other", team, false},
+		{"another app from an ad hoc install", id, "", "com.example.other", team, false},
+	}
+	for _, c := range cases {
+		err := compareAppIdentity(c.curID, c.curTeam, c.newID, c.newTeam)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok = %v", c.name, err, c.ok)
+		}
+	}
+}
+
+func TestParseCodesignIdentityDeveloperID(t *testing.T) {
+	out := `Executable=/Applications/Scarp.app/Contents/MacOS/scarp
+Identifier=dev.scarp.ide
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20500 size=39150 flags=0x10000(runtime) hashes=1213+7 location=embedded
+Signature size=9046
+Authority=Developer ID Application: Example (ABCDE12345)
+Authority=Developer ID Certification Authority
+Authority=Apple Root CA
+Timestamp=21 Dec 2026 at 12:00:00
+Notarization Ticket=stapled
+TeamIdentifier=ABCDE12345
+Runtime Version=15.0.0
+`
+	id, team := parseCodesignIdentity(out)
+	if id != "dev.scarp.ide" || team != "ABCDE12345" {
+		t.Fatalf("got %q %q", id, team)
+	}
+}

@@ -63,6 +63,13 @@ func (s *Service) checkReleaseRedirect(req *http.Request, via []*http.Request) e
 func verifySameAppIdentity(installedApp string, newApp string) error {
 	curID, curTeam := bundleSigningIdentity(installedApp)
 	newID, newTeam := bundleSigningIdentity(newApp)
+	return compareAppIdentity(curID, curTeam, newID, newTeam)
+}
+
+// compareAppIdentity holds the rules of verifySameAppIdentity. An ad-hoc install (no team)
+// accepts any team, which is how it moves to a Developer ID release; from then on the team is
+// pinned, so neither an ad-hoc nor another team's bundle can replace it.
+func compareAppIdentity(curID, curTeam, newID, newTeam string) error {
 	if curID != "" && newID != curID {
 		return fmt.Errorf("downloaded bundle identifier %q does not match installed %q", newID, curID)
 	}
