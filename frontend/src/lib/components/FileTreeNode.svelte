@@ -143,6 +143,7 @@
     class:active={isActive}
     class:selected={isSelected && !isActive}
     style:padding-left={`${8 + depth * 13}px`}
+    data-path={entry.path}
     role="treeitem"
     aria-selected={isSelected}
     tabindex="0"
@@ -274,6 +275,19 @@
   .row.active {
     background: var(--bg-active);
     color: var(--text-primary);
+  }
+
+  /* Set by Locate Open File in the Project tree header. */
+  .row:global(.flash) {
+    animation: locate-flash 1.2s ease-out;
+  }
+
+  @keyframes locate-flash {
+    0%,
+    35% {
+      box-shadow: inset 0 0 0 1px var(--accent);
+      background: color-mix(in srgb, var(--accent) 22%, transparent);
+    }
   }
 
   .chevron {

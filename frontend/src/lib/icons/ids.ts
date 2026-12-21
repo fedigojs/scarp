@@ -26,6 +26,7 @@ export const ICON_IDS = [
   "refresh",
   "collapse-all",
   "expand-all",
+  "locate",
   "new-file",
   "new-folder",
   "back",

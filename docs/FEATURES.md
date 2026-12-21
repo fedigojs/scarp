@@ -44,6 +44,7 @@ This guide documents every major feature and workflow built into **Scarp**, incl
   - `⌘[` / `⌘]` — Navigate Back / Forward
   - `Double ⇧` — Search Everywhere (Files, Symbols, Actions, Text)
   - `⌘P` Quick Open, `⌥⌘O` Go to Symbol, `⌘E` Recent Files, `⇧⌘A` Find Action, `⇧⌘F` Global Search & Replace (local & Remote SSH)
+  - **Locate Open File** (crosshair in the Project tree header) — expands the folders down to the open file, scrolls to it and briefly highlights its row. Works for Remote SSH projects too.
 - **Quick Fix & Refactoring:**
   - `⌥↵` — Quick Fix / Auto-Import (combines LSP Code Actions with instant index-based auto-imports)
   - `⇧F6` — Rename Symbol across the workspace

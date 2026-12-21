@@ -18,6 +18,7 @@ import {
 import { dockAfterToolWindow, opensInWindow, windowMoveTarget } from "./toolWindows";
 import { applyRunExit, applyRunStart } from "./runEvents";
 import { resolvePick, runConfigGroups, type RunConfigGroup, type RunPick } from "./runConfigList";
+import { foldersToReveal } from "./treeReveal";
 import {
   projectBusy,
   runFinishMark,
@@ -3770,6 +3771,27 @@ class IDEStore {
       project.expandedDirs = { ...project.expandedDirs, [dirPath]: true };
       await this.loadDirFor(project, dirPath);
     }
+  }
+
+  /**
+   * Expands the Project tree down to the open file and selects it. Returns the file's path, or
+   * null when there is no open file or it lies outside the project.
+   */
+  async revealActiveFileInTree(): Promise<string | null> {
+    const project = this.activeProject;
+    const tab = this.activeTab;
+    if (!project || !tab || tab.diffTab) return null;
+    const dirs = foldersToReveal(project.info.root, tab.id);
+    if (!dirs) return null;
+    const closed = dirs.filter((d) => !project.expandedDirs[d]);
+    if (closed.length > 0) {
+      const next = { ...project.expandedDirs };
+      for (const d of closed) next[d] = true;
+      project.expandedDirs = next;
+      await Promise.all(closed.map((d) => this.loadDirFor(project, d)));
+    }
+    project.selectedTreePath = tab.id;
+    return tab.id;
   }
 
   collapseAll() {

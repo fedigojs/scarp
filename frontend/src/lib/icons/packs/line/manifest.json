@@ -16,6 +16,7 @@
     "fetch": "fetch.svg",
     "forward": "forward.svg",
     "git": "git.svg",
+    "locate": "locate.svg",
     "new-file": "new-file.svg",
     "new-folder": "new-folder.svg",
     "notifications": "notifications.svg",

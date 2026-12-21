@@ -26,6 +26,23 @@
 
   let createValue = $state("");
   let createInputEl: HTMLInputElement | undefined = $state();
+  let treeEl: HTMLDivElement | undefined = $state();
+
+  let canLocate = $derived(!!ide.activeTab && !ide.activeTab.diffTab);
+
+  /** Expands the tree down to the open file, scrolls to it and flashes its row. */
+  async function locateOpenFile() {
+    const path = await ide.revealActiveFileInTree();
+    if (!path) return;
+    await tick();
+    const row = treeEl?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    row.classList.remove("flash");
+    void row.offsetWidth; // restart the animation when the button is pressed again
+    row.classList.add("flash");
+    row.addEventListener("animationend", () => row.classList.remove("flash"), { once: true });
+  }
 
   $effect(() => {
     if (showRootInlineCreate) {
@@ -86,6 +103,15 @@
               </svg>
             </button>
           {/if}
+          <button
+            type="button"
+            class="tool-btn"
+            title="Locate Open File"
+            disabled={!canLocate}
+            onclick={() => void locateOpenFile()}
+          >
+            <Icon name="locate" size={14} />
+          </button>
           <button
             type="button"
             class="tool-btn"
@@ -189,7 +215,7 @@
           mode="banner"
         />
       {/if}
-      <div class="tree-scroll" role="tree">
+      <div class="tree-scroll" role="tree" bind:this={treeEl}>
         {#if showRootInlineCreate}
           <div class="root-inline">
             <input
@@ -288,9 +314,14 @@
     color: var(--text-muted);
   }
 
-  .tool-btn:hover {
+  .tool-btn:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .tool-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   .tree-scroll {
