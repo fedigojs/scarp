@@ -243,9 +243,11 @@
       <span class="sep"></span>
       <span class="op-pill">
         <span class="op-lbl">{ide.gitStatus.state.toUpperCase()}</span>
-        <button type="button" class="op-act" onclick={() => ide.openConflictsDialog()}>
-          Conflicts
-        </button>
+        {#if ide.gitStatus.changes?.some((c) => c.conflicted)}
+          <button type="button" class="op-act" onclick={() => ide.openConflictsDialog()}>
+            Conflicts
+          </button>
+        {/if}
         <button
           type="button"
           class="op-act danger"

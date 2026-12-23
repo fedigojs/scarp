@@ -81,7 +81,7 @@ func finishOp(root string, op *LastOperation) {
 // opStepDone is called after Continue/Skip: an operation that was waiting on conflicts is now
 // finished.
 func opStepDone(root string, result string) {
-	if result == ResultConflicts || result == ResultEmpty || result == ResultPaused {
+	if result == ResultConflicts || result == ResultEmpty || result == ResultPaused || result == ResultUnstaged {
 		return
 	}
 	lastOpsMu.Lock()

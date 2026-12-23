@@ -24,6 +24,9 @@ const (
 	// ResultPaused: git stopped without conflicts and the operation is still in progress
 	// (e.g. a rebase "edit"/"break" step). Continue when ready.
 	ResultPaused = "paused"
+	// ResultUnstaged: nothing was run, because git refuses to continue a rebase while tracked
+	// files have unstaged changes. GetContinueBlockers names them.
+	ResultUnstaged = "unstaged"
 	// ResultUpToDate: a merge found nothing to merge (the branch already contains it): nothing
 	// changed.
 	ResultUpToDate = "up-to-date"
@@ -181,8 +184,8 @@ func stoppedResult(root string, output string) (string, error) {
 
 // ContinueOperation finishes the current step of whatever is in progress (rebase, merge,
 // cherry-pick, revert) after the conflicts were resolved, keeping the original commit message.
-// Returns "ok", ResultConflicts (the next step conflicts, or conflicts remain), ResultEmpty or
-// ResultAutostashConflicts.
+// Returns "ok", ResultConflicts (the next step conflicts, or conflicts remain), ResultEmpty,
+// ResultUnstaged or ResultAutostashConflicts.
 func (s *Service) ContinueOperation(repoRoot string) (res string, err error) {
 	root, ok := resolveGitRoot(repoRoot)
 	if !ok {
@@ -203,6 +206,13 @@ func (s *Service) ContinueOperation(repoRoot string) (res string, err error) {
 	args := []string{"commit", "--no-edit"}
 	if cmd := stepCommand(root, state); cmd != "" {
 		args = []string{cmd, "--continue"}
+		// Checked before running git, not guessed from its failure: a commit hook that fails
+		// may leave changed files behind too, and then its own message must be shown.
+		if cmd == "rebase" {
+			if files, err := unstagedFiles(root); err == nil && len(files) > 0 {
+				return ResultUnstaged, nil
+			}
+		}
 	}
 	autostashFailed := autostashGuard(root)
 	// Never open an editor: keep the message git prepared, or the one typed for Reword /

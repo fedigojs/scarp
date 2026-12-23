@@ -207,8 +207,8 @@ export function CompleteMerge(repoRoot: string): $CancellablePromise<void> {
 /**
  * ContinueOperation finishes the current step of whatever is in progress (rebase, merge,
  * cherry-pick, revert) after the conflicts were resolved, keeping the original commit message.
- * Returns "ok", ResultConflicts (the next step conflicts, or conflicts remain), ResultEmpty or
- * ResultAutostashConflicts.
+ * Returns "ok", ResultConflicts (the next step conflicts, or conflicts remain), ResultEmpty,
+ * ResultUnstaged or ResultAutostashConflicts.
  */
 export function ContinueOperation(repoRoot: string): $CancellablePromise<string> {
     return $Call.ByID(2758872602, repoRoot);
@@ -572,6 +572,13 @@ export function GetConsoleLog(): $CancellablePromise<$models.ConsoleEntry[] | nu
 }
 
 /**
+ * GetContinueBlockers reports what keeps the rebase in progress from continuing.
+ */
+export function GetContinueBlockers(repoRoot: string): $CancellablePromise<$models.ContinueBlockers | null> {
+    return $Call.ByID(3285952050, repoRoot);
+}
+
+/**
  * GetDefaultBranch returns the GitHub default branch (e.g. "main").
  */
 export function GetDefaultBranch(repoRoot: string): $CancellablePromise<string> {
@@ -828,6 +835,15 @@ export function InitRepository(dir: string, opts: $models.InitOptions): $Cancell
  */
 export function InitialCommit(repoRoot: string, message: string): $CancellablePromise<string> {
     return $Call.ByID(3923015321, repoRoot, message);
+}
+
+/**
+ * KeepClashingName settles a NameClash: git keeps tracking the file as keep, with the content
+ * staged for that name, and stops tracking its other names. A file edited since git stopped
+ * (it matches none of the staged versions) is kept as it is and staged instead of overwritten.
+ */
+export function KeepClashingName(repoRoot: string, keep: string): $CancellablePromise<void> {
+    return $Call.ByID(2975580601, repoRoot, keep);
 }
 
 /**
