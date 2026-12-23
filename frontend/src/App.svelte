@@ -59,6 +59,8 @@
   import DiagramPreview from "./lib/editor/DiagramPreview.svelte";
   import MarkdownPreview from "./lib/editor/MarkdownPreview.svelte";
   import HttpClientPanel from "./lib/editor/HttpClientPanel.svelte";
+  import CsvTable from "./lib/editor/CsvTable.svelte";
+  import { isDelimitedText } from "./lib/editor/tableData";
   import MediaViewer from "./lib/editor/MediaViewer.svelte";
   import type { FileChangeEvent } from "../bindings/scarp/internal/workspace/models";
   import type {
@@ -106,15 +108,18 @@
     return null;
   }
 
-  let activePreviewKind = $derived(
-    ide.activeTab && !ide.activeTab.isBinary ? previewKindForLang(ide.activeTab.language) : null,
-  );
+  let activePreviewKind = $derived.by((): ReturnType<typeof previewKindForLang> | "table" => {
+    const tab = ide.activeTab;
+    if (!tab || tab.isBinary) return null;
+    if (ide.settings.tableView && isDelimitedText(tab.id)) return "table";
+    return previewKindForLang(tab.language);
+  });
 
   let activePreviewMode = $derived.by<PreviewMode>(() => {
     if (!ide.activeTab || !activePreviewKind) return "code";
     const saved = previewModeByTab[ide.activeTab.id];
     if (saved) return saved;
-    if (activePreviewKind === "svg") return "preview";
+    if (activePreviewKind === "svg" || activePreviewKind === "table") return "preview";
     return "split";
   });
 
@@ -133,6 +138,18 @@
     untrack(() => {
       if (ide.activeTab?.id === req.tabId && activePreviewMode === "code")
         setActivePreviewMode("split");
+    });
+  });
+
+  // A jump to a line of a CSV file (from Search, for example) needs the text, not the table.
+  let handledTableJump = 0;
+  $effect(() => {
+    const jump = ide.pendingJump;
+    if (!jump || jump.seq === handledTableJump || jump.filePath !== ide.activeTab?.id) return;
+    handledTableJump = jump.seq;
+    untrack(() => {
+      if (jump.line > 1 && activePreviewKind === "table" && activePreviewMode === "preview")
+        setActivePreviewMode("code");
     });
   });
 
@@ -1180,7 +1197,9 @@
                           ? "SVG Vector"
                           : activePreviewKind === "http"
                             ? "HTTP Requests"
-                            : "Markdown Document"}
+                            : activePreviewKind === "table"
+                              ? "Table"
+                              : "Markdown Document"}
                   </span>
                   <div class="pm-seg" role="tablist" aria-label="Editor and preview layout">
                     <button
@@ -1205,7 +1224,7 @@
                       class:active={activePreviewMode === "preview"}
                       onclick={() => setActivePreviewMode("preview")}
                     >
-                      Preview
+                      {activePreviewKind === "table" ? "Table" : "Preview"}
                     </button>
                   </div>
                 </div>
@@ -1261,7 +1280,11 @@
 
                 {#if activePreviewKind && activePreviewMode !== "code"}
                   <div class="preview-pane">
-                    {#if activePreviewKind === "http"}
+                    {#if activePreviewKind === "table"}
+                      {#key ide.activeTab.id}
+                        <CsvTable filePath={ide.activeTab.id} source={ide.activeTab.content} />
+                      {/key}
+                    {:else if activePreviewKind === "http"}
                       <HttpClientPanel
                         workspaceRoot={ide.activeTabRoot}
                         filePath={ide.activeTab.id}

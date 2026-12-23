@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as spreadsheet$0 from "../spreadsheet/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -33,6 +37,14 @@ export function ExportPlantUML(workspaceRoot: string, filePath: string, source: 
  */
 export function OpenExternally(workspaceRoot: string, filePath: string): $CancellablePromise<void> {
     return $Call.ByID(1623923564, workspaceRoot, filePath);
+}
+
+/**
+ * ReadSpreadsheet returns the text of one sheet of an Excel workbook inside the workspace. An
+ * empty or unknown sheet name means the sheet that was active when the workbook was saved.
+ */
+export function ReadSpreadsheet(workspaceRoot: string, filePath: string, sheet: string): $CancellablePromise<spreadsheet$0.Sheet | null> {
+    return $Call.ByID(1727567466, workspaceRoot, filePath, sheet);
 }
 
 /**

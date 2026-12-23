@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"scarp/internal/spreadsheet"
 	"scarp/internal/tools"
 )
 
@@ -30,6 +31,13 @@ type WorkspaceValidator interface {
 // service) to tell whether diagram sources may be sent to public rendering servers.
 type onlineRenderingPolicy interface {
 	AllowOnlineDiagramRendering() bool
+}
+
+// looseFileResolver is optionally implemented by the WorkspaceValidator (the workspace service)
+// to find a file of the "Files" tab, which has no folder: only files the system asked Scarp to
+// open are allowed.
+type looseFileResolver interface {
+	ResolveLooseFile(workspaceRoot string, filePath string) (resolved string, isLoose bool, err error)
 }
 
 const onlineDisabledHint = "Install a local renderer (brew install plantuml graphviz) or enable \"Online diagram rendering\" in Settings → Privacy. " +
@@ -360,6 +368,16 @@ func (s *Service) ExportPlantUML(workspaceRoot string, filePath string, source s
 	return outPath, nil
 }
 
+// ReadSpreadsheet returns the text of one sheet of an Excel workbook inside the workspace. An
+// empty or unknown sheet name means the sheet that was active when the workbook was saved.
+func (s *Service) ReadSpreadsheet(workspaceRoot string, filePath string, sheet string) (*spreadsheet.Sheet, error) {
+	resolved, err := s.validateMediaPath(workspaceRoot, filePath)
+	if err != nil {
+		return nil, err
+	}
+	return spreadsheet.Read(resolved, sheet, spreadsheet.DefaultLimits)
+}
+
 // OpenExternally opens a file inside the workspace with the OS default application (Preview on macOS, xdg-open on Linux).
 func (s *Service) OpenExternally(workspaceRoot string, filePath string) error {
 	resolved, err := s.validateMediaPath(workspaceRoot, filePath)
@@ -427,6 +445,11 @@ func (s *Service) validateMediaPath(workspaceRoot string, filePath string) (stri
 	}
 	if strings.HasPrefix(workspaceRoot, "ssh://") {
 		return "", errors.New("remote media preview not supported over HTTP route")
+	}
+	if r, ok := s.validator.(looseFileResolver); ok {
+		if resolved, isLoose, err := r.ResolveLooseFile(workspaceRoot, filePath); isLoose {
+			return resolved, err
+		}
 	}
 	absRoot, err := filepath.Abs(workspaceRoot)
 	if err != nil {

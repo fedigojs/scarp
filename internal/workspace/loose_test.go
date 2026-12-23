@@ -114,6 +114,12 @@ func TestLooseFilesReadOnlyWhatWasOpened(t *testing.T) {
 	if err != nil || got.Root != LooseFilesRoot {
 		t.Fatalf("OpenExternalFile = %+v, %v", got, err)
 	}
+	if _, isLoose, err := svc.ResolveLooseFile(LooseFilesRoot, opened); !isLoose || err != nil {
+		t.Fatalf("preview of an opened file: loose %v, %v", isLoose, err)
+	}
+	if _, isLoose, err := svc.ResolveLooseFile(LooseFilesRoot, secret); !isLoose || err == nil {
+		t.Fatal("preview of a neighbour was allowed")
+	}
 	fc, err := svc.ReadFile(LooseFilesRoot, opened)
 	if err != nil || fc.Content != "127.0.0.1 localhost\n" {
 		t.Fatalf("read opened file: %+v, %v", fc, err)

@@ -24,7 +24,7 @@ const (
 	EventFSChange = "workspace:fs-change"
 
 	maxReadableFileSize = 10 * 1024 * 1024  // 10 MiB for text files
-	maxMediaFileSize    = 100 * 1024 * 1024 // 100 MiB for images, PDFs, audio & video
+	maxMediaFileSize    = 100 * 1024 * 1024 // 100 MiB for images, PDFs, Excel workbooks, audio & video
 	defaultQuickLimit   = 5000
 	selfWriteGrace      = 350 * time.Millisecond
 )
@@ -482,7 +482,8 @@ func (s *Service) ReadFile(workspaceRoot string, filePath string) (*FileContent,
 		return nil, errors.New("cannot read directory as file")
 	}
 
-	// Media files (images, PDFs, audio, video) are streamed directly via /__scarp_media__
+	// Media files (images, PDFs, audio, video) are streamed directly via /__scarp_media__, and
+	// Excel workbooks are read by the preview service,
 	// without loading large binaries into JSON/memory.
 	if isBinaryMediaExt(resolved) {
 		if fi.Size() > maxMediaFileSize {
@@ -534,6 +535,7 @@ func isBinaryMediaExt(filePath string) bool {
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".avif", ".tif", ".tiff",
 		".pdf",
+		".xlsx", ".xlsm", ".xltx", ".xltm",
 		".mp4", ".mov", ".webm", ".m4v", ".ogv",
 		".mp3", ".wav", ".ogg", ".m4a", ".flac":
 		return true

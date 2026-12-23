@@ -1425,6 +1425,25 @@
               />
             </div>
 
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Open CSV and Excel Files as a Table</div>
+                <div class="r-desc">
+                  Show <code>.csv</code> and <code>.tsv</code> files as a table, with the text one
+                  click away, and the sheets of <code>.xlsx</code> workbooks, which are read-only.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.tableView}
+                onchange={(e) =>
+                  void ide.saveSettings({
+                    tableView: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+              />
+            </div>
+
             <div class="sec-title sub">Scratches</div>
             <div class="row">
               <div class="r-info">

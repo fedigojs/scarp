@@ -114,6 +114,18 @@ func (s *Service) resolveLooseFile(filePath string) (string, error) {
 	return "", errors.New("file was not opened in Scarp")
 }
 
+// ResolveLooseFile lets the preview service serve files of the "Files" tab. isLoose is false for
+// any other root, which the caller then checks itself.
+//
+//wails:ignore
+func (s *Service) ResolveLooseFile(workspaceRoot string, filePath string) (resolved string, isLoose bool, err error) {
+	if workspaceRoot != LooseFilesRoot {
+		return "", false, nil
+	}
+	resolved, err = s.resolveLooseFile(filePath)
+	return resolved, true, err
+}
+
 // isLooseFile tells whether path is a file in the "Files" tab.
 func (s *Service) isLooseFile(path string) bool {
 	s.mu.RLock()

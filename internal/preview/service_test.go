@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +11,8 @@ import (
 	"testing"
 
 	"scarp/internal/tools"
+
+	"github.com/xuri/excelize/v2"
 )
 
 type stubValidator struct {
@@ -150,5 +153,64 @@ func TestOnlineRenderingIsOptIn(t *testing.T) {
 	}
 	if res.Engine == "server" || res.SVG != "" || res.Hint == "" {
 		t.Fatalf("expected disabled-online result, got %+v", res)
+	}
+}
+
+// looseValidator allows one file of the "Files" tab, like the workspace service.
+type looseValidator struct {
+	stubValidator
+	file string
+}
+
+func (v looseValidator) ResolveLooseFile(root string, path string) (string, bool, error) {
+	if root != "__files__" {
+		return "", false, nil
+	}
+	if path != v.file {
+		return "", true, errors.New("file was not opened in Scarp")
+	}
+	return path, true, nil
+}
+
+func TestReadSpreadsheetOnlyWhereAllowed(t *testing.T) {
+	project, outside := t.TempDir(), t.TempDir()
+	save := func(path string) string {
+		f := excelize.NewFile()
+		defer func() { _ = f.Close() }()
+		if err := f.SetCellValue("Sheet1", "A1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SaveAs(path); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	inside := save(filepath.Join(project, "in.xlsx"))
+	opened := save(filepath.Join(outside, "opened.xlsx"))
+	neighbour := save(filepath.Join(outside, "neighbour.xlsx"))
+	link := filepath.Join(project, "link.xlsx")
+	if err := os.Symlink(neighbour, link); err != nil {
+		t.Skipf("no symlinks: %v", err)
+	}
+
+	svc := NewService(looseValidator{stubValidator{roots: map[string]bool{project: true}}, opened})
+	for _, tc := range []struct {
+		root, path string
+		ok         bool
+	}{
+		{project, inside, true},
+		{project, neighbour, false},
+		{project, link, false},
+		{outside, neighbour, false},
+		{"__files__", opened, true},
+		{"__files__", neighbour, false},
+	} {
+		got, err := svc.ReadSpreadsheet(tc.root, tc.path, "")
+		if (err == nil) != tc.ok {
+			t.Errorf("ReadSpreadsheet(%s, %s): %v, want ok=%v", tc.root, tc.path, err, tc.ok)
+		}
+		if tc.ok && err == nil && (len(got.Rows) != 1 || got.Rows[0][0] != "hello") {
+			t.Errorf("rows = %q", got.Rows)
+		}
 	}
 }

@@ -1878,6 +1878,7 @@ class IDEStore {
     gitMergeAutoSimple: false,
     gitConflictWand: false,
     gitConflictAutoResolve: false,
+    tableView: false,
     showHiddenFiles: true,
     multiRowTabs: true,
     terminalFontSize: 12,

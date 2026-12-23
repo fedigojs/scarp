@@ -136,6 +136,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
   - **PlantUML** (`.puml`, `.plantuml`, `.iuml` via local `plantuml` + Graphviz with automatic server fallback) and **Graphviz** (`@startdot`, `.dot`, `.gv` via local `dot` + Kroki fallback)
   - **Mermaid** (`.mmd`, `.mermaid`)
   - **Markdown** (`.md` with GFM, sanitized HTML/SVG, relative images, clickable workspace links, and live embedded PlantUML/Mermaid blocks that open in a zoomable view)
+  - **CSV & Excel** (`.csv`, `.tsv`, `.xlsx`, `.xlsm`) as a table: automatic delimiter, sheet tabs, row filter, block copy, smooth with very long files. Excel files are read-only. Off by default: **Settings → Files & General → Open CSV and Excel Files as a Table**.
   - **SVG**, native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
 
 ### Remote SSH, Docker Services & Isolated Tools Manager
@@ -234,6 +235,7 @@ scarp/
 │   ├── testrunner/            # Test discovery & runner per sub-project (go test, pytest/Django, vitest/jest/node --test, cargo test, custom)
 │   ├── profiler/              # CPU & memory profiler (Go pprof, Python cProfile/tracemalloc, Node V8)
 │   ├── preview/               # PlantUML, Graphviz dot, Mermaid, Markdown & local media server
+│   ├── spreadsheet/           # Read-only Excel workbook reader for the table view, with size limits
 │   ├── runconfig/             # Project Run Configurations (Scarp's folder or shared .scarp/run.json) & .env loader
 │   ├── remote/                # ~/.ssh/config parser, ControlMaster pool, remote FS/Git, helper lifecycle & Docker
 │   ├── remotehelper/          # Shared JSON-RPC protocol, scarp-server handlers (fs, trigram index, watch, LSP proxy), client & bundle

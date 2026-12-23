@@ -3,6 +3,8 @@
   import * as PreviewService from "../../../bindings/scarp/internal/preview/service";
   import { ide } from "../state/ide.svelte";
   import { zoomPan } from "../actions/zoomPan";
+  import SheetView from "./SheetView.svelte";
+  import { isWorkbook } from "./tableData";
   import { stepZoom, type ZoomView } from "../ui/zoomPan";
 
   const ZOOM_LIMITS = { min: 0.05, max: 12 };
@@ -25,6 +27,8 @@
   let isPdf = $derived(ext === "pdf");
   let isVideo = $derived(["mp4", "mov", "webm", "m4v", "ogv"].includes(ext));
   let isAudio = $derived(["mp3", "wav", "ogg", "m4a", "flac"].includes(ext));
+
+  let isSheet = $derived(ide.settings.tableView && isWorkbook(relPath));
 
   let mediaUrl = $derived(
     `/__scarp_media__?root=${encodeURIComponent(workspaceRoot)}&path=${encodeURIComponent(filePath)}&v=${version}`,
@@ -252,6 +256,10 @@
         <audio src={mediaUrl} controls></audio>
       </div>
     </div>
+  {:else if isSheet}
+    {#key filePath}
+      <SheetView {workspaceRoot} {filePath} {version} />
+    {/key}
   {:else}
     <div class="bin-fallback">
       <h3>Binary file</h3>
