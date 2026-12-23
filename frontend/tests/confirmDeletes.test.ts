@@ -14,7 +14,7 @@ import {
 
 const SRC = join(import.meta.dirname, "..", "src");
 const DESTRUCTIVE =
-  /^(Delete|Drop|Discard|Remove|Reset|Revert|Undo|Clear|Rollback|Squash|Kill|Truncate|Prune|Forget|Abort|StashDrop|StashPop|Restore(CommitChunk|FileBeforeCommit|Snapshot))/;
+  /^(Delete|Trash|Drop|Discard|Remove|Reset|Revert|Undo|Clear|Rollback|Squash|Kill|Truncate|Prune|Forget|Abort|StashDrop|StashPop|Restore(CommitChunk|FileBeforeCommit|Snapshot))/;
 
 // Calls that are destructive by name only, each with the reason it needs no dialog.
 const ALLOWED: Record<string, string> = {
@@ -82,7 +82,11 @@ describe("destructive actions", () => {
 
   it("are found (the scan itself works)", () => {
     expect(calls.map((c) => c.call)).toEqual(
-      expect.arrayContaining(["GitService.DeleteBranch", "WorkspaceService.DeletePath"]),
+      expect.arrayContaining([
+        "GitService.DeleteBranch",
+        "WorkspaceService.DeletePath",
+        "WorkspaceService.TrashScratch",
+      ]),
     );
   });
 

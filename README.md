@@ -115,6 +115,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 - **CodeMirror 6 Editor** — Syntax highlighting for Go, Python, TypeScript/JS, JSX/TSX, Svelte, Rust, SQL, HTTP, HTML, CSS, JSON, YAML, Markdown, plus DevOps & config files (**Shell**, **Dockerfile**, **TOML**, **Nginx**, **`.env`/INI**, **Makefile**, **XML/SVG/plist**, **Diff/Patch**).
 - **Ergonomic Editing & `.editorconfig`** — Automatic `.editorconfig` indentation/EOL/trimming rules, vertical **Indent Guides**, `⌥Click` multicursor, `⌘D` duplicate line, `⌘Backspace` delete line, `⇧Enter` new line below, `⇧⌥↑/↓` move line, `⌘R` Find & Replace, `⌃G` select next occurrence, `⇧⌘U` toggle case, smart `⌘/` comments, Split Editor (`⌘\`) with live sync, optional **Multi-Row File Tabs**, drag-to-reorder and **pinned** file and project tabs, and automatic background **Autosave** on focus loss, minimize, tab switch, before Git, and idle.
 - **Fast Code Intelligence & Refactoring** — Compact parallel workspace symbol indexer (with automatic idle index eviction) powering instant **`⌘Click` / `⌘B` Go-to-Declaration**, **Quick Fix & Auto-Import (`⌥↵`)**, **Find Usages (`⇧F12`)**, **File Structure (`⌘F12`)**, **Navigate Back/Forward (`⌘[` / `⌘]`)**, **Search Everywhere (`Double ⇧`)**, **Locate Open File** in the Project tree, **Rename Symbol (`⇧F6`)**, **Extract Function (`⌥⌘M`)**, **Extract Variable (`⌥⌘V`)**, and **Move Symbol to File (`F6`)**.
+- **Scratches** — Keep notes, drafts and throwaway code in a plain folder you choose, for this project or shared by all of them. New scratch from a name or from the selection, drag between the two, delete to the system Trash. Off by default: **Settings → Files & General → Scratches**.
 - **Code Formatting (`⌥⌘L`) & TODO Scanner** — Built-in JSON formatter plus `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt`; project-wide **TODO Panel** scanning `TODO`, `FIXME`, `HACK`, `XXX`, `BUG`, and `NOTE` comments across local and remote workspaces with tag filters and jump-to-line.
 
 ### Visual Debugger, Test Runner, Error Checker & Profiler
@@ -167,6 +168,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
 | | Search & Replace in Project | `⇧⌘F` |
 | | Open Project in New Tab | `⌘O` |
 | | New File | `⌘N` |
+| | New Scratch File (when Scratches are on) | `⇧⌘N` |
 | | Save / Save All | `⌘S` / `⌥⌘S` |
 | | Close Tab / Close Project | `⌘W` / `⇧⌘W` |
 | **Navigation** | Go to Declaration / Definition | `⌘Click` / `⌘B` / `F12` |
@@ -257,6 +259,7 @@ scarp/
 │   ├── updater/               # GitHub Releases auto-updater with rate-limit fallback, SHA-256 & identity verification
 │   ├── shellenv/              # Login-shell PATH & environment loader at startup
 │   ├── pathpick/              # Native file/folder open & save dialogs for path fields
+│   ├── trash/                 # Move to the system Trash / Recycle Bin (never a permanent delete)
 │   ├── appearance/            # Custom color themes & icon packs from the config folder, validation & live reload
 │   └── fsutil/                # Atomic file write helpers
 ├── frontend/
@@ -464,6 +467,7 @@ Scarp is **100% local-first** with zero telemetry, analytics, or cloud accounts.
 | GitHub token pasted in the Pull Requests panel | `<ConfigDir>/scarp/github-token` (`0600`) |
 | Project Run Configurations | `<ConfigDir>/scarp/runconfigs/` (shared ones in `<project>/.scarp/run.json`) |
 | Local History snapshots | `<ConfigDir>/scarp/local-history/` |
+| Scratches (off by default) | The folder you choose in Settings → Files & General; Scarp writes only your files there |
 | Managed LSP servers, formatters & debuggers | `<ConfigDir>/scarp/tools/` |
 | Your language servers (Settings → Language Servers) | `<ConfigDir>/scarp/language-servers.json` |
 | Your color themes ([format](docs/THEMES.md)) | `<ConfigDir>/scarp/themes/*.json` |

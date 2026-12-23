@@ -7,6 +7,7 @@
   import SearchPanel from "./SearchPanel.svelte";
   import RemoteSSHPanel from "./RemoteSSHPanel.svelte";
   import RemoteHelperChip from "./RemoteHelperChip.svelte";
+  import ScratchesSection from "./ScratchesSection.svelte";
   import { isLooseFilesRoot, looseFileDir } from "../state/looseFiles";
 
   interface Props {
@@ -26,7 +27,7 @@
 
   let createValue = $state("");
   let createInputEl: HTMLInputElement | undefined = $state();
-  let treeEl: HTMLDivElement | undefined = $state();
+  let paneEl: HTMLElement | undefined = $state();
 
   let canLocate = $derived(!!ide.activeTab && !ide.activeTab.diffTab);
 
@@ -35,7 +36,7 @@
     const path = await ide.revealActiveFileInTree();
     if (!path) return;
     await tick();
-    const row = treeEl?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
+    const row = paneEl?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
     if (!row) return;
     row.scrollIntoView({ block: "center" });
     row.classList.remove("flash");
@@ -52,7 +53,7 @@
   });
 </script>
 
-<aside class="sidebar">
+<aside class="sidebar" bind:this={paneEl}>
   {#if tool === "files"}
     <div class="sidebar-header">
       <span class="title-wrap" title={ide.workspace?.root ?? ""}>
@@ -215,7 +216,7 @@
           mode="banner"
         />
       {/if}
-      <div class="tree-scroll" role="tree" bind:this={treeEl}>
+      <div class="tree-scroll" role="tree">
         {#if showRootInlineCreate}
           <div class="root-inline">
             <input
@@ -236,6 +237,9 @@
           <FileTreeNode {entry} depth={0} />
         {/each}
       </div>
+    {/if}
+    {#if ide.workspace && ide.settings.scratchesEnabled}
+      <ScratchesSection />
     {/if}
   {:else if tool === "search"}
     <SearchPanel />

@@ -38,6 +38,8 @@
   import GitBranchCompareModal from "./lib/components/GitBranchCompareModal.svelte";
   import BringInDialog from "./lib/components/BringInDialog.svelte";
   import NewWorktreeDialog from "./lib/components/NewWorktreeDialog.svelte";
+  import NewScratchDialog from "./lib/components/NewScratchDialog.svelte";
+  import ScratchBindDialog from "./lib/components/ScratchBindDialog.svelte";
   import GitStashPatchModal from "./lib/components/GitStashPatchModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
   import TrustPromptModal from "./lib/components/TrustPromptModal.svelte";
@@ -779,6 +781,9 @@
     } else if (key === "j") {
       e.preventDefault();
       ide.toggleBottomArea();
+    } else if (key === "n" && e.shiftKey && ide.settings.scratchesEnabled) {
+      e.preventDefault();
+      ide.scratches.newFile();
     } else if (key === "n") {
       e.preventDefault();
       ide.startInlineCreate("file");
@@ -820,6 +825,16 @@
       ide.openSettings();
     }
   }
+
+  // Scratches follow the project in front and their settings (also when saved elsewhere).
+  $effect(() => {
+    void ide.activeProjectRoot;
+    void ide.settings.scratchesFolder;
+    void ide.showHidden;
+    if (ide.settings.scratchesEnabled || untrack(() => ide.scratches.info)) {
+      untrack(() => void ide.scratches.load());
+    }
+  });
 
   let dragging = $state<"sidebar" | "bottom" | null>(null);
 
@@ -1147,7 +1162,7 @@
           {:else if ide.activeTab}
             {#if ide.activeTab.isBinary}
               <MediaViewer
-                workspaceRoot={ide.workspace?.root ?? ""}
+                workspaceRoot={ide.activeTabRoot}
                 filePath={ide.activeTab.id}
                 relPath={ide.activeTab.relPath}
                 size={ide.activeTab.size}
@@ -1248,21 +1263,21 @@
                   <div class="preview-pane">
                     {#if activePreviewKind === "http"}
                       <HttpClientPanel
-                        workspaceRoot={ide.activeProject?.info.root ?? ide.workspace?.root ?? ""}
+                        workspaceRoot={ide.activeTabRoot}
                         filePath={ide.activeTab.id}
                         tabId={ide.activeTab.id}
                         source={ide.activeTab.content}
                       />
                     {:else if activePreviewKind === "markdown"}
                       <MarkdownPreview
-                        workspaceRoot={ide.workspace?.root ?? ""}
+                        workspaceRoot={ide.activeTabRoot}
                         filePath={ide.activeTab.id}
-                        relPath={ide.activeTab.relPath}
+                        relPath={ide.activeTabRel}
                         source={ide.activeTab.content}
                       />
                     {:else}
                       <DiagramPreview
-                        workspaceRoot={ide.workspace?.root ?? ""}
+                        workspaceRoot={ide.activeTabRoot}
                         filePath={ide.activeTab.id}
                         language={activePreviewKind}
                         source={ide.activeTab.content}
@@ -1453,6 +1468,8 @@
   <GitBranchCompareModal />
   <BringInDialog />
   <NewWorktreeDialog />
+  <NewScratchDialog />
+  <ScratchBindDialog />
   <GitStashPatchModal />
   {#if ide.activeConflict}
     <MergeView3Way activeConflict={ide.activeConflict} />

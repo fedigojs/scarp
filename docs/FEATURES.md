@@ -35,6 +35,16 @@ This guide documents every major feature and workflow built into **Scarp**, incl
 - **Code Formatting (`⌥⌘L`):** built-in JSON formatter plus automatic detection of `goimports`/`gofmt`, `ruff`/`black`, `prettier`, and `rustfmt`.
 - **Silent Background Autosave:** configurable save on app focus loss/minimize, tab/project switch, before Git operations, and after typing idle.
 
+### Scratches
+Notes, drafts and throwaway code in an ordinary folder that you choose. Off by default: turn it on in **Settings → Files & General → Scratches**.
+
+- **Your folder, plain files:** pick any folder (`~/Scratches` is suggested and is created only when you ask). Scarp keeps nothing of its own in it, so any other program can use the same files and a synced folder works too. Changing the folder or turning scratches off never moves or deletes files. If the folder is missing (a disconnected drive, for example), Scarp says so and does not create an empty one in its place. Your home folder, a whole disk and Scarp's own config folder are refused.
+- **This project and Shared:** the **Scratches** section under the Project tree has two parts. **This project** is the subfolder named after the project (letter case does not matter); it is created with the first scratch. **Shared** is everything else in the folder and is collapsed until you open it. Use **Choose Another Folder...** in its menu to bind a project to another subfolder; the binding is kept in Scarp's settings. Worktrees use the folder of their main checkout, and a second project with the same name gets a folder of its own (`parent-name`).
+- **Create:** **New Scratch File** (`⇧⌘N`, the section's `+`, or Find Action) asks for a name, a type and where to put it. **New Scratch from Selection** in the editor menu starts one from the selected text. An existing file is never overwritten.
+- **Organize:** rename, make folders, and drag files and folders between **This project** and **Shared**. A move that would replace something is refused.
+- **Move to Trash:** deleting asks first and uses the system Trash (the Recycle Bin on Windows). If the Trash is not available, you get an error and the file stays.
+- **Editing:** scratches open in normal tabs in any project, with highlighting, autosave, reload after outside changes and Local History (it does not follow a rename or a move). They are not part of the project: no Git, language server or tests. In a Remote SSH project the section shows the scratches on your computer.
+
 ### Code Intelligence & Search
 - **Compact Workspace Symbol Index:** scans workspace files in parallel and maintains a compact in-memory index (automatically evicting idle project indexes to keep RAM low), cached on disk per project in the user cache folder so a file whose size and modification time did not change is not parsed again on the next start or after an idle drop, so navigation works in milliseconds even before an LSP server finishes warming up.
 - **Navigation:**

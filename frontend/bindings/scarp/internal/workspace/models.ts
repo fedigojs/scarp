@@ -201,6 +201,19 @@ export interface AppSettings {
     "testTreeTools": boolean;
 
     /**
+     * Scratches: quick files kept in one ordinary folder the user chose, shown under the Project
+     * tree of every project. Off by default; the folder is empty until the user picks one.
+     */
+    "scratchesEnabled": boolean;
+    "scratchesFolder": string;
+
+    /**
+     * The subfolder of the scratch folder that belongs to a project, keyed by the project's
+     * folder (the main checkout for a linked worktree). Missing = matched by name.
+     */
+    "scratchBindings": { [_ in string]?: string } | null;
+
+    /**
      * Interface & Terminal
      */
     "showHiddenFiles": boolean;
@@ -477,6 +490,26 @@ export interface FormatResult {
 }
 
 /**
+ * NewScratchRequest describes a scratch file to create.
+ */
+export interface NewScratchRequest {
+    "projectRoot": string;
+
+    /**
+     * Dir is the folder to create it in. Empty: the project's subfolder, or the scratch folder
+     * itself when Shared is set.
+     */
+    "dir": string;
+    "shared": boolean;
+
+    /**
+     * with the extension; a number is added when it is taken
+     */
+    "name": string;
+    "content": string;
+}
+
+/**
  * ProjectGitSettings overrides Git settings for one project. A nil field means "same as for
  * all projects", so a project follows later changes of the global value until it is given
  * its own.
@@ -518,6 +551,54 @@ export interface QuickOpenEntry {
 export interface ReplaceResult {
     "filesChanged": number;
     "replacements": number;
+}
+
+/**
+ * ScratchesInfo is the scratch folder as seen from one project.
+ */
+export interface ScratchesInfo {
+    /**
+     * "off" | "unset" | "missing" | "ready"
+     */
+    "status": string;
+    "error": string;
+
+    /**
+     * Folder is the folder as set in Settings; Root is it on disk, symlinks resolved.
+     */
+    "folder": string;
+    "root": string;
+
+    /**
+     * Display is Root as shown to the user (~/Scratches): scratch tabs show paths under it.
+     */
+    "display": string;
+
+    /**
+     * ProjectPath is the project's own subfolder, "" when it has none yet.
+     */
+    "projectPath": string;
+
+    /**
+     * ProjectFolder is the name of that subfolder, or the one the first scratch will create.
+     * Empty when there is no project to keep scratches for (the Files tab).
+     */
+    "projectFolder": string;
+
+    /**
+     * Bound tells that the subfolder was chosen for the project, not just matched by name.
+     */
+    "bound": boolean;
+
+    /**
+     * Folders are the top-level subfolders the project can be given instead.
+     */
+    "folders": string[] | null;
+
+    /**
+     * Suggested is offered when no folder is set.
+     */
+    "suggested": string;
 }
 
 /**

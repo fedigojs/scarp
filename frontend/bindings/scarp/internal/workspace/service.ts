@@ -23,6 +23,14 @@ export function AllowOnlineDiagramRendering(): $CancellablePromise<boolean> {
 }
 
 /**
+ * BindScratches gives projectRoot the top-level subfolder name as its own; "" goes back to
+ * matching by name. Only the settings change.
+ */
+export function BindScratches(projectRoot: string, name: string): $CancellablePromise<$models.ScratchesInfo | null> {
+    return $Call.ByID(3004926342, projectRoot, name);
+}
+
+/**
  * Close shuts down the filesystem watcher cleanly.
  */
 export function Close(): $CancellablePromise<void> {
@@ -48,6 +56,22 @@ export function CreateDir(workspaceRoot: string, parentDir: string, name: string
  */
 export function CreateFile(workspaceRoot: string, parentDir: string, name: string): $CancellablePromise<$models.FileEntry | null> {
     return $Call.ByID(3978771285, workspaceRoot, parentDir, name);
+}
+
+/**
+ * CreateScratch writes a new scratch file. It never replaces a file: when the name is taken a
+ * number is added (scratch.py, scratch_1.py…). The project's subfolder is created with its
+ * first scratch.
+ */
+export function CreateScratch(req: $models.NewScratchRequest): $CancellablePromise<$models.FileEntry | null> {
+    return $Call.ByID(936921655, req);
+}
+
+/**
+ * CreateScratchFolder creates a folder inside parentDir ("" = the scratch folder itself).
+ */
+export function CreateScratchFolder(parentDir: string, name: string): $CancellablePromise<$models.FileEntry | null> {
+    return $Call.ByID(1885271523, parentDir, name);
 }
 
 /**
@@ -91,6 +115,13 @@ export function GetProjectTabs(workspaceRoot: string): $CancellablePromise<$mode
 }
 
 /**
+ * GetScratches tells where the scratch folder stands and which part belongs to projectRoot.
+ */
+export function GetScratches(projectRoot: string): $CancellablePromise<$models.ScratchesInfo | null> {
+    return $Call.ByID(2213827769, projectRoot);
+}
+
+/**
  * GetSettings loads user settings from disk (falling back to DefaultSettings).
  */
 export function GetSettings(): $CancellablePromise<$models.AppSettings | null> {
@@ -130,6 +161,28 @@ export function ListAllFiles(workspaceRoot: string, limit: number): $Cancellable
  */
 export function ListDir(workspaceRoot: string, dirPath: string, showHidden: boolean): $CancellablePromise<$models.FileEntry[] | null> {
     return $Call.ByID(1485213458, workspaceRoot, dirPath, showHidden);
+}
+
+/**
+ * ListScratches lists a folder of the scratch folder ("" = the scratch folder itself).
+ */
+export function ListScratches(dirPath: string, showHidden: boolean): $CancellablePromise<$models.FileEntry[] | null> {
+    return $Call.ByID(2903449623, dirPath, showHidden);
+}
+
+/**
+ * MoveScratch moves a scratch file or folder into targetDir ("" = the scratch folder itself).
+ * It refuses to replace anything and to put a folder inside itself.
+ */
+export function MoveScratch(source: string, targetDir: string): $CancellablePromise<$models.FileEntry | null> {
+    return $Call.ByID(308961656, source, targetDir);
+}
+
+/**
+ * MoveScratchToProject moves a scratch into projectRoot's subfolder, creating it when needed.
+ */
+export function MoveScratchToProject(source: string, projectRoot: string): $CancellablePromise<$models.FileEntry | null> {
+    return $Call.ByID(751955066, source, projectRoot);
 }
 
 /**
@@ -190,6 +243,14 @@ export function RenamePath(workspaceRoot: string, oldPath: string, newName: stri
 }
 
 /**
+ * RenameScratch renames a scratch file or folder in place. Projects given a renamed top-level
+ * folder keep it.
+ */
+export function RenameScratch(oldPath: string, newName: string): $CancellablePromise<$models.FileEntry | null> {
+    return $Call.ByID(684381041, oldPath, newName);
+}
+
+/**
  * ReplaceInWorkspace replaces all matches of query with replacement across targetRelPaths.
  */
 export function ReplaceInWorkspace(workspaceRoot: string, query: string, replacement: string, isRegex: boolean, caseSensitive: boolean, targetRelPaths: string[] | null): $CancellablePromise<$models.ReplaceResult | null> {
@@ -244,10 +305,27 @@ export function SearchInWorkspace(workspaceRoot: string, query: string, isRegex:
 }
 
 /**
+ * SetScratchesFolder makes folder the scratch folder and turns the feature on. create makes the
+ * folder when it does not exist, for the "Create" button; its parent must exist. Files in the
+ * folder used before stay where they are.
+ */
+export function SetScratchesFolder(folder: string, create: boolean): $CancellablePromise<$models.AppSettings | null> {
+    return $Call.ByID(3998788941, folder, create);
+}
+
+/**
  * SwitchWorkspace switches the active project tab to an already-open workspace root.
  */
 export function SwitchWorkspace(root: string): $CancellablePromise<$models.WorkspaceInfo | null> {
     return $Call.ByID(3353646480, root);
+}
+
+/**
+ * TrashScratch moves a scratch file or folder to the system Trash. When the Trash can't take it
+ * the error is returned and the file stays: scratches are never deleted permanently.
+ */
+export function TrashScratch(target: string): $CancellablePromise<void> {
+    return $Call.ByID(2541763859, target);
 }
 
 /**
@@ -258,6 +336,13 @@ export function SwitchWorkspace(root: string): $CancellablePromise<$models.Works
  */
 export function UnwatchDir(workspaceRoot: string, dirPath: string): $CancellablePromise<void> {
     return $Call.ByID(4277280750, workspaceRoot, dirPath);
+}
+
+/**
+ * UnwatchScratches stops watching a scratch folder collapsed in the tree.
+ */
+export function UnwatchScratches(dirPath: string): $CancellablePromise<void> {
+    return $Call.ByID(1441607723, dirPath);
 }
 
 /**

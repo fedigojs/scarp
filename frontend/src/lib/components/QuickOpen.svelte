@@ -300,6 +300,17 @@
       },
     ];
 
+    if (ide.settings.scratchesEnabled) {
+      items.push({
+        id: "act:new-scratch",
+        kind: "action",
+        title: "New Scratch File...",
+        subtitle: "In this project's scratches or in Shared",
+        shortcut: "⇧⌘N",
+        run: () => ide.scratches.newFile(),
+      });
+    }
+
     if (ide.activeTab && !ide.activeTab.isBinary) {
       const rel = ide.activeTab.relPath;
       items.push(

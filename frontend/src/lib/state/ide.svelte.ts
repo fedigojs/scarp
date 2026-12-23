@@ -190,6 +190,8 @@ import {
 import { applyTabOrder, moveTab, projectsToClose, slotAfterGroup } from "./tabOrder";
 import { LOOSE_FILES_ROOT, isLooseFilesRoot } from "./looseFiles";
 import { canAutoSave, settleUnsavedTabs } from "./unsaved";
+import { ScratchesState } from "./scratches.svelte";
+import { SCRATCHES_ROOT, isScratchFile, isUnder, movedPath } from "./scratchPaths";
 import {
   appendLogLines,
   createDiagnosticsBatcher,
@@ -259,6 +261,7 @@ export interface OpenTab {
   remotePath?: string; // absolute path on the remote host
   remoteContentSha?: string; // last loaded/saved SHA-256 on the remote host (conflict check)
   pinned?: boolean; // pinned tabs stay first and survive "Close Other Tabs"
+  scratch?: boolean; // a scratch file: outside the project, so no Git, language server or tests
   diffTab?: ActiveDiffTab; // when set, renders as a dedicated Git/Local Diff tab in the TabBar
 }
 
@@ -1911,7 +1914,108 @@ class IDEStore {
     projectGit: {},
     gitInitDismissed: [],
     gitActiveRepo: {},
+    scratchesEnabled: false,
+    scratchesFolder: "",
+    scratchBindings: {},
   });
+
+  // ===================== Scratches =====================
+
+  /** The Scratches section under the Project tree (off by default). */
+  readonly scratches = new ScratchesState({
+    projectRoot: () => this.activeProjectRoot ?? "",
+    showHidden: () => this.showHidden,
+    saveTabs: (path) => this.saveScratchTabs(path),
+    settleTabs: () => this.settleUnsavedFor(this.scratchTabs(""), "Close"),
+    retargetTabs: (from, to) => this.retargetScratchTabs(from, to),
+    dropTabs: (path) => {
+      for (const { project, tab } of this.scratchTabs(path)) this.dropTabFor(project, tab.id);
+    },
+    openFile: (path) => this.openFile(path),
+    applySettings: (cfg) => this.applySettingsLocally(cfg),
+    notify: (message) => this.notify(message),
+    errorText: (err) => this.cleanErr(err),
+  });
+
+  /** Open scratches at or under path ("" = all). One scratch can be open in several projects. */
+  private scratchTabs(path: string): Array<{ project: ProjectSession; tab: OpenTab }> {
+    return this.projects.flatMap((project) =>
+      project.tabs
+        .filter((t) => t.scratch && (!path || t.id === path || isUnder(path, t.id)))
+        .map((tab) => ({ project, tab })),
+    );
+  }
+
+  private async saveScratchTabs(path: string): Promise<boolean> {
+    for (const { project, tab } of this.scratchTabs(path)) {
+      if (tab.dirty) await this.saveTab(project, tab.id, true);
+    }
+    return !this.scratchTabs(path).some(({ tab }) => tab.dirty);
+  }
+
+  private retargetScratchTabs(from: string, to: string) {
+    for (const { project, tab } of this.scratchTabs(from)) {
+      const old = tab.id;
+      const next = movedPath(old, from, to);
+      if (!next) continue;
+      const name = next.split("/").pop() || next;
+      if (name.split(".").pop() !== tab.name.split(".").pop()) {
+        tab.language = inferLanguageFromName(name);
+      }
+      tab.id = next;
+      tab.name = name;
+      tab.relPath = `${this.scratches.info?.display ?? ""}${next.slice(this.scratches.root.length)}`;
+      if (project.activeTabId === old) project.activeTabId = next;
+      if (project.splitTabId === old) project.splitTabId = next;
+      this.persistTabsFor(project);
+    }
+  }
+
+  /** After a save: the same scratch open in other projects shows the new text too. */
+  private shareSavedScratch(saved: OpenTab) {
+    for (const { tab } of this.scratchTabs(saved.id)) {
+      if (tab === saved || tab.id !== saved.id || tab.savedContent === saved.savedContent) continue;
+      if (tab.dirty) {
+        tab.externalChange = true;
+        continue;
+      }
+      tab.content = saved.savedContent;
+      tab.savedContent = saved.savedContent;
+      tab.size = saved.size;
+      tab.version += 1;
+      tab.docRev += 1;
+    }
+  }
+
+  private isScratchPath(project: ProjectSession, path: string): boolean {
+    return isScratchFile(this.scratches.root, project.info.root, path);
+  }
+
+  /** The root the backend reads and saves a tab's file under. */
+  private rootOfTab(project: ProjectSession, tab: OpenTab): string {
+    return tab.scratch ? SCRATCHES_ROOT : project.info.root;
+  }
+
+  /** The folder previews, images and HTTP requests of the open file resolve paths in. */
+  get activeTabRoot(): string {
+    return this.activeTab?.scratch ? this.scratches.root : (this.workspace?.root ?? "");
+  }
+
+  /** The open file's path relative to activeTabRoot. */
+  get activeTabRel(): string {
+    const shown = this.activeTab?.relPath ?? "";
+    return (this.activeTab?.scratch ? this.scratches.relOf(shown) : null) ?? shown;
+  }
+
+  private isActiveScratch(path: string): boolean {
+    return !!this.activeProject?.tabs.some((t) => t.id === path && t.scratch);
+  }
+
+  /** Where Local History keeps a file: its project, or the scratch folder. */
+  private historyKey(project: ProjectSession, relPath: string): [string, string] {
+    const rel = this.scratches.relOf(relPath);
+    return rel === null ? [project.info.root, relPath] : [this.scratches.root, rel];
+  }
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null;
   /** Background fetches by project root; the value is the running call once it started. */
   private autoFetchInFlight = new Map<string, { cancel?: () => unknown } | null>();
@@ -3058,6 +3162,19 @@ class IDEStore {
     }
   }
 
+  /** Saves and closes open scratches before their folder goes out of use. False = canceled. */
+  private async closeScratchTabs(): Promise<boolean> {
+    const open = this.scratchTabs("");
+    if (!(await this.settleUnsavedFor(open, "Close"))) return false;
+    for (const { project, tab } of open) this.dropTabFor(project, tab.id);
+    return true;
+  }
+
+  async setScratchesEnabled(on: boolean) {
+    if (!on && !(await this.closeScratchTabs())) return;
+    await this.saveSettings({ scratchesEnabled: on });
+  }
+
   async resetSettings() {
     if (
       !(await confirmDelete({
@@ -3067,6 +3184,7 @@ class IDEStore {
       }))
     )
       return;
+    if (!(await this.closeScratchTabs())) return;
     try {
       const saved = await WorkspaceService.ResetSettings();
       if (saved) {
@@ -3178,7 +3296,11 @@ class IDEStore {
       const pinned = new Set(saved?.pinnedPaths ?? []);
       for (const fp of paths) {
         try {
-          const fc = await WorkspaceService.ReadFile(project.info.root, fp);
+          const scratch = this.isScratchPath(project, fp);
+          const fc = await WorkspaceService.ReadFile(
+            scratch ? SCRATCHES_ROOT : project.info.root,
+            fp,
+          );
           if (!fc) continue;
           if (!project.tabs.some((t) => t.id === fc.path)) {
             project.tabs = [
@@ -3197,6 +3319,7 @@ class IDEStore {
                 externalChange: false,
                 size: fc.size,
                 pinned: pinned.has(fc.path),
+                scratch: scratch || undefined,
               },
             ];
           }
@@ -3234,6 +3357,8 @@ class IDEStore {
     if (this.settings.gitBlameByDefault) {
       project.blameEnabled = true;
     }
+    // Restored tabs may be scratches: their folder must be known first.
+    if (this.settings.scratchesEnabled && !this.scratches.info) await this.scratches.load();
     await Promise.all([
       this.loadDirFor(project, project.info.root),
       this.refreshGitFor(project),
@@ -3781,6 +3906,10 @@ class IDEStore {
     const project = this.activeProject;
     const tab = this.activeTab;
     if (!project || !tab || tab.diffTab) return null;
+    if (tab.scratch) {
+      await this.scratches.reveal(tab.id);
+      return tab.id;
+    }
     const dirs = foldersToReveal(project.info.root, tab.id);
     if (!dirs) return null;
     const closed = dirs.filter((d) => !project.expandedDirs[d]);
@@ -3856,7 +3985,8 @@ class IDEStore {
       return;
     }
 
-    if (project.remoteHost && project.remoteRoot) {
+    const scratch = this.isScratchPath(project, filePath);
+    if (project.remoteHost && project.remoteRoot && !scratch) {
       const remotePath = remotePathOf(project, filePath);
       try {
         const fc = await this.runBackgroundTask(
@@ -3904,7 +4034,10 @@ class IDEStore {
     }
 
     try {
-      const fc = await WorkspaceService.ReadFile(project.info.root, filePath);
+      const fc = await WorkspaceService.ReadFile(
+        scratch ? SCRATCHES_ROOT : project.info.root,
+        filePath,
+      );
       if (!fc) return;
 
       const tab: OpenTab = {
@@ -3920,6 +4053,7 @@ class IDEStore {
         docRev: 1,
         externalChange: false,
         size: fc.size,
+        scratch: scratch || undefined,
       };
 
       project.tabs = [...project.tabs, tab];
@@ -4379,7 +4513,11 @@ class IDEStore {
     const tab = this.activeTab;
     if (!project || !tab || tab.isBinary) return;
     try {
-      const syms = await LSPService.DocumentSymbols(project.info.root, tab.language, tab.id);
+      const syms = await LSPService.DocumentSymbols(
+        this.rootOfTab(project, tab),
+        tab.language,
+        tab.id,
+      );
       this.navOverlay = {
         kind: "outline",
         fileName: tab.name,
@@ -4393,7 +4531,7 @@ class IDEStore {
 
   async lspFindReferences(filePath: string, language: string, line0: number, char0: number) {
     const project = this.activeProject;
-    if (!project) return;
+    if (!project || this.isActiveScratch(filePath)) return;
     try {
       const refs = await LSPService.FindReferences(
         project.info.root,
@@ -4421,7 +4559,7 @@ class IDEStore {
     initialName = "",
   ) {
     const project = this.activeProject;
-    if (!project) return;
+    if (!project || this.isActiveScratch(filePath)) return;
     if (!project.lspStatuses[language]?.running) {
       this.notify(
         `Start LSP server for ${language} to use Rename Symbol (see Settings -> Terminal & LSP)`,
@@ -4555,7 +4693,7 @@ class IDEStore {
     if (!project || !tab || tab.isBinary) return;
     try {
       const res = await WorkspaceService.FormatContent(
-        project.info.root,
+        this.rootOfTab(project, tab),
         tab.id,
         tab.language,
         tab.content,
@@ -4700,7 +4838,7 @@ class IDEStore {
         return true;
       }
 
-      const saved = await WorkspaceService.WriteFile(project.info.root, tab.id, toWrite);
+      const saved = await WorkspaceService.WriteFile(this.rootOfTab(project, tab), tab.id, toWrite);
       if (!saved) return false;
       tab.savedContent = saved.content;
       tab.dirty = tab.content !== tab.savedContent;
@@ -4709,6 +4847,13 @@ class IDEStore {
       if (!silent) {
         this.log("save", `[${project.info.name}] Saved ${tab.relPath}`);
         this.notify(`Saved ${tab.name}`);
+      }
+      if (tab.scratch) {
+        this.shareSavedScratch(tab);
+        if (project.fileHistoryPath === tab.relPath) {
+          void this.loadLocalHistoryFor(project, tab.relPath);
+        }
+        return true;
       }
       // The Files tab has no project: no Git, language server or index to tell.
       if (isLooseFilesRoot(project.info.root)) return true;
@@ -4767,7 +4912,7 @@ class IDEStore {
         tab.docRev += 1;
         return;
       }
-      const fc = await WorkspaceService.ReadFile(project.info.root, tab.id);
+      const fc = await WorkspaceService.ReadFile(this.rootOfTab(project, tab), tab.id);
       if (!fc) return;
       tab.content = fc.content;
       tab.savedContent = fc.content;
@@ -5300,7 +5445,7 @@ class IDEStore {
   // ===================== LSP Integration =====================
 
   private async syncLSPForTab(project: ProjectSession, tab: OpenTab) {
-    if (isLooseFilesRoot(project.info.root)) return;
+    if (isLooseFilesRoot(project.info.root) || tab.scratch) return;
     void this.discoverTestsForTab(tab);
     const lang = tab.language;
     if (!lang || tab.isBinary) return;
@@ -5345,7 +5490,7 @@ class IDEStore {
 
   private scheduleLSPDidChange(project: ProjectSession, tab: OpenTab) {
     const status = project.lspStatuses[tab.language];
-    if (!status?.running) return;
+    if (!status?.running || tab.scratch) return;
     const key = tab.id;
     const prev = this.lspChangeTimers.get(key);
     if (prev) clearTimeout(prev);
@@ -5495,6 +5640,7 @@ class IDEStore {
   ): Promise<CompletionItem[]> {
     const project = this.activeProject;
     if (!project || !project.lspStatuses[language]?.running) return [];
+    if (this.isActiveScratch(filePath)) return [];
     try {
       return (await LSPService.Complete(project.info.root, language, filePath, line0, char0)) ?? [];
     } catch {
@@ -5510,6 +5656,7 @@ class IDEStore {
   ): Promise<string> {
     const project = this.activeProject;
     if (!project || !project.lspStatuses[language]?.running) return "";
+    if (this.isActiveScratch(filePath)) return "";
     try {
       const res = await LSPService.Hover(project.info.root, language, filePath, line0, char0);
       return res?.contents ?? "";
@@ -5520,7 +5667,7 @@ class IDEStore {
 
   async lspGotoDefinition(filePath: string, language: string, line0: number, char0: number) {
     const project = this.activeProject;
-    if (!project) return;
+    if (!project || this.isActiveScratch(filePath)) return;
     try {
       const res = await LSPService.NavigateSymbol(
         project.info.root,
@@ -5562,7 +5709,7 @@ class IDEStore {
 
   private async loadLocalHistoryFor(project: ProjectSession, relPath: string) {
     try {
-      const snaps = await HistoryService.ListSnapshots(project.info.root, relPath);
+      const snaps = await HistoryService.ListSnapshots(...this.historyKey(project, relPath));
       project.localHistorySnapshots = snaps ?? [];
     } catch (err) {
       this.log("error", `LocalHistory(${relPath}): ${String(err)}`);
@@ -5619,7 +5766,10 @@ class IDEStore {
     if (!project) return;
     project.activeConflict = null;
     try {
-      const sdiff = await HistoryService.GetSnapshotDiff(project.info.root, relPath, snapshotId);
+      const sdiff = await HistoryService.GetSnapshotDiff(
+        ...this.historyKey(project, relPath),
+        snapshotId,
+      );
       if (!sdiff) return;
       this.openDiffInTab(project, {
         kind: "local",
@@ -5658,10 +5808,12 @@ class IDEStore {
     )
       return;
     try {
-      await HistoryService.RestoreSnapshot(project.info.root, relPath, snapshotId);
-      const abs = `${project.info.root}/${relPath}`;
+      const [root, rel] = this.historyKey(project, relPath);
+      await HistoryService.RestoreSnapshot(root, rel, snapshotId);
+      const abs = `${root}/${rel}`;
       const tab = project.tabs.find((t) => t.id === abs);
       if (tab) await this.reloadTabFor(project, tab.id);
+      if (tab?.scratch) this.shareSavedScratch(tab);
       this.closeDiffTabsByKind(project, "local");
       await this.loadLocalHistoryFor(project, relPath);
       this.scheduleGitRefresh(project);
@@ -5678,10 +5830,14 @@ class IDEStore {
   private fsFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Watcher events arrive one by one; they are handled in batches (see groupFsEvents). */
-  /** Files tab: only its open tabs care about outside changes (no tree, Git or index). */
-  private async applyLooseFileChanges(project: ProjectSession, ops: Map<string, Set<string>>) {
+  /** Files tab and scratches: only open tabs care about outside changes (no Git or index). */
+  private async applyLooseFileChanges(
+    project: ProjectSession,
+    ops: Map<string, Set<string>>,
+    scratchesOnly = false,
+  ) {
     for (const [path, kinds] of ops) {
-      const tab = project.tabs.find((t) => t.id === path);
+      const tab = project.tabs.find((t) => t.id === path && (!scratchesOnly || t.scratch));
       if (!tab) continue;
       // Other editors save by writing a new file over the old one: create counts as a write.
       const written = kinds.has("write") || kinds.has("create");
@@ -5756,6 +5912,11 @@ class IDEStore {
 
   private async runApplyFSChanges(events: FileChangeEvent[]) {
     for (const [root, batch] of groupFsEvents(events)) {
+      if (root === SCRATCHES_ROOT) {
+        for (const p of this.projects) await this.applyLooseFileChanges(p, batch.ops, true);
+        await this.scratches.onDiskChange(batch.dirs);
+        continue;
+      }
       const project = this.projects.find((p) => p.info.root === root);
       if (!project) continue;
       if (isLooseFilesRoot(root)) {
@@ -7488,6 +7649,7 @@ class IDEStore {
 
   private async loadGutterFor(project: ProjectSession, relPath: string) {
     if (!project.gitStatus?.isRepo && !project.info.isGitRepo) return;
+    if (this.scratches.relOf(relPath) !== null) return; // not in the repository
     try {
       const gitPath = await this.gitPathFor(project, relPath);
       const hunks = await GitService.GetFileGutter(this.gitDirOf(project), gitPath);
@@ -7565,7 +7727,7 @@ class IDEStore {
   }
 
   private async loadBlameFor(project: ProjectSession, relPath: string) {
-    if (!project.gitStatus?.isRepo) return;
+    if (!project.gitStatus?.isRepo || this.scratches.relOf(relPath) !== null) return;
     try {
       const lines = await GitService.GetBlame(
         this.gitDirOf(project),
@@ -7586,7 +7748,7 @@ class IDEStore {
     this.bottomVisible = true;
     await Promise.all([
       (async () => {
-        if (!project.gitStatus?.isRepo) {
+        if (!project.gitStatus?.isRepo || this.scratches.relOf(relPath) !== null) {
           project.fileHistoryEntries = [];
           return;
         }
@@ -7614,7 +7776,7 @@ class IDEStore {
       await this.saveTab(project, tab.id, true);
     }
     try {
-      await HistoryService.PutLabel(project.info.root, relPath, label);
+      await HistoryService.PutLabel(...this.historyKey(project, relPath), label);
       await this.loadLocalHistoryFor(project, relPath);
       this.notify(`Saved checkpoint "${label}"`);
     } catch (err) {
@@ -12875,7 +13037,7 @@ class IDEStore {
       return;
     }
     const tab = project.tabs.find((t) => t.id === filePath);
-    if (!tab) return;
+    if (!tab || tab.scratch) return;
     try {
       const actions = await LSPService.GetCodeActions(
         project.info.root,

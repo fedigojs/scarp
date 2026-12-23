@@ -182,7 +182,7 @@
 
         <div class="crumb-actions">
           {#if !ide.activeTab.isBinary}
-            {#if ide.gitStatus?.isRepo && !ide.activeTab.remoteHost}
+            {#if ide.gitStatus?.isRepo && !ide.activeTab.remoteHost && !ide.activeTab.scratch}
               <button
                 type="button"
                 class="crumb-btn"

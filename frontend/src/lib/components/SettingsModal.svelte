@@ -11,6 +11,7 @@
   import type { SettingsSection } from "../state/ide.svelte";
   import MemoryUsagePanel from "./MemoryUsagePanel.svelte";
   import PathInput from "../ui/PathInput.svelte";
+  import ScratchFolderField from "./ScratchFolderField.svelte";
   import * as TerminalService from "../../../bindings/scarp/internal/terminal/service";
   import {
     effectiveGit,
@@ -1423,6 +1424,43 @@
                   })}
               />
             </div>
+
+            <div class="sec-title sub">Scratches</div>
+            <div class="row">
+              <div class="r-info">
+                <div class="r-lbl">Scratches</div>
+                <div class="r-desc">
+                  Quick files kept in one ordinary folder of your choice and shown under the Project
+                  tree of every project. The current project's subfolder comes first; everything
+                  else is under Shared.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                class="ctrl-check"
+                checked={s.scratchesEnabled}
+                onchange={async (e) => {
+                  const box = e.currentTarget as HTMLInputElement;
+                  await ide.setScratchesEnabled(box.checked);
+                  // Unsaved scratches can cancel it.
+                  box.checked = ide.settings.scratchesEnabled;
+                }}
+              />
+            </div>
+            {#if s.scratchesEnabled}
+              <div class="row">
+                <div class="r-info">
+                  <div class="r-lbl">Scratch Folder</div>
+                  <div class="r-desc">
+                    Scarp adds nothing of its own to it, so other programs can use the same files.
+                    Changing the folder does not move or delete anything.
+                  </div>
+                </div>
+              </div>
+              <div class="row-sub">
+                <ScratchFolderField inputClass="ctrl-path" />
+              </div>
+            {/if}
 
             <div class="sec-title sub">Tests</div>
             <div class="row">

@@ -70,6 +70,7 @@
   import type { BlameLine, GutterHunk } from "../../../bindings/scarp/internal/git/models";
   import type { CompletionItem, Diagnostic } from "../../../bindings/scarp/internal/lsp/models";
   import { ide, type EditorJump } from "../state/ide.svelte";
+  import { scratchExtFor } from "../state/scratchPaths";
 
   // Map Vim :w to the IDE save command (defined once per app).
   const vimGlobal = globalThis as { __scarpVimExDefined?: boolean };
@@ -711,7 +712,7 @@
         line,
         relPath,
         isRepo: !!ide.gitStatus?.isRepo,
-        isRemote: !!tab.remoteHost,
+        isRemote: !!tab.remoteHost || !!tab.scratch,
         isDirty: tab.dirty,
         blameEnabled,
         blame: blameLines,
@@ -757,38 +758,40 @@
     const char0 = head - lineObj.from;
     const activeTab = ide.tabs.find((t) => t.id === forTabId);
     const isRemote = !!activeTab?.remoteHost;
+    // Files with no local project behind them: no language server, tests or debugger.
+    const noProject = isRemote || !!activeTab?.scratch;
     const hasSelection = !v.state.selection.main.empty;
 
     const items: ContextMenuItem[] = [
       {
         label: "Go to Declaration / Usages",
         shortcut: "⌘B",
-        disabled: isRemote || !onLSPDefinition,
+        disabled: noProject || !onLSPDefinition,
         action: () => onLSPDefinition?.(forTabId, lang, line0, char0),
       },
       {
         label: "Find Usages",
         shortcut: "⇧F12",
-        disabled: isRemote,
+        disabled: noProject,
         action: () => void ide.lspFindReferences(forTabId, lang, line0, char0),
       },
       {
         label: "Quick Fix / Auto-Import...",
         shortcut: "⌥↵",
-        disabled: isRemote,
+        disabled: noProject,
         action: () => void ide.openQuickFix(forTabId, lang, line0, char0),
       },
       { divider: true },
       {
         label: "Rename Symbol...",
         shortcut: "⇧F6",
-        disabled: isRemote,
+        disabled: noProject,
         action: () => ide.openRenameSymbol(forTabId, lang, line0, char0),
       },
       {
         label: "Extract Function / Method...",
         shortcut: "⌥⌘M",
-        disabled: isRemote,
+        disabled: noProject,
         action: () => {
           const sel = v.state.selection.main;
           const sLn = v.state.doc.lineAt(sel.from).number;
@@ -799,7 +802,7 @@
       {
         label: "Extract Variable...",
         shortcut: "⌥⌘V",
-        disabled: isRemote || !hasSelection,
+        disabled: noProject || !hasSelection,
         action: () => {
           const sel = v.state.selection.main;
           const sObj = v.state.doc.lineAt(sel.from);
@@ -820,7 +823,7 @@
       {
         label: "Move Symbol to File...",
         shortcut: "F6",
-        disabled: isRemote,
+        disabled: noProject,
         action: () => {
           const idr = identRangeAt(v.state, head);
           const symName = idr ? v.state.sliceDoc(idr.from, idr.to) : "";
@@ -833,14 +836,14 @@
           ? "Remove Breakpoint"
           : "Add Breakpoint",
         shortcut: "⌘F8",
-        disabled: isRemote,
+        disabled: noProject,
         action: () => void ide.toggleBreakpoint(forTabId, lineObj.number),
       },
       ...(lang === "go" || lang === "python" || lang === "typescript" || lang === "javascript"
         ? [
             {
               label: "Run Tests in File",
-              disabled: isRemote,
+              disabled: noProject,
               action: () => void ide.runTests({ filePath: forTabId, language: lang }),
             } as ContextMenuItem,
           ]
@@ -854,17 +857,17 @@
         ? [
             {
               label: "Debug Current File",
-              disabled: isRemote,
+              disabled: noProject,
               action: () => void ide.startDebug({ filePath: forTabId, language: lang }),
             } as ContextMenuItem,
             {
               label: "Profile CPU (Hotspots)",
-              disabled: isRemote,
+              disabled: noProject,
               action: () => void ide.runProfile("cpu"),
             } as ContextMenuItem,
             {
               label: "Profile Memory (Allocations)",
-              disabled: isRemote,
+              disabled: noProject,
               action: () => void ide.runProfile("memory"),
             } as ContextMenuItem,
           ]
@@ -929,8 +932,31 @@
           });
         },
       },
+      ...(ide.settings.scratchesEnabled
+        ? [
+            {
+              label: "New Scratch from Selection...",
+              disabled: !hasSelection,
+              action: () => {
+                const s = v.state.selection.main;
+                ide.scratches.newFile({
+                  content: v.state.sliceDoc(s.from, s.to),
+                  ext: scratchExtFor(activeTab?.name ?? ""),
+                });
+              },
+            } as ContextMenuItem,
+          ]
+        : []),
+      ...(activeTab?.scratch
+        ? [
+            {
+              label: "Local History (Show & Revert)...",
+              action: () => void ide.openFileHistory(activeTab.relPath, "local"),
+            } as ContextMenuItem,
+          ]
+        : []),
       { divider: true },
-      ...(ide.gitStatus?.isRepo && !isRemote && activeTab
+      ...(ide.gitStatus?.isRepo && !noProject && activeTab
         ? [
             {
               label: ide.blameEnabled ? "Hide Git Blame (Annotate)" : "Show Git Blame (Annotate)",
