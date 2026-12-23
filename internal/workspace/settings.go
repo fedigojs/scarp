@@ -107,10 +107,6 @@ type AppSettings struct {
 	// folder (the main checkout for a linked worktree). Missing = matched by name.
 	ScratchBindings map[string]string `json:"scratchBindings"`
 
-	// Open CSV/TSV files and Excel workbooks as a table instead of text or "Binary file".
-	// Off by default.
-	TableView bool `json:"tableView"`
-
 	// Interface & Terminal
 	ShowHiddenFiles  bool `json:"showHiddenFiles"`
 	MultiRowTabs     bool `json:"multiRowTabs"`

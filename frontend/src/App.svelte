@@ -111,7 +111,7 @@
   let activePreviewKind = $derived.by((): ReturnType<typeof previewKindForLang> | "table" => {
     const tab = ide.activeTab;
     if (!tab || tab.isBinary) return null;
-    if (ide.settings.tableView && isDelimitedText(tab.id)) return "table";
+    if (isDelimitedText(tab.id)) return "table";
     return previewKindForLang(tab.language);
   });
 

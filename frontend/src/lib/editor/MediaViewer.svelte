@@ -28,7 +28,7 @@
   let isVideo = $derived(["mp4", "mov", "webm", "m4v", "ogv"].includes(ext));
   let isAudio = $derived(["mp3", "wav", "ogg", "m4a", "flac"].includes(ext));
 
-  let isSheet = $derived(ide.settings.tableView && isWorkbook(relPath));
+  let isSheet = $derived(isWorkbook(relPath));
 
   let mediaUrl = $derived(
     `/__scarp_media__?root=${encodeURIComponent(workspaceRoot)}&path=${encodeURIComponent(filePath)}&v=${version}`,

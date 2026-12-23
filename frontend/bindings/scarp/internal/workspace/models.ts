@@ -214,12 +214,6 @@ export interface AppSettings {
     "scratchBindings": { [_ in string]?: string } | null;
 
     /**
-     * Open CSV/TSV files and Excel workbooks as a table instead of text or "Binary file".
-     * Off by default.
-     */
-    "tableView": boolean;
-
-    /**
      * Interface & Terminal
      */
     "showHiddenFiles": boolean;

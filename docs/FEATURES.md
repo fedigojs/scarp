@@ -457,7 +457,7 @@ Switch any supported file between **`Code`**, **`Split`**, and **`Preview`** mod
 - **Graphviz** (`@startdot`, `.dot`, `.gv`) — renders directly via local `dot -Tsvg` with Kroki fallback.
 - **Mermaid** (`.mmd`, `.mermaid`) — live client-side rendering.
 - **Markdown** (`.md`) — GitHub Flavored Markdown with relative local images, clickable workspace file links, HTML/SVG sanitization, and live embedded PlantUML/Mermaid diagram blocks.
-- **CSV and Excel tables** — off by default: turn on **Settings → Files & General → Open CSV and Excel Files as a Table**.
+- **CSV and Excel tables:**
   - **CSV / TSV** (`.csv`, `.tsv`) opens as a table, with **Code**, **Split** and **Table** modes. The delimiter (`,` `;` tab `|`) is found automatically, quoted fields may hold line breaks, and the table follows unsaved edits of the text. Edit in Code or Split. A jump to a line (from Search, for example) opens the text.
   - **Excel** (`.xlsx`, `.xlsm`, `.xltx`, `.xltm`) opens read-only with a tab per sheet (hidden sheets in italics). Numbers and dates keep their Excel format; dates in Excel's regional short format are shown as `2026-06-02`. A formula saved without a result is shown as the formula. Macros never run. Colors, charts and images are not shown: use **Open Externally** for them, for `.xls` and for password-protected files. Workbooks in Remote SSH projects are not shown.
   - **In the table:** filter rows (`⌘F`), use the first row as the header or not, drag column borders, select with the mouse, arrows, `⇧` or `⌘A`, and copy with `⌘C` (pastes into spreadsheets as cells). The full text of the selected cell is shown below the table. A sheet with more than a million cells shows its first rows and says so.

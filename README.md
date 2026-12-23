@@ -136,7 +136,7 @@ Modern editors often force a trade-off: heavyweight JVM-based IDEs offer deep Gi
   - **PlantUML** (`.puml`, `.plantuml`, `.iuml` via local `plantuml` + Graphviz with automatic server fallback) and **Graphviz** (`@startdot`, `.dot`, `.gv` via local `dot` + Kroki fallback)
   - **Mermaid** (`.mmd`, `.mermaid`)
   - **Markdown** (`.md` with GFM, sanitized HTML/SVG, relative images, clickable workspace links, and live embedded PlantUML/Mermaid blocks that open in a zoomable view)
-  - **CSV & Excel** (`.csv`, `.tsv`, `.xlsx`, `.xlsm`) as a table: automatic delimiter, sheet tabs, row filter, block copy, smooth with very long files. Excel files are read-only. Off by default: **Settings → Files & General → Open CSV and Excel Files as a Table**.
+  - **CSV & Excel** (`.csv`, `.tsv`, `.xlsx`, `.xlsm`) as a table: automatic delimiter, sheet tabs, row filter, block copy, smooth with very long files. Excel files are read-only.
   - **SVG**, native **Image Viewer** (`.png`/`.jpg`/`.webp`/`.gif` with transparency checkerboard), **PDF Viewer** (`.pdf`), and **Audio/Video Player**.
 
 ### Remote SSH, Docker Services & Isolated Tools Manager
