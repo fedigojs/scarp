@@ -4,6 +4,7 @@
   // only sub-project ones). The menu shows each repository's branch, commits to push and
   // changes, so work an agent committed in another repository is not missed.
   import { ide } from "../state/ide.svelte";
+  import { anchored } from "../actions/anchored";
   import { otherOutgoing, outgoingRepos, repoSummaryText } from "../git/multiRepo";
 
   interface Props {
@@ -12,7 +13,8 @@
   }
   let { variant = "panel" }: Props = $props();
 
-  let menu = $state<{ x: number; y: number; up: boolean } | null>(null);
+  let menuOpen = $state(false);
+  let btnEl = $state<HTMLElement>();
   let project = $derived(ide.activeProject);
   let repos = $derived(ide.activeGitRepos);
   let current = $derived(ide.activeRepoOf(project));
@@ -26,24 +28,22 @@
       .join("\n"),
   );
 
-  function open(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const up = variant === "compact";
-    menu = { x: r.left, y: up ? window.innerHeight - r.top + 4 : r.bottom + 4, up };
+  function open() {
+    menuOpen = true;
     // Fresh numbers when the user looks; a new repository too.
     const p = ide.activeProject;
     void ide.rescanGitRepos(p).then(() => ide.refreshRepoSummaries(p, true));
   }
 
   function pick(root: string) {
-    menu = null;
+    menuOpen = false;
     void ide.setActiveGitRepo(root);
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (menu && e.key === "Escape") {
+    if (menuOpen && e.key === "Escape") {
       e.preventDefault();
-      menu = null;
+      menuOpen = false;
     }
   }
 </script>
@@ -53,8 +53,9 @@
 {#snippet btn()}
   <button
     type="button"
+    bind:this={btnEl}
     class="repo-switch {variant}"
-    class:open={!!menu}
+    class:open={menuOpen}
     title={`Repository the Git tools work on: ${current?.root ?? "none"}. This project has ${repos.length} repositories; click to switch.`}
     onclick={open}
   >
@@ -95,20 +96,14 @@
   {/if}
 {/if}
 
-{#if menu}
+{#if menuOpen}
   <button
     type="button"
     class="backdrop"
     aria-label="Close repository menu"
-    onclick={() => (menu = null)}
+    onclick={() => (menuOpen = false)}
   ></button>
-  <div
-    class="repo-menu"
-    role="menu"
-    style:left={`${menu.x}px`}
-    style:top={menu.up ? undefined : `${menu.y}px`}
-    style:bottom={menu.up ? `${menu.y}px` : undefined}
-  >
+  <div class="repo-menu" role="menu" use:anchored={{ anchor: btnEl, maxHeightShare: 0.7 }}>
     <div class="hdr">Repositories of This Project</div>
     {#each repos as r (r.root)}
       {@const s = sums[r.root]}
@@ -140,7 +135,7 @@
       role="menuitem"
       disabled={!anyOutgoing || ide.gitBusy}
       onclick={() => {
-        menu = null;
+        menuOpen = false;
         void ide.openMultiPush();
       }}
     >
@@ -151,7 +146,7 @@
       class="row action"
       role="menuitem"
       onclick={() => {
-        menu = null;
+        menuOpen = false;
         void ide.openInitGit();
       }}
     >
@@ -162,7 +157,7 @@
       class="row action"
       role="menuitem"
       onclick={() => {
-        menu = null;
+        menuOpen = false;
         const p = ide.activeProject;
         void ide.rescanGitRepos(p, true).then(() => ide.refreshGit());
       }}
@@ -258,8 +253,6 @@
     z-index: 1000;
     min-width: 260px;
     max-width: 380px;
-    max-height: 70vh;
-    overflow-y: auto;
     padding: 4px;
     border-radius: 8px;
     border: 1px solid var(--border-subtle);

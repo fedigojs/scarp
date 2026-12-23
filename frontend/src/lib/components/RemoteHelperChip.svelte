@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ide } from "../state/ide.svelte";
+  import { anchored } from "../actions/anchored";
 
   interface Props {
     host: string;
@@ -10,6 +11,7 @@
   let { host, remoteRoot = "", mode = "chip" }: Props = $props();
 
   let menuOpen = $state(false);
+  let chipEl = $state<HTMLElement>();
 
   const st = $derived(ide.helperStatuses[host] ?? null);
   const policy = $derived(st?.policy || ide.helperPolicyByHost[host] || "ask");
@@ -47,7 +49,18 @@
       if (remoteRoot) void ide.detectRemoteTools(host, remoteRoot);
     }
   }
+
+  // Capture: a focused terminal or editor would otherwise take Escape first.
+  function onKeydown(e: KeyboardEvent) {
+    if (menuOpen && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      menuOpen = false;
+    }
+  }
 </script>
+
+<svelte:window onkeydowncapture={onKeydown} />
 
 {#if mode === "banner"}
   {#if showBanner}
@@ -83,7 +96,7 @@
     </div>
   {/if}
 {:else}
-  <div class="chip-wrap">
+  <div class="chip-wrap" bind:this={chipEl}>
     {#if stateKind === "installing"}
       <span class="chip installing" title={st?.progressText || "Installing scarp-server…"}>
         Installing… {st?.progress ? `${st.progress}%` : ""}
@@ -134,7 +147,13 @@
     {/if}
 
     {#if menuOpen}
-      <div class="popover">
+      <button
+        type="button"
+        class="backdrop"
+        aria-label="Close helper details"
+        onclick={() => (menuOpen = false)}
+      ></button>
+      <div class="popover" use:anchored={{ anchor: chipEl }}>
         <div class="pop-hdr">
           <b>Scarp Helper · {host}</b>
           <button type="button" class="pop-x" onclick={() => (menuOpen = false)}>×</button>
@@ -256,7 +275,6 @@
 
 <style>
   .chip-wrap {
-    position: relative;
     display: inline-flex;
     align-items: center;
   }
@@ -309,16 +327,23 @@
   .dot.err {
     background: #f2777a;
   }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: transparent;
+    border: none;
+    cursor: default;
+  }
   .popover {
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
+    position: fixed;
     width: 268px;
+    max-width: calc(100vw - 12px);
     background: var(--bg-panel);
     border: 1px solid var(--border-strong);
     border-radius: 6px;
     box-shadow: 0 10px 26px var(--shadow-color);
-    z-index: 120;
+    z-index: 1000;
     padding: 8px 10px;
     font-size: 11.5px;
     color: var(--text-primary);
