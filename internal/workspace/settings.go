@@ -99,6 +99,14 @@ type AppSettings struct {
 	// new-failure and flaky marks. Off by default: the tree stays sub-project → file → test.
 	TestTreeTools bool `json:"testTreeTools"`
 
+	// Scratches: quick files kept in one ordinary folder the user chose, shown under the Project
+	// tree of every project. Off by default; the folder is empty until the user picks one.
+	ScratchesEnabled bool   `json:"scratchesEnabled"`
+	ScratchesFolder  string `json:"scratchesFolder"`
+	// The subfolder of the scratch folder that belongs to a project, keyed by the project's
+	// folder (the main checkout for a linked worktree). Missing = matched by name.
+	ScratchBindings map[string]string `json:"scratchBindings"`
+
 	// Interface & Terminal
 	ShowHiddenFiles  bool `json:"showHiddenFiles"`
 	MultiRowTabs     bool `json:"multiRowTabs"`
@@ -350,6 +358,7 @@ func DefaultSettings() AppSettings {
 		ProjectGit:        map[string]ProjectGitSettings{},
 		GitInitDismissed:  []string{},
 		GitActiveRepo:     map[string]string{},
+		ScratchBindings:   map[string]string{},
 	}
 }
 
@@ -449,6 +458,11 @@ func (cfg *AppSettings) normalize() {
 	cfg.ProjectGit = normalizeProjectGit(cfg.ProjectGit)
 	cfg.GitInitDismissed = normalizeProjectRoots(cfg.GitInitDismissed)
 	cfg.GitActiveRepo = normalizeActiveRepos(cfg.GitActiveRepo)
+	cfg.ScratchesFolder = strings.TrimSpace(cfg.ScratchesFolder)
+	if len(cfg.ScratchesFolder) > maxProjectRootLen || strings.ContainsAny(cfg.ScratchesFolder, "\x00\r\n") {
+		cfg.ScratchesFolder = ""
+	}
+	cfg.ScratchBindings = normalizeScratchBindings(cfg.ScratchBindings)
 }
 
 // normalizeActiveRepos keeps sane project -> repository folder pairs ("" values are dropped:

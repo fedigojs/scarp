@@ -130,6 +130,12 @@ type Service struct {
 	// looseFiles are the files in the "Files" tab (see loose.go): the only paths outside open
 	// projects that ReadFile and WriteFile accept.
 	looseFiles map[string]bool
+	// scratchRoot is the resolved scratch folder in use ("" = none), for the file watcher;
+	// scratchMu keeps its creates, moves and saves from interleaving (see scratches.go).
+	scratchRoot string
+	scratchMu   sync.Mutex
+	// moveToTrash replaces the system Trash in tests.
+	moveToTrash func(path string) error
 }
 
 // NewService creates a multi-workspace Service with persistent recent/open projects.
@@ -372,7 +378,11 @@ func (s *Service) ListDir(workspaceRoot string, dirPath string, showHidden bool)
 			return nil, err
 		}
 	}
+	return s.listDirIn(root, target, showHidden)
+}
 
+// listDirIn lists and watches target, a resolved folder inside root.
+func (s *Service) listDirIn(root string, target string, showHidden bool) ([]FileEntry, error) {
 	entries, err := os.ReadDir(target)
 	if err != nil {
 		return nil, fmt.Errorf("read dir: %w", err)
@@ -444,6 +454,9 @@ func (s *Service) HasOpenWorkspace(root string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.openSet[abs] || s.openSet[realAbs] {
+		return true
+	}
+	if s.scratchRoot != "" && realAbs == s.scratchRoot {
 		return true
 	}
 	for k := range s.openSet {
@@ -536,6 +549,11 @@ func (s *Service) WriteFile(workspaceRoot string, filePath string, content strin
 		return nil, err
 	}
 
+	if root == ScratchesRoot {
+		s.scratchMu.Lock()
+		defer s.scratchMu.Unlock()
+	}
+
 	perm := fs.FileMode(0o644)
 	if fi, err := os.Stat(resolved); err == nil {
 		if fi.IsDir() {
@@ -557,7 +575,11 @@ func (s *Service) WriteFile(workspaceRoot string, filePath string, content strin
 
 	rel := fileRelPath(root, resolved)
 	// Local History lives per project; files in the "Files" tab have none.
-	if s.recorder != nil && root != LooseFilesRoot {
+	switch {
+	case s.recorder == nil || root == LooseFilesRoot:
+	case root == ScratchesRoot:
+		s.recordScratch(resolved, content)
+	default:
 		_ = s.recorder.RecordSnapshot(root, rel, content, "Saved")
 	}
 
@@ -665,6 +687,11 @@ func (s *Service) RenamePath(workspaceRoot string, oldPath string, newName strin
 	if err != nil {
 		return nil, err
 	}
+	return renameEntryIn(root, oldPath, cleanName)
+}
+
+// renameEntryIn renames an entry inside root; cleanName is a plain file name.
+func renameEntryIn(root string, oldPath string, cleanName string) (*FileEntry, error) {
 	// The entry itself is renamed: a symlink stays a symlink, its target keeps its name.
 	resolvedOld, err := resolveEntryInsideRoot(root, oldPath)
 	if err != nil {
@@ -927,6 +954,8 @@ func (s *Service) handleFSEvent(event fsnotify.Event) {
 			Op:            op,
 		})
 	}
+
+	s.emitScratchEvent(cleanPath, op)
 
 	ownerRoot := s.ownerRootFor(cleanPath)
 	if ownerRoot == "" {

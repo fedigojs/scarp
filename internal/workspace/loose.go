@@ -127,6 +127,14 @@ func (s *Service) resolveFileTarget(workspaceRoot string, filePath string) (stri
 		resolved, err := s.resolveLooseFile(filePath)
 		return LooseFilesRoot, resolved, err
 	}
+	if workspaceRoot == ScratchesRoot {
+		root, err := s.scratchFolder()
+		if err != nil {
+			return "", "", err
+		}
+		resolved, err := resolveScratchPath(root, filePath)
+		return ScratchesRoot, resolved, err
+	}
 	root, err := s.resolveWorkspaceRoot(workspaceRoot)
 	if err != nil {
 		return "", "", err
@@ -139,9 +147,9 @@ func (s *Service) resolveFileTarget(workspaceRoot string, filePath string) (stri
 }
 
 // fileRelPath is a file's path as shown in the tab: relative to its project, or with ~ for the
-// home folder in the "Files" tab.
+// home folder in the "Files" tab and for scratches, which belong to no project.
 func fileRelPath(root string, absPath string) string {
-	if root != LooseFilesRoot {
+	if root != LooseFilesRoot && root != ScratchesRoot {
 		return relPathFrom(root, absPath)
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
