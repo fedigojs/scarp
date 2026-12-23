@@ -151,6 +151,7 @@ import type {
   WorktreeInfo,
   BringInPreview,
   InitOptions,
+  NameClash,
   InitPreview,
   RemoteTest,
   RepoLocation,
@@ -1476,6 +1477,10 @@ class IDEStore {
   /** Push for several repositories of one project (sub-projects with their own). */
   multiPush = $state<MultiPushState | null>(null);
   conflictsDialogOpen = $state<boolean>(false);
+  /** Files Git tracks under several names that are one file on this disk; blocks Continue. */
+  nameClashDialog = $state<{ root: string; op: string; clashes: NameClash[] } | null>(null);
+  /** The "unstaged changes" notice of a project; dropped once the operation moves on. */
+  private continueNotices = new Map<string, number>();
   /** "Bring into This Tree" dialog: what would come from another worktree. */
   bringIn = $state<{
     wt: WorktreeInfo;
@@ -2413,6 +2418,16 @@ class IDEStore {
           ...(opts.actions ?? []),
         ],
       };
+    }
+    // The same problem reported again (e.g. the button clicked once more) takes the place of
+    // the earlier notice instead of piling up next to it.
+    if (type === "error" || type === "warning") {
+      const body = (opts.body ?? "").trim();
+      const group = opts.group ?? "Git";
+      const same = this.notifications.find(
+        (n) => n.type === type && n.title === opts.title && n.body === body && n.group === group,
+      );
+      if (same) this.removeNotification(same.id);
     }
     const sticky = opts.sticky ?? type === "error";
     const timeoutMs = opts.timeoutMs ?? (type === "warning" ? 10000 : 7500);
@@ -6922,9 +6937,11 @@ class IDEStore {
         () => GitService.AbortOperation(this.gitDirOf(project)),
         project.info.name,
       );
+      this.dropContinueNotice(project);
       project.activeConflict = null;
       this.closeDiffTabsByKind(project, "working");
       this.conflictsDialogOpen = false;
+      this.nameClashDialog = null;
       this.conflictContext = null;
       await this.refreshGitFor(project);
       await this.refreshTree();
@@ -7212,10 +7229,10 @@ class IDEStore {
   }
 
   /** Continues the rebase, merge, cherry-pick or revert in progress after conflicts were resolved. */
-  async continueOperation() {
-    const project = this.activeProject;
+  async continueOperation(project = this.activeProject) {
     if (!project) return;
     const op = this.operationLabel(project.gitStatus?.state);
+    this.dropContinueNotice(project);
     this.gitBusyTracker.begin(project?.info.root);
     try {
       const res = await this.runBackgroundTask(
@@ -7223,6 +7240,11 @@ class IDEStore {
         () => GitService.ContinueOperation(this.gitDirOf(project)),
         project.info.name,
       );
+      if (res === "unstaged") {
+        await this.refreshGitFor(project);
+        await this.showContinueBlockers(project, op);
+        return;
+      }
       await this.afterOperationStep(project, op, res);
     } catch (err) {
       this.pushNotification({
@@ -7237,6 +7259,121 @@ class IDEStore {
     }
   }
 
+  private dropContinueNotice(project: ProjectSession) {
+    const id = this.continueNotices.get(project.info.root);
+    if (id === undefined) return;
+    this.continueNotices.delete(project.info.root);
+    this.removeNotification(id);
+  }
+
+  /** Names what keeps the rebase from continuing and offers the way out. */
+  private async showContinueBlockers(project: ProjectSession, op: string) {
+    const b = await GitService.GetContinueBlockers(this.gitDirOf(project));
+    const clashes = b?.nameClashes ?? [];
+    const files = b?.unstaged ?? [];
+    if (clashes.length > 0) {
+      this.conflictsDialogOpen = false;
+      this.nameClashDialog = { root: project.info.root, op, clashes };
+      return;
+    }
+    const shown = files.slice(0, 5).join(", ");
+    const more = files.length > 5 ? ` and ${files.length - 5} more` : "";
+    const id = this.pushNotification({
+      type: "warning",
+      sticky: true,
+      title: `${op} Needs All Changes Staged`,
+      body: files.length
+        ? `No conflicts are left, but ${files.length === 1 ? "this file has" : "these files have"} unstaged changes: ${shown}${more}`
+        : `Files changed while the ${op.toLowerCase()} was about to continue. Click Continue again.`,
+      actions: files.length
+        ? [
+            {
+              label: "Stage and Continue",
+              run: () => void this.stageAndContinue(project, files),
+            },
+            {
+              label: "Show Changes",
+              run: () => {
+                this.conflictsDialogOpen = false;
+                this.commitPanelTab = "changes";
+                this.sidebarTool = "git";
+                this.sidebarVisible = true;
+              },
+            },
+            this.actAbortOperation(`Abort ${op}`),
+          ]
+        : [],
+    });
+    this.continueNotices.set(project.info.root, id);
+  }
+
+  /** Stages the files a notice named (only those still unstaged) and continues. */
+  async stageAndContinue(project: ProjectSession, files: string[]) {
+    const dir = this.gitDirOf(project);
+    try {
+      // The operation may have been aborted or finished in a terminal since the notice appeared.
+      const st = await GitService.GetStatus(dir);
+      if (!st || st.state === "normal") {
+        this.dropContinueNotice(project);
+        await this.refreshGitFor(project);
+        this.pushNotification({
+          type: "info",
+          title: "Nothing to Continue",
+          body: "The operation is no longer in progress. No files were staged.",
+        });
+        return;
+      }
+      const now = (await GitService.GetContinueBlockers(dir))?.unstaged ?? [];
+      const todo = files.filter((f) => now.includes(f));
+      if (todo.length > 0) await GitService.StageFiles(dir, todo);
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Stage Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+      return;
+    }
+    await this.continueOperation(project);
+  }
+
+  /** Keeps one name of every clashing file (after a confirmation) and continues. */
+  async settleNameClashes(keep: string[]) {
+    const dlg = this.nameClashDialog;
+    const project = this.projects.find((p) => p.info.root === dlg?.root);
+    if (!dlg || !project) return;
+    const dropped = dlg.clashes.flatMap((c) =>
+      (c.names ?? []).map((n) => n.path).filter((p) => !keep.includes(p)),
+    );
+    if (
+      !(await confirmDelete({
+        title: "Remove Name from Git",
+        message: `Git stops tracking the file under ${dropped.length === 1 ? "this name" : "these names"}. The file stays on disk under the name you keep.`,
+        items: dropped,
+        confirmLabel: "Remove and Continue",
+      }))
+    )
+      return;
+    this.gitBusyTracker.begin(project.info.root);
+    try {
+      for (const path of keep) await GitService.KeepClashingName(this.gitDirOf(project), path);
+      this.nameClashDialog = null;
+    } catch (err) {
+      this.pushNotification({
+        type: "error",
+        title: "Remove Name Failed",
+        body: this.cleanErr(err),
+        actions: [this.actOpenGitConsole()],
+      });
+      await this.refreshGitFor(project);
+      return;
+    } finally {
+      this.gitBusyTracker.end(project.info.root);
+    }
+    await this.continueOperation(project);
+  }
+
   /** Skips the commit a rebase, cherry-pick or revert is stopped on and goes on with the next one. */
   async skipOperation() {
     const project = this.activeProject;
@@ -7249,6 +7386,7 @@ class IDEStore {
         () => GitService.SkipOperation(this.gitDirOf(project)),
         project.info.name,
       );
+      this.dropContinueNotice(project);
       await this.afterOperationStep(project, op, res);
     } catch (err) {
       this.pushNotification({

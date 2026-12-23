@@ -29,6 +29,7 @@
   import InteractiveRebaseModal from "./lib/components/InteractiveRebaseModal.svelte";
   import PushModal from "./lib/components/PushModal.svelte";
   import MultiPushDialog from "./lib/components/MultiPushDialog.svelte";
+  import NameClashDialog from "./lib/components/NameClashDialog.svelte";
   import ConflictsModal from "./lib/components/ConflictsModal.svelte";
   import GitReflogModal from "./lib/components/GitReflogModal.svelte";
   import BranchCleanupModal from "./lib/components/BranchCleanupModal.svelte";
@@ -1483,6 +1484,7 @@
   <PushModal />
   <MultiPushDialog />
   <ConflictsModal />
+  <NameClashDialog />
   <GitReflogModal />
   <BranchCleanupModal />
   <GitRemotesModal />

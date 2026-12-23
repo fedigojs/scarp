@@ -226,6 +226,19 @@ export interface CICheckInfo {
 }
 
 /**
+ * ClashingName is one of the names in a NameClash.
+ */
+export interface ClashingName {
+    "path": string;
+
+    /**
+     * InHead: the commit being built on already has this name; otherwise the commit being
+     * applied adds it.
+     */
+    "inHead": boolean;
+}
+
+/**
  * CleanupBranch is a local branch that may no longer be needed, with the reasons why.
  */
 export interface CleanupBranch {
@@ -421,6 +434,24 @@ export interface ConsoleEntry {
     "stdout": string;
     "stderr": string;
     "failed": boolean;
+}
+
+/**
+ * ContinueBlockers lists what keeps `git rebase --continue` from going on although no conflict
+ * is left. Git refuses while any tracked file has unstaged changes, and words it as "You must
+ * edit all merge conflicts", without naming the file.
+ */
+export interface ContinueBlockers {
+    /**
+     * Unstaged are tracked files whose changes are not staged, without those in NameClashes.
+     */
+    "unstaged": string[] | null;
+
+    /**
+     * NameClashes are files git tracks under several names that are one file on this disk.
+     * Staging does not help: it would commit the same content under every name.
+     */
+    "nameClashes": NameClash[] | null;
 }
 
 /**
@@ -778,6 +809,16 @@ export interface MergePullRequestResult {
     "message": string;
     "branchDeleted": boolean;
     "branchDeleteError": string;
+}
+
+/**
+ * NameClash is one file on disk that git tracks under names differing only in letter case. It
+ * comes from two branches adding e.g. README.md and readme.md: on a case-insensitive disk (the
+ * macOS and Windows default) the second one written replaces the first, which then always looks
+ * modified.
+ */
+export interface NameClash {
+    "names": ClashingName[] | null;
 }
 
 /**
