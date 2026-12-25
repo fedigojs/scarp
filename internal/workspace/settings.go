@@ -127,6 +127,9 @@ type AppSettings struct {
 	// Privacy: send PlantUML/Graphviz sources to plantuml.com / kroki.io when no local renderer is installed.
 	AllowOnlineDiagramRendering bool `json:"allowOnlineDiagramRendering"`
 
+	// AI clients the user connects may read from Scarp over MCP (internal/mcpserver). Off by default.
+	MCPServer bool `json:"mcpServer"`
+
 	// Diagnostics: write scarp.log, git.log and crash.log (~/Library/Logs/Scarp). On by default.
 	DiagnosticLogging bool `json:"diagnosticLogging"`
 

@@ -49,6 +49,11 @@ export const LspIndexProgress = "lsp:index-progress";
 export const LspStatus = "lsp:status";
 
 /**
+ * Name of the custom event "mcp:activity".
+ */
+export const McpActivity = "mcp:activity";
+
+/**
  * Name of the custom event "memory:pressure".
  */
 export const MemoryPressure = "memory:pressure";

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { Events } from "@wailsio/runtime";
+  import type { Activity as MCPActivity } from "../../../bindings/scarp/internal/mcpserver/models";
   import { ide } from "../state/ide.svelte";
   import { ci } from "../ci/ci.svelte";
   import { CI_GLYPH, CI_STATE_LABEL, ciAgo, ciDuration, ciKind } from "../ci/ciView";
@@ -72,6 +74,19 @@
     ];
     return lines.filter(Boolean).join("\n");
   });
+
+  // The last thing an AI client read (Settings → Privacy & Security → AI Assistants).
+  let mcpLast = $state<MCPActivity | null>(null);
+  $effect(() =>
+    Events.On("mcp:activity", (ev: { data?: MCPActivity }) => {
+      if (ev?.data) mcpLast = ev.data;
+    }),
+  );
+  const mcpTitle = $derived(
+    mcpLast
+      ? `AI clients may read from Scarp\nLast: ${mcpLast.tool} in ${mcpLast.project}, ${new Date(mcpLast.at * 1000).toLocaleTimeString()}\nClick for settings`
+      : "AI clients may read from Scarp; none has asked yet\nClick for settings",
+  );
 
   const branchPrState = $derived(
     branchPr ? (branchPr.state === "open" && branchPr.draft ? "draft" : branchPr.state) : "",
@@ -335,6 +350,19 @@
   {/if}
 
   <div class="right">
+    {#if ide.settings.mcpServer}
+      <button
+        type="button"
+        class="status-item git-chip mono"
+        class:lsp-on={!!mcpLast}
+        class:muted={!mcpLast}
+        title={mcpTitle}
+        onclick={() => ide.openSettings("privacy")}
+      >
+        MCP
+      </button>
+      <span class="sep"></span>
+    {/if}
     {#if ide.activeConflict}
       <span class="status-item mono err">3-WAY MERGE · {ide.activeConflict.relPath}</span>
     {:else if ide.activeDiff}

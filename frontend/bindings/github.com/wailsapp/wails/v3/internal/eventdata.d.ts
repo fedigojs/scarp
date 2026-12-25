@@ -22,6 +22,9 @@ import type * as git$0 from "../../../../../scarp/internal/git/models.js";
 import type * as lsp$0 from "../../../../../scarp/internal/lsp/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as mcpserver$0 from "../../../../../scarp/internal/mcpserver/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as remote$0 from "../../../../../scarp/internal/remote/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -50,6 +53,7 @@ declare module "@wailsio/runtime" {
             "lsp:diagnostics": lsp$0.DiagnosticsEvent;
             "lsp:index-progress": lsp$0.IndexProgressEvent;
             "lsp:status": lsp$0.ServerStatusEvent;
+            "mcp:activity": mcpserver$0.Activity;
             "memory:pressure": main$0.memoryPressureEvent;
             "menu:command": string;
             "remote:auth-prompt": remote$0.AuthPrompt;

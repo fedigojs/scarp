@@ -271,6 +271,11 @@ export interface AppSettings {
     "allowOnlineDiagramRendering": boolean;
 
     /**
+     * AI clients the user connects may read from Scarp over MCP (internal/mcpserver). Off by default.
+     */
+    "mcpServer": boolean;
+
+    /**
      * Diagnostics: write scarp.log, git.log and crash.log (~/Library/Logs/Scarp). On by default.
      */
     "diagnosticLogging": boolean;

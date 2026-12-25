@@ -6,6 +6,7 @@
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import GitAccountsSettings from "./GitAccountsSettings.svelte";
   import CIServersSettings from "./CIServersSettings.svelte";
+  import MCPSettings from "./MCPSettings.svelte";
   import DefaultAppSettings from "./DefaultAppSettings.svelte";
   import LanguageServersSettings from "./LanguageServersSettings.svelte";
   import type { SettingsSection } from "../state/ide.svelte";
@@ -1807,6 +1808,8 @@
                   })}
               />
             </div>
+
+            <MCPSettings />
 
             <div class="sec-title sub">Trusted Projects</div>
             <div class="r-desc trust-desc">

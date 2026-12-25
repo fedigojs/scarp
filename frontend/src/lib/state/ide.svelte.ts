@@ -1896,6 +1896,7 @@ class IDEStore {
     terminalShell: "",
     editorKeymap: "default",
     allowOnlineDiagramRendering: false,
+    mcpServer: false,
     diagnosticLogging: true,
     liveFrontendUpdates: false,
     hideMenuBarIcon: false,

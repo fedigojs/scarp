@@ -25,6 +25,7 @@ import (
 	"scarp/internal/httpclient"
 	"scarp/internal/lifecycle"
 	"scarp/internal/lsp"
+	"scarp/internal/mcpserver"
 	"scarp/internal/memwatch"
 	"scarp/internal/openwith"
 	"scarp/internal/pathpick"
@@ -88,6 +89,7 @@ func init() {
 	application.RegisterEvent[testrunner.TestEvent](testrunner.EventTest)
 	application.RegisterEvent[debug.DebugEvent](debug.EventDebug)
 	application.RegisterEvent[git.ProgressEvent](git.EventProgress)
+	application.RegisterEvent[mcpserver.Activity](mcpserver.EventActivity)
 }
 
 func main() {
@@ -95,6 +97,10 @@ func main() {
 	// before any app setup.
 	if remote.AskpassRequested() {
 		os.Exit(remote.AskpassMain(os.Args[1:]))
+	}
+	// An AI client started us as its MCP server: pass its questions to the running Scarp.
+	if mcpserver.BridgeRequested(os.Args[1:]) {
+		os.Exit(mcpserver.BridgeMain(updater.NewService().GetCurrentVersion()))
 	}
 	appLog := startLogging()
 	memGuard := newMemoryGuard()
@@ -116,11 +122,15 @@ func main() {
 	} else {
 		applyLogging(appLog, true)
 	}
+	var mcpService *mcpserver.Service // made below, from other services
 	workspace.SetSettingsObserver(func(cfg workspace.AppSettings, origin string) {
 		applyLogging(appLog, cfg.DiagnosticLogging)
 		menuBarIcon.apply(!cfg.HideMenuBarIcon)
 		memGuard.apply(cfg.MemoryLimitMB, cfg.MemoryPressureNotify)
 		applyGitPreferences(cfg)
+		if mcpService != nil {
+			mcpserver.SetEnabled(mcpService, cfg.MCPServer)
+		}
 		// Every window keeps its own copy of the settings (the main one and tool windows).
 		if app := application.Get(); app != nil {
 			app.Event.Emit(eventSettingsChanged, settingsChangedEvent{Origin: origin, Settings: cfg})
@@ -170,6 +180,10 @@ func main() {
 	appearanceService := appearance.NewService()
 	portsService := ports.NewService(portSessions(termService), localContainers)
 	ciService := ci.NewService()
+	mcpService = mcpserver.NewService(mcpserver.DefaultDir(), mcpDeps(wsService, gitService, ciService))
+	if cfg, err := wsService.GetSettings(); err == nil {
+		mcpserver.SetEnabled(mcpService, cfg.MCPServer)
+	}
 	// The UI: built in, or a newer one a frontend-only update installed (see wireLiveFrontend).
 	frontendAssets := updater.NewFrontendAssets(assets)
 	logService := applog.NewService(appLog, updaterService.GetCurrentVersion)
@@ -243,6 +257,7 @@ func main() {
 			application.NewService(appearanceService),
 			application.NewService(portsService),
 			application.NewService(ciService),
+			application.NewService(mcpService),
 			application.NewService(logService),
 			application.NewService(toolWindowService),
 			application.NewService(openWithService),
@@ -339,6 +354,7 @@ func main() {
 		testRunnerService.StopTestRun()
 		debugService.StopDebug()
 		profilerService.StopProfile()
+		mcpserver.SetEnabled(mcpService, false)
 		wsService.Close()
 		termService.CloseAll()
 		lspService.CloseAll()
