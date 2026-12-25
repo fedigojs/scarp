@@ -304,7 +304,7 @@ func TestCrashedScarpDoesNotBlockTheNext(t *testing.T) {
 	if err := writeEndpoint(dir, dead); err != nil {
 		t.Fatal(err)
 	}
-	if got, isErr := callTool(t, dir, root, toolPipelines, nil); !isErr || !strings.Contains(got, "Open Scarp") {
+	if got, isErr := callTool(t, dir, root, toolPipelines, nil); !isErr || !strings.Contains(got, "open Scarp") {
 		t.Errorf("with only a dead Scarp: %s", got)
 	}
 	startService(t, dir, []string{root}, &fakeCI{pipelines: map[string][]ci.Pipeline{root: {failedPipeline(3, "main", 5)}}})

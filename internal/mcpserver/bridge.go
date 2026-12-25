@@ -19,7 +19,7 @@ const bridgeFlag = "--mcp"
 // callTimeout covers a slow CI server: a pipeline and the logs of its failed steps.
 const callTimeout = 3 * time.Minute
 
-const notRunning = "Scarp does not answer. Open Scarp and turn on Settings → Privacy & Security → AI Assistants (MCP) → Let AI Clients Read From Scarp, then try again."
+const notRunning = "no running Scarp answers: open Scarp and turn on Settings → Privacy & Security → AI Assistants (MCP) → Let AI Clients Read From Scarp, then try again"
 
 // BridgeRequested reports whether an AI client started this process as its MCP server.
 func BridgeRequested(args []string) bool { return len(args) == 1 && args[0] == bridgeFlag }
