@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import * as MCPService from "../../../bindings/scarp/internal/mcpserver/service";
   import type { Status } from "../../../bindings/scarp/internal/mcpserver/models";
   import { ide } from "../state/ide.svelte";
@@ -26,10 +27,18 @@
     await load();
   }
 
-  async function copy(text: string, what: string) {
+  // Said on the button itself: this dialog covers the status bar and its messages.
+  let copied = $state<"" | "command" | "config">("");
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(copiedTimer));
+
+  async function copy(text: string, what: "command" | "config") {
     try {
       await navigator.clipboard.writeText(text);
-      ide.notify(`${what} copied`);
+      error = "";
+      copied = what;
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => (copied = ""), 2000);
     } catch (err) {
       error = ide.cleanErr(err);
     }
@@ -77,10 +86,11 @@
     </div>
     <button
       type="button"
-      class="btn"
-      onclick={() => void copy(status?.claudeCommand ?? "", "Command")}
+      class="btn copy"
+      class:done={copied === "command"}
+      onclick={() => void copy(status?.claudeCommand ?? "", "command")}
     >
-      Copy Command
+      {copied === "command" ? "✓ Copied" : "Copy Command"}
     </button>
   </div>
   <div class="row">
@@ -90,8 +100,13 @@
         The <code>mcpServers</code> entry most clients with local (stdio) servers accept.
       </div>
     </div>
-    <button type="button" class="btn" onclick={() => void copy(config, "Configuration")}>
-      Copy Configuration
+    <button
+      type="button"
+      class="btn copy"
+      class:done={copied === "config"}
+      onclick={() => void copy(config, "config")}
+    >
+      {copied === "config" ? "✓ Copied" : "Copy Configuration"}
     </button>
   </div>
 {/if}
@@ -151,6 +166,15 @@
     color: var(--text-primary);
     cursor: var(--cursor-action);
     white-space: nowrap;
+  }
+  /* One width for both labels, so the button does not jump. */
+  .btn.copy {
+    min-width: 124px;
+    flex-shrink: 0;
+  }
+  .btn.done {
+    border-color: var(--green);
+    color: var(--green);
   }
   .msg.err {
     margin: 6px 0;
